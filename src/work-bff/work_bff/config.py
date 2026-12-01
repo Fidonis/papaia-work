@@ -134,6 +134,11 @@ class Settings(BaseSettings):
     # CA bundle for internal servers with a certificate of a private CA.
     mcp_ca_file: str | None = None
 
+    # The frame: the installation's name without a platform catalogue, and the time zone of
+    # the panel's day groups until the core service prefs gives the person's own.
+    installation_name: str = "papaia"
+    time_zone: str = "Europe/Berlin"
+
     # Delivery of audit rows to papaia-audit over mutual TLS (client certificate of the
     # platform PKI). Without a certificate the rows stay in the outbox of work-db.
     audit_url: str = "https://papaia-audit:8443/v1/ingest"

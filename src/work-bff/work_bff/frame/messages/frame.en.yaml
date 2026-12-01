@@ -1,0 +1,30 @@
+# Texts of the frame of the workplace (English). Keys are shared with frame.de.yaml.
+module: Workplace
+nav.work: Work
+nav.admin: Administration
+nav.analyses: Analyses
+nav.mail: Mail
+nav.settings: Settings
+nav.integrations: Approve integrations
+page.start: Overview
+page.conversations: Conversations
+page.conversation: Conversation
+page.conversation_rename: Rename conversation
+page.conversation_delete: Delete conversation
+page.analyses: Analyses
+page.analysis: Analysis
+page.mail: Mail
+page.settings: Settings
+page.profile: Profile
+page.integrations: Approve integrations
+page.integration: Integration
+page.help: Help
+page.specimen: Specimen
+page.no_access: No access
+panel.label: Conversations
+panel.all: All
+action.new_conversation: New conversation
+action.rename: Rename
+action.export_text: Export as text
+action.delete: Delete
+conversation.untitled: Untitled conversation

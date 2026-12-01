@@ -34,6 +34,7 @@ dev = [
     "ruff>=0.12",
     "mypy>=1.17",
     "types-openpyxl>=3.1.5.20261017",
+    "types-pyyaml>=6.0.12",
 ]
 
 # The kit is not on a package index: its release wheel is vendored and bound as a path

@@ -1,0 +1,44 @@
+# Pages of the workplace for the page list of the consistency audit
+# (papaia.pages-part/1, contract/pages.md of papaia-kit).
+#
+# Check with: uv run --project src/work-bff papaia-kit pages union ui/pages.yaml --out <file>,
+# or through tests/work-bff/test_frame.py, which also compares the paths with the route table of
+# work-bff (src/work-bff/work_bff/frame/pages.py).
+#
+# signed_off_by: the product owner of the workplace replaces this entry with name and date
+# when signing the list off; until then it names the open sign-off instead of a person.
+format: papaia.pages-part/1
+module: work
+signed_off_by: {name: Sign-off by the product owner pending, date: "2026-12-01"}
+pages:
+  - {module: work, path: /, title_key: page.start, kinds: [liste], needs_neighbours: false, person: anna}
+  - {module: work, path: /c, title_key: page.conversations, kinds: [tabelle], needs_neighbours: false, person: anna}
+  - {module: work, path: "/c/{id}", target: conversation, title_key: page.conversation, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/c/{id}/rename", title_key: page.conversation_rename, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/c/{id}/delete", title_key: page.conversation_delete, kinds: [zerstörend], needs_neighbours: false, person: anna}
+  - {module: work, path: /analyses, title_key: page.analyses, nav_group: nav.work, kinds: [tabelle], needs_neighbours: false, person: anna}
+  - {module: work, path: "/analyses/{id}", target: analysis, title_key: page.analysis, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: /mail, target: mail, title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
+  - {module: work, path: "/mail/{account}", title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
+  - {module: work, path: "/mail/{account}/{folder}", title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
+  - {module: work, path: "/mail/{account}/{folder}/{message}", title_key: page.mail, nav_group: nav.work, kinds: [formular], needs_neighbours: true, person: anna}
+  - {module: work, path: /settings, title_key: page.settings, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: /profile, title_key: page.profile, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, path: /verwaltung/werkzeuge, target: admin, title_key: page.integrations, nav_group: nav.admin, kinds: [tabelle], needs_neighbours: true, person: anna}
+  - {module: work, path: "/verwaltung/werkzeuge/{id}", title_key: page.integration, nav_group: nav.admin, kinds: [formular, zerstörend], needs_neighbours: true, person: anna}
+  - {module: work, path: /help, title_key: page.help, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, path: /_kit/specimen, title_key: page.specimen, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, state: no_access, title_key: pk.states.no_access.title, kinds: [zustand], needs_neighbours: false, person: carla}
+leitweg:
+  - name: start_a_conversation
+    steps:
+      - {step: 1, action: Auf der Übersicht eine Frage eingeben und senden, path: /}
+      - {step: 2, action: Die Antwort im Gespräch lesen und weiterfragen, path: "/c/{id}"}
+  - name: rename_a_conversation
+    steps:
+      - {step: 1, action: Im Bereich „Gespräche“ „Weitere Aktionen“ öffnen und „Umbenennen“ wählen, path: "/c/{id}"}
+      - {step: 2, action: Neuen Namen eingeben und speichern, path: "/c/{id}/rename"}
+  - name: analyse_a_table
+    steps:
+      - {step: 1, action: „Analysen“ in der Navigation öffnen und eine Tabelle hochladen, path: /analyses}
+      - {step: 2, action: Ansicht wählen und im Gespräch daneben fragen, path: "/analyses/{id}"}

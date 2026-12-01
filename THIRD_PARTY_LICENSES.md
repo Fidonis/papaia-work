@@ -476,6 +476,7 @@ None.
 | respx | 0.23.1 | BSD-3-Clause | permissive | build | Python | License; files: LICENSE.md |
 | ruff | 0.17.6 | MIT | permissive | build | Python | License-Expression; files: LICENSE |
 | types-openpyxl | 3.1.5.20261017 | Apache-2.0 | permissive | build | Python | License-Expression; files: LICENSE |
+| types-pyyaml | 6.0.12.20261122 | Apache-2.0 | permissive | build | Python | License-Expression; files: LICENSE |
 
 ## Exceptions
 
