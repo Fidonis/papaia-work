@@ -15,7 +15,14 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import FakeLiteLLM, audit_rows, delta, read_events
+from conftest import (
+    FakeLiteLLM,
+    assert_envelope,
+    assert_redirect_failure,
+    audit_rows,
+    delta,
+    read_events,
+)
 from mcpfakes import (
     FakeAuthServer,
     FakeMcpServer,
@@ -231,8 +238,8 @@ def test_forward_is_refused_for_hosts_outside_the_installation(  # type: ignore[
     sign_in(client)
     server_id = admin_servers(client)["outside"]["id"]
     response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
-    assert response.status_code == 409
-    assert response.json()["detail"] == "not_internal"
+    # Raised while connecting: the integration is not fully set up.
+    assert_envelope(response, "WORK-MCP-003", 403)
     sent = [
         r.headers.get("authorization")
         for r in router.requests
@@ -254,7 +261,7 @@ def test_forward_is_refused_when_the_server_names_another_issuer(  # type: ignor
     server_id = admin_servers(client)["qdrant"]["id"]
     client.post(f"/api/v1/admin/mcp/servers/{server_id}/probe")
     response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
-    assert response.json()["detail"] == "foreign_issuer"
+    assert_envelope(response, "WORK-MCP-003", 403)
 
 
 def test_dev_sign_in_has_no_token_to_forward(mcp_client) -> None:  # type: ignore[no-untyped-def]
@@ -403,7 +410,8 @@ def test_writing_tool_waits_for_confirmation(  # type: ignore[no-untyped-def]
         f"/api/v1/conversations/{conversation}/actions/{requested['action_id']}",
         json={"decision": "confirm"},
     )
-    assert again.status_code == 404  # a second click cannot run it twice
+    # A second click cannot run it twice.
+    assert_envelope(again, "WORK-CHAT-006", 409)
     assert len(qdrant.calls) == 1
 
 
@@ -438,7 +446,7 @@ def test_selection_refuses_servers_the_person_may_not_use(mcp_client) -> None:  
         f"/api/v1/conversations/{conversation}/servers",
         json={"items": [{"server_id": outside, "tools": None}]},
     )
-    assert response.status_code == 422
+    assert_envelope(response, "PK-ACCESS-001", 404)
 
 
 # --- external servers with their own sign-in -------------------------------------------------
@@ -526,7 +534,7 @@ def test_dcr_registration_and_iss_check(mcp_client, provider: FakeAuthServer) ->
     assert registered["oauth"]["registration"] == "dcr"
     assert provider.registrations[0]["application_type"] == "web"
     # The provider says it returns `iss`; a callback without it is refused.
-    assert "result=issuer_missing" in _connect(client, provider, server_id)
+    assert "result=WORK-AUTH-002&" in _connect(client, provider, server_id)
 
 
 def test_external_servers_need_the_operator(mcp_client) -> None:  # type: ignore[no-untyped-def]
@@ -535,7 +543,7 @@ def test_external_servers_need_the_operator(mcp_client) -> None:  # type: ignore
     response = client.post(
         "/api/v1/admin/mcp/servers", json={"url": "https://jira.example.org/mcp", "title": "Jira"}
     )
-    assert response.json()["detail"] == "external_off"
+    assert_envelope(response, "PK-INPUT-001", 422)
 
 
 def test_private_addresses_are_refused_for_external_servers(mcp_client) -> None:  # type: ignore[no-untyped-def]
@@ -564,7 +572,7 @@ def test_callback_refuses_a_foreign_state(mcp_client, provider: FakeAuthServer) 
         params={"code": "code-1", "state": "forged"},
         follow_redirects=False,
     )
-    assert "result=invalid" in callback.headers["location"]
+    assert_redirect_failure(callback, "result", "WORK-AUTH-002")
     assert provider.token_requests == []
 
 
@@ -648,7 +656,7 @@ def test_start_page_selection_is_checked(mcp_client) -> None:  # type: ignore[no
     response = client.post(
         "/api/v1/conversations", json={"servers": [{"server_id": outside, "tools": None}]}
     )
-    assert response.json()["detail"] == "server_not_allowed"
+    assert_envelope(response, "PK-ACCESS-001", 404)
     assert client.get("/api/v1/conversations").json()["items"] == []
 
 
@@ -707,3 +715,47 @@ def test_a_refused_change_leaves_no_row(mcp_client) -> None:  # type: ignore[no-
     sign_in(client)
     assert client.post("/api/v1/admin/mcp/servers/unknown/pause").status_code == 404
     assert audit_rows(client) == []
+
+
+# --- error envelope ---------------------------------------------------------------------------
+
+
+def test_a_token_the_server_refuses_is_never_a_401(mcp_client) -> None:  # type: ignore[no-untyped-def]
+    client = mcp_client()
+    sign_in(client, token="another-token")
+    server_id = admin_servers(client)["qdrant"]["id"]
+    response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
+    # The integration answered 401: for work-web a 401 means its own session ended and starts a
+    # new sign-in, so the refusal travels as 403.
+    assert_envelope(response, "WORK-MCP-102", 403)
+    assert client.get("/api/v1/me").status_code == 200
+
+
+def test_failed_tool_call_carries_the_envelope_code(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    qdrant.call_error = {"code": -32602, "message": "collection vertraege-intern unknown"}
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), "[DONE]"],
+        [delta("Nichts gefunden."), "[DONE]"],
+    ]
+    response = client.post(
+        f"/api/v1/conversations/{conversation}/messages", json={"content": "Suche", "locale": "de"}
+    )
+    finished = next(data for name, data in read_events(response) if name == "tool.finished")
+    assert (finished["status"], finished["error"], finished["error_class"]) == (
+        "failed",
+        "WORK-MCP-004",
+        "invalid_input",
+    )
+    assert finished["correlation_id"] == response.headers["X-Papaia-Correlation-Id"]
+    assert "vertraege-intern" not in response.text
+    [line] = client.get(f"/api/v1/conversations/{conversation}").json()["messages"][-1]["tools"]
+    assert (line["status"], line["error"], line["error_class"]) == (
+        "failed",
+        "WORK-MCP-004",
+        "invalid_input",
+    )

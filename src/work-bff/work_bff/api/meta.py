@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 
 from work_bff.api.schemas import ModelList
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.engine.llm import LLMError
+from work_bff.errors import Path, Source, WorkError
 from work_bff.state import AppState, get_state
 
 router = APIRouter(tags=["meta"])
@@ -29,4 +30,4 @@ async def models(_: CurrentPrincipal, state: State) -> ModelList:
             no_tools=await state.llm.no_tools(),
         )
     except LLMError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.code) from exc
+        raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc

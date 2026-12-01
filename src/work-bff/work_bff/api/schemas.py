@@ -108,9 +108,11 @@ class MessageToolOut(BaseModel):
     access: str
     external: bool
     data_class: str
-    # running | done | failed | pending | confirmed | declined | expired
+    # running | done | failed | stopped | pending | confirmed | declined | expired
     status: str
+    # Code and class of the kit's error envelope when the call failed.
     error: str | None = None
+    error_class: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
     action_id: str | None = None
 
@@ -121,7 +123,9 @@ class MessageOut(BaseModel):
     content: str
     reasoning: str | None = None
     status: str
+    # Code and class of the kit's error envelope when the answer failed.
     error: str | None = None
+    error_class: str | None = None
     model: str | None = None
     created_at: datetime
     tools: list[MessageToolOut] = Field(default_factory=list)

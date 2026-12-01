@@ -47,6 +47,8 @@ class FakeMcpServer:
         self.authorizations: list[str | None] = []
         self.result_text = "result"
         self.prm: dict[str, Any] | None = None
+        # A JSON-RPC error for tools/call instead of a result.
+        self.call_error: dict[str, Any] | None = None
 
     def _answer(self, message: dict[str, Any], **headers: str) -> httpx.Response:
         if self.sse:
@@ -93,6 +95,8 @@ class FakeMcpServer:
         if method == "tools/call":
             params = body["params"]
             self.calls.append((params["name"], params.get("arguments") or {}))
+            if self.call_error is not None:
+                return self._answer({"jsonrpc": "2.0", "id": body["id"], "error": self.call_error})
             return self._answer(
                 {
                     "jsonrpc": "2.0",

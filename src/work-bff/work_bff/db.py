@@ -358,8 +358,9 @@ class MessageTool(Base):
     """One tool call of an answer, shown as a line in the conversation and as a
     confirmation card while a write waits for the person.
 
-    `status`: done | failed | pending | confirmed | declined. Arguments are kept for the
-    person's own view; results are not stored.
+    `status`: done | failed | stopped | pending | confirmed | declined. `error` holds the code
+    of the kit's error envelope (rows written before it: the internal code, translated when
+    read). Arguments are kept for the person's own view; results are not stored.
     """
 
     __tablename__ = "message_tools"

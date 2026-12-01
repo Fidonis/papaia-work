@@ -19,6 +19,7 @@ from work_bff.auth.oidc import OIDCError, display_name, profile_claims
 from work_bff.dashboard import Dashboard
 from work_bff.db import Analysis, Conversation, MailAccount, as_utc
 from work_bff.engine.llm import LLMError
+from work_bff.errors import Path, Source, WorkError
 from work_bff.preferences import PersonalSettings, SettingsPatch
 from work_bff.state import AppState, get_state
 
@@ -149,7 +150,7 @@ async def patch_settings(
         try:
             offered = await state.llm.models()
         except LLMError as exc:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.code) from exc
+            raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
         if changes["default_model"] not in offered:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="model_not_allowed")
     current = await preferences.load(state.db.sessionmaker, principal.sub)

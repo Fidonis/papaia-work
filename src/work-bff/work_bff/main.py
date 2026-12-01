@@ -23,8 +23,8 @@ from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
+from work_bff.error_handlers import install as install_error_handlers
 from work_bff.guard import make_guard
-from work_bff.mail.model import MailError
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
 from work_bff.mcp.service import McpService
@@ -157,6 +157,7 @@ def create_app(
     app.include_router(mail.router)
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
+    install_error_handlers(app)
 
     @app.exception_handler(PlatformHalted)
     async def _halted(_request: Request, exc: PlatformHalted) -> JSONResponse:
@@ -167,11 +168,5 @@ def create_app(
             headers=exc.envelope.http_headers(),
             media_type="application/problem+json",
         )
-
-    @app.exception_handler(MailError)
-    async def _mail_error(_request: Request, exc: MailError) -> JSONResponse:
-        # `detail` is a code the front end translates; `message` is the server's own words.
-        body = {"detail": exc.code, "message": exc.detail} if exc.detail else {"detail": exc.code}
-        return JSONResponse(body, status_code=exc.status)
 
     return app

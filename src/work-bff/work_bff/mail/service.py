@@ -187,7 +187,7 @@ class MailService:
         check: bool = True,
     ) -> MailAccount:
         if await self._count(owner) >= self.settings.mail_max_accounts:
-            raise MailError("too_many_accounts", str(self.settings.mail_max_accounts), status=409)
+            raise MailError("too_many_accounts", str(self.settings.mail_max_accounts), status=429)
         account = MailAccount(
             id=new_id(),
             owner=owner,

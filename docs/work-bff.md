@@ -99,6 +99,6 @@ Changing requests need the header `X-CSRF-Token`. Events of a step: `turn.starte
 waits for the person; carries `action_id`), `confirm.resolved` and `connection.required` (a
 server needs the person to sign in at its provider). Closing the connection stops the step; the partial answer is stored as `stopped`.
 
-Mail errors answer with a code in `detail` (for example `auth_failed`, `host_not_allowed`,
-`tls_certificate`, `reauth_required`) and, where the mail server said something, its words in
-`message`.
+Errors answer with the kit's envelope (`application/problem+json`, codes `PK-*` and `WORK-*`,
+see [development.md](development.md#errors)); what a mail server or the model service said is
+logged with the correlation id and not sent.

@@ -32,7 +32,7 @@ async def current_principal(
     if request.method not in _SAFE_METHODS:
         sent = request.headers.get(CSRF_HEADER, "")
         if not sent or not tokens_equal(sent, principal.csrf_token):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="csrf_failed")
+            raise HTTPException(status.HTTP_409_CONFLICT, detail="csrf_failed")
     return principal
 
 

@@ -4,10 +4,12 @@ import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from papaia_kit.errors import class_for_code
 
 from work_bff.config import Settings
 from work_bff.main import create_app
@@ -99,6 +101,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
         mail_transport: httpx.AsyncBaseTransport | None = None,
         mcp_transport: httpx.AsyncBaseTransport | None = None,
         mcp_resolver: Callable[[str, int], list[str]] | None = None,
+        raise_server_exceptions: bool = True,
         **overrides: Any,
     ) -> TestClient:
         app = create_app(
@@ -109,7 +112,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
             mcp_transport=mcp_transport,
             mcp_resolver=mcp_resolver,
         )
-        client = TestClient(app)
+        client = TestClient(app, raise_server_exceptions=raise_server_exceptions)
         client.__enter__()
         clients.append(client)
         return client
@@ -147,6 +150,28 @@ def read_events(response: httpx.Response) -> list[tuple[str, dict[str, Any]]]:
                 data = line[6:]
         events.append((name, json.loads(data)))
     return events
+
+
+def assert_envelope(response: httpx.Response, code: str, status: int) -> dict[str, Any]:
+    """The answer is the kit's error envelope with `code` and `status`, the class of the code and
+    the correlation id of the request; no internal code or received text travels with it."""
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"] == "application/problem+json"
+    body: dict[str, Any] = response.json()
+    assert (body["code"], body["status"]) == (code, status), body
+    assert body["class"] == class_for_code(code).value
+    assert body["correlation_id"] == response.headers["X-Papaia-Correlation-Id"]
+    assert "detail" not in body
+    return body
+
+
+def assert_redirect_failure(response: httpx.Response, param: str, code: str) -> None:
+    """A sign-in at a provider that did not complete returns to the workplace with the envelope
+    code in `param` and the request's correlation id in `ref`."""
+    assert response.status_code == 303
+    query = parse_qs(urlparse(response.headers["location"]).query)
+    assert query[param] == [code], response.headers["location"]
+    assert query["ref"] == [response.headers["X-Papaia-Correlation-Id"]]
 
 
 def audit_rows(client: TestClient) -> list[dict[str, Any]]:

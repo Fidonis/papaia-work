@@ -8,7 +8,9 @@ import re
 from typing import Any
 
 from work_bff.auth.sessions import Principal
+from work_bff.correlation import current_correlation_id
 from work_bff.engine.tools import ToolOutcome, ToolRef
+from work_bff.errors import Path, Source, translate
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
@@ -24,6 +26,12 @@ def model_name(server_slug: str, tool: str) -> str:
         return name
     digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
     return f"{name[:55]}_{digest}"
+
+
+def _failed(text: str, data_class: str, code: str, *, sign_in: bool = False) -> ToolOutcome:
+    """A failed call: `code` is the internal one, the outcome carries its envelope code."""
+    shown = translate(Source.MCP, code, Path.TOOL).code
+    return ToolOutcome(text, data_class, shown, sign_in=sign_in)
 
 
 class McpToolBox:
@@ -85,26 +93,33 @@ class McpToolBox:
     ) -> ToolOutcome:
         server = await self._service.server(ref.server_id)
         if server is None or server.state != "approved":
-            return ToolOutcome("The server is no longer available.", ref.max_class, "unavailable")
+            return _failed("The server is no longer available.", ref.max_class, "unavailable")
         try:
             result = await self._service.call(
                 self._principal, server, ref.tool, arguments, may_repeat=may_repeat
             )
         except SignInRequired:
-            return ToolOutcome(
+            return _failed(
                 "The person must first sign in to this server; nothing was run.",
                 ref.max_class,
                 "sign_in_required",
                 sign_in=True,
             )
         except McpError as exc:
-            logger.info("tool %s/%s failed: %s", server.slug, ref.tool, exc.code)
-            return ToolOutcome(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
+            logger.info(
+                "tool %s/%s failed: %s %s correlation_id=%s",
+                server.slug,
+                ref.tool,
+                exc.code,
+                exc.detail,
+                current_correlation_id(),
+            )
+            return _failed(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
         text = result.text(self._chars) or "(no content)"
         if result.is_error:
-            return ToolOutcome(f"The tool reported an error:\n{text}", data_class, "tool_error")
+            return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
 
 

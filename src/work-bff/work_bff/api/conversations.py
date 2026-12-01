@@ -47,12 +47,13 @@ from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import system_prompt
 from work_bff.engine.turns import (
     PreparedTurn,
-    TurnError,
+    message_error,
     prepare_resume,
     prepare_turn,
     stream_turn,
     tool_dict,
 )
+from work_bff.errors import Path, Source, WorkError
 from work_bff.guard import require_effect, require_model
 from work_bff.mcp.model import class_rank
 from work_bff.mcp.service import Offered
@@ -99,7 +100,7 @@ async def _resolve_model(
         models = await state.llm.models()
         default = await state.llm.default_model()
     except LLMError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.code) from exc
+        raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
     if requested:
         if requested not in models:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="model_not_allowed")
@@ -109,7 +110,7 @@ async def _resolve_model(
     if personal and personal in models:
         return personal
     if default is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="no_model")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no_model")
     return default
 
 
@@ -187,20 +188,23 @@ async def get_conversation(
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         summary = _summary(conversation)
         tools = await _tool_lines(db, [m.id for m in conversation.messages])
-        messages = [
-            MessageOut(
-                id=m.id,
-                role=m.role,  # type: ignore[arg-type]  # stored values are user|assistant
-                content=m.content,
-                reasoning=m.reasoning,
-                status=m.status,
-                error=m.error,
-                model=m.model,
-                created_at=as_utc(m.created_at),
-                tools=tools.get(m.id, []),
+        messages = []
+        for m in conversation.messages:
+            error, error_class = message_error(m)
+            messages.append(
+                MessageOut(
+                    id=m.id,
+                    role=m.role,  # type: ignore[arg-type]  # stored values are user|assistant
+                    content=m.content,
+                    reasoning=m.reasoning,
+                    status=m.status,
+                    error=error,
+                    error_class=error_class,
+                    model=m.model,
+                    created_at=as_utc(m.created_at),
+                    tools=tools.get(m.id, []),
+                )
             )
-            for m in conversation.messages
-        ]
     return ConversationDetail(**summary.model_dump(), messages=messages)
 
 
@@ -279,7 +283,7 @@ async def post_message(
     conversation_id: str, body: MessageCreate, principal: CurrentPrincipal, state: State
 ) -> StreamingResponse:
     if len(body.content) > state.settings.max_message_chars:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail="message_too_long")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_too_long")
     if not body.content.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_empty")
     return await _run(
@@ -338,9 +342,6 @@ async def _run(
         )
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
-    except TurnError as exc:
-        state.turn_locks.release(conversation_id)
-        raise HTTPException(exc.status, detail=exc.code) from exc
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise
@@ -417,9 +418,6 @@ async def decide(
         # the step offers what is switched on now.
         turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model)
         turn.max_calls = state.settings.mcp_max_calls
-    except TurnError as exc:
-        state.turn_locks.release(conversation_id)
-        raise HTTPException(exc.status, detail=exc.code) from exc
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise

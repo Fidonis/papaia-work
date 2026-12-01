@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import FakeLiteLLM, audit_rows, delta
+from conftest import FakeLiteLLM, assert_envelope, audit_rows, delta
 from mailfakes import MAIL_KEY, FakeMailbox, FakeStore
 from work_bff.config import Settings
 from work_bff.mail.model import MailError
@@ -73,8 +73,7 @@ def test_mail_is_off_without_a_key(signed_in: TestClient) -> None:
         "outlook": False,
         "plaintext": False,
     }
-    response = signed_in.get("/api/v1/mail/accounts")
-    assert (response.status_code, response.json()["detail"]) == (404, "mail_disabled")
+    assert_envelope(signed_in.get("/api/v1/mail/accounts"), "PK-ACCESS-001", 404)
 
 
 def test_placeholder_key_is_refused(settings: Settings) -> None:
@@ -125,27 +124,56 @@ def test_account_that_cannot_sign_in_is_not_stored(
 ) -> None:
     store.check_error = MailError("auth_failed", "[AUTHENTICATIONFAILED]\r\nInvalid", 422)
     response = mail_client.post("/api/v1/mail/accounts", json=IMAP_ACCOUNT)
-    assert response.status_code == 422
-    assert response.json() == {
-        "detail": "auth_failed",
-        "message": "[AUTHENTICATIONFAILED] Invalid",
-    }
+    assert_envelope(response, "WORK-MAIL-001", 422)
+    # The mail server's own words stay in the log.
+    assert "AUTHENTICATIONFAILED" not in response.text
     assert mail_client.get("/api/v1/mail/accounts").json()["items"] == []
 
 
 @pytest.mark.parametrize(
-    ("change", "detail"),
+    ("change", "code"),
     [
-        ({"incoming": IMAP_ACCOUNT["incoming"] | {"port": 5432}}, "port_not_allowed"),
-        ({"incoming": IMAP_ACCOUNT["incoming"] | {"security": "none"}}, "plaintext_not_allowed"),
-        ({"incoming": IMAP_ACCOUNT["incoming"] | {"password": ""}}, "password_missing"),
+        ({"incoming": IMAP_ACCOUNT["incoming"] | {"port": 5432}}, "WORK-MAIL-003"),
+        ({"incoming": IMAP_ACCOUNT["incoming"] | {"security": "none"}}, "WORK-MAIL-003"),
+        ({"incoming": IMAP_ACCOUNT["incoming"] | {"password": ""}}, "PK-INPUT-001"),
     ],
 )
 def test_server_rules_are_checked_before_connecting(
-    mail_client: TestClient, change: dict[str, Any], detail: str
+    mail_client: TestClient, change: dict[str, Any], code: str
 ) -> None:
     response = mail_client.post("/api/v1/mail/accounts", json=IMAP_ACCOUNT | change)
-    assert (response.status_code, response.json()["detail"]) == (422, detail)
+    assert_envelope(response, code, 422)
+
+
+@pytest.mark.parametrize(
+    ("internal", "status", "in_use"),
+    [
+        ("connect_failed", 502, ("WORK-MAIL-101", 502)),
+        ("tls_certificate", 422, ("WORK-MAIL-101", 502)),
+        ("timeout", 504, ("WORK-MAIL-101", 504)),
+        ("starttls_unsupported", 422, ("WORK-MAIL-101", 502)),
+    ],
+)
+def test_connection_failures_depend_on_the_path(
+    mail_client: TestClient,
+    store: FakeStore,
+    internal: str,
+    status: int,
+    in_use: tuple[str, int],
+) -> None:
+    # While an account is saved, the server details just entered are wrong.
+    store.check_error = MailError(internal, "mail.muster.example:993 refused", status)
+    saving = mail_client.post("/api/v1/mail/accounts", json=IMAP_ACCOUNT)
+    assert_envelope(saving, "WORK-MAIL-002", 422)
+    assert "muster.example" not in saving.text
+    # While it is used, the server fails: the kit's text of an unavailable service.
+    store.check_error = None
+    aid = add_account(mail_client)["id"]
+    store.read_error = MailError(internal, "mail.muster.example:993 refused", status)
+    reading = mail_client.get(f"/api/v1/mail/accounts/{aid}/folders")
+    assert_envelope(reading, *in_use)
+    assert reading.json()["retryable"] is True
+    assert "muster.example" not in reading.text
 
 
 @pytest.mark.parametrize(
@@ -180,14 +208,14 @@ def test_change_keeps_the_password_and_rename(mail_client: TestClient, store: Fa
         f"/api/v1/mail/accounts/{account['id']}",
         json=body | {"incoming": body["incoming"] | {"host": "mail.anders.example"}},
     )
-    assert (moved.status_code, moved.json()["detail"]) == (422, "password_missing")
+    assert_envelope(moved, "PK-INPUT-001", 422)
     renamed_user = mail_client.put(
         f"/api/v1/mail/accounts/{account['id']}",
         json=body | {"incoming": body["incoming"] | {"username": "jemand"}},
     )
-    assert renamed_user.json()["detail"] == "password_missing"
+    assert_envelope(renamed_user, "PK-INPUT-001", 422)
     other = mail_client.put(f"/api/v1/mail/accounts/{account['id']}", json=body | {"kind": "pop3"})
-    assert other.json()["detail"] == "kind_mismatch"
+    assert_envelope(other, "PK-INPUT-001", 422)
     renamed = mail_client.patch(
         f"/api/v1/mail/accounts/{account['id']}", json={"label": "Privat", "sender_name": "L. V."}
     )
@@ -213,7 +241,10 @@ def test_too_many_accounts(mail_client: TestClient) -> None:
     )
     add_account(mail_client)
     response = mail_client.post("/api/v1/mail/accounts", json=IMAP_ACCOUNT)
-    assert (response.status_code, response.json()["detail"]) == (409, "too_many_accounts")
+    body = assert_envelope(response, "WORK-MAIL-006", 429)
+    # A spent allowance: final, so no Retry-After.
+    assert body["retryable"] is False
+    assert "retry-after" not in response.headers
 
 
 def test_read_folders_messages_and_attachment(mail_client: TestClient, store: FakeStore) -> None:
@@ -298,7 +329,7 @@ def test_send_needs_csrf(mail_client: TestClient) -> None:
     aid = add_account(mail_client)["id"]
     del mail_client.headers["X-CSRF-Token"]
     response = mail_client.post(f"/api/v1/mail/accounts/{aid}/send", json={"to": ["x@example.org"]})
-    assert response.status_code == 403
+    assert_envelope(response, "WORK-AUTH-001", 409)
 
 
 def test_reply_draft_wraps_the_mail_as_foreign_content(
@@ -341,7 +372,7 @@ def test_reply_draft_wraps_the_mail_as_foreign_content(
         f"/api/v1/mail/accounts/{aid}/folders/{INBOX}/messages/{MESSAGE}/assist",
         json={"task": "summary", "model": "not-offered"},
     )
-    assert refused.json()["detail"] == "model_not_allowed"
+    assert_envelope(refused, "WORK-CHAT-001", 422)
 
 
 def test_delete_accounts(mail_client: TestClient) -> None:
@@ -365,7 +396,7 @@ def test_another_key_cannot_read_the_credentials(
     rotated = make_client(mail_credentials_key="another-key-that-is-long-enough-to-be-valid")
     rotated.get("/auth/login")
     response = rotated.get(f"/api/v1/mail/accounts/{aid}/folders")
-    assert (response.status_code, response.json()["detail"]) == (409, "credentials_unreadable")
+    assert_envelope(response, "WORK-MAIL-007", 409)
 
     both = make_client(
         mail_credentials_key=f"another-key-that-is-long-enough-to-be-valid,{MAIL_KEY}"

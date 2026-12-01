@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, ClassVar
 
 import pytest
 
 from work_bff.db import Conversation, Database, Message
 from work_bff.engine.llm import Chunk, LLMClient
+from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.engine.turns import (
     TurnLocks,
     _context,
@@ -17,6 +20,9 @@ from work_bff.engine.turns import (
     recover_interrupted,
     stream_turn,
 )
+from work_bff.mcp.model import McpAuthRequired, McpError
+from work_bff.mcp.service import SignInRequired
+from work_bff.mcp.toolbox import McpToolBox
 
 
 class SlowLLM:
@@ -157,3 +163,111 @@ async def test_model_list_falls_back_to_v1_models() -> None:
     assert await llm.models() == ["a", "b"]
     assert await llm.default_model() == "b"
     await llm.aclose()
+
+
+JIRA = ToolRef("jira__search", "s1", "Jira", "search", "Suche", "read", True, "internal")
+
+
+class ToolLLM:
+    """Asks for one tool call, then answers."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def stream_chat(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        user: str,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = None,
+    ) -> AsyncIterator[Chunk]:
+        self.calls += 1
+        if self.calls == 1:
+            yield Chunk(tool_calls=({"index": 0, "id": "c1", "name": JIRA.model_name},))
+        else:
+            yield Chunk(content="Bitte zuerst verbinden.")
+
+
+class SignInToolBox:
+    specs: ClassVar[list[dict[str, Any]]] = [
+        {"type": "function", "function": {"name": JIRA.model_name, "parameters": {}}}
+    ]
+
+    def lookup(self, model_name: str) -> ToolRef | None:
+        return JIRA if model_name == JIRA.model_name else None
+
+    async def run(
+        self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
+    ) -> ToolOutcome:
+        return ToolOutcome("Sign in first.", ref.max_class, "WORK-MCP-001", sign_in=True)
+
+
+async def test_tool_events_carry_the_envelope_code(db: Database) -> None:
+    cid = await _conversation(db)
+    locks = TurnLocks(max_age=60)
+    assert locks.try_acquire(cid)
+    turn = await prepare_turn(
+        db.sessionmaker,
+        conversation_id=cid,
+        owner="me",
+        model="m",
+        content="Was steht in Jira?",
+        system="Sie sind papaia.",
+        char_budget=1000,
+    )
+    turn.toolbox = SignInToolBox()
+    events: list[tuple[str, dict[str, Any]]] = []
+    async for raw in stream_turn(
+        turn,
+        sessionmaker=db.sessionmaker,
+        llm=ToolLLM(),  # type: ignore[arg-type]
+        pseudonym="work-x",
+        locks=locks,
+    ):
+        head, data = raw.decode().strip().split("\n", 1)
+        events.append((head.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    finished = next(data for name, data in events if name == "tool.finished")
+    assert (finished["error"], finished["error_class"]) == (
+        "WORK-MCP-001",
+        "forbidden_or_not_found",
+    )
+    # The event that opens the connection card keeps its name and carries the same code.
+    connection = {
+        "server_id": "s1",
+        "server": "Jira",
+        "code": "WORK-MCP-001",
+        "class": "forbidden_or_not_found",
+    }
+    assert ("connection.required", connection) in events
+    assert events[-1][0] == "turn.finished"
+
+
+class FailingService:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def server(self, server_id: str) -> Any:
+        return SimpleNamespace(id=server_id, state="approved", slug="jira", mode="oauth")
+
+    async def call(self, *args: Any, **kwargs: Any) -> Any:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (SignInRequired("token_rejected"), "WORK-MCP-001"),
+        (McpError("rpc_error", "search: unknown field q"), "WORK-MCP-004"),
+        (McpError("result_too_large", "more than 1 bytes"), "WORK-MCP-004"),
+        (McpError("timeout", "search", 504), "WORK-MCP-101"),
+        (McpAuthRequired(), "WORK-MCP-102"),
+        (McpError("protocol_unsupported", "2024-01-01"), "WORK-MCP-103"),
+    ],
+)
+async def test_tool_outcomes_carry_envelope_codes(error: Exception, code: str) -> None:
+    box = McpToolBox(FailingService(error), None, [], result_chars=1000)  # type: ignore[arg-type]
+    outcome = await box.run(JIRA, {}, may_repeat=True)
+    assert outcome.error == code
+    assert outcome.sign_in is isinstance(error, SignInRequired)
