@@ -89,7 +89,9 @@ export interface Message {
   content: string;
   reasoning: string | null;
   status: MessageStatus;
+  /** Code and class of the kit's error envelope when the answer failed. */
   error: string | null;
+  error_class?: string | null;
   model: string | null;
   created_at: string;
   tools?: ToolLine[];
@@ -99,6 +101,7 @@ export type ToolStatus =
   | "running"
   | "done"
   | "failed"
+  | "stopped"
   | "pending"
   | "confirmed"
   | "declined"
@@ -115,7 +118,11 @@ export interface ToolLine {
   external: boolean;
   data_class: string;
   status: ToolStatus;
+  /** Code and class of the kit's error envelope when the call failed. */
   error: string | null;
+  error_class?: string | null;
+  /** Only while the step runs (stream event tool.finished); stored lines have none. */
+  correlation_id?: string | null;
   arguments: Record<string, unknown>;
   action_id: string | null;
 }

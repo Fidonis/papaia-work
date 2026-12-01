@@ -6,9 +6,8 @@ import { Link, useSearchParams } from "react-router";
 import { ApiError, api, signOut } from "../../api/client";
 import { keys, useMe, useModels, useSaveSettings } from "../../api/queries";
 import type { LocaleChoice, PersonalSettings, ThemeChoice } from "../../api/types";
-import { useI18n, type MessageKey } from "../../i18n";
-import { errorText } from "../chat/MessageView";
-import { mailErrorText } from "../mail/mailText";
+import { useI18n, type Locale, type MessageKey } from "../../i18n";
+import { failureParts, redirectFailure, useErrorText } from "../../lib/errors";
 import { MailAccounts } from "./MailAccounts";
 import { ToolSettings } from "./ToolSettings";
 
@@ -79,23 +78,20 @@ function Choice<T extends string>({
   );
 }
 
-const OAUTH_RESULTS: Record<string, MessageKey> = {
-  connected: "settings.mail.oauth.connected",
-  cancelled: "settings.mail.oauth.cancelled",
-  expired: "settings.mail.oauth.expired",
-  invalid: "settings.mail.oauth.invalid",
-};
-
-function oauthStatus(t: (key: MessageKey) => string, result: string): { ok: boolean; text: string } {
-  const key = OAUTH_RESULTS[result];
-  return {
-    ok: result === "connected",
-    text: key ? t(key) : mailErrorText(t, new ApiError(400, result)),
-  };
+/** Back from the sign-in at Microsoft: `connected`, or the envelope code and its reference. */
+function oauthStatus(
+  t: (key: MessageKey) => string,
+  locale: Locale,
+  result: string,
+  ref: string | null,
+): { ok: boolean; text: string } {
+  if (result === "connected") return { ok: true, text: t("settings.mail.oauth.connected") };
+  return { ok: false, text: failureParts(redirectFailure(result, ref), locale, t).join(" ") };
 }
 
 export function SettingsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
   const save = useSaveSettings();
@@ -103,8 +99,9 @@ export function SettingsPage() {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [params, setParams] = useSearchParams();
   const mailResult = params.get("mail");
-  // Back from the sign-in at Microsoft: /settings?mail=connected (or a reason it failed).
-  const [mailNotice] = useState(() => (mailResult ? oauthStatus(t, mailResult) : null));
+  const mailRef = params.get("ref");
+  // Back from the sign-in at Microsoft: /settings?mail=connected, or the code and reference.
+  const [mailNotice] = useState(() => (mailResult ? oauthStatus(t, locale, mailResult, mailRef) : null));
 
   const settings = me.data?.settings;
   const partner = me.data?.partner_name ?? "papaia";
@@ -132,7 +129,7 @@ export function SettingsPage() {
       await save(patch);
       report(true);
     } catch (err) {
-      report(false, err instanceof ApiError ? errorText(t, err.detail) : undefined);
+      report(false, err instanceof ApiError ? errorText(err) : undefined);
     }
   };
 

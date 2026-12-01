@@ -6,12 +6,12 @@ import { IconArrowLeft, IconChevronDown } from "@tabler/icons-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { ApiError, api } from "../../api/client";
+import { api } from "../../api/client";
 import { keys, useAdminServer, useMe } from "../../api/queries";
 import type { AdminServer, AdminTool, McpMode } from "../../api/types";
 import { useI18n, type MessageKey } from "../../i18n";
-import { toolErrorText } from "../chat/ToolLines";
-import { connectServer } from "../tools/connect";
+import { ErrorText, redirectFailure, useErrorText } from "../../lib/errors";
+import { connectServer, type ConnectResult } from "../tools/connect";
 import { HEALTH_KEYS, SERVER_STATE_KEYS } from "./ToolsAdminPage";
 
 const DATA_CLASSES = [
@@ -222,11 +222,11 @@ function SignIn({ server, run }: { server: AdminServer; run: (path: string, body
   const [kind, setKind] = useState<"auto" | "cimd" | "dcr" | "preregistered">("auto");
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<ConnectResult | null>(null);
   const oauth = server.oauth;
   const test = async () => {
     const outcome = await connectServer(server.id);
-    setResult(outcome.result);
+    setResult(outcome);
     await queryClient.invalidateQueries({ queryKey: keys.adminServer(server.id) });
   };
   return (
@@ -302,7 +302,17 @@ function SignIn({ server, run }: { server: AdminServer; run: (path: string, body
               {t("admin.signIn.test")}
             </button>
           </div>
-          {result ? <p className="muted">{result === "connected" ? t("connected.title") : toolErrorText(t, result)}</p> : null}
+          {result ? (
+            <p className="muted">
+              {result.result === "connected" ? (
+                t("connected.title")
+              ) : result.result === "closed" ? (
+                t("tools.error.closed")
+              ) : (
+                <ErrorText failure={redirectFailure(result.result, result.ref)} />
+              )}
+            </p>
+          ) : null}
         </>
       )}
     </section>
@@ -357,6 +367,7 @@ function ToolRow({ tool, onPatch }: { tool: AdminTool; onPatch: (patch: Partial<
 }
 
 export function ServerAdminPage() {
+  const errorText = useErrorText();
   const { id } = useParams<{ id: string }>();
   const { t, locale } = useI18n();
   const me = useMe();
@@ -385,7 +396,7 @@ export function ServerAdminPage() {
       if (next) await store(next);
       else await queryClient.invalidateQueries({ queryKey: keys.adminServer(id) });
     } catch (caught) {
-      setError(caught instanceof ApiError ? toolErrorText(t, caught.detail) : t("tools.error.unknown"));
+      setError(errorText(caught));
       throw caught;
     }
   };

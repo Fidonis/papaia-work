@@ -6,11 +6,11 @@ import { IconPlus, IconServer2 } from "@tabler/icons-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError, api } from "../../api/client";
+import { api } from "../../api/client";
 import { keys, useAccessRequests, useAdminServers, useMe } from "../../api/queries";
 import type { AdminServer } from "../../api/types";
 import { useI18n, type MessageKey } from "../../i18n";
-import { toolErrorText } from "../chat/ToolLines";
+import { useErrorText } from "../../lib/errors";
 
 export const SERVER_STATE_KEYS: Record<AdminServer["state"], MessageKey> = {
   new: "admin.state.new",
@@ -29,6 +29,7 @@ export const HEALTH_KEYS: Record<AdminServer["health"], MessageKey> = {
 
 function AddServer({ external }: { external: boolean }) {
   const { t } = useI18n();
+  const errorText = useErrorText();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
@@ -45,7 +46,7 @@ function AddServer({ external }: { external: boolean }) {
       await queryClient.invalidateQueries({ queryKey: keys.adminServers });
       void navigate(`/verwaltung/werkzeuge/${server.id}`);
     } catch (caught) {
-      setError(caught instanceof ApiError ? toolErrorText(t, caught.detail) : t("tools.error.unknown"));
+      setError(errorText(caught));
     }
   };
   return (

@@ -11,12 +11,12 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError, api } from "../../api/client";
+import { api } from "../../api/client";
 import { keys, useDashboard, useMe, useSettings } from "../../api/queries";
 import type { Conversation, ConversationSummary, Widget, WidgetType } from "../../api/types";
 import { useI18n, type MessageKey } from "../../i18n";
+import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
-import { errorText } from "../chat/MessageView";
 import { ModelSelect } from "../chat/ModelSelect";
 import { ToolChips, ToolsMenu, useDraftTools } from "../tools/ToolsMenu";
 import { useTurns } from "../chat/turns";
@@ -46,7 +46,7 @@ export function StartPage() {
   const [model, setModel] = useState<string | null>(settings.default_model);
   const [preset, setPreset] = useState<{ text: string; nonce: number }>();
   const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const hero = useRef<HTMLDivElement>(null);
   // Servers chosen before the conversation exists; sent along when it is created.
   const tools = useDraftTools();
@@ -77,7 +77,7 @@ export function StartPage() {
       void turns.start({ conversationId: created.id, content: text, model, locale });
       navigate(`/c/${created.id}`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "network");
+      setError(failureOf(err));
     } finally {
       setCreating(false);
     }
@@ -113,7 +113,7 @@ export function StartPage() {
           {error ? (
             <p className="alert error" role="alert">
               <IconAlertTriangle size={16} aria-hidden />
-              <span>{errorText(t, error)}</span>
+              <ErrorText failure={error} />
             </p>
           ) : null}
           <div className="start-row">

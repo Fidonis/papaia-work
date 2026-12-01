@@ -239,6 +239,22 @@
   min-width: 0;
 }
 
+/* Part 1 of a failure on a line of its own while the line is collapsed; open, the whole
+   message below takes its place. */
+.tool-line summary {
+  flex-wrap: wrap;
+}
+
+.tool-error-short {
+  order: 1;
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+}
+
+.tool-line[open] .tool-error-short {
+  display: none;
+}
+
 .tool-line[open] summary > svg:last-child {
   transform: rotate(180deg);
 }

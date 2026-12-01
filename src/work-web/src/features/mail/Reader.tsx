@@ -18,6 +18,7 @@ import { api } from "../../api/client";
 import { keys, mailPath, useMailMessage, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAddress, MailAssistResult, MailMessage, MailPage } from "../../api/types";
 import { useI18n } from "../../i18n";
+import { useErrorText } from "../../lib/errors";
 import { Markdown } from "../chat/Markdown";
 import type { ComposeDraft } from "./Compose";
 import {
@@ -28,7 +29,6 @@ import {
   initials,
   isExternal,
   linkify,
-  mailErrorText,
   quoteBody,
   replyRecipients,
   replySubject,
@@ -82,6 +82,7 @@ interface Props {
 
 export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk }: Props) {
   const { t, locale } = useI18n();
+  const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
   const queryClient = useQueryClient();
@@ -122,7 +123,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
           {t("mail.reader.back")}
         </button>
         <p className="alert error" role="alert">
-          <span>{mailErrorText(t, message.error)}</span>
+          <span>{errorText(message.error)}</span>
         </p>
       </div>
     );
@@ -157,7 +158,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       });
       reply(false, result.text);
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -171,7 +172,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         await api<MailAssistResult>(`${path}/assist`, { method: "POST", body: { task: "summary", locale } }),
       );
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -182,7 +183,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
     try {
       await api(path, { method: "PATCH", body: { unread } });
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
       return;
     }
     queryClient.setQueryData<MailMessage>(keys.mailMessage(account.id, folderId, messageId), (old) =>

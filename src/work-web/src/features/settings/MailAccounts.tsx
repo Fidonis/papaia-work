@@ -9,7 +9,8 @@ import { api } from "../../api/client";
 import { keys, useMailAccounts } from "../../api/queries";
 import type { MailAccount, MailAccountInput, MailInfo, MailSecurity, MailServerInput } from "../../api/types";
 import { useI18n, type MessageKey } from "../../i18n";
-import { domainOf, mailErrorText } from "../mail/mailText";
+import { useErrorText } from "../../lib/errors";
+import { domainOf } from "../mail/mailText";
 
 type Kind = "imap" | "pop3";
 
@@ -200,6 +201,7 @@ function AccountForm({
   onCancel: () => void;
 }) {
   const { t } = useI18n();
+  const errorText = useErrorText();
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -232,7 +234,7 @@ function AccountForm({
         : await api<MailAccount>("/api/v1/mail/accounts", { method: "POST", body });
       onDone(saved);
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -365,6 +367,7 @@ export function MailAccounts({
   initialNotice: Notice | null;
 }) {
   const { t } = useI18n();
+  const errorText = useErrorText();
   const queryClient = useQueryClient();
   const accounts = useMailAccounts(mail.enabled);
   const [editing, setEditing] = useState<{ form: Form; id: string | null } | null>(null);
@@ -385,7 +388,7 @@ export function MailAccounts({
       window.location.assign(url);
     } catch (err) {
       setConnecting(false);
-      report(false, mailErrorText(t, err));
+      report(false, errorText(err));
     }
   };
 
@@ -396,7 +399,7 @@ export function MailAccounts({
       refresh();
       report(true, t("settings.mail.removed"));
     } catch (err) {
-      report(false, mailErrorText(t, err));
+      report(false, errorText(err));
     }
   };
 
@@ -411,7 +414,7 @@ export function MailAccounts({
       </p>
       {accounts.isError ? (
         <p className="alert error" role="alert">
-          <span>{mailErrorText(t, accounts.error)}</span>
+          <span>{errorText(accounts.error)}</span>
         </p>
       ) : null}
       {accounts.isSuccess && !list.length && !editing ? <p className="muted">{t("settings.mail.empty")}</p> : null}

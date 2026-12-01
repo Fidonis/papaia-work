@@ -5,7 +5,8 @@ import { useConversation, useMe, useSettings } from "../../api/queries";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
-import { MessageView, errorText, type ViewMessage } from "./MessageView";
+import { ErrorText, NETWORK } from "../../lib/errors";
+import { MessageView, type ViewMessage } from "./MessageView";
 import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 
@@ -26,7 +27,9 @@ export function merge(stored: ViewMessage[], live: LiveTurn | undefined): ViewMe
         content: live.text,
         reasoning: live.reasoning || null,
         status: live.status === "complete" ? "complete" : live.status,
-        error: live.error,
+        error: live.error?.code ?? null,
+        error_class: live.error?.errorClass ?? null,
+        correlation_id: live.error?.correlationId ?? null,
         model: live.model,
         tools: live.tools,
       },
@@ -152,7 +155,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
           {unstoredFailure ? (
             <div className="alert error" role="alert">
               <IconAlertTriangle size={16} aria-hidden />
-              <span>{errorText(t, unstoredFailure.error)}</span>
+              <ErrorText failure={unstoredFailure.error ?? { code: NETWORK }} />
               {unstoredFailure.content ? (
                 <button
                   type="button"

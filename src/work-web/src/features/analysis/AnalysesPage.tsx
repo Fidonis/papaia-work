@@ -10,11 +10,11 @@ import {
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError, api, uploadFile } from "../../api/client";
+import { api, uploadFile } from "../../api/client";
 import { keys, useAnalyses, useMe } from "../../api/queries";
 import type { Analysis, AnalysisList, AnalysisSummary } from "../../api/types";
 import { useI18n } from "../../i18n";
-import { errorText } from "../chat/MessageView";
+import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { formatDateTime, formatNumber } from "./format";
 
 const ACCEPT = ".csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -28,7 +28,7 @@ export function AnalysesPage() {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
 
   const partner = me.data?.partner_name ?? "papaia";
 
@@ -47,7 +47,7 @@ export function AnalysesPage() {
       void queryClient.invalidateQueries({ queryKey: keys.analyses });
       navigate(`/analyses/${created.id}`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "network");
+      setError(failureOf(err));
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -93,7 +93,7 @@ export function AnalysesPage() {
         {error ? (
           <p className="alert error" role="alert">
             <IconAlertTriangle size={16} aria-hidden />
-            <span>{errorText(t, error)}</span>
+            <ErrorText failure={error} />
           </p>
         ) : null}
         <p className="privacy">

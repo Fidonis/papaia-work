@@ -31,6 +31,7 @@ import {
 } from "../../api/queries";
 import type { FolderRole, MailAccount, MailFolder, MailMessage, MailSendResult } from "../../api/types";
 import { useI18n } from "../../i18n";
+import { useErrorText } from "../../lib/errors";
 import {
   ChatLauncher,
   ChatPanelHead,
@@ -48,7 +49,6 @@ import { MailDraftCard } from "./MailDraftCard";
 import {
   accountName,
   folderName,
-  mailErrorText,
   parseMailDraft,
   quoteBody,
   replyRecipients,
@@ -137,6 +137,7 @@ function FolderList({
 
 export function MailPage() {
   const { t, locale } = useI18n();
+  const errorText = useErrorText();
   const me = useMe();
   const enabled = Boolean(me.data?.mail.enabled);
   const accounts = useMailAccounts(enabled);
@@ -174,7 +175,7 @@ export function MailPage() {
   if (accounts.isPending) return <Centered title={t("mail.title")} text={t("mail.list.loading")} />;
   if (accounts.isError) {
     return (
-      <Centered title={t("mail.title")} text={mailErrorText(t, accounts.error)}>
+      <Centered title={t("mail.title")} text={errorText(accounts.error)}>
         <button type="button" className="btn" onClick={() => void accounts.refetch()}>
           {t("app.retry")}
         </button>
@@ -286,7 +287,7 @@ export function MailPage() {
         )}
         {folders.isError ? (
           <p className="alert error" role="alert">
-            <span>{mailErrorText(t, folders.error)}</span>
+            <span>{errorText(folders.error)}</span>
           </p>
         ) : (
           <FolderList account={account} folders={folderItems} folderId={folderId} onNavigate={() => setCompose(null)} />

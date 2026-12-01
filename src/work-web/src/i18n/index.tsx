@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { setLanguage } from "../api/client";
 import type { LocaleChoice } from "../api/types";
 import { de, type MessageKey } from "./de";
 import { en } from "./en";
@@ -43,6 +44,8 @@ const I18nContext = createContext<I18n | null>(null);
 
 export function I18nProvider({ children, locale: fixed }: { children: ReactNode; locale?: Locale }) {
   const [locale, setLocaleState] = useState<Locale>(fixed ?? initialLocale);
+
+  useEffect(() => setLanguage(locale), [locale]);
 
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);

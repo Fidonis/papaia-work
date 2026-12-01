@@ -6,8 +6,11 @@ import { api } from "../../api/client";
 export const CONNECT_MESSAGE = "papaia-mcp";
 
 export interface ConnectResult {
+  /** `connected`, `closed` (the window was closed) or the envelope code of the failure. */
   result: string;
   server: string;
+  /** The correlation id of a failure. */
+  ref?: string | null;
 }
 
 /** Opens the sign-in and resolves when the window reports the result (or was closed). */
@@ -34,9 +37,13 @@ export async function connectServer(serverId: string): Promise<ConnectResult> {
       resolve(result);
     };
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; result?: string; server?: string } | null;
+      const data = event.data as { type?: string; result?: string; server?: string; ref?: string } | null;
       if (event.origin !== window.location.origin || data?.type !== CONNECT_MESSAGE) return;
-      done({ result: String(data.result ?? ""), server: String(data.server ?? serverId) });
+      done({
+        result: String(data.result ?? ""),
+        server: String(data.server ?? serverId),
+        ref: typeof data.ref === "string" ? data.ref : null,
+      });
     };
     window.addEventListener("message", onMessage);
     const watch = window.setInterval(() => {

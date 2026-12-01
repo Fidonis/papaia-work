@@ -17,12 +17,14 @@ import { useState } from "react";
 import { keys } from "../../api/queries";
 import type { ToolLine } from "../../api/types";
 import { useI18n, type MessageKey } from "../../i18n";
+import { ErrorText, failureParts, storedFailure } from "../../lib/errors";
 import { connectServer } from "../tools/connect";
 
 const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
   running: "toolLine.running",
   done: "toolLine.done",
   failed: "toolLine.failed",
+  stopped: "toolLine.stopped",
   pending: "toolLine.pending",
   confirmed: "toolLine.confirmed",
   declined: "toolLine.declined",
@@ -32,7 +34,9 @@ const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
 function StatusIcon({ status }: { status: ToolLine["status"] }) {
   if (status === "running") return <IconLoader2 size={14} className="spin" aria-hidden />;
   if (status === "failed") return <IconAlertTriangle size={14} aria-hidden />;
-  if (status === "declined" || status === "expired") return <IconCircleX size={14} aria-hidden />;
+  if (status === "declined" || status === "expired" || status === "stopped") {
+    return <IconCircleX size={14} aria-hidden />;
+  }
   return <IconCheck size={14} aria-hidden />;
 }
 
@@ -106,12 +110,16 @@ export function ToolLines({
   busy: boolean;
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (!tools.length) return null;
+  // A failed call shows what happened while the line is collapsed, the whole message when open.
+  const failure = (line: ToolLine) =>
+    line.error ? storedFailure(line.error, line.error_class, line.correlation_id) : null;
   return (
     <ul className="tool-lines">
-      {tools.map((line) =>
-        line.status === "pending" && line.action_id && onDecide ? (
+      {tools.map((line) => {
+        const failed = failure(line);
+        return line.status === "pending" && line.action_id && onDecide ? (
           <li key={line.id}>
             <ConfirmCard line={line} busy={busy} onDecide={onDecide} />
           </li>
@@ -126,22 +134,21 @@ export function ToolLines({
                 <span className="tag subtle">{line.data_class}</span>
                 {line.external ? <span className="tag warn">{t("tools.external")}</span> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
+                {failed ? <span className="tool-error-short">{failureParts(failed, locale, t)[0]}</span> : null}
                 <IconChevronDown size={14} aria-hidden />
               </summary>
-              {line.error ? <p className="muted">{toolErrorText(t, line.error)}</p> : null}
+              {failed ? (
+                <p className="muted">
+                  <ErrorText failure={failed} />
+                </p>
+              ) : null}
               <Arguments values={line.arguments} />
             </details>
           </li>
-        ),
-      )}
+        );
+      })}
     </ul>
   );
-}
-
-export function toolErrorText(t: (key: MessageKey) => string, code: string): string {
-  const key = `tools.error.${code}` as MessageKey;
-  const text = t(key);
-  return text === key ? t("tools.error.unknown") : text;
 }
 
 export function ConnectionCard({

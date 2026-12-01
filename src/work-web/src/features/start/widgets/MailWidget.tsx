@@ -3,7 +3,8 @@ import { Link } from "react-router";
 
 import { useMailAccounts, useMailFolders, useMailMessages, useMe } from "../../../api/queries";
 import { useI18n } from "../../../i18n";
-import { accountName, displayName, folderName, formatListDate, mailErrorText } from "../../mail/mailText";
+import { useErrorText } from "../../../lib/errors";
+import { accountName, displayName, folderName, formatListDate } from "../../mail/mailText";
 import { WidgetBody, WidgetHead, WidgetNote, useWidgetTitle, type WidgetProps } from "../parts";
 
 /**
@@ -12,6 +13,7 @@ import { WidgetBody, WidgetHead, WidgetNote, useWidgetTitle, type WidgetProps } 
  */
 export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mail">) {
   const { t, locale } = useI18n();
+  const errorText = useErrorText();
   const me = useMe();
   const enabled = Boolean(me.data?.mail.enabled);
   const accounts = useMailAccounts(enabled);
@@ -41,7 +43,7 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
   if (!enabled) {
     body = <WidgetNote>{t("dash.mail.off")}</WidgetNote>;
   } else if (accounts.isError) {
-    body = <WidgetNote>{mailErrorText(t, accounts.error)}</WidgetNote>;
+    body = <WidgetNote>{errorText(accounts.error)}</WidgetNote>;
   } else if (accounts.isSuccess && all.length === 0) {
     body = (
       <WidgetNote>
@@ -51,11 +53,11 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
   } else if (accounts.isSuccess && !account) {
     body = <WidgetNote>{t("dash.unavailable")}</WidgetNote>;
   } else if (folders.isError) {
-    body = <WidgetNote>{mailErrorText(t, folders.error)}</WidgetNote>;
+    body = <WidgetNote>{errorText(folders.error)}</WidgetNote>;
   } else if (folders.isSuccess && !folder) {
     body = <WidgetNote>{t("dash.unavailable")}</WidgetNote>;
   } else if (messages.isError) {
-    body = <WidgetNote>{mailErrorText(t, messages.error)}</WidgetNote>;
+    body = <WidgetNote>{errorText(messages.error)}</WidgetNote>;
   } else if (messages.isSuccess && items.length === 0) {
     body = <WidgetNote>{widget.unread_only ? t("dash.mail.emptyUnread") : t("dash.mail.empty")}</WidgetNote>;
   } else {

@@ -16,7 +16,8 @@ import { NavLink, useNavigate } from "react-router";
 import { keys, useMailMessages, type MailFilter } from "../../api/queries";
 import type { MailAccount, MailFolder } from "../../api/types";
 import { useI18n } from "../../i18n";
-import { displayName, folderName, formatListDate, mailErrorText } from "./mailText";
+import { useErrorText } from "../../lib/errors";
+import { displayName, folderName, formatListDate } from "./mailText";
 
 interface Props {
   account: MailAccount;
@@ -32,6 +33,7 @@ interface Props {
 
 export function MessageList({ account, folders, folder, folderId, messageId, filter, onFilter, onPick, onCompose }: Props) {
   const { t, locale } = useI18n();
+  const errorText = useErrorText();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const messages = useMailMessages(account.id, folderId, filter);
@@ -142,7 +144,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
 
       {messages.isError ? (
         <p className="alert error" role="alert">
-          <span>{mailErrorText(t, messages.error)}</span>
+          <span>{errorText(messages.error)}</span>
           <button type="button" className="btn xs" onClick={() => void messages.refetch()}>
             {t("app.retry")}
           </button>

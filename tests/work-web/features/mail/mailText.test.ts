@@ -1,11 +1,9 @@
-import { ApiError } from "@/api/client";
 import type { MailMessage } from "@/api/types";
 import { translate, type MessageKey } from "@/i18n";
 import {
   initials,
   isExternal,
   linkify,
-  mailErrorText,
   parseAddresses,
   parseMailDraft,
   quoteBody,
@@ -125,14 +123,5 @@ describe("helpers", () => {
       { kind: "link", text: "https://a.example/x?y=1" },
       { kind: "text", text: ". Und javascript:alert(1)" },
     ]);
-  });
-
-  it("translates mail errors and adds the server's words", () => {
-    expect(mailErrorText(t, new ApiError(422, "auth_failed", "Invalid credentials"))).toBe(
-      `${t("mail.error.auth_failed")} (Invalid credentials)`,
-    );
-    expect(mailErrorText(t, new ApiError(404, "not_found"))).toBe(t("error.not_found"));
-    expect(mailErrorText(t, new ApiError(500, "weird"))).toBe(t("error.unknown"));
-    expect(mailErrorText(t, new TypeError("fetch"))).toBe(t("error.network"));
   });
 });

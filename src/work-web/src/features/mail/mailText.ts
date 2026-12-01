@@ -1,6 +1,5 @@
 // Pure helpers of the mail module: addresses, replies, links, dates and sizes.
 
-import { ApiError } from "../../api/client";
 import type { MailAccount, MailAddress, MailFolder, MailMessage } from "../../api/types";
 import type { Locale, MessageKey } from "../../i18n";
 
@@ -157,18 +156,6 @@ export function formatSize(locale: Locale, bytes: number | null | undefined): st
   }
   const digits = unit === 0 || value >= 10 ? 0 : 1;
   return `${value.toLocaleString(locale, { maximumFractionDigits: digits })} ${units[unit]}`;
-}
-
-/** A translated text for a failed mail request, with the server's own words where it sent some. */
-export function mailErrorText(t: T, error: unknown): string {
-  if (!(error instanceof ApiError)) return t("error.network");
-  const key = `mail.error.${error.detail}` as MessageKey;
-  let text = t(key);
-  if (text === key) {
-    const generic = `error.${error.detail}` as MessageKey;
-    text = t(generic) === generic ? t("error.unknown") : t(generic);
-  }
-  return error.serverMessage ? `${text} (${error.serverMessage})` : text;
 }
 
 export interface MailDraft {

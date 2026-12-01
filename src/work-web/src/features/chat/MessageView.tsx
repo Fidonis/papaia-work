@@ -2,8 +2,9 @@ import { IconAlertTriangle, IconCheck, IconChevronDown, IconCopy, IconRefresh } 
 import { useState } from "react";
 
 import type { MessageStatus, ToolLine } from "../../api/types";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
+import { ErrorText, storedFailure } from "../../lib/errors";
 import { Markdown } from "./Markdown";
 import { ToolLines } from "./ToolLines";
 
@@ -13,7 +14,10 @@ export interface ViewMessage {
   content: string;
   reasoning: string | null;
   status: MessageStatus;
+  /** Envelope code and class of a failed answer; the correlation id only while it is live. */
   error: string | null;
+  error_class?: string | null;
+  correlation_id?: string | null;
   model: string | null;
   tools?: ToolLine[];
 }
@@ -28,12 +32,6 @@ interface Props {
   onRegenerate?: () => void;
   /** The person's decision on a write waiting in this answer. */
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
-}
-
-export function errorText(t: (key: MessageKey) => string, code: string | null): string {
-  const key = `error.${code ?? "unknown"}` as MessageKey;
-  const text = t(key);
-  return text === key ? t("error.unknown") : text;
 }
 
 export function MessageView({
@@ -102,7 +100,8 @@ export function MessageView({
           <p className="alert error" role="alert">
             <IconAlertTriangle size={16} aria-hidden />
             <span>
-              {t("chat.failed")} {errorText(t, message.error)}
+              {t("chat.failed")}{" "}
+              <ErrorText failure={storedFailure(message.error, message.error_class, message.correlation_id)} />
             </span>
           </p>
         ) : null}

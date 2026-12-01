@@ -219,6 +219,11 @@ textarea {
   flex: 1;
 }
 
+/* The reference of a failure (a correlation id) may break anywhere on a narrow screen. */
+.error-ref {
+  overflow-wrap: anywhere;
+}
+
 .avatar {
   display: inline-flex;
   align-items: center;

@@ -1,30 +1,97 @@
 // Calls to work-bff. The browser holds no token: the session cookie travels on its own,
 // and changing requests carry the CSRF token from /api/v1/me.
+//
+// Every request carries a correlation id and the person's language. An error answer is the
+// kit's envelope (application/problem+json, error.v1); it is checked with parseEnvelope, and
+// only its code, class and correlation id are used: the texts for the person are rebuilt in
+// the browser (lib/errors.tsx), the received title, message and hint are never shown.
+
+import {
+  ERROR_CLASSES,
+  classForCode,
+  isValidCorrelationId,
+  parseEnvelope,
+  type ErrorEnvelope,
+} from "@papaia/kit";
+
+export const CORRELATION_HEADER = "X-Papaia-Correlation-Id";
 
 let csrfToken = "";
+let language = "de";
 
 export function setCsrfToken(token: string): void {
   csrfToken = token;
 }
 
+/** The person's language; work-bff writes the texts of its envelopes in it. */
+export function setLanguage(lang: string): void {
+  language = lang;
+}
+
+/** A new correlation id for a request (a random UUID); work-bff keeps a valid one. */
+export function newCorrelationId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // Pages served over plain HTTP have no randomUUID.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** The kit code of an answer that carries no envelope (a proxy's page), by its status. */
+export function codeForStatus(status: number): string {
+  if (status === 401) return "PK-AUTH-001";
+  if (status === 403 || status === 404) return "PK-ACCESS-001";
+  if (status === 409 || status === 412) return "PK-CONFLICT-001";
+  if (status === 429) return "PK-RATE-001";
+  if (status === 502 || status === 503 || status === 504) return "PK-UPSTREAM-001";
+  if (status >= 400 && status < 500) return "PK-INPUT-001";
+  return "PK-INTERNAL-001";
+}
+
+/**
+ * An envelope for a code the browser knows without a received one: a stream event, a stored
+ * failure, a redirect, an answer without an envelope. It carries no texts.
+ */
+export function localEnvelope(code: string, correlationId: string, status = 0): ErrorEnvelope {
+  const errorClass = classForCode(code);
+  return {
+    type: "",
+    title: "",
+    status,
+    code,
+    errorClass,
+    message: "",
+    hint: "",
+    correlationId,
+    retryable: ERROR_CLASSES[errorClass]?.retryable ?? false,
+    retryAfter: null,
+    contractCode: null,
+  };
+}
+
+/** A failed request. `status` is the HTTP status; `envelope` the received envelope, or one
+ * built from the status when the answer carried none. */
 export class ApiError extends Error {
   readonly status: number;
-  readonly detail: string;
-  /** The words of a remote server (a mail server's reply), shown beside the translated code. */
-  readonly serverMessage: string;
+  readonly envelope: ErrorEnvelope;
 
-  constructor(status: number, detail: string, serverMessage = "") {
-    super(`${status} ${detail}`);
+  constructor(status: number, envelope: ErrorEnvelope) {
+    super(`${status} ${envelope.code}`);
     this.status = status;
-    this.detail = detail;
-    this.serverMessage = serverMessage;
+    this.envelope = envelope;
+  }
+
+  get code(): string {
+    return this.envelope.code;
   }
 }
 
 export function signIn(): never {
   const next = window.location.pathname + window.location.search;
   window.location.assign(`/auth/login?next=${encodeURIComponent(next)}`);
-  throw new ApiError(401, "not_signed_in");
+  throw new ApiError(401, localEnvelope("PK-AUTH-001", newCorrelationId(), 401));
 }
 
 /** Ends the session here and, where the identity provider allows it, there too. */
@@ -33,53 +100,59 @@ export async function signOut(): Promise<void> {
   window.location.assign(redirect);
 }
 
-export function headers(method: string, json: boolean): HeadersInit {
-  const result: Record<string, string> = { Accept: "application/json" };
+export function headers(method: string, json: boolean, correlationId: string): Record<string, string> {
+  const result: Record<string, string> = {
+    Accept: "application/json",
+    "Accept-Language": language,
+    [CORRELATION_HEADER]: correlationId,
+  };
   if (json) result["Content-Type"] = "application/json";
   if (method !== "GET" && method !== "HEAD") result["X-CSRF-Token"] = csrfToken;
   return result;
 }
 
-export async function errorFrom(response: Response): Promise<ApiError> {
-  let detail = response.statusText || "error";
-  let message = "";
+/** The error of a failed answer; `sentId` is the correlation id the request carried. */
+export async function errorFrom(response: Response, sentId: string): Promise<ApiError> {
+  let body: unknown = null;
   try {
-    const body = (await response.json()) as { detail?: unknown; message?: unknown };
-    if (typeof body.detail === "string") detail = body.detail;
-    if (typeof body.message === "string") message = body.message;
+    body = await response.json();
   } catch {
-    // not JSON
+    // not JSON: a page of a proxy in between
   }
-  return new ApiError(response.status, detail, message);
+  try {
+    return new ApiError(response.status, parseEnvelope(body));
+  } catch {
+    const returned = response.headers.get(CORRELATION_HEADER);
+    const correlationId = isValidCorrelationId(returned) ? returned : sentId;
+    return new ApiError(response.status, localEnvelope(codeForStatus(response.status), correlationId, response.status));
+  }
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = init.method ?? "GET";
+  const correlationId = newCorrelationId();
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
-    headers: headers(method, init.body !== undefined),
+    headers: headers(method, init.body !== undefined, correlationId),
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   if (response.status === 401) signIn();
-  if (!response.ok) throw await errorFrom(response);
+  if (!response.ok) throw await errorFrom(response, correlationId);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
 /** Sends a file as the request body as it is; work-bff caps the size while reading. */
 export async function uploadFile<T>(path: string, file: File): Promise<T> {
+  const correlationId = newCorrelationId();
   const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": file.type || "application/octet-stream",
-      "X-CSRF-Token": csrfToken,
-    },
+    headers: { ...headers("POST", false, correlationId), "Content-Type": file.type || "application/octet-stream" },
     body: file,
   });
   if (response.status === 401) signIn();
-  if (!response.ok) throw await errorFrom(response);
+  if (!response.ok) throw await errorFrom(response, correlationId);
   return (await response.json()) as T;
 }

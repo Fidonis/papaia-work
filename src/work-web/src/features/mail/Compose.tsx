@@ -8,7 +8,8 @@ import { api } from "../../api/client";
 import { mailPath, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAssistResult, MailSendInput, MailSendResult } from "../../api/types";
 import { useI18n } from "../../i18n";
-import { domainOf, isExternal, mailErrorText, parseAddresses } from "./mailText";
+import { useErrorText } from "../../lib/errors";
+import { domainOf, isExternal, parseAddresses } from "./mailText";
 
 export interface ComposeDraft {
   mode: "new" | "reply" | "replyAll";
@@ -33,6 +34,7 @@ interface Props {
 
 export function Compose({ account, draft, onClose, onSent }: Props) {
   const { t, locale } = useI18n();
+  const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
   const partner = me.data?.partner_name ?? "papaia";
@@ -92,7 +94,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
       const result = await api<MailSendResult>(`${mailPath(account.id)}/send`, { method: "POST", body: confirming });
       onSent(result, values);
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
       setConfirming(null);
     } finally {
       setSending(false);
@@ -110,7 +112,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
       );
       set({ body: values.quote ? `${result.text}\n\n${values.quote}` : result.text });
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
     } finally {
       setDrafting(false);
     }

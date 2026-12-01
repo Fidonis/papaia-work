@@ -58,6 +58,7 @@ file with a fresh rendering.
 | @fontsource-variable/ibm-plex-sans | 5.3.0 | OFL-1.1 | fonts | runtime | JavaScript | package-lock |
 | @fontsource-variable/jetbrains-mono | 5.3.0 | OFL-1.1 | fonts | runtime | JavaScript | package-lock |
 | @fontsource-variable/manrope | 5.3.0 | OFL-1.1 | fonts | runtime | JavaScript | package-lock |
+| @papaia/kit | 0.2.0 | MIT | permissive | runtime | JavaScript | package-lock |
 | @remix-run/route-pattern | 0.22.1 | MIT | permissive | runtime | JavaScript | package-lock |
 | @tabler/icons | 3.52.0 | MIT | permissive | runtime | JavaScript | package-lock |
 | @tabler/icons-react | 3.52.0 | MIT | permissive | runtime | JavaScript | package-lock |
