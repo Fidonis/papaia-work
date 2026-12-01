@@ -151,6 +151,14 @@ never data: it reads again through the normal API as the person, and shows "Nich
 verfügbar" when the analysis or account is gone (concept §9.3). New kinds need a model in
 `dashboard.py`, an entry in `kinds.ts`, a component in `widgets/` and texts in both languages.
 
+### Correlation id, audit rows and the platform halt
+
+These come from papaia-kit ([kit-integration.md](kit-integration.md) §8).
+
+- **Correlation id** (`correlation.py`): every request keeps a valid `X-Papaia-Correlation-Id` or gets a new one, returns it in the response and sends it on every call to LiteLLM and to MCP servers on the internal network.
+- **Audit rows** (`audit.py`): every write, send and delete leaves one `papaia.audit/1` row in the outbox table `audit_outbox` of work-db, in the transaction of the effect, naming the operation and the object, never contents. The kit's writer works through a small adapter on the SQLAlchemy connection, so work-db keeps its drivers. With `WORK_AUDIT_CERT_FILE` a loop delivers the outbox to papaia-audit.
+- **Platform halt** (`guard.py`): `require_effect` before every write, send and delete and `require_model` before every model call. While the core's halt is active (or its file cannot be read) they refuse with the kit's envelope `PK-HALT-001` (HTTP 503); a refused write, send or delete leaves one `denied` row. Reading stays possible.
+
 ### Personal settings
 
 Settings are stored per person in `work-db` (`preferences`), validated by a closed pydantic model, and come with `/api/v1/me`. Settings across the suite belong to papaia Me, whose responsibilities are still being clarified (concept §6.2).
@@ -268,6 +276,8 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_MCP_ALLOW_EXTERNAL` | Allows external servers |
 | `WORK_MCP_CREDENTIALS_KEY` | Encrypts provider tokens, personal keys and client secrets; without it no sign-in at providers and no keys |
 | `WORK_MCP_MAX_TOOLS`, `WORK_MCP_MAX_CALLS`, `WORK_MCP_RESULT_CHARS` | Active tools per conversation, tool calls per step, characters of a result sent to the model |
+| `PAPAIA_HALT_DIR`, `PAPAIA_MODE` | The core's folder `state/`, mounted read-only, with the platform halt; empty: halt off (stand-alone). With `PAPAIA_MODE=suite` the folder is required |
+| `WORK_AUDIT_URL`, `WORK_AUDIT_CERT_FILE`, `WORK_AUDIT_KEY_FILE`, `WORK_AUDIT_CA_FILE` | Delivery of audit rows to papaia-audit over mutual TLS; without a certificate the rows stay in the outbox of work-db |
 
 ---
 

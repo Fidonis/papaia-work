@@ -64,6 +64,11 @@ services:
       WORK_MCP_ALLOW_EXTERNAL: ${WORK_MCP_ALLOW_EXTERNAL:-false}
       WORK_MCP_CREDENTIALS_KEY: ${WORK_MCP_CREDENTIALS_KEY:-}
       WORK_MCP_CA_FILE: ${WORK_MCP_CA_FILE:-}
+      PAPAIA_HALT_DIR: ${PAPAIA_HALT_DIR:-}
+      WORK_AUDIT_URL: ${WORK_AUDIT_URL:-https://papaia-audit:8443/v1/ingest}
+      WORK_AUDIT_CERT_FILE: ${WORK_AUDIT_CERT_FILE:-}
+      WORK_AUDIT_KEY_FILE: ${WORK_AUDIT_KEY_FILE:-}
+      WORK_AUDIT_CA_FILE: ${WORK_AUDIT_CA_FILE:-}
     # The platform services catalogue of the installation, read only (concept W2 §7.1). Inside
     # the papaia stack this is <PAPAIA_CONFIG_DIR>/platform; standalone it may stay empty.
     volumes:

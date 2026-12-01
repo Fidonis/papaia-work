@@ -43,6 +43,7 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import MailAccount, as_utc, utcnow
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import PersonalNotes, system_prompt
+from work_bff.guard import require_model
 from work_bff.mail import assist
 from work_bff.mail.model import (
     Mailbox,
@@ -522,6 +523,7 @@ async def assist_message(
         limit=state.settings.mail_assist_chars,
     )
     parts: list[str] = []
+    require_model(state)
     try:
         async for chunk in state.llm.stream_chat(
             model=model, messages=chat, user=state.crypto.pseudonym(principal.sub)

@@ -133,6 +133,13 @@ class Settings(BaseSettings):
     mcp_credentials_key: str = ""
     # CA bundle for internal servers with a certificate of a private CA.
     mcp_ca_file: str | None = None
+
+    # Delivery of audit rows to papaia-audit over mutual TLS (client certificate of the
+    # platform PKI). Without a certificate the rows stay in the outbox of work-db.
+    audit_url: str = "https://papaia-audit:8443/v1/ingest"
+    audit_cert_file: str | None = None
+    audit_key_file: str | None = None
+    audit_ca_file: str | None = None
     # Hard limit of active tools in a conversation; above the warning the menu says so.
     mcp_max_tools: int = 80
     mcp_warn_tools: int = 40

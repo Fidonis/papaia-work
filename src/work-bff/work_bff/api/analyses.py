@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from papaia_kit.authz import Effect
 from sqlalchemy import delete, select
 from sqlalchemy.orm import undefer
 
@@ -41,9 +42,11 @@ from work_bff.api.schemas import (
     ModelContextOut,
     RowsPage,
 )
+from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import Analysis, Conversation, as_utc, new_id, utcnow
+from work_bff.guard import require_effect
 from work_bff.state import AppState, get_state
 
 router = APIRouter(prefix="/api/v1/analyses", tags=["analyses"])
@@ -204,14 +207,24 @@ async def patch_analysis(
 @router.delete("/{analysis_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_analysis(analysis_id: str, principal: CurrentPrincipal, state: State) -> Response:
     analysis = await _owned(state, principal, analysis_id, with_rows=False)
+    acting = await require_effect(state, principal, "delete_analysis", Effect.DELETE)
     async with state.db.sessionmaker() as db, db.begin():
         # The analysis goes with its conversation (ON DELETE CASCADE).
         await db.execute(delete(Conversation).where(Conversation.id == analysis.conversation_id))
+        await state.audit.record(
+            db,
+            operation_event(
+                acting.principal,
+                acting.request,
+                object_ref={"type": "analysis", "id": analysis_id},
+            ),
+        )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("", response_model=DeletedCount)
 async def delete_all_analyses(principal: CurrentPrincipal, state: State) -> DeletedCount:
+    acting = await require_effect(state, principal, "delete_all_analyses", Effect.DELETE)
     async with state.db.sessionmaker() as db, db.begin():
         ids = list(
             await db.scalars(
@@ -220,6 +233,9 @@ async def delete_all_analyses(principal: CurrentPrincipal, state: State) -> Dele
         )
         if ids:
             await db.execute(delete(Conversation).where(Conversation.id.in_(ids)))
+        await state.audit.record(
+            db, operation_event(acting.principal, acting.request, detail={"count": len(ids)})
+        )
     return DeletedCount(deleted=len(ids))
 
 

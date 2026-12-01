@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
+from papaia_kit.authz import Effect
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,6 +30,7 @@ from work_bff.api.schemas import (
     MessageToolOut,
     Regenerate,
 )
+from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import (
@@ -51,6 +53,7 @@ from work_bff.engine.turns import (
     stream_turn,
     tool_dict,
 )
+from work_bff.guard import require_effect, require_model
 from work_bff.mcp.model import class_rank
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -134,6 +137,7 @@ async def list_conversations(
 @router.delete("", response_model=DeletedCount)
 async def delete_all_conversations(principal: CurrentPrincipal, state: State) -> DeletedCount:
     """All conversations of the person; analyses and their conversations stay."""
+    acting = await require_effect(state, principal, "delete_all_conversations", Effect.DELETE)
     async with state.db.sessionmaker() as db, db.begin():
         result = await db.execute(
             delete(Conversation).where(
@@ -141,7 +145,11 @@ async def delete_all_conversations(principal: CurrentPrincipal, state: State) ->
                 Conversation.id.not_in(select(Analysis.conversation_id)),
             )
         )
-    return DeletedCount(deleted=int(getattr(result, "rowcount", 0) or 0))
+        deleted = int(getattr(result, "rowcount", 0) or 0)
+        await state.audit.record(
+            db, operation_event(acting.principal, acting.request, detail={"count": deleted})
+        )
+    return DeletedCount(deleted=deleted)
 
 
 @router.post("", response_model=ConversationSummary, status_code=status.HTTP_201_CREATED)
@@ -245,12 +253,22 @@ async def patch_conversation(
 async def delete_conversation(
     conversation_id: str, principal: CurrentPrincipal, state: State
 ) -> Response:
+    acting = await require_effect(state, principal, "delete_conversation", Effect.DELETE)
     async with state.db.sessionmaker() as db, db.begin():
         result = await db.execute(
             delete(Conversation).where(
                 Conversation.id == conversation_id, Conversation.owner == principal.sub
             )
         )
+        if getattr(result, "rowcount", 0):
+            await state.audit.record(
+                db,
+                operation_event(
+                    acting.principal,
+                    acting.request,
+                    object_ref={"type": "conversation", "id": conversation_id},
+                ),
+            )
     if not getattr(result, "rowcount", 0):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -286,6 +304,7 @@ async def _run(
     mail: MailView | None = None,
 ) -> StreamingResponse:
     conversation = await _owned(state, principal, conversation_id)
+    require_model(state)
     personal = await preferences.load(state.db.sessionmaker, principal.sub)
     model = await _resolve_model(state, requested_model, conversation.model, personal.default_model)
     if not state.turn_locks.try_acquire(conversation_id):
@@ -383,6 +402,7 @@ async def decide(
 ) -> StreamingResponse:
     """The person's decision on a write: the step goes on with the write run or skipped."""
     await _owned(state, principal, conversation_id)
+    require_model(state)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:

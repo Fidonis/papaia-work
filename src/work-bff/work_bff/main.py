@@ -9,9 +9,11 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from papaia_kit.halt import PlatformHalted
 
 from work_bff import __version__
 from work_bff.api import analyses, conversations, mail, mcp, mcp_admin, me, meta
+from work_bff.audit import WorkAudit
 from work_bff.auth import routes as auth_routes
 from work_bff.auth.keeper import SessionKeeper
 from work_bff.auth.oidc import OIDCClient
@@ -21,6 +23,7 @@ from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
+from work_bff.guard import make_guard
 from work_bff.mail.model import MailError
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
@@ -55,6 +58,10 @@ def create_app(
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
         crypto = Crypto(settings.secret_key)
+        audit = WorkAudit(settings, db.engine)
+        await audit.start()
+        halt = make_guard()
+        poller = halt.start_polling() if halt.enabled else None
         llm = LLMClient(
             base_url=settings.litellm_url,
             api_key=settings.litellm_api_key,
@@ -113,6 +120,8 @@ def create_app(
             llm=llm,
             oidc=oidc,
             turn_locks=TurnLocks(max_age=settings.llm_timeout + 60),
+            audit=audit,
+            halt=halt,
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
@@ -120,6 +129,9 @@ def create_app(
         try:
             yield
         finally:
+            if poller is not None:
+                poller.stop()
+            await audit.aclose()
             await mcp_service.aclose()
             await llm.aclose()
             if mail_service is not None:
@@ -145,6 +157,16 @@ def create_app(
     app.include_router(mail.router)
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
+
+    @app.exception_handler(PlatformHalted)
+    async def _halted(_request: Request, exc: PlatformHalted) -> JSONResponse:
+        # The kit's envelope PK-HALT-001 (HTTP 503) with the request's correlation id.
+        return JSONResponse(
+            exc.envelope.to_dict(),
+            status_code=exc.status,
+            headers=exc.envelope.http_headers(),
+            media_type="application/problem+json",
+        )
 
     @app.exception_handler(MailError)
     async def _mail_error(_request: Request, exc: MailError) -> JSONResponse:

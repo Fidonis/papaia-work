@@ -1,0 +1,78 @@
+"""The platform halt (papaia-kit `papaia_kit.halt`) and the audit row of each effect.
+
+Every write, send and delete of work-bff asks `require_effect` first: it builds the kit's
+principal and request, refuses the effect while the platform is halted (one `denied` audit
+row, the envelope `PK-HALT-001`, HTTP 503) and returns what the effect's own audit row needs.
+Every model call asks `require_model`. Without `PAPAIA_HALT_DIR` the guard is off
+(stand-alone operation); with `PAPAIA_MODE=suite` the folder is required at start-up.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from papaia_kit.authz import Effect, Principal, Request
+from papaia_kit.correlation import new_correlation_id
+from papaia_kit.halt import Action, HaltGuard, PlatformHalted
+
+from work_bff.audit import WRITER, kit_principal, kit_request
+from work_bff.auth.sessions import Principal as SessionPrincipal
+from work_bff.correlation import current_correlation_id
+from work_bff.state import AppState
+
+
+def _returned_with_the_refusal(_row: dict[str, Any]) -> None:
+    """The guard's audit hook. It is synchronous, while work-db is written asynchronously:
+    the guard also hands the row back in `PlatformHalted.audit_row`, and `require_effect`
+    writes it from there before the refusal leaves work-bff."""
+
+
+def make_guard() -> HaltGuard:
+    return HaltGuard.from_env(audit=_returned_with_the_refusal, writer=WRITER)
+
+
+@dataclass(frozen=True, slots=True)
+class Acting:
+    """The kit's view of one effect: who does it and what it is."""
+
+    principal: Principal
+    request: Request
+
+
+def _correlation_id() -> str:
+    return current_correlation_id() or new_correlation_id()
+
+
+async def require_effect(
+    state: AppState, principal: SessionPrincipal, operation: str, effect: Effect
+) -> Acting:
+    """Refuse `effect` while the platform is halted; otherwise return the acting identity."""
+    correlation_id = _correlation_id()
+    tokens = await state.sessions.tokens(principal.session_id_hash)
+    acting = Acting(
+        principal=kit_principal(
+            principal,
+            tokens,
+            client_id=state.settings.oidc_client_id or WRITER,
+            correlation_id=correlation_id,
+        ),
+        request=kit_request(operation, effect, correlation_id=correlation_id),
+    )
+    try:
+        state.halt.require(
+            Action(str(effect)),
+            correlation_id=correlation_id,
+            principal=acting.principal,
+            request=acting.request,
+        )
+    except PlatformHalted as halted:
+        if halted.audit_row is not None:
+            await state.audit.record_alone(halted.audit_row, state.db.sessionmaker)
+        raise
+    return acting
+
+
+def require_model(state: AppState) -> None:
+    """Refuse a model call while the platform is halted (no audit row of its own)."""
+    state.halt.require(Action.MODEL, correlation_id=_correlation_id())

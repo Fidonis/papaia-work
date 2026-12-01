@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import Request
+from papaia_kit.halt import HaltGuard
 
+from work_bff.audit import WorkAudit
 from work_bff.auth.keeper import SessionKeeper
 from work_bff.auth.oidc import OIDCClient
 from work_bff.auth.sessions import SessionStore
@@ -27,6 +29,9 @@ class AppState:
     llm: LLMClient
     oidc: OIDCClient | None
     turn_locks: TurnLocks
+    # The outbox of audit rows (papaia-kit) and the reader of the platform halt.
+    audit: WorkAudit
+    halt: HaltGuard
     # Refreshes sessions with the identity provider; None with the dev sign-in.
     keeper: SessionKeeper | None = None
     # None while the mail module is off (no WORK_MAIL_CREDENTIALS_KEY).
