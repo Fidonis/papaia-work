@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 
 from work_bff import __version__
@@ -24,6 +25,7 @@ from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
 from work_bff.error_handlers import install as install_error_handlers
+from work_bff.frame import routes as frame_routes
 from work_bff.guard import make_guard
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
@@ -125,6 +127,9 @@ def create_app(
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
+            catalog=ServicesReader(settings.mcp_directory_file)
+            if settings.mcp_directory_file
+            else None,
         )
         try:
             yield
@@ -157,6 +162,7 @@ def create_app(
     app.include_router(mail.router)
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
+    app.include_router(frame_routes.router)
     install_error_handlers(app)
 
     @app.exception_handler(PlatformHalted)

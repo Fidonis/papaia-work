@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from functools import lru_cache
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Control, format, private-use, surrogate and line or paragraph separator characters.
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
 
 
 class Settings(BaseSettings):
@@ -134,8 +139,9 @@ class Settings(BaseSettings):
     # CA bundle for internal servers with a certificate of a private CA.
     mcp_ca_file: str | None = None
 
-    # The frame: the installation's name without a platform catalogue, and the time zone of
-    # the panel's day groups until the core service prefs gives the person's own.
+    # The frame: the installation's name without a platform catalogue (also on the page after
+    # signing out), and the time zone of the panel's day groups until the core service prefs
+    # gives the person's own.
     installation_name: str = "papaia"
     time_zone: str = "Europe/Berlin"
 
@@ -186,6 +192,24 @@ class Settings(BaseSettings):
     def _check_tenant(cls, value: str) -> str:
         if not re.fullmatch(r"[A-Za-z0-9.-]{1,100}", value):
             raise ValueError("WORK_MAIL_MICROSOFT_TENANT is not a tenant name or id")
+        return value
+
+    @field_validator("installation_name")
+    @classmethod
+    def _check_installation_name(cls, value: str) -> str:
+        # The limits of branding.name in the platform catalogue and of the kit's edge pages.
+        hidden = any(unicodedata.category(c) in _HIDDEN_CATEGORIES for c in value)
+        if not 0 < len(value) <= 60 or hidden:
+            raise ValueError("WORK_INSTALLATION_NAME needs 1 to 60 visible characters")
+        return value
+
+    @field_validator("time_zone")
+    @classmethod
+    def _check_time_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("WORK_TIME_ZONE is not a zone of the time zone database") from None
         return value
 
     @model_validator(mode="after")

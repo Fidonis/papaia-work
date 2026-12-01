@@ -44,8 +44,15 @@ uv run pytest                       # runs tests/work-bff
 |---|---|
 | `GET /auth/login?next=/path` | start the sign-in |
 | `GET /auth/callback` | end of the sign-in at the identity provider |
-| `POST /auth/logout` | end the session; returns `{"redirect": …}` for the identity provider's sign-out |
+| `POST /auth/logout` | end the session. As a form with `pk_csrf`: `303` to the identity provider's sign-out, which returns to `/_kit/signed-out` (without identity provider: `303 /_kit/signed-out`); without a body and with `X-CSRF-Token`: `{"redirect": …}` for the identity provider's sign-out |
 | `POST /auth/backchannel-logout` | called by the identity provider with a `logout_token` (OpenID Connect Back-Channel Logout 1.0); ends the sessions of its `sid`, or of its `sub` without one |
+| `POST /_kit/sidebar` | form of the kit's frame (`pk_csrf`, `sidebar=pinned\|collapsed`): cookie `pk_sidebar`; `303` back to the page of the workplace it came from, else `/` |
+| `POST /_kit/appearance` | form (`pk_csrf`, `appearance=light\|dark`): stores the person's appearance; `303` back |
+| `POST /_kit/language` | form (`pk_csrf`, `language=browser\|de\|en`): stores the person's language; `303` back |
+| `GET /_kit/signed-out` | the page after signing out, in the language of `Accept-Language`, with the installation's name and logo; no session needed |
+| `GET /_kit/brand/logo` | the installation's logo (`brand-logo` next to the platform catalogue, checked against `branding.logo_sha256`); 404 otherwise |
+| `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` | the kit's stylesheets, scripts, fonts and symbols from the installed wheel (development and browser checks) |
+| `GET /me` | `303` to papaia Me (`WORK_ME_URL`), else to `/settings` |
 | `GET /api/v1/me` | the signed-in person and the CSRF token |
 | `GET /api/v1/me/profile` | the person's profile, read from the identity provider's userinfo endpoint (`fresh: false`: the copy from the sign-in or the last refresh), roles without the technical ones, the session's times and the account link |
 | `GET /api/v1/me/dashboard` | the start page: the person's widgets with their places, or the default (`customized: false`) |
@@ -93,7 +100,8 @@ uv run pytest                       # runs tests/work-bff
 | `PUT …/{id}/key`, `DELETE …/{id}/connections`, `DELETE …/{id}` | the administrator's key; disconnect everyone; remove a server added by hand |
 | `GET /api/v1/admin/mcp/requests`, `POST …/requests/{id}` | requests from people; grant or decline |
 
-Changing requests need the header `X-CSRF-Token`. Events of a step: `turn.started`,
+Changing requests of the API need the header `X-CSRF-Token`; the forms of the kit's frame carry
+the same token in the field `pk_csrf` and need no role of the workplace. Events of a step: `turn.started`,
 `conversation.updated`, `reasoning.delta`, `text.delta`, `text.done`, `turn.finished`,
 `turn.failed`; with tools also `tool.started`, `tool.finished`, `confirm.requested` (a write
 waits for the person; carries `action_id`), `confirm.resolved` and `connection.required` (a

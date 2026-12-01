@@ -27,7 +27,8 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-bff/work_bff/config.py` | All settings (`WORK_*` environment variables), pydantic-settings |
 | `src/work-bff/work_bff/errors.py`, `error_handlers.py` | Error answers: the table that translates internal codes into the kit's envelope codes, and the exception handlers |
 | `src/work-bff/work_bff/db.py` | Tables: conversations, messages, analyses, preferences, start pages, mail accounts, their conversations, POP3 read marks, sessions; MCP servers, their tools, grants and requests, people's credentials, OAuth registrations, the selection per conversation, people's defaults, tool lines of answers and writes waiting for a decision |
-| `src/work-bff/work_bff/auth/` | OIDC client (`oidc.py`: code flow with PKCE, refresh, userinfo, logout tokens), server-side sessions (`sessions.py`), keeping a session in step with the identity provider (`keeper.py`), CSRF dependency, dev sign-in, back-channel logout (`routes.py`) |
+| `src/work-bff/work_bff/auth/` | OIDC client (`oidc.py`: code flow with PKCE, refresh, userinfo, logout tokens), server-side sessions (`sessions.py`), keeping a session in step with the identity provider (`keeper.py`), the guards (`deps.py`: session, the API's role and CSRF header, the frame's forms with `pk_csrf`), dev sign-in, sign-out, back-channel logout (`routes.py`) |
+| `src/work-bff/work_bff/frame/` | The kit's frame: route table (`pages.py`), texts (`texts.py`, `messages/`), shell input (`shell.py`), module panel (`panel.py`), language, appearance and time zone (`preferences.py`), the routes the frame expects (`routes.py`) |
 | `src/work-bff/work_bff/engine/` | Conversation engine: system prompt, LiteLLM client (with tool calls), turns (context budget, streaming, stop, the tool loop, confirmation of writes and the step after the decision), the `ToolBox` protocol and the framing of tool results (`tools.py`) |
 | `src/work-bff/work_bff/mcp/` | MCP servers (concept `docs/mcp-servers.md`): types and fingerprints (`model.py`), the streamable-HTTP client (`client.py`), where traffic may go (`net.py`: internal hosts, `ExternalTransport` with public addresses only), the server directory and its reconciliation (`directory.py`), OAuth for servers with their own authorization server (`oauth.py`), people's credentials (`credentials.py`), the service with probe, warm-up, identity per mode, calls and sign-in (`service.py`), the tools of a conversation for work-engine (`toolbox.py`) |
 | `src/work-bff/work_bff/analysis/` | Reading uploads into `papaia.dataset/1` (`dataset.py`), views and KPIs (`views.py`), the text the model gets (`context.py`) |
@@ -51,7 +52,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-web/src/styles/` | Design tokens (`tokens.css`, light and dark, chart series colours) and component styles |
 | `src/work-bff/pyproject.toml`, `uv.lock` | The back end's uv project: dependencies, mypy and pytest settings (`testpaths` points at `tests/work-bff`) |
 | `src/work-web/package.json`, `vite.config.ts`, `tsconfig.json` | The front end's npm workspace: dependencies, Vite and Vitest (`test.dir` is `tests/work-web`), TypeScript (`@/` is `src/work-web/src/`) |
-| `tests/work-bff/` | pytest suite with a fake LiteLLM and a fake identity provider (`conftest.py`) and fake mail servers (`mailfakes.py`) |
+| `tests/work-bff/` | pytest suite with a fake LiteLLM (`conftest.py`), a fake identity provider (`test_oidc.py`) and fake mail servers (`mailfakes.py`) |
 | `tests/work-web/` | Vitest suite, laid out like `src/work-web/src/`; imports the modules as `@/…` |
 | `docker/work-bff.Dockerfile`, `docker/work-web.Dockerfile` | The two images, built from the repository root (`.dockerignore` at the root) |
 | `docker/nginx/` | nginx template of work-web: forwarding, Content Security Policy, upload limit |
@@ -78,7 +79,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 
 ### Sessions and the identity provider
 
-A session (`web_sessions`) holds the person's subject, name, address and roles in plain columns, the identity provider's session id (`sid`) and the time its access token runs out (`refresh_at`, 30 seconds early), and the tokens with the profile claims encrypted in `tokens`. When a request finds `refresh_at` passed, `auth/deps.py: current_principal` hands the session to `SessionKeeper`, which refreshes it once per session (a lock per session) and stores the new tokens, roles and names. A refused refresh token (`invalid_grant`) ends the session (401 `session_ended`); an unreachable identity provider keeps it and is asked again after a minute. `POST /auth/backchannel-logout` checks the logout token (signature, issuer, audience, event, no nonce) and deletes the sessions of its `sid`, or of its `sub` without one. `GET /api/v1/me/profile` reads the userinfo endpoint with the session's access token, checks its `sub`, keeps only the closed set of profile claims (`oidc.py: profile_claims`) and falls back to the stored copy when the identity provider does not answer.
+A session (`web_sessions`) holds the person's subject, name, address and roles in plain columns, the identity provider's session id (`sid`) and the time its access token runs out (`refresh_at`, 30 seconds early), and the tokens with the profile claims encrypted in `tokens`. When a request finds `refresh_at` passed, `auth/deps.py: session_principal` hands the session to `SessionKeeper`, which refreshes it once per session (a lock per session) and stores the new tokens, roles and names. A refused refresh token (`invalid_grant`) ends the session (401 `session_ended`); an unreachable identity provider keeps it and is asked again after a minute. `POST /auth/backchannel-logout` checks the logout token (signature, issuer, audience, event, no nonce) and deletes the sessions of its `sid`, or of its `sub` without one. `GET /api/v1/me/profile` reads the userinfo endpoint with the session's access token, checks its `sub`, keeps only the closed set of profile claims (`oidc.py: profile_claims`) and falls back to the stored copy when the identity provider does not answer.
 
 ### A conversation turn
 
@@ -170,6 +171,19 @@ Every error answer of work-bff is the kit's envelope `error.v1` (`application/pr
 - **Only the workplace's own session answers 401** (`PK-AUTH-001`). A token refused by an integration is `WORK-MCP-102` (403), so work-web does not start a new sign-in.
 - **Streams, stored answers and redirects**: `turn.failed` carries `code`, `class` and `correlation_id`, `tool.finished` carries `error`, `error_class` and `correlation_id`, `connection.required` carries `code` and `class`; stored answers and tool lines carry code and class (rows from before the envelope hold internal codes and are translated when read). A sign-in at a provider that did not complete returns with the code and `ref=<correlation id>` (`/verbindung?result=…`, `/settings?mail=…`).
 - **work-web** (`api/client.ts`, `lib/errors.tsx`): every request carries `X-Papaia-Correlation-Id`; error bodies are checked with `parseEnvelope`, and an answer without an envelope (a proxy's page) gets the kit code of its status. Views show a failure only through `displayTextFor`: what happened with its consequence, what to do and, where the id is known, `Kennung: …`; received texts are never shown. A tool line shows the first part while collapsed and the whole message when open. Behaviour still follows the status (401: new sign-in, 403 on `/api/v1/me`: no access, 404: not found, below 500: no retry) and the event `connection.required`.
+
+### The kit's frame
+
+The frame of papaia-kit ([kit-integration.md](kit-integration.md) §6) comes in steps; work-web still renders its own shell. work-bff has the route table, the texts and the shell input (`frame/`), and the routes the frame expects (`frame/routes.py`). They are reached on work-bff directly; nginx and the Vite dev server do not forward `/_kit/` and `/me` yet.
+
+- **Forms of the footer and the account menu.** `POST /_kit/sidebar` (`pinned`, `collapsed`) sets the cookie `pk_sidebar` (one year, HttpOnly, SameSite=Lax, Secure with `WORK_COOKIE_SECURE`). `POST /_kit/appearance` (`light`, `dark`) and `POST /_kit/language` (`browser`, `de`, `en`) store the person's choice. Each form is `application/x-www-form-urlencoded` and carries `pk_csrf`, the session's CSRF token (`auth/deps.py: form_principal`: compared in constant time, no further fields, no role needed). A missing or wrong token answers `WORK-AUTH-001` (409), a field or value the form does not have `PK-INPUT-001` (400), no session `PK-AUTH-001`.
+- **The `303` back.** To the `Referer` when it is a page of the origin of `WORK_PUBLIC_URL`, else to `/`; never to another origin (`//host`, another host, port or scheme, a backslash). Over HTTPS the kit decides (`return_target`); plain HTTP in development gets the same rules in `frame/routes.py: back_target`.
+- **Preferences** (`frame/preferences.py`). The routes ask a `PreferenceSource`. `LocalPreferences` reads and writes `locale` and `theme` of the personal settings (the frame's `browser` is `auto` there), resolves `browser` from `Accept-Language` and takes the zone from `WORK_TIME_ZONE`. A source on the core service `prefs` replaces it later behind the same interface.
+- **Signing out.** The account menu posts the form `POST /auth/logout` (`pk_csrf`): the session ends and the answer is `303` to the identity provider's end-session endpoint with `post_logout_redirect_uri=<WORK_PUBLIC_URL>/_kit/signed-out`, or to `/_kit/signed-out` without identity provider or endpoint. The identity provider's client must allow `<WORK_PUBLIC_URL>/_kit/signed-out` as post-logout redirect. work-web's menu keeps the JSON variant (no body, `X-CSRF-Token`) until the frame replaces it.
+- **The page after signing out.** `GET /_kit/signed-out` needs no session: the kit's page in the language of `Accept-Language`, filled with the installation's name (the catalogue's `branding.name`, else `WORK_INSTALLATION_NAME`) and the checked logo up to 256 KiB, under `default-src 'none'` with the hash of its one stylesheet (`csp_style_source`), `img-src data:` and `form-action 'none'`.
+- **Logo.** `GET /_kit/brand/logo` serves `brand-logo` next to the catalogue (`WORK_MCP_DIRECTORY_FILE`, read with the kit's `ServicesReader`) only while its SHA-256 equals `branding.logo_sha256`, it has at most 512 KiB and is PNG or SVG without script; otherwise, and always without a catalogue, 404. Its own CSP keeps an SVG from running anything.
+- **The kit's files.** `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` serves the stylesheets, scripts, fonts and symbols of the installed wheel (`ui_dist_dir()`), only names on the list built from that folder, cached as immutable. It serves local development and the browser checks; in the images nginx will serve them.
+- **`GET /me`** ("Mein Bereich" without a catalogue): `303` to `WORK_ME_URL`, else to `/settings`.
 
 ### Personal settings
 
@@ -276,14 +290,16 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_LITELLM_URL`, `WORK_LITELLM_API_KEY` | LiteLLM and the module's own key |
 | `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |
 | `WORK_ANALYSIS_MAX_BYTES`, `WORK_ANALYSIS_MAX_ROWS` | Limits of an uploaded table |
-| `WORK_ME_URL` | Link to papaia Me on the settings page (empty: no link) |
+| `WORK_ME_URL` | Link to papaia Me on the settings page and the target of `/me` (empty: no link, `/me` leads to `/settings`) |
+| `WORK_INSTALLATION_NAME` | The installation's name without a platform catalogue (1 to 60 characters, default `papaia`), also on the page after signing out |
+| `WORK_TIME_ZONE` | Time zone of the day groups in the conversation panel (default `Europe/Berlin`) |
 | `WORK_MAIL_CREDENTIALS_KEY` | Switches the mail module on and encrypts the mail accounts' passwords and tokens; comma-separated for rotation |
 | `WORK_MAIL_PORTS`, `WORK_MAIL_HOSTS` | Ports and (optionally) servers people may enter |
 | `WORK_MAIL_ALLOW_PRIVATE_HOSTS`, `WORK_MAIL_ALLOW_PLAINTEXT` | Mail servers in private networks, connections without TLS (both off by default) |
 | `WORK_MAIL_CA_FILE` | CA bundle for mail servers with a certificate of a private CA |
 | `WORK_MAIL_MICROSOFT_CLIENT_ID`, `WORK_MAIL_MICROSOFT_CLIENT_SECRET`, `WORK_MAIL_MICROSOFT_TENANT` | App registration for outlook.com (tenant `consumers`) |
 | `WORK_ADMIN_ROLE` | Realm role for *Verwaltung › Werkzeuge* (default `work-admin`) |
-| `WORK_MCP_DIRECTORY_FILE` | The server directory: the platform services catalogue (`<PAPAIA_CONFIG_DIR>/platform/services.json`) |
+| `WORK_MCP_DIRECTORY_FILE` | The server directory: the platform services catalogue (`<PAPAIA_CONFIG_DIR>/platform/services.json`); its branding and the `brand-logo` next to it brand the frame |
 | `WORK_MCP_INTERNAL_HOSTS` | Hosts besides container names where the person's papaia token may go |
 | `WORK_MCP_ALLOW_EXTERNAL` | Allows external servers |
 | `WORK_MCP_CREDENTIALS_KEY` | Encrypts provider tokens, personal keys and client secrets; without it no sign-in at providers and no keys |

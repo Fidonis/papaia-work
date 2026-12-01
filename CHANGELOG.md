@@ -48,3 +48,12 @@ The first version of the workplace, on its own conversation engine. See the
   A token refused by an integration answers 403, so it no longer ends the session in the
   browser; a too long message or file and a stale page answer 422 and 409, the mail account
   limit 429.
+- **Routes of the kit's frame** in work-bff: the forms `/_kit/sidebar` (cookie `pk_sidebar`),
+  `/_kit/appearance` and `/_kit/language` (stored with the personal settings) with `pk_csrf`,
+  each answering `303` back to the page of the workplace it came from; the page after signing
+  out `/_kit/signed-out` with the installation's name and logo; the checked logo
+  `/_kit/brand/logo` from the platform catalogue; the kit's files under `/_kit/0.2.0/` for
+  development; `/me` leading to papaia Me or the settings. `POST /auth/logout` also takes the
+  frame's form and returns through the identity provider to `/_kit/signed-out`, which its
+  client has to allow as post-logout redirect. New settings in use: `WORK_INSTALLATION_NAME`,
+  `WORK_TIME_ZONE`.

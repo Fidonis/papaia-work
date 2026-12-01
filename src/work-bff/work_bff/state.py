@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import Request
+from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import HaltGuard
 
 from work_bff.audit import WorkAudit
@@ -38,6 +39,9 @@ class AppState:
     mail: MailService | None = None
     # MCP servers of the installation and external servers (concept W2).
     mcp: McpService | None = None
+    # The platform catalogue (WORK_MCP_DIRECTORY_FILE) as the kit reads it, for the branding of
+    # the frame; None without a catalogue path.
+    catalog: ServicesReader | None = None
 
 
 def get_state(request: Request) -> AppState:

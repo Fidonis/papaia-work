@@ -194,7 +194,7 @@ The identity provider needs a confidential client `papaia-work` (concept WORK-P0
 | Standard flow | on; implicit flow and direct access grants off |
 | PKCE method | `S256` |
 | Valid redirect URIs | `<WORK_PUBLIC_URL>/auth/callback` |
-| Valid post logout redirect URIs | `<WORK_PUBLIC_URL>/*` |
+| Valid post logout redirect URIs | `<WORK_PUBLIC_URL>/*`; a narrower list needs at least `<WORK_PUBLIC_URL>/` and `<WORK_PUBLIC_URL>/_kit/signed-out` (the page after signing out) |
 | Backchannel logout URL | `<WORK_PUBLIC_URL>/auth/backchannel-logout`, or work-bff's address inside the stack's network |
 | Backchannel logout session required | on |
 | Client scopes | the defaults (`profile`, `email`, `roles`, …) |
