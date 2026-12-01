@@ -32,7 +32,7 @@ file with a fresh rendering.
 | markupsafe | 3.0.4 | BSD-3-Clause | permissive | runtime | Python | License-Expression; files: LICENSE.txt |
 | openpyxl | 3.1.5 | MIT | permissive | runtime | Python | License; files: LICENCE.rst |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | permissive | runtime | Python | License-Expression; files: LICENSE |
-| papaia-kit | 0.1.0 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE, THIRD_PARTY_LICENSES.md |
+| papaia-kit | 0.2.0 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE, THIRD_PARTY_LICENSES.md |
 | pycparser | 3.12 | BSD-3-Clause | permissive | runtime | Python | License-Expression; files: LICENSE |
 | pydantic | 2.14.4 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE |
 | pydantic-core | 2.50.5 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE |

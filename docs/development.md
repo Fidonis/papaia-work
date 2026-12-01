@@ -219,7 +219,7 @@ npm test
 npm run build
 
 # papaia-kit (the vendored release in vendor/papaia-kit, see kit.lock)
-(cd vendor/papaia-kit/0.1.0 && sha256sum -c --ignore-missing SHA256SUMS)
+(cd vendor/papaia-kit/0.2.0 && sha256sum -c --ignore-missing SHA256SUMS)
 uv run --project src/work-bff papaia-kit repo words --baseline words-baseline.toml
 uv run --project src/work-bff papaia-kit repo commits HEAD
 uv run --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json
