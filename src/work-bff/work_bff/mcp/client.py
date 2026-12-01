@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 _MAX_TOOL_PAGES = 20
 _MAX_TOOLS = 500
+# Name of the pagination parameter of tools/list in the MCP specification.
+_PAGE_PARAM = "cursor"
 
 
 class McpSession:
@@ -93,15 +95,15 @@ class McpSession:
 
     async def list_tools(self) -> list[ToolInfo]:
         tools: list[ToolInfo] = []
-        cursor: str | None = None
+        page: str | None = None
         for _ in range(_MAX_TOOL_PAGES):
-            params: dict[str, Any] = {"cursor": cursor} if cursor else {}
+            params: dict[str, Any] = {_PAGE_PARAM: page} if page else {}
             result = await self._request("tools/list", params)
             for item in result.get("tools") or []:
                 if isinstance(item, dict) and item.get("name"):
                     tools.append(ToolInfo.from_wire(item))
-            cursor = result.get("nextCursor") or None
-            if not cursor or len(tools) >= _MAX_TOOLS:
+            page = result.get("nextCursor") or None
+            if not page or len(tools) >= _MAX_TOOLS:
                 break
         return tools[:_MAX_TOOLS]
 

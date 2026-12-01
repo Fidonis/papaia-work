@@ -1,0 +1,21 @@
+# Frozen baseline of `papaia-kit repo words` for this repository.
+#
+# Each entry is one place that already held a denied term when the baseline
+# was frozen: the file (relative to the repository root), the term as found,
+# the SHA-256 fingerprint of the line text without surrounding white space,
+# the number of hits of this term on lines with this text in that file
+# (`count`, default 1; a line that holds the term twice counts twice) and the
+# reason. A listed hit passes, also after its line moved; any other hit fails.
+# An entry whose hit disappeared fails as stale until it is removed.
+#
+# The file is written once with `repo words --write-baseline`. Removing an
+# entry needs no review; adding or changing one does, in its own reviewed
+# change with a reason for that place.
+
+version = 1
+
+[[entry]]
+path = "src/work-bff/work_bff/mcp/client.py"
+term = "cursor"
+fingerprint = "51e13912a8320e0bc222823622703a52c1e2dc17f2f45525c691bb90f59228f8"
+reason = "name of the pagination parameter of tools/list in the MCP specification"

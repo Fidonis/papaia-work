@@ -21,6 +21,8 @@ build/
 
 # Node
 node_modules/
+# The unpacked kit package (scripts/kit-ts.sh)
+.pk/
 dist/
 coverage/
 *.tsbuildinfo

@@ -1,0 +1,41 @@
+# License exceptions of this repository, read by `papaia-kit licenses check` and
+# `papaia-kit licenses render` against the shared license policy of the platform.
+#
+# [[exception]] lets one package version pass in one scope although its license class
+# is only "allowed with exception" there; a new version needs a new entry.
+# [[verified]] replaces empty or ambiguous package metadata with the license checked at
+# its source.
+
+version = 1
+
+[[exception]]
+package = "certifi"
+version = "2026.10.23"
+license = "MPL-2.0"
+scope = "runtime"
+reason = "CA bundle of httpx, installed unmodified as its own package and read as a data file at run time; no file of it is changed or copied into own code."
+adr = "docs/adr/0001-certifi-weak-copyleft.md"
+expires = 2027-06-01
+approved_by = "papaia-work maintainers; countersigned by the security officer (ISB, Fidonis GmbH), 2026-12-01"
+
+# The package metadata says only "Python Software Foundation License" (PSFL).
+[[verified]]
+package = "defusedxml"
+version = "0.7.1"
+license = "PSF-2.0"
+source = "https://github.com/tiran/defusedxml/blob/v0.7.1/LICENSE"
+
+# Dependency of papaia-kit (0.1.0). Its metadata says only "BSD License" (classifier).
+[[verified]]
+package = "jinja2"
+version = "3.1.6"
+license = "BSD-3-Clause"
+source = "https://github.com/pallets/jinja/blob/3.1.6/LICENSE.txt"
+
+# Installed by pytest on Windows only (environment marker), so its metadata is absent
+# from the Linux and macOS environments the check runs in.
+[[verified]]
+package = "colorama"
+version = "0.4.6"
+license = "BSD-3-Clause"
+source = "https://github.com/tartley/colorama/blob/0.4.6/LICENSE.txt"

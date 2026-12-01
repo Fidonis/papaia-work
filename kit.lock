@@ -1,0 +1,23 @@
+# papaia-kit files used by this repository.
+#
+# The kit is not on a package index. The release files used here are kept unchanged
+# under vendor/papaia-kit/<version>/, next to the release's SHA256SUMS:
+# - the wheel is bound as a path source in src/work-bff/pyproject.toml, and
+#   src/work-bff/uv.lock carries the same sha256;
+# - the npm package carries the TypeScript sources of @papaia/kit, which
+#   scripts/kit-ts.sh checks with the front end's compiler, and the browser checks.
+# tests/work-bff/test_kit_lock.py checks that this file, the folder, SHA256SUMS and
+# uv.lock agree. Check by hand with:
+#   (cd vendor/papaia-kit/0.1.0 && sha256sum -c --ignore-missing SHA256SUMS)
+
+version = "0.1.0"
+commit = "b0d9d819b7eef89ad3efd3c9916d604c776663dc"
+source_date_epoch = 1795884962
+
+[[files]]
+path = "vendor/papaia-kit/0.1.0/papaia_kit-0.1.0-py3-none-any.whl"
+sha256 = "e95ed57af96e1514b4cc3e5f773aa5b0ffb00478c741c2237833a1b55689a7e2"
+
+[[files]]
+path = "vendor/papaia-kit/0.1.0/papaia-kit-0.1.0.tgz"
+sha256 = "a2e2f11b3b85412f4b6dd84804e742d6e3676d6364c04439622da3b1011847ad"

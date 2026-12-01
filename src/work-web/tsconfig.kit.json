@@ -1,0 +1,10 @@
+{
+  "//": "The kit's TypeScript sources with this front end's compiler settings; run scripts/kit-ts.sh.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": [],
+    "paths": { "@papaia/kit": ["../../.pk/package/src/index.ts"] }
+  },
+  "include": ["kit-probe.ts"]
+}

@@ -463,9 +463,9 @@ def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
     # SQLite ignores ON DELETE CASCADE unless the pragma is set per connection.
     @event.listens_for(engine.sync_engine, "connect")
     def _on_connect(dbapi_connection: Any, _record: Any) -> None:
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
+        cur = dbapi_connection.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
 
 
 def as_utc(value: datetime) -> datetime:

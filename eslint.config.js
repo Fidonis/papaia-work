@@ -12,6 +12,7 @@ export default tseslint.config(
       "**/node_modules",
       "**/.venv",
       "**/coverage",
+      ".pk",
       "src/work-web/public/theme-init.js",
     ],
   },

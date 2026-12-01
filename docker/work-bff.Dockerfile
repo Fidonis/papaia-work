@@ -11,7 +11,10 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/opt/venv
-WORKDIR /src
+# The project keeps the repository's layout, so that the path source of the vendored
+# papaia-kit wheel (../../vendor/papaia-kit/...) resolves.
+WORKDIR /build/src/work-bff
+COPY vendor/papaia-kit/ /build/vendor/papaia-kit/
 COPY src/work-bff/pyproject.toml src/work-bff/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src/work-bff/work_bff ./work_bff

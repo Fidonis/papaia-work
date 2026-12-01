@@ -20,5 +20,3 @@ select = [
 
 [lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "S107"]
-# The licence script runs uv, a fixed command without user input.
-"scripts/licenses.py" = ["S603", "S607"]

@@ -57,7 +57,10 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `docker/docker-compose.papaia.yml` | Override for running beside a local papaia stack: joins `papaia-net`, mounts the stack's local CA |
 | `docker/platform/` | Standalone stand-in for `<PAPAIA_CONFIG_DIR>/platform`, where the core renders `services.json` |
 | `docs/` | Concept (`concept.md`, figures in `assets/`), the concept for MCP servers of add-ons and external servers (`mcp-servers.md`), the concept for building on papaia-kit (`kit-integration.md`) with its before-and-after mock-up (`kit-mockup.html`), clickable mock-up (`mockup.html`), the API of work-bff (`work-bff.md`) |
-| `scripts/licenses.py` | Copyleft check and `THIRD_PARTY_LICENSES.md` for both components |
+| `vendor/papaia-kit/<version>/`, `kit.lock` | The pinned release of papaia-kit: its wheel (a path source of work-bff), its npm package and the release's `SHA256SUMS`; `kit.lock` names version, commit and checksums (checked by `tests/work-bff/test_kit_lock.py`) |
+| `license-exceptions.toml`, `words-baseline.toml` | Exceptions and verified entries for the kit's license check; places the kit's word check accepts, each with its reason |
+| `scripts/kit-ts.sh`, `src/work-web/tsconfig.kit.json`, `src/work-web/kit-probe.ts` | Type check of the kit's TypeScript sources with the front end's compiler and settings |
+| `docs/adr/` | Decision records of this repository |
 | `package.json`, `package-lock.json`, `eslint.config.js` | npm workspace root: ESLint for `src/work-web` and `tests/work-web`, the forwarding scripts (`npm run dev`, `build`, `typecheck`, `test`) and the `katex` override |
 | `ruff.toml` | ruff for all Python: `src/work-bff`, `tests/work-bff`, `scripts` |
 
@@ -206,6 +209,14 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+
+# papaia-kit (the vendored release in vendor/papaia-kit, see kit.lock)
+(cd vendor/papaia-kit/0.1.0 && sha256sum -c --ignore-missing SHA256SUMS)
+uv run --project src/work-bff papaia-kit repo words --baseline words-baseline.toml
+uv run --project src/work-bff papaia-kit repo commits HEAD
+uv run --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json
+uv run --project src/work-bff papaia-kit licenses render --python-project src/work-bff --npm-lock package-lock.json --output THIRD_PARTY_LICENSES.md --check
+scripts/kit-ts.sh
 ```
 
 Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv run pytest ../../tests/work-bff/test_turns.py`.
@@ -220,7 +231,11 @@ Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv
 
 Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node.
 
-`THIRD_PARTY_LICENSES.md` is checked, not refreshed, by `license-check.yml`: a pull request that changes the runtime dependencies regenerates it with `uv run --no-project scripts/licenses.py --write THIRD_PARTY_LICENSES.md`.
+`THIRD_PARTY_LICENSES.md` is checked, not refreshed, by `license-check.yml`: a pull request that changes a dependency regenerates it with `papaia-kit licenses render` (see CONTRIBUTING.md).
+
+### papaia-kit
+
+papaia-work builds on one pinned release of papaia-kit, the shared contract package of the platform ([kit-integration.md](kit-integration.md)). The release files are vendored unchanged; a pull request that moves to another kit release replaces the folder under `vendor/papaia-kit/`, `kit.lock`, `src/work-bff/pyproject.toml` and `uv.lock` together. The job `Kit` of `ci.yml` checks the files against the release's `SHA256SUMS`, runs the kit's word check (accepted places in `words-baseline.toml`) and its commit check (author, committer and `Signed-off-by` with the maintainers' address, no co-author lines, over the whole history), and type-checks the kit's TypeScript sources with the front end's compiler. Every commit is signed off (`git commit -s`).
 
 ---
 

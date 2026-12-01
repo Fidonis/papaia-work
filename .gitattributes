@@ -16,3 +16,6 @@
 *.png binary
 *.ico binary
 *.woff2 binary
+*.whl binary
+*.tgz binary
+*.tar.gz binary

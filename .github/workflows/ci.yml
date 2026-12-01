@@ -92,6 +92,39 @@ jobs:
       - name: Build
         run: npm run build
 
+  kit:
+    name: Kit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit check reads the whole history of the pushed commit or of the pull
+          # request's head, not of GitHub's merge commit.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Vendored kit files against the release's SHA256SUMS
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' kit.lock)"
+          cd "vendor/papaia-kit/${version}"
+          sha256sum --check --strict --ignore-missing SHA256SUMS
+      - name: Denied terms
+        run: uv run --frozen --project src/work-bff papaia-kit repo words --baseline words-baseline.toml
+      - name: Author, committer, sign-off and wording of every commit
+        run: uv run --frozen --project src/work-bff papaia-kit repo commits HEAD
+      - name: Install the front end's dependencies
+        run: npm ci --ignore-scripts
+      - name: Kit sources with the front end's compiler
+        run: scripts/kit-ts.sh
+
   hadolint:
     name: Hadolint
     runs-on: ubuntu-latest

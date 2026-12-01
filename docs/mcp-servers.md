@@ -463,7 +463,7 @@ What the person sees per server in the menu:
   `server/discover`. The servers of the suite run FastMCP and are expected to need the fallback
   until they move to the new revision. HTTP with SSE is not supported: it is deprecated, and
   Atlassian has removed its SSE endpoint.
-- **Library.** The official MCP Python SDK (MIT, passes the copyleft check of `scripts/licenses.py`),
+- **Library.** The official MCP Python SDK (MIT, passes the license check of the repository),
   if its release covers both revisions; otherwise a small client of its own on `httpx`. Stage 0
   decides.
 - **Limits.** As in W1 §7.5: 8 tool calls per step, 256 kB per result, 20 s per call, no

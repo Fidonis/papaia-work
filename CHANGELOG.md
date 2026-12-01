@@ -32,3 +32,6 @@ The first version of the workplace, on its own conversation engine. See the
   a profile page with the person's details from the identity provider's userinfo endpoint,
   their roles and groups, the session's times and a link to the account at the identity
   provider.
+- **papaia-kit**: the pinned release 0.1.0 of the platform's contract package, vendored with
+  `kit.lock`; licenses are checked against its shared policy and `THIRD_PARTY_LICENSES.md`
+  is rendered by it; its word and commit checks run in CI.

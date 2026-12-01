@@ -77,7 +77,7 @@ export function WidgetNote({ children }: { children: ReactNode }) {
 }
 
 interface StartPage {
-  /** Puts the cursor into the prompt box at the top of the start page. */
+  /** Moves the focus into the prompt box at the top of the start page. */
   focusComposer: () => void;
 }
 
