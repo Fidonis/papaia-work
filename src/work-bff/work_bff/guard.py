@@ -9,17 +9,21 @@ Every model call asks `require_model`. Without `PAPAIA_HALT_DIR` the guard is of
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends
+from fastapi import Request as HttpRequest
 from papaia_kit.authz import Effect, Principal, Request
 from papaia_kit.correlation import new_correlation_id
 from papaia_kit.halt import Action, HaltGuard, PlatformHalted
 
-from work_bff.audit import WRITER, kit_principal, kit_request
+from work_bff.audit import WRITER, kit_principal, kit_request, operation_event
+from work_bff.auth.deps import current_principal
 from work_bff.auth.sessions import Principal as SessionPrincipal
 from work_bff.correlation import current_correlation_id
-from work_bff.state import AppState
+from work_bff.state import AppState, get_state
 
 
 def _returned_with_the_refusal(_row: dict[str, Any]) -> None:
@@ -76,3 +80,35 @@ async def require_effect(
 def require_model(state: AppState) -> None:
     """Refuse a model call while the platform is halted (no audit row of its own)."""
     state.halt.require(Action.MODEL, correlation_id=_correlation_id())
+
+
+def audited(
+    operation: str,
+    effect: Effect,
+    *,
+    object_type: str | None = None,
+    param: str | None = None,
+) -> Any:
+    """Route dependency for an effect that a service carries out on its own.
+
+    Before the route runs: the halt check of `require_effect`. After the route returned
+    without an error: one `allowed` row in a transaction of its own, naming the object by
+    the path parameter `param`. A route that fails leaves no row.
+    """
+
+    async def dependency(
+        request: HttpRequest,
+        principal: Annotated[SessionPrincipal, Depends(current_principal)],
+        state: Annotated[AppState, Depends(get_state)],
+    ) -> AsyncIterator[Acting]:
+        acting = await require_effect(state, principal, operation, effect)
+        yield acting
+        object_ref = None
+        if object_type is not None and param is not None:
+            object_ref = {"type": object_type, "id": str(request.path_params[param])}
+        await state.audit.record_alone(
+            operation_event(acting.principal, acting.request, object_ref=object_ref),
+            state.db.sessionmaker,
+        )
+
+    return Depends(dependency)

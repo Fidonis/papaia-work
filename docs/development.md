@@ -157,7 +157,7 @@ These come from papaia-kit ([kit-integration.md](kit-integration.md) §8).
 
 - **Correlation id** (`correlation.py`): every request keeps a valid `X-Papaia-Correlation-Id` or gets a new one, returns it in the response and sends it on every call to LiteLLM and to MCP servers on the internal network.
 - **Audit rows** (`audit.py`): every write, send and delete leaves one `papaia.audit/1` row in the outbox table `audit_outbox` of work-db, in the transaction of the effect, naming the operation and the object, never contents. The kit's writer works through a small adapter on the SQLAlchemy connection, so work-db keeps its drivers. With `WORK_AUDIT_CERT_FILE` a loop delivers the outbox to papaia-audit.
-- **Platform halt** (`guard.py`): `require_effect` before every write, send and delete and `require_model` before every model call. While the core's halt is active (or its file cannot be read) they refuse with the kit's envelope `PK-HALT-001` (HTTP 503); a refused write, send or delete leaves one `denied` row. Reading stays possible.
+- **Platform halt** (`guard.py`): `require_effect` before every write, send and delete and `require_model` before every model call. Routes whose effect runs through a service (sending mail, deleting mail accounts, the administration of integrations) declare `audited(...)` as a dependency: the halt check before the route, one row after it succeeded. While the core's halt is active (or its file cannot be read) they refuse with the kit's envelope `PK-HALT-001` (HTTP 503); a refused write, send or delete leaves one `denied` row. Reading stays possible.
 
 ### Personal settings
 

@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from papaia_kit.authz import Effect
 from sqlalchemy import func, select
 
 from work_bff.api.mcp import mcp_error, service
@@ -36,6 +37,7 @@ from work_bff.db import (
     as_utc,
     utcnow,
 )
+from work_bff.guard import audited
 from work_bff.mcp.directory import slugify
 from work_bff.mcp.model import INTERNAL_ONLY, McpError, ToolInfo, text_hash
 from work_bff.mcp.net import is_internal_url
@@ -181,7 +183,12 @@ async def list_servers(_: Admin, state: State) -> AdminServerList:
     )
 
 
-@router.post("/servers", response_model=AdminServer, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/servers",
+    response_model=AdminServer,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[audited("add_mcp_server", Effect.WRITE)],
+)
 async def create_server(body: ServerCreate, admin: Admin, state: State) -> AdminServer:
     """A server added by hand: on an internal host, or external when the operator allows it."""
     mcp = service(state)
@@ -230,7 +237,13 @@ async def get_server(server_id: str, _: Admin, state: State) -> AdminServer:
     return await _server_out(state, await _get(state, server_id), with_tools=True)
 
 
-@router.patch("/servers/{server_id}", response_model=AdminServer)
+@router.patch(
+    "/servers/{server_id}",
+    response_model=AdminServer,
+    dependencies=[
+        audited("change_mcp_server", Effect.WRITE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def patch_server(
     server_id: str, body: ServerPatch, admin: Admin, state: State
 ) -> AdminServer:
@@ -305,7 +318,13 @@ async def discover_sign_in(server_id: str, _: Admin, state: State) -> AdminServe
     return await _server_out(state, await _get(state, server_id), with_tools=True)
 
 
-@router.post("/servers/{server_id}/sign-in/register", response_model=AdminServer)
+@router.post(
+    "/servers/{server_id}/sign-in/register",
+    response_model=AdminServer,
+    dependencies=[
+        audited("register_mcp_sign_in", Effect.WRITE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def register(server_id: str, body: RegisterIn, admin: Admin, state: State) -> AdminServer:
     mcp = service(state)
     server = await _get(state, server_id)
@@ -319,7 +338,13 @@ async def register(server_id: str, body: RegisterIn, admin: Admin, state: State)
     return await _server_out(state, await _get(state, server_id), with_tools=True)
 
 
-@router.put("/servers/{server_id}/key", status_code=204)
+@router.put(
+    "/servers/{server_id}/key",
+    status_code=204,
+    dependencies=[
+        audited("set_mcp_server_key", Effect.WRITE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def put_admin_key(server_id: str, body: KeyIn, admin: Admin, state: State) -> Response:
     mcp = service(state)
     if mcp.box is None:
@@ -334,7 +359,13 @@ async def put_admin_key(server_id: str, body: KeyIn, admin: Admin, state: State)
     return Response(status_code=204)
 
 
-@router.post("/servers/{server_id}/approve", response_model=AdminServer)
+@router.post(
+    "/servers/{server_id}/approve",
+    response_model=AdminServer,
+    dependencies=[
+        audited("approve_mcp_server", Effect.WRITE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def approve(server_id: str, admin: Admin, state: State) -> AdminServer:
     """Approves the server as it was last listed; its instructions are pinned (D27)."""
     mcp = service(state)
@@ -373,7 +404,13 @@ async def _set_state(state: AppState, server_id: str, new: str, allowed: tuple[s
     service(state).changed()
 
 
-@router.post("/servers/{server_id}/pause", response_model=AdminServer)
+@router.post(
+    "/servers/{server_id}/pause",
+    response_model=AdminServer,
+    dependencies=[
+        audited("pause_mcp_server", Effect.WRITE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def pause(server_id: str, admin: Admin, state: State) -> AdminServer:
     """The kill switch: gone from every menu with the next turn (§8.1)."""
     await _set_state(state, server_id, "paused", ("approved",))
@@ -381,14 +418,26 @@ async def pause(server_id: str, admin: Admin, state: State) -> AdminServer:
     return await _server_out(state, await _get(state, server_id), with_tools=True)
 
 
-@router.post("/servers/{server_id}/resume", response_model=AdminServer)
+@router.post(
+    "/servers/{server_id}/resume",
+    response_model=AdminServer,
+    dependencies=[
+        audited("resume_mcp_server", Effect.WRITE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def resume(server_id: str, admin: Admin, state: State) -> AdminServer:
     await _set_state(state, server_id, "approved", ("paused",))
     logger.info("MCP server %s resumed by %s", server_id, admin.sub)
     return await _server_out(state, await _get(state, server_id), with_tools=True)
 
 
-@router.delete("/servers/{server_id}/connections", status_code=204)
+@router.delete(
+    "/servers/{server_id}/connections",
+    status_code=204,
+    dependencies=[
+        audited("disconnect_mcp_server", Effect.DELETE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def disconnect_all(server_id: str, admin: Admin, state: State) -> Response:
     mcp = service(state)
     await _get(state, server_id)
@@ -398,7 +447,13 @@ async def disconnect_all(server_id: str, admin: Admin, state: State) -> Response
     return Response(status_code=204)
 
 
-@router.delete("/servers/{server_id}", status_code=204)
+@router.delete(
+    "/servers/{server_id}",
+    status_code=204,
+    dependencies=[
+        audited("remove_mcp_server", Effect.DELETE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def remove(server_id: str, admin: Admin, state: State) -> Response:
     """Only servers added by hand; servers of the directory follow their source."""
     mcp = service(state)
@@ -417,7 +472,13 @@ async def remove(server_id: str, admin: Admin, state: State) -> Response:
 # --- tools ----------------------------------------------------------------------------------
 
 
-@router.patch("/servers/{server_id}/tools", response_model=AdminServer)
+@router.patch(
+    "/servers/{server_id}/tools",
+    response_model=AdminServer,
+    dependencies=[
+        audited("approve_mcp_tools", Effect.WRITE, object_type="mcp_server", param="server_id")
+    ],
+)
 async def patch_tools(server_id: str, body: ToolPatches, admin: Admin, state: State) -> AdminServer:
     """Approves tools as they were last listed: the model gets exactly this text (§8.3)."""
     mcp = service(state)
@@ -480,7 +541,18 @@ async def list_requests(_: Admin, state: State) -> AccessRequestList:
     return AccessRequestList(items=items)
 
 
-@router.post("/requests/{request_id}", status_code=204)
+@router.post(
+    "/requests/{request_id}",
+    status_code=204,
+    dependencies=[
+        audited(
+            "decide_mcp_access_request",
+            Effect.WRITE,
+            object_type="mcp_access_request",
+            param="request_id",
+        )
+    ],
+)
 async def decide_request(
     request_id: str, body: RequestDecision, admin: Admin, state: State
 ) -> Response:

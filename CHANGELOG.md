@@ -36,6 +36,7 @@ The first version of the workplace, on its own conversation engine. See the
   `kit.lock`; licenses are checked against its shared policy and `THIRD_PARTY_LICENSES.md`
   is rendered by it; its word and commit checks run in CI.
 - **Platform contracts**: the correlation id of a request reaches LiteLLM and the MCP servers
-  of the installation; deletions leave an audit row (`papaia.audit/1`) in the outbox of
-  work-db, delivered to papaia-audit with a client certificate; while the platform is halted,
-  messages and deletions are refused (`PK-HALT-001`).
+  of the installation; deletions, sent mail and every change to the integrations under
+  administration leave an audit row (`papaia.audit/1`) in the outbox of work-db, delivered to
+  papaia-audit with a client certificate; while the platform is halted, messages, sending,
+  deletions and those changes are refused (`PK-HALT-001`).

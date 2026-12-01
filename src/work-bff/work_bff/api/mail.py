@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
+from papaia_kit.authz import Effect
 
 from work_bff import preferences
 from work_bff.api.schemas import (
@@ -43,7 +44,7 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import MailAccount, as_utc, utcnow
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import PersonalNotes, system_prompt
-from work_bff.guard import require_model
+from work_bff.guard import audited, require_model
 from work_bff.mail import assist
 from work_bff.mail.model import (
     Mailbox,
@@ -239,13 +240,25 @@ async def patch_account(
     return _out(await service.rename(account, label=body.label, sender_name=body.sender_name))
 
 
-@router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/accounts/{account_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[
+        audited(
+            "delete_mail_account", Effect.DELETE, object_type="mail_account", param="account_id"
+        )
+    ],
+)
 async def delete_account(account_id: str, principal: CurrentPrincipal, state: State) -> Response:
     await _service(state).remove(principal.sub, account_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.delete("/accounts", response_model=DeletedCount)
+@router.delete(
+    "/accounts",
+    response_model=DeletedCount,
+    dependencies=[audited("delete_all_mail_accounts", Effect.DELETE)],
+)
 async def delete_all_accounts(principal: CurrentPrincipal, state: State) -> DeletedCount:
     return DeletedCount(deleted=await _service(state).remove_all(principal.sub))
 
@@ -436,7 +449,13 @@ async def attachment(
 # --- sending --------------------------------------------------------------------------------
 
 
-@router.post("/accounts/{account_id}/send", response_model=MailSendOut)
+@router.post(
+    "/accounts/{account_id}/send",
+    response_model=MailSendOut,
+    dependencies=[
+        audited("send_mail", Effect.SEND, object_type="mail_account", param="account_id")
+    ],
+)
 async def send(
     account_id: str, body: MailSendIn, principal: CurrentPrincipal, state: State
 ) -> MailSendOut:

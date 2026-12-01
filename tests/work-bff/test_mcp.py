@@ -15,7 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import FakeLiteLLM, delta, read_events
+from conftest import FakeLiteLLM, audit_rows, delta, read_events
 from mcpfakes import (
     FakeAuthServer,
     FakeMcpServer,
@@ -685,3 +685,25 @@ def test_tools_in_the_conversation_beside_an_analysis(  # type: ignore[no-untype
     assert qdrant.calls == [("search", {"q": "Region"})]
     system = fake_llm.requests[-2]["messages"][0]["content"]
     assert "Werkzeuge nutzen" in system and "Region" in system  # analysis context and tools
+
+
+def test_changes_of_integrations_leave_audit_rows(mcp_client) -> None:  # type: ignore[no-untyped-def]
+    client = mcp_client()
+    sign_in(client)
+    approved = approve(client, "qdrant", ["search"])
+    assert client.post(f"/api/v1/admin/mcp/servers/{approved['id']}/pause").status_code == 200
+    rows = audit_rows(client)
+    assert [row["operation"] for row in rows] == [
+        "approve_mcp_tools",
+        "approve_mcp_server",
+        "pause_mcp_server",
+    ]
+    assert {row["object_ref"]["id"] for row in rows} == {approved["id"]}
+    assert all(row["effect"] == "write" and row["result"] == "allowed" for row in rows)
+
+
+def test_a_refused_change_leaves_no_row(mcp_client) -> None:  # type: ignore[no-untyped-def]
+    client = mcp_client()
+    sign_in(client)
+    assert client.post("/api/v1/admin/mcp/servers/unknown/pause").status_code == 404
+    assert audit_rows(client) == []

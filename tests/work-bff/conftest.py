@@ -147,3 +147,13 @@ def read_events(response: httpx.Response) -> list[tuple[str, dict[str, Any]]]:
                 data = line[6:]
         events.append((name, json.loads(data)))
     return events
+
+
+def audit_rows(client: TestClient) -> list[dict[str, Any]]:
+    """The audit rows in the outbox of the test database, oldest first."""
+    import sqlite3
+
+    url = client.app.state.work.settings.database_url  # type: ignore[attr-defined]
+    with sqlite3.connect(url.split("///", 1)[1]) as conn:
+        bodies = conn.execute("SELECT body FROM audit_outbox ORDER BY source_seq").fetchall()
+    return [json.loads(body) for (body,) in bodies]

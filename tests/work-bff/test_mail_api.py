@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import FakeLiteLLM, delta
+from conftest import FakeLiteLLM, audit_rows, delta
 from mailfakes import MAIL_KEY, FakeMailbox, FakeStore
 from work_bff.config import Settings
 from work_bff.mail.model import MailError
@@ -373,3 +373,23 @@ def test_another_key_cannot_read_the_credentials(
     both.app.state.work.mail.mailbox_factory = lambda a, s: FakeMailbox(store)  # type: ignore[attr-defined]
     both.get("/auth/login")
     assert both.get(f"/api/v1/mail/accounts/{aid}/folders").status_code == 200
+
+
+def test_sending_and_deleting_leave_audit_rows(mail_client: TestClient) -> None:
+    aid = add_account(mail_client)["id"]
+    sent = mail_client.post(
+        f"/api/v1/mail/accounts/{aid}/send",
+        json={"to": ["bernd.brandt@lieferant.example"], "subject": "Termin", "body": "Passt."},
+    )
+    assert sent.status_code == 200, sent.text
+    assert mail_client.delete(f"/api/v1/mail/accounts/{aid}").status_code == 204
+    rows = audit_rows(mail_client)
+    assert [(row["operation"], row["effect"]) for row in rows] == [
+        ("send_mail", "send"),
+        ("delete_mail_account", "delete"),
+    ]
+    assert all(row["object_ref"] == {"type": "mail_account", "id": aid} for row in rows)
+    # Rows name objects, never contents: no address, subject or text of the mail.
+    text = json.dumps(rows)
+    assert "lieferant.example" not in text
+    assert "Termin" not in text
