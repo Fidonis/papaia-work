@@ -78,3 +78,4 @@ def test_npm_package_has_the_same_version() -> None:
 def test_the_back_end_image_copies_the_vendored_kit() -> None:
     dockerfile = (ROOT / "docker" / "work-bff.Dockerfile").read_text(encoding="utf-8")
     assert "COPY vendor/papaia-kit/ /build/vendor/papaia-kit/" in dockerfile
+    assert f'de.fidonis.platform-kit="{_lock()["version"]}"' in dockerfile

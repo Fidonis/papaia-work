@@ -30,6 +30,7 @@ from work_bff.auth.keeper import SessionKeeper
 from work_bff.auth.oidc import OIDCClient, OIDCError
 from work_bff.auth.sessions import Principal, SessionStore
 from work_bff.config import Settings
+from work_bff.correlation import add_correlation_header
 from work_bff.db import (
     ConversationServer,
     McpAccessGrant,
@@ -144,11 +145,13 @@ class McpService:
         self.credentials: CredentialStore | None = (
             DbCredentialStore(sessionmaker, self.box) if self.box else None
         )
+        # Only servers of the installation get the request's correlation id.
         self.internal_http = httpx.AsyncClient(
             verify=settings.mcp_ca_file or True,
             transport=transport,
             follow_redirects=False,
             timeout=settings.mcp_list_timeout,
+            event_hooks={"request": [add_correlation_header]},
         )
         inner = transport or httpx.AsyncHTTPTransport()
         self.external_http = httpx.AsyncClient(

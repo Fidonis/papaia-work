@@ -49,6 +49,7 @@ class FakeLiteLLM:
         ]
         self.status = 200
         self.requests: list[dict[str, Any]] = []
+        self.headers: list[httpx.Headers] = []
         # Answers for the next requests, in order; `answer` once the queue is empty.
         self.queue: list[list[dict[str, Any] | str]] = []
 
@@ -57,6 +58,7 @@ class FakeLiteLLM:
             return httpx.Response(200, json={"data": self.model_info})
         if request.url.path == "/v1/chat/completions":
             self.requests.append(json.loads(request.content))
+            self.headers.append(request.headers)
             if self.status != 200:
                 return httpx.Response(self.status, json={"error": {"message": "upstream broke"}})
             answer = self.queue.pop(0) if self.queue else self.answer

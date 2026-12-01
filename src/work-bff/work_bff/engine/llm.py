@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from work_bff.correlation import add_correlation_header
+
 logger = logging.getLogger(__name__)
 
 # Modes of LiteLLM's model info that can hold a conversation. Embedding, audio and
@@ -56,6 +58,7 @@ class LLMClient:
             headers=headers,
             timeout=httpx.Timeout(timeout, connect=10.0),
             transport=transport,
+            event_hooks={"request": [add_correlation_header]},
         )
         self._allowlist = allowlist
         self._default = default_model

@@ -24,7 +24,8 @@ FROM ${PYTHON_IMAGE}
 LABEL org.opencontainers.image.title="papaia-work-bff" \
       org.opencontainers.image.description="papaia-work: sign-in, sessions, conversations and the conversation engine" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.vendor="Fidonis GmbH and contributors"
+      org.opencontainers.image.vendor="Fidonis GmbH and contributors" \
+      de.fidonis.platform-kit="0.1.0"
 RUN groupadd --system --gid 999 work \
  && useradd --system --uid 999 --gid work --no-create-home --shell /usr/sbin/nologin work
 COPY --from=build /opt/venv /opt/venv

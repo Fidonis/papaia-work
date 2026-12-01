@@ -17,6 +17,7 @@ from work_bff.auth.keeper import SessionKeeper
 from work_bff.auth.oidc import OIDCClient
 from work_bff.auth.sessions import SessionStore
 from work_bff.config import Settings, get_settings
+from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
@@ -135,6 +136,7 @@ def create_app(
         redoc_url=None,
         openapi_url="/api/v1/openapi.json",
     )
+    app.add_middleware(CorrelationMiddleware)
     app.include_router(meta.router)
     app.include_router(me.router)
     app.include_router(auth_routes.router)
