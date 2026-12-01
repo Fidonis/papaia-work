@@ -1,0 +1,406 @@
+"""Conversations of the signed-in person and the streamed steps in them."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from work_bff import preferences
+from work_bff.api.analyses import analysis_context
+from work_bff.api.mail import mail_context, mail_hint
+from work_bff.api.mcp import checked_selection
+from work_bff.api.mcp_schemas import ActionDecision
+from work_bff.api.schemas import (
+    ConversationCreate,
+    ConversationDetail,
+    ConversationList,
+    ConversationPatch,
+    ConversationSummary,
+    DeletedCount,
+    MailView,
+    MessageCreate,
+    MessageOut,
+    MessageToolOut,
+    Regenerate,
+)
+from work_bff.auth.deps import CurrentPrincipal
+from work_bff.auth.sessions import Principal
+from work_bff.db import (
+    Analysis,
+    Conversation,
+    MailConversation,
+    Message,
+    MessageTool,
+    PendingAction,
+    as_utc,
+    utcnow,
+)
+from work_bff.engine.llm import LLMError
+from work_bff.engine.prompts import system_prompt
+from work_bff.engine.turns import (
+    PreparedTurn,
+    TurnError,
+    prepare_resume,
+    prepare_turn,
+    stream_turn,
+    tool_dict,
+)
+from work_bff.mcp.model import class_rank
+from work_bff.mcp.service import Offered
+from work_bff.mcp.toolbox import McpToolBox, offered_tools
+from work_bff.state import AppState, get_state
+
+router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
+State = Annotated[AppState, Depends(get_state)]
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache, no-transform",
+    # nginx would otherwise buffer the stream.
+    "X-Accel-Buffering": "no",
+}
+
+
+def _summary(conversation: Conversation) -> ConversationSummary:
+    return ConversationSummary(
+        id=conversation.id,
+        title=conversation.title,
+        model=conversation.model,
+        created_at=as_utc(conversation.created_at),
+        updated_at=as_utc(conversation.updated_at),
+    )
+
+
+async def _owned(state: AppState, principal: Principal, conversation_id: str) -> Conversation:
+    async with state.db.sessionmaker() as db:
+        conversation = await db.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id, Conversation.owner == principal.sub
+            )
+        )
+    if conversation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    return conversation
+
+
+async def _resolve_model(
+    state: AppState, requested: str | None, current: str | None, personal: str | None = None
+) -> str:
+    """The requested model, else the conversation's, the person's default, the organisation's."""
+    try:
+        models = await state.llm.models()
+        default = await state.llm.default_model()
+    except LLMError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.code) from exc
+    if requested:
+        if requested not in models:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="model_not_allowed")
+        return requested
+    if current and current in models:
+        return current
+    if personal and personal in models:
+        return personal
+    if default is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="no_model")
+    return default
+
+
+@router.get("", response_model=ConversationList)
+async def list_conversations(
+    principal: CurrentPrincipal,
+    state: State,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> ConversationList:
+    async with state.db.sessionmaker() as db:
+        rows = await db.scalars(
+            select(Conversation)
+            .where(
+                Conversation.owner == principal.sub,
+                # Conversations of an analysis or a mailbox are reached through those.
+                Conversation.id.not_in(select(Analysis.conversation_id)),
+                Conversation.id.not_in(select(MailConversation.conversation_id)),
+            )
+            .order_by(Conversation.updated_at.desc())
+            .limit(limit)
+        )
+        return ConversationList(items=[_summary(c) for c in rows])
+
+
+@router.delete("", response_model=DeletedCount)
+async def delete_all_conversations(principal: CurrentPrincipal, state: State) -> DeletedCount:
+    """All conversations of the person; analyses and their conversations stay."""
+    async with state.db.sessionmaker() as db, db.begin():
+        result = await db.execute(
+            delete(Conversation).where(
+                Conversation.owner == principal.sub,
+                Conversation.id.not_in(select(Analysis.conversation_id)),
+            )
+        )
+    return DeletedCount(deleted=int(getattr(result, "rowcount", 0) or 0))
+
+
+@router.post("", response_model=ConversationSummary, status_code=status.HTTP_201_CREATED)
+async def create_conversation(
+    body: ConversationCreate, principal: CurrentPrincipal, state: State
+) -> ConversationSummary:
+    model = await _resolve_model(state, body.model, None) if body.model else None
+    chosen = None
+    if state.mcp is not None and body.servers is not None:
+        # Chosen on the start page before the conversation existed; checked before it is stored.
+        chosen = await checked_selection(state, principal, body.servers)
+    conversation = Conversation(owner=principal.sub, title=body.title.strip(), model=model)
+    async with state.db.sessionmaker() as db, db.begin():
+        db.add(conversation)
+    if state.mcp is not None:
+        if chosen is not None:
+            await state.mcp.set_selection(conversation.id, chosen)
+        else:
+            # A new conversation starts with the servers on by default (concept W2 §10.2).
+            await state.mcp.apply_defaults(conversation.id, principal)
+    return _summary(conversation)
+
+
+@router.get("/{conversation_id}", response_model=ConversationDetail)
+async def get_conversation(
+    conversation_id: str, principal: CurrentPrincipal, state: State
+) -> ConversationDetail:
+    async with state.db.sessionmaker() as db:
+        conversation = await db.scalar(
+            select(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.owner == principal.sub)
+            .options(selectinload(Conversation.messages))
+        )
+        if conversation is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+        summary = _summary(conversation)
+        tools = await _tool_lines(db, [m.id for m in conversation.messages])
+        messages = [
+            MessageOut(
+                id=m.id,
+                role=m.role,  # type: ignore[arg-type]  # stored values are user|assistant
+                content=m.content,
+                reasoning=m.reasoning,
+                status=m.status,
+                error=m.error,
+                model=m.model,
+                created_at=as_utc(m.created_at),
+                tools=tools.get(m.id, []),
+            )
+            for m in conversation.messages
+        ]
+    return ConversationDetail(**summary.model_dump(), messages=messages)
+
+
+async def _tool_lines(db: AsyncSession, message_ids: list[str]) -> dict[str, list[MessageToolOut]]:
+    if not message_ids:
+        return {}
+    rows = list(
+        await db.scalars(
+            select(MessageTool)
+            .where(MessageTool.message_id.in_(message_ids))
+            .order_by(MessageTool.position)
+        )
+    )
+    actions = {
+        a.message_tool_id: a.id
+        for a in await db.scalars(
+            select(PendingAction).where(PendingAction.message_tool_id.in_([r.id for r in rows]))
+        )
+    }
+    lines: dict[str, list[MessageToolOut]] = {}
+    for row in rows:
+        lines.setdefault(row.message_id, []).append(
+            MessageToolOut(**tool_dict(row, actions.get(row.id)))
+        )
+    return lines
+
+
+@router.patch("/{conversation_id}", response_model=ConversationSummary)
+async def patch_conversation(
+    conversation_id: str, body: ConversationPatch, principal: CurrentPrincipal, state: State
+) -> ConversationSummary:
+    model = await _resolve_model(state, body.model, None) if body.model else None
+    async with state.db.sessionmaker() as db, db.begin():
+        conversation = await db.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id, Conversation.owner == principal.sub
+            )
+        )
+        if conversation is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+        if body.title is not None:
+            conversation.title = body.title.strip()
+        if model is not None:
+            conversation.model = model
+        conversation.updated_at = utcnow()
+    return _summary(conversation)
+
+
+@router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_conversation(
+    conversation_id: str, principal: CurrentPrincipal, state: State
+) -> Response:
+    async with state.db.sessionmaker() as db, db.begin():
+        result = await db.execute(
+            delete(Conversation).where(
+                Conversation.id == conversation_id, Conversation.owner == principal.sub
+            )
+        )
+    if not getattr(result, "rowcount", 0):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{conversation_id}/messages")
+async def post_message(
+    conversation_id: str, body: MessageCreate, principal: CurrentPrincipal, state: State
+) -> StreamingResponse:
+    if len(body.content) > state.settings.max_message_chars:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail="message_too_long")
+    if not body.content.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_empty")
+    return await _run(
+        state, principal, conversation_id, body.model, body.locale, body.content, body.mail
+    )
+
+
+@router.post("/{conversation_id}/regenerate")
+async def regenerate(
+    conversation_id: str, body: Regenerate, principal: CurrentPrincipal, state: State
+) -> StreamingResponse:
+    return await _run(state, principal, conversation_id, body.model, body.locale, None, body.mail)
+
+
+async def _run(
+    state: AppState,
+    principal: Principal,
+    conversation_id: str,
+    requested_model: str | None,
+    locale: str,
+    content: str | None,
+    mail: MailView | None = None,
+) -> StreamingResponse:
+    conversation = await _owned(state, principal, conversation_id)
+    personal = await preferences.load(state.db.sessionmaker, principal.sub)
+    model = await _resolve_model(state, requested_model, conversation.model, personal.default_model)
+    if not state.turn_locks.try_acquire(conversation_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
+    try:
+        extra = await analysis_context(state, principal.sub, conversation_id, locale)
+        if extra is None:
+            extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
+        if extra is None:
+            extra = await mail_hint(state, principal.sub, locale)
+        toolbox, servers = await _toolbox(state, principal, conversation_id, model)
+        offering = toolbox is not None and len(toolbox) > 0
+        system = system_prompt(
+            name=state.settings.partner_name,
+            locale=locale,
+            override=state.settings.system_prompt,
+            today=date.today(),
+            notes=personal.notes(),
+            extra=extra or "",
+            tools=offering,
+            servers=servers,
+        )
+        turn = await prepare_turn(
+            state.db.sessionmaker,
+            conversation_id=conversation_id,
+            owner=principal.sub,
+            model=model,
+            content=content,
+            system=system,
+            char_budget=state.settings.context_char_budget,
+        )
+        turn.toolbox = toolbox if offering else None
+        turn.max_calls = state.settings.mcp_max_calls
+    except TurnError as exc:
+        state.turn_locks.release(conversation_id)
+        raise HTTPException(exc.status, detail=exc.code) from exc
+    except BaseException:
+        state.turn_locks.release(conversation_id)
+        raise
+    return _stream(state, principal, turn)
+
+
+def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> StreamingResponse:
+    events = stream_turn(
+        turn,
+        sessionmaker=state.db.sessionmaker,
+        llm=state.llm,
+        pseudonym=state.crypto.pseudonym(principal.sub),
+        locks=state.turn_locks,
+    )
+    return StreamingResponse(events, media_type="text/event-stream", headers=_SSE_HEADERS)
+
+
+async def _conversation_class(state: AppState, conversation_id: str) -> str | None:
+    """The highest data class of tool results in the conversation (W1 §11.3)."""
+    async with state.db.sessionmaker() as db:
+        classes = list(
+            await db.scalars(
+                select(MessageTool.data_class)
+                .join(Message, Message.id == MessageTool.message_id)
+                .where(Message.conversation_id == conversation_id, MessageTool.status == "done")
+            )
+        )
+    return max(classes, key=class_rank) if classes else None
+
+
+async def _toolbox(
+    state: AppState, principal: Principal, conversation_id: str, model: str
+) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
+    """The tools of the servers switched on in the conversation (concept W2 §10.3), and the
+    approved instructions of those servers."""
+    mcp = state.mcp
+    if mcp is None:
+        return None, []
+    selection = await mcp.selection(conversation_id)
+    offered: list[Offered] = []
+    servers: list[tuple[str, str]] = []
+    if selection and await state.llm.supports_tools(model):
+        people = await mcp.person_servers(principal)
+        conversation_class = await _conversation_class(state, conversation_id)
+        offered, used = offered_tools(people, selection, conversation_class=conversation_class)
+        offered = offered[: state.settings.mcp_max_tools]
+        servers = [(p.server.title, p.instructions) for p in used]
+    toolbox = McpToolBox(mcp, principal, offered, result_chars=state.settings.mcp_result_chars)
+    return toolbox, servers
+
+
+@router.post("/{conversation_id}/actions/{action_id}")
+async def decide(
+    conversation_id: str,
+    action_id: str,
+    body: ActionDecision,
+    principal: CurrentPrincipal,
+    state: State,
+) -> StreamingResponse:
+    """The person's decision on a write: the step goes on with the write run or skipped."""
+    await _owned(state, principal, conversation_id)
+    if not state.turn_locks.try_acquire(conversation_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
+    try:
+        turn = await prepare_resume(
+            state.db.sessionmaker,
+            conversation_id=conversation_id,
+            owner=principal.sub,
+            action_id=action_id,
+            confirmed=body.decision == "confirm",
+        )
+        # The confirmed write runs even if its server is no longer switched on; the rest of
+        # the step offers what is switched on now.
+        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model)
+        turn.max_calls = state.settings.mcp_max_calls
+    except TurnError as exc:
+        state.turn_locks.release(conversation_id)
+        raise HTTPException(exc.status, detail=exc.code) from exc
+    except BaseException:
+        state.turn_locks.release(conversation_id)
+        raise
+    return _stream(state, principal, turn)

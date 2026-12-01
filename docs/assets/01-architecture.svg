@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 650" width="1000" height="650" role="img" aria-labelledby="t d">
+<title id="t">Fig. 1 — papaia-work architecture</title>
+<desc id="d">The browser shell talks only to work-bff. work-bff holds the session, the catalogue and the conversation engine work-engine, which reaches models through LiteLLM and calls the tools of all services as the person, with one exchanged token per call. The services are peers: Studio, Flow, Data, papaia-assist, MCP servers and the connection registry. Conversations with Assist's assistants are an optional add-on module and run under Assist's rules. Module bundles come from a separate origin and run in sandboxed frames.</desc>
+<style>
+  .bg{fill:#ffffff}
+  .box{fill:#f6f5f0;stroke:#8a877b;stroke-width:1.2}
+  .work{fill:#eef3f8;stroke:#0a2f4d;stroke-width:1.6}
+  .ext{fill:#ffffff;stroke:#8a877b;stroke-width:1.2}
+  .inner{fill:#ffffff;stroke:#c9c6ba;stroke-width:1}
+  .eng{fill:#ffffff;stroke:#0a2f4d;stroke-width:1.6}
+  .sand{fill:#ffffff;stroke:#0a2f4d;stroke-width:1.2;stroke-dasharray:5 3}
+  .h{font:700 15px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .s{font:600 12.5px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .t{font:12px "Segoe UI",system-ui,sans-serif;fill:#3d3c37}
+  .m{font:11.5px "Segoe UI",system-ui,sans-serif;fill:#5f5f6b}
+  .lbl{font:italic 11.5px "Segoe UI",system-ui,sans-serif;fill:#0a2f4d}
+  .lblg{font:italic 11.5px "Segoe UI",system-ui,sans-serif;fill:#8a6014}
+  .ln{stroke:#0a2f4d;stroke-width:1.6;fill:none}
+  .lnd{stroke:#5f5f6b;stroke-width:1.3;fill:none;stroke-dasharray:5 4}
+  .lng{stroke:#8a6014;stroke-width:1.6;fill:none;stroke-dasharray:6 4}
+  .bus{stroke:#1b5e8c;stroke-width:3;fill:none}
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0a2f4d"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a6014"/></marker>
+  <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5f5f6b"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="1000" height="650"/>
+
+<!-- Row 1: browser and module origin -->
+<rect class="work" x="20" y="20" width="640" height="140" rx="10"/>
+<text class="h" x="36" y="44">Browser · papaia-work shell (work.&lt;host&gt;)</text>
+<rect class="inner" x="36" y="56" width="190" height="90" rx="6"/>
+<text class="s" x="48" y="76">Shell</text>
+<text class="t" x="48" y="95">suite switcher · sidebar</text>
+<text class="t" x="48" y="112">command palette · search</text>
+<text class="t" x="48" y="129">start page · tasks · apps</text>
+<rect class="inner" x="236" y="56" width="190" height="90" rx="6"/>
+<text class="s" x="248" y="76">Conversation</text>
+<text class="t" x="248" y="95">partner: papaia (default),</text>
+<text class="t" x="248" y="112">Fido if Assist is installed</text>
+<text class="t" x="248" y="129">confirmation cards</text>
+<rect class="sand" x="436" y="56" width="208" height="90" rx="6"/>
+<text class="s" x="448" y="76">Canvas · view host</text>
+<text class="t" x="448" y="95">built-in modules in the shell</text>
+<text class="t" x="448" y="112">add-on modules and MCP Apps</text>
+<text class="t" x="448" y="129">in sandboxed frames (Fig. 3)</text>
+
+<rect class="ext" x="690" y="20" width="290" height="140" rx="10"/>
+<text class="h" x="706" y="44">Module origin (modules.&lt;host&gt;)</text>
+<text class="t" x="706" y="66">separate registrable domain</text>
+<text class="t" x="706" y="84">MCP Apps sandbox proxy</text>
+<text class="t" x="706" y="102">content-addressed add-on bundles</text>
+<text class="t" x="706" y="120">CSP connect-src 'none'</text>
+<text class="t" x="706" y="138">no cookies, no storage, no network</text>
+<path class="lnd" d="M690 100 L648 100" marker-end="url(#ad)"/>
+
+<path class="ln" d="M170 160 L170 198" marker-start="url(#a)" marker-end="url(#a)"/>
+<text class="lbl" x="178" y="184">HTTPS · session cookie · SSE</text>
+
+<!-- Row 2: work-bff with work-engine, LiteLLM, Keycloak -->
+<rect class="work" x="20" y="200" width="580" height="180" rx="10"/>
+<text class="h" x="36" y="224">work-bff (FastAPI) and work-db (PostgreSQL)</text>
+<rect class="inner" x="36" y="236" width="170" height="130" rx="6"/>
+<text class="s" x="46" y="255">Session and tokens</text>
+<text class="t" x="46" y="274">OIDC code flow + PKCE</text>
+<text class="t" x="46" y="291">tokens stay on the server</text>
+<text class="t" x="46" y="308">token exchange per call,</text>
+<text class="t" x="46" y="325">one audience, ≤ 300 s</text>
+<text class="t" x="46" y="342">view reads as the person</text>
+<rect class="eng" x="216" y="236" width="200" height="130" rx="6"/>
+<text class="s" x="226" y="255">work-engine</text>
+<text class="t" x="226" y="274">context, uploads, memory</text>
+<text class="t" x="226" y="291">model calls, tool loop</text>
+<text class="t" x="226" y="308">foreign-content labels</text>
+<text class="t" x="226" y="325">view intents for bulk data</text>
+<text class="t" x="226" y="342">confirmation cards for writes</text>
+<rect class="inner" x="426" y="236" width="160" height="130" rx="6"/>
+<text class="s" x="436" y="255">Catalogue</text>
+<text class="t" x="436" y="274">services by role</text>
+<text class="t" x="436" y="291">tools: approval and</text>
+<text class="t" x="436" y="308">fingerprint</text>
+<text class="t" x="436" y="325">modules, content types</text>
+<text class="t" x="436" y="342">models and classes</text>
+
+<rect class="ext" x="640" y="200" width="160" height="80" rx="10"/>
+<text class="h" x="656" y="225">LiteLLM</text>
+<text class="t" x="656" y="245">module key of its own,</text>
+<text class="t" x="656" y="262">budgets per person</text>
+<rect class="ext" x="820" y="200" width="160" height="80" rx="10"/>
+<text class="h" x="836" y="225">Keycloak</text>
+<text class="t" x="836" y="245">sign-in, roles,</text>
+<text class="t" x="836" y="262">token exchange</text>
+<path class="ln" d="M600 240 L638 240" marker-end="url(#a)"/>
+<path class="lnd" d="M900 280 L900 426"/>
+
+<!-- bus -->
+<path class="bus" d="M30 428 L970 428"/>
+<text class="lbl" x="196" y="420">tool calls and view reads as the person: one audience per call, ≤ 300 s</text>
+<path class="ln" d="M120 380 L120 426" marker-end="url(#a)"/>
+
+<!-- optional Assist add-on module path -->
+<path class="lng" d="M600 330 L700 330 L700 405 L572 405 L572 456" marker-end="url(#ag)"/>
+<text class="lblg" x="612" y="322">Fido conversations</text>
+<text class="lblg" x="708" y="372">optional add-on module,</text>
+<text class="lblg" x="708" y="388">Assist's rules, assist-db</text>
+
+<!-- Row 3: peer services -->
+<g>
+<rect class="box" x="20" y="458" width="150" height="122" rx="10"/>
+<text class="h" x="32" y="482">Studio</text>
+<text class="t" x="32" y="502">apps (runner frame)</text>
+<text class="t" x="32" y="519">assistant MCP</text>
+<text class="t" x="32" y="536">tasks, drafts</text>
+<path class="ln" d="M95 430 L95 456" marker-end="url(#a)"/>
+</g>
+<g>
+<rect class="box" x="182" y="458" width="150" height="122" rx="10"/>
+<text class="h" x="194" y="482">Flow</text>
+<text class="t" x="194" y="502">runs, approvals,</text>
+<text class="t" x="194" y="519">forms, tasks</text>
+<text class="t" x="194" y="536">MCP /mcp/use</text>
+<path class="ln" d="M257 430 L257 456" marker-end="url(#a)"/>
+</g>
+<g>
+<rect class="box" x="344" y="458" width="150" height="122" rx="10"/>
+<text class="h" x="356" y="482">Data</text>
+<text class="t" x="356" y="502">datasets, metrics</text>
+<text class="t" x="356" y="519">data-api (REST)</text>
+<text class="t" x="356" y="536">database MCP</text>
+<path class="ln" d="M419 430 L419 456" marker-end="url(#a)"/>
+</g>
+<g>
+<rect class="box" x="506" y="458" width="150" height="122" rx="10"/>
+<text class="h" x="518" y="482">papaia-assist</text>
+<text class="t" x="518" y="502">assistants (Fido, team)</text>
+<text class="t" x="518" y="519">commitments, sorting</text>
+<text class="t" x="518" y="536">tools via MCP</text>
+<text class="m" x="518" y="560">optional</text>
+<path class="ln" d="M611 430 L611 456" marker-end="url(#a)"/>
+</g>
+<g>
+<rect class="box" x="668" y="458" width="150" height="122" rx="10"/>
+<text class="h" x="680" y="482">MCP servers</text>
+<text class="t" x="680" y="502">knowledge map, Qdrant,</text>
+<text class="t" x="680" y="519">Paperless, MediaWiki,</text>
+<text class="t" x="680" y="536">mail/calendar, add-ons</text>
+<text class="m" x="680" y="560">may link ui:// resources</text>
+<path class="ln" d="M743 430 L743 456" marker-end="url(#a)"/>
+</g>
+<g>
+<rect class="box" x="830" y="458" width="150" height="122" rx="10"/>
+<text class="h" x="842" y="482">Registry</text>
+<text class="t" x="842" y="502">connection registry</text>
+<text class="t" x="842" y="519">of the core: mail,</text>
+<text class="t" x="842" y="536">calendar, SQL accounts</text>
+<text class="m" x="842" y="560">sealed per call</text>
+<path class="ln" d="M905 430 L905 456" marker-end="url(#a)"/>
+</g>
+
+<!-- legend -->
+<rect x="20" y="600" width="14" height="10" fill="#eef3f8" stroke="#0a2f4d"/>
+<text class="m" x="40" y="609">papaia-work (new)</text>
+<rect x="160" y="600" width="14" height="10" fill="#f6f5f0" stroke="#8a877b"/>
+<text class="m" x="180" y="609">peer services; each optional, each contributes tools, views, tasks and notices</text>
+<path class="lng" d="M650 605 L680 605"/>
+<text class="m" x="688" y="609">optional add-on module</text>
+<text class="m" x="20" y="635">The browser never holds an access token and never calls a target directly. Writes only after a confirmation card or a Flow approval.</text>
+</svg>

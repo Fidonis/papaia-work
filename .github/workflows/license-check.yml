@@ -1,0 +1,49 @@
+name: License check
+
+# Two checks, both with scripts/licenses.py:
+#   1. Fail any pull request that brings in a runtime dependency of work-bff or work-web
+#      that is under a copyleft licence only (GPL / LGPL / AGPL / OSL / EUPL / SSPL).
+#   2. Fail when THIRD_PARTY_LICENSES.md no longer matches the locked runtime
+#      dependencies; regenerate it locally with
+#      `uv run --no-project scripts/licenses.py --write THIRD_PARTY_LICENSES.md`.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copyleft-check:
+    name: Reject copyleft dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install the front end's dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Scan for copyleft licenses
+        run: uv run --no-project scripts/licenses.py --check
+
+      - name: THIRD_PARTY_LICENSES.md is up to date
+        run: |
+          uv run --no-project scripts/licenses.py --write "$RUNNER_TEMP/THIRD_PARTY_LICENSES.md"
+          diff -u THIRD_PARTY_LICENSES.md "$RUNNER_TEMP/THIRD_PARTY_LICENSES.md"

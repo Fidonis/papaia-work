@@ -1,0 +1,47 @@
+# Keep the Docker build context small. Both images build from the repository root
+# (docker build -f docker/<component>.Dockerfile .) and need only their part of src/.
+
+# VCS, CI and Docker config
+.git
+.gitattributes
+.github
+.dockerignore
+
+# Tests, documentation and scripts are not part of the images.
+tests
+docs
+scripts
+*.md
+
+# Exclude docker/ orchestration files, but keep files the Dockerfiles COPY.
+docker
+!docker/nginx/default.conf.template
+
+# Python / uv artifacts
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.python-version
+
+# Node artifacts
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+
+# Secrets and local state
+**/.env
+**/.env.*
+**/*.db
+**/*.db-journal
+*.pem
+*.key
+
+# Editor / OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db

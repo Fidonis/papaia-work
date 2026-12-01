@@ -1,0 +1,271 @@
+# papaia-work — project context
+
+This document provides structural and architectural context for contributors and automated tooling working in this repository.
+
+---
+
+## What this project does
+
+papaia-work is the workplace of the papAIa platform: one place where people work with models and, later, with the tools and views of the suite's services. It replaces LibreChat step by step. The design is in [concept.md](concept.md), the clickable mock-up in [mockup.html](mockup.html), what version 0.1 contains in the [README](../README.md).
+
+It has two components:
+
+- **work-web**, the browser front end (React 19, Vite, TypeScript, TanStack Query), served by nginx;
+- **work-bff**, the back end for the front end (Python 3.12, FastAPI, SQLAlchemy) with the conversation engine, the analysis computations and the connections to the person's mailboxes, on PostgreSQL (SQLite in development).
+
+The browser only ever talks to work-web. nginx forwards `/api` and `/auth` to work-bff, which signs people in, holds their tokens and calls LiteLLM.
+
+---
+
+## Repository layout
+
+The layout follows the other papaia repositories: code in `src/`, tests in `tests/`, images and compose files in `docker/`, documents in `docs/`. Each component has a directory of the same name in `src/` and `tests/`.
+
+| Path | Purpose |
+|---|---|
+| `src/work-bff/work_bff/main.py` | App factory: routers, middleware, start-up |
+| `src/work-bff/work_bff/config.py` | All settings (`WORK_*` environment variables), pydantic-settings |
+| `src/work-bff/work_bff/db.py` | Tables: conversations, messages, analyses, preferences, start pages, mail accounts, their conversations, POP3 read marks, sessions; MCP servers, their tools, grants and requests, people's credentials, OAuth registrations, the selection per conversation, people's defaults, tool lines of answers and writes waiting for a decision |
+| `src/work-bff/work_bff/auth/` | OIDC client (`oidc.py`: code flow with PKCE, refresh, userinfo, logout tokens), server-side sessions (`sessions.py`), keeping a session in step with the identity provider (`keeper.py`), CSRF dependency, dev sign-in, back-channel logout (`routes.py`) |
+| `src/work-bff/work_bff/engine/` | Conversation engine: system prompt, LiteLLM client (with tool calls), turns (context budget, streaming, stop, the tool loop, confirmation of writes and the step after the decision), the `ToolBox` protocol and the framing of tool results (`tools.py`) |
+| `src/work-bff/work_bff/mcp/` | MCP servers (concept `docs/mcp-servers.md`): types and fingerprints (`model.py`), the streamable-HTTP client (`client.py`), where traffic may go (`net.py`: internal hosts, `ExternalTransport` with public addresses only), the server directory and its reconciliation (`directory.py`), OAuth for servers with their own authorization server (`oauth.py`), people's credentials (`credentials.py`), the service with probe, warm-up, identity per mode, calls and sign-in (`service.py`), the tools of a conversation for work-engine (`toolbox.py`) |
+| `src/work-bff/work_bff/analysis/` | Reading uploads into `papaia.dataset/1` (`dataset.py`), views and KPIs (`views.py`), the text the model gets (`context.py`) |
+| `src/work-bff/work_bff/mail/` | Mail: `Mailbox` protocol and models (`model.py`), IMAP (`imap.py`), POP3 (`pop3.py`), SMTP (`smtp.py`), outlook.com through Graph (`graph.py`, sign-in in `microsoft.py`), network policy and pinned sockets (`net.py`), reading and building messages (`text.py`), accounts and token refresh (`service.py`), prompts for summary, reply draft and the mailbox conversation (`assist.py`) |
+| `src/work-bff/work_bff/api/` | REST and SSE routes: conversations, analyses, mail, MCP servers for people (`mcp.py`) and for administrators (`mcp_admin.py`), me and settings, meta; `schemas.py` and `mcp_schemas.py` hold the request and response models |
+| `src/work-bff/work_bff/preferences.py` | Personal settings: closed model, load and save |
+| `src/work-bff/work_bff/dashboard.py` | The start page: closed widget kinds with their places on the grid, the default layout, load and save |
+| `src/work-web/src/App.tsx` | Routes and the effects that apply language and colour scheme |
+| `src/work-web/src/api/` | Fetch client with CSRF, SSE reader, TanStack Query hooks, types |
+| `src/work-web/src/features/start/` | Start page: greeting and prompt box, the widget grid (`DashboardGrid.tsx`: dragging, resizing, keyboard, stacked on narrow screens), the pure grid functions (`grid.ts`), the widget kinds (`kinds.ts`), the widgets (`widgets/`), catalogue and settings dialogs, saving and pinning (`store.ts`) |
+| `src/work-web/src/features/chat/` | Conversation view, composer, Markdown rendering; tool lines, confirmation and sign-in cards (`ToolLines.tsx`); the conversation panel beside a view (`ChatPanel.tsx`: open on the right, closed to a button in the bottom right corner) |
+| `src/work-web/src/features/analysis/` | Analyses list, analysis page, canvas (controls, KPIs, tables), SVG chart, formatting helpers |
+| `src/work-web/src/features/mail/` | Mail area: page with folders, message list, reading pane and the conversation beside them, compose with confirmation card, draft card, helpers (`mailText.ts`) |
+| `src/work-web/src/features/settings/` | Settings page, mail accounts (`MailAccounts.tsx`), tools and connections (`ToolSettings.tsx`) |
+| `src/work-web/src/features/tools/` | The tools menu and chips in the composer (`ToolsMenu.tsx`), the sign-in window at a provider (`connect.ts`) and the page it returns to (`ConnectedPage.tsx`, `/verbindung`) |
+| `src/work-web/src/features/admin/` | *Verwaltung › Werkzeuge*: servers, adding one, requests (`ToolsAdminPage.tsx`), one server with approval, sign-in and tools (`ServerAdminPage.tsx`) |
+| `src/work-web/src/features/profile/` | Profile page: the person as the identity provider knows them |
+| `src/work-web/src/layout/` | Shell, sidebar (collapsible to icons), person menu, panels resized by dragging their edge (`ResizeHandle.tsx`; widths and states remembered per device) |
+| `src/work-web/src/i18n/` | Texts in German (`de.ts`, the source) and English (`en.ts`) |
+| `src/work-web/src/styles/` | Design tokens (`tokens.css`, light and dark, chart series colours) and component styles |
+| `src/work-bff/pyproject.toml`, `uv.lock` | The back end's uv project: dependencies, mypy and pytest settings (`testpaths` points at `tests/work-bff`) |
+| `src/work-web/package.json`, `vite.config.ts`, `tsconfig.json` | The front end's npm workspace: dependencies, Vite and Vitest (`test.dir` is `tests/work-web`), TypeScript (`@/` is `src/work-web/src/`) |
+| `tests/work-bff/` | pytest suite with a fake LiteLLM and a fake identity provider (`conftest.py`) and fake mail servers (`mailfakes.py`) |
+| `tests/work-web/` | Vitest suite, laid out like `src/work-web/src/`; imports the modules as `@/…` |
+| `docker/work-bff.Dockerfile`, `docker/work-web.Dockerfile` | The two images, built from the repository root (`.dockerignore` at the root) |
+| `docker/nginx/` | nginx template of work-web: forwarding, Content Security Policy, upload limit |
+| `docker/docker-compose.yml`, `docker/.env.example` | work-web, work-bff and PostgreSQL as containers |
+| `docker/docker-compose.papaia.yml` | Override for running beside a local papaia stack: joins `papaia-net`, mounts the stack's local CA |
+| `docker/platform/` | Standalone stand-in for `<PAPAIA_CONFIG_DIR>/platform`, where the core renders `services.json` |
+| `docs/` | Concept (`concept.md`, figures in `assets/`), the concept for MCP servers of add-ons and external servers (`mcp-servers.md`), the concept for building on papaia-kit (`kit-integration.md`) with its before-and-after mock-up (`kit-mockup.html`), clickable mock-up (`mockup.html`), the API of work-bff (`work-bff.md`) |
+| `scripts/licenses.py` | Copyleft check and `THIRD_PARTY_LICENSES.md` for both components |
+| `package.json`, `package-lock.json`, `eslint.config.js` | npm workspace root: ESLint for `src/work-web` and `tests/work-web`, the forwarding scripts (`npm run dev`, `build`, `typecheck`, `test`) and the `katex` override |
+| `ruff.toml` | ruff for all Python: `src/work-bff`, `tests/work-bff`, `scripts` |
+
+---
+
+## Architecture
+
+### Request flow
+
+1. The browser loads the front end from work-web and asks `GET /api/v1/me`. Without a session it is sent to `/auth/login`.
+2. work-bff runs the OIDC code flow with PKCE, keeps the tokens in its session table and sets one session cookie. The response of `/api/v1/me` carries the CSRF token, the person's settings and the models on offer.
+3. Every request that changes something sends the CSRF token in `X-CSRF-Token`.
+
+### Sessions and the identity provider
+
+A session (`web_sessions`) holds the person's subject, name, address and roles in plain columns, the identity provider's session id (`sid`) and the time its access token runs out (`refresh_at`, 30 seconds early), and the tokens with the profile claims encrypted in `tokens`. When a request finds `refresh_at` passed, `auth/deps.py: current_principal` hands the session to `SessionKeeper`, which refreshes it once per session (a lock per session) and stores the new tokens, roles and names. A refused refresh token (`invalid_grant`) ends the session (401 `session_ended`); an unreachable identity provider keeps it and is asked again after a minute. `POST /auth/backchannel-logout` checks the logout token (signature, issuer, audience, event, no nonce) and deletes the sessions of its `sid`, or of its `sub` without one. `GET /api/v1/me/profile` reads the userinfo endpoint with the session's access token, checks its `sub`, keeps only the closed set of profile claims (`oidc.py: profile_claims`) and falls back to the stored copy when the identity provider does not answer.
+
+### A conversation turn
+
+`POST /api/v1/conversations/{id}/messages` stores the message and streams the answer as server-sent events. `engine/turns.py` builds the context within a character budget: the system prompt (base text or the operator's override, the personal notes while switched on, and for an analysis conversation the analysis context), then as many earlier messages as fit. The answer is stored when it ends, also when it is stopped.
+
+### Analysis
+
+An upload (`POST /api/v1/analyses`, raw body) is read by `analysis/dataset.py`: CSV or XLSX, header found below title lines, total and note lines left out, columns typed as number, date or text, percentages kept as fractions with the format `percent`. The view is computed in `analysis/views.py`, never in the browser, so the person and the model see the same figures. `analysis/context.py` writes the text the model gets for the analysis conversation; "Abfrage anzeigen" shows exactly that text.
+
+### Mail
+
+Each person adds accounts under *Einstellungen*: IMAP or POP3 with an optional SMTP server, or outlook.com through the sign-in at Microsoft (`/api/v1/mail/oauth/microsoft`, code flow with PKCE, the pending sign-in bound to the browser session). The accounts are stored in `work-db` (`mail_accounts`) for now; they move to papaia Me and the core's connection registry later (concept D11), and `MailService` with the `Mailbox` protocol is the seam for that. Passwords and tokens are encrypted with `WORK_MAIL_CREDENTIALS_KEY` (`SecretBox`), never returned and never logged.
+
+Every request opens its own connection (IMAP and POP3 in a worker thread), signs in, works and signs out; nothing is cached. Folder, message and attachment ids are the protocol's own, wrapped into URL-safe base64 path segments. Saving an account signs in to its servers first. Mail is returned as text (HTML converted in `mail/text.py`). Sending (`POST /api/v1/mail/accounts/{id}/send`) is confirmed in the front end; an answer is threaded (In-Reply-To, References or Graph's `createReply`). Summaries and reply drafts (`…/assist`) send the one mail to the model, wrapped between markers with a random tag and labelled as foreign content.
+
+Each account has a conversation beside its mailbox (`mail_conversations`, created by `POST /api/v1/mail/accounts/{id}/conversation`, left out of the conversation list like analysis conversations, deleted with the account). Its questions carry `mail` (open folder and mail as opaque ids); `api/mail.py: mail_context` reads the folder's newest messages and the open mail as the person (without marking it read) and `mail/assist.py: mailbox_context` frames them as foreign content for the instructions. Drafts come back in `papaia-mail` blocks, which the front end reads as data (`parseMailDraft`) and shows as a card. Other conversations of a person with mail accounts get a short note that points to the *Post* area.
+
+### MCP servers
+
+The concept is `docs/mcp-servers.md` (W2). `McpService` (`mcp/service.py`) is created at start-up:
+it reconciles the server directory (`directory.py`: the platform services catalogue
+`platform/services.json` rendered by the core; papaia-work never reads LibreChat's
+configuration; servers an administrator adds live only in work-db) and then
+probes the approved servers without a token every minute, and reads the directory again every
+`WORK_MCP_RECONCILE_SECONDS`.
+
+- **Approval.** A server is offered to nobody until a `work-admin` lists its tools as themselves
+  (`POST …/discover`, which stores what the server sent) and approves it; each tool is approved
+  on its own. `McpTool.fingerprint` is the approved definition, `seen_fingerprint` what the server
+  sent last; a tool is offered only while both match, and the model gets the approved text. The
+  server's instructions are pinned at approval (`instructions_hash`); a change sends the server
+  back to review.
+- **People.** `person_servers` lists the approved servers a person may use, with the tools listed
+  as the person and cached per person and catalogue version for `WORK_MCP_IDLE_SECONDS`.
+- **Identity** (`McpService.identity`): `forward` sends the session's access token (refreshed
+  through `SessionKeeper` when due), `exchange` an exchanged token per audience (`OIDCClient.exchange`,
+  cached never beyond the subject token), `oauth` the person's provider token from the credential
+  store (refreshed under a lock per person and server), `key` the administrator's or the person's
+  key, `none` nothing or identity headers. `forward`, `exchange` and identity headers only go to
+  internal hosts (`net.is_internal_url`) and never to a server whose Protected Resource Metadata
+  names another issuer.
+- **Calls.** Every listing and call opens its own MCP session (`client.py`: initialize, request,
+  close; JSON or event-stream answers up to `WORK_MCP_MAX_RESULT_BYTES`). External servers and
+  their authorization servers go through `ExternalTransport`: HTTPS, public addresses only, pinned.
+- **Conversations.** `conversation_servers` holds the selection; a new conversation gets the
+  defaults. `_toolbox` in `api/conversations.py` builds the `McpToolBox` from the selected,
+  connected servers the conversation's data class allows; the step's tool loop is in
+  `engine/turns.py: stream_turn`. Reading tools run at once; the first writing tool of a step is
+  stored as a `PendingAction` with the step's messages, and `POST …/actions/{id}` continues the
+  step after the person's decision (`prepare_resume`). A waiting write expires when the person
+  sends another message.
+- **OAuth** (`oauth.py`): Protected Resource Metadata, authorization server metadata, registration
+  keyed by issuer (`mcp_oauth_clients`), code flow with PKCE, `resource` and the `iss` check. The
+  pending sign-in is an encrypted cookie bound to the browser session; the callback takes the
+  server from it, never from the request.
+
+### Start page
+
+The start page shows the greeting and the prompt box, and below them the person's widgets on a
+grid of 12 columns and rows of 64 px (`DashboardGrid.tsx`). The layout comes from
+`GET /api/v1/me/dashboard`: the person's own (`dashboards`, one row per person) or the default
+from `dashboard.py: default_dashboard`, which adds the mail widget only while the mail module is
+on. `PUT` replaces the whole layout and `DELETE` goes back to the default. work-bff accepts only
+the closed set of kinds with their own fields; places must stay on the grid and must not
+overlap, at most 24 widgets.
+
+Places are free: `grid.ts` keeps a moved or resized widget where it was put and moves the
+widgets it lands on down, in reading order; gaps stay until "Lücken schließen" (`compact`).
+While editing, the page works on a draft that "Fertig" saves; outside editing a note or a chosen
+analysis is saved at once. A widget stores what to show (an analysis id, an account and folder),
+never data: it reads again through the normal API as the person, and shows "Nicht mehr
+verfügbar" when the analysis or account is gone (concept §9.3). New kinds need a model in
+`dashboard.py`, an entry in `kinds.ts`, a component in `widgets/` and texts in both languages.
+
+### Personal settings
+
+Settings are stored per person in `work-db` (`preferences`), validated by a closed pydantic model, and come with `/api/v1/me`. Settings across the suite belong to papaia Me, whose responsibilities are still being clarified (concept §6.2).
+
+---
+
+## Engineering conventions
+
+### Branches
+
+| Prefix | Use |
+|---|---|
+| `feat/<short>` | New user-facing feature |
+| `fix/<short>` | Bug fix |
+| `docs/<short>` | Documentation only |
+| `refactor/<short>` | Refactoring without behaviour change |
+| `test/<short>` | Test additions or fixes |
+| `ci/<short>` | CI/CD configuration |
+| `chore/<short>` | Maintenance |
+
+Never push directly to `main`; always open a pull request. Milestone branches `releases/<x.y.z>` collect the pull requests of a release and are kept afterwards.
+
+### PR titles — Conventional Commits
+
+Format: `<type>[(<scope>)][!]: <subject>`
+
+- Subject: lowercase, imperative mood, no trailing period
+- `!` suffix marks a breaking change (triggers a major version bump)
+- CI enforces this format on every PR
+
+### Merge strategy
+
+All PRs are **squash-merged**. The PR title becomes the single commit message. When a release is cut, its milestone branch goes into `main` with a merge commit, and the release is tagged `vX.Y.Z` on that commit; the version in `src/work-bff/pyproject.toml` and `src/work-web/package.json` and the `CHANGELOG.md` entry are updated by hand in a preparation PR first.
+
+---
+
+## Code style and local checks
+
+Run all checks locally before pushing:
+
+```bash
+# From the repository root
+uvx yamllint .
+uv run --project src/work-bff ruff check .
+uv run --project src/work-bff ruff format --check .
+
+# work-bff (the tests are in tests/work-bff)
+cd src/work-bff
+uv run mypy
+uv run pytest -q
+cd ../..
+
+# work-web (npm workspace at the root; the tests are in tests/work-web)
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv run pytest ../../tests/work-bff/test_turns.py`.
+
+- **Python**: ruff (E, W, F, I, B, UP, S, ASYNC, RUF), line length 100, formatted with `ruff format`; mypy strict; absolute imports (`from work_bff.config import Settings`).
+- **TypeScript**: strict `tsc`, ESLint with the React hooks rules; texts only through `useI18n()`, never inline. The `katex` override is in the root `package.json`, because npm reads overrides only there; `katex` is also a root dependency there, so that `$katex` follows its version. Keep it at the front end's version.
+- **Charts**: drawn as SVG in `Chart.tsx`; colours from the `--series-*` tokens, text in text colours only, every value also in a table.
+- **Dockerfiles**: hadolint clean; the images run as `999:999`.
+- **Line endings**: LF everywhere (`.gitattributes`).
+
+### CI runner
+
+Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node.
+
+`THIRD_PARTY_LICENSES.md` is checked, not refreshed, by `license-check.yml`: a pull request that changes the runtime dependencies regenerates it with `uv run --no-project scripts/licenses.py --write THIRD_PARTY_LICENSES.md`.
+
+---
+
+## Configuration reference
+
+All settings of work-bff are `WORK_*` environment variables, read by `src/work-bff/work_bff/config.py`. `src/work-bff/.env.example` lists them for local development, `docker/.env.example` for the containers. The important ones:
+
+| Variable | Purpose |
+|---|---|
+| `WORK_SECRET_KEY` | Signs the session and login cookies |
+| `WORK_PUBLIC_URL` | Public base URL of the workplace; the OIDC redirect URI is `<WORK_PUBLIC_URL>/auth/callback` |
+| `WORK_AUTH_MODE` | `oidc` (default) or `dev` (one fixed person, local development only) |
+| `WORK_OIDC_ISSUER`, `WORK_OIDC_CLIENT_ID`, `WORK_OIDC_CLIENT_SECRET` | The confidential client `papaia-work` at the identity provider |
+| `WORK_OIDC_CA_FILE` | CA bundle for an identity provider with a certificate of a private CA |
+| `WORK_OIDC_ACCOUNT_URL` | The account page linked from the profile (default for Keycloak: `<issuer>/account`) |
+| `WORK_USER_ROLE` | Realm role needed to sign in (default `work-user`) |
+| `WORK_COOKIE_SECURE` | Secure and `__Host-` cookies (default on; off only for plain-HTTP development) |
+| `WORK_LITELLM_URL`, `WORK_LITELLM_API_KEY` | LiteLLM and the module's own key |
+| `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |
+| `WORK_ANALYSIS_MAX_BYTES`, `WORK_ANALYSIS_MAX_ROWS` | Limits of an uploaded table |
+| `WORK_ME_URL` | Link to papaia Me on the settings page (empty: no link) |
+| `WORK_MAIL_CREDENTIALS_KEY` | Switches the mail module on and encrypts the mail accounts' passwords and tokens; comma-separated for rotation |
+| `WORK_MAIL_PORTS`, `WORK_MAIL_HOSTS` | Ports and (optionally) servers people may enter |
+| `WORK_MAIL_ALLOW_PRIVATE_HOSTS`, `WORK_MAIL_ALLOW_PLAINTEXT` | Mail servers in private networks, connections without TLS (both off by default) |
+| `WORK_MAIL_CA_FILE` | CA bundle for mail servers with a certificate of a private CA |
+| `WORK_MAIL_MICROSOFT_CLIENT_ID`, `WORK_MAIL_MICROSOFT_CLIENT_SECRET`, `WORK_MAIL_MICROSOFT_TENANT` | App registration for outlook.com (tenant `consumers`) |
+| `WORK_ADMIN_ROLE` | Realm role for *Verwaltung › Werkzeuge* (default `work-admin`) |
+| `WORK_MCP_DIRECTORY_FILE` | The server directory: the platform services catalogue (`<PAPAIA_CONFIG_DIR>/platform/services.json`) |
+| `WORK_MCP_INTERNAL_HOSTS` | Hosts besides container names where the person's papaia token may go |
+| `WORK_MCP_ALLOW_EXTERNAL` | Allows external servers |
+| `WORK_MCP_CREDENTIALS_KEY` | Encrypts provider tokens, personal keys and client secrets; without it no sign-in at providers and no keys |
+| `WORK_MCP_MAX_TOOLS`, `WORK_MCP_MAX_CALLS`, `WORK_MCP_RESULT_CHARS` | Active tools per conversation, tool calls per step, characters of a result sent to the model |
+
+---
+
+## Security boundaries
+
+- **Tokens stay in work-bff.** The browser holds the session cookie and the CSRF token, nothing else. The front end never calls LiteLLM or the identity provider.
+- **Never log** the session secret, the OIDC client secret, the LiteLLM key, access or refresh tokens, mail passwords, message contents, mail contents or addresses, or the rows of an uploaded table. None of them is part of an error response.
+- **Mail servers are typed in by people.** Every connection goes through `NetPolicy`: allowed ports and hosts, TLS with certificate checks unless the operator allows plain text, no private addresses unless allowed, and the socket opened to the address that was checked. Calls to Microsoft go to its fixed hosts only.
+- **Mail is foreign content.** It is shown as text, never as HTML; attachments are served as `application/octet-stream` downloads; mail reaches the model only when the person asks (a summary, a draft, a question in the conversation beside the mailbox), framed and labelled, and nothing is sent without the confirmation in the front end.
+- **Everything belongs to its owner.** Every query is filtered by the person's subject; another person's id answers 404.
+- **Model output is data.** No HTML from the model, images only as links, view suggestions only from the closed set of keys and the known columns, applied by the person.
+- **Uploads are limited and read defensively**: size while streaming, rows, columns, unpacked XLSX size, `defusedxml`, no formulas evaluated, no `.xls`.
+- **The person's papaia token stays in the installation.** `forward`, `exchange` and identity headers go only to container names and `WORK_MCP_INTERNAL_HOSTS`, and never to a server that names another authorization server. External servers are reached over HTTPS at public addresses only, pinned to the checked address.
+- **Nothing is offered or written without a decision.** Servers and tools are offered only after an administrator approved them, with the approved text; writing tools run only after the person confirmed the card; results are framed as foreign content.
+- **Provider tokens and keys are secrets.** Encrypted with `WORK_MCP_CREDENTIALS_KEY`, never returned, never logged, used only for the person's own requests during their session, deleted on disconnect.
+- **Copyleft dependencies are not accepted.** The license check rejects GPL, LGPL, AGPL, EUPL, SSPL and OSL in the runtime dependencies of both components.

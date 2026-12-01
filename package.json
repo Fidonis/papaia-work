@@ -1,0 +1,34 @@
+{
+  "name": "papaia-work",
+  "private": true,
+  "description": "papaia-work: npm workspace root for the front end (src/work-web) and its tests (tests/work-web).",
+  "license": "MIT",
+  "author": "Fidonis GmbH and contributors",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "src/work-web"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w src/work-web",
+    "build": "npm run build -w src/work-web",
+    "typecheck": "npm run typecheck -w src/work-web",
+    "test": "npm run test -w src/work-web",
+    "lint": "eslint --max-warnings=0 ."
+  },
+  "dependencies": {
+    "katex": "^0.19.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "typescript-eslint": "^8.73.0"
+  },
+  "overrides": {
+    "katex": "$katex"
+  }
+}

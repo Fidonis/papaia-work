@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 645" width="1000" height="645" role="img" aria-labelledby="t d">
+<title id="t">Fig. 4 — Server directory, approval and the three ways to a server</title>
+<desc id="d">work-bff keeps a server directory fed by the platform services catalogue, the rendered LibreChat configuration as a bridge, and servers added by an administrator. The catalogue holds the approvals. The connection manager probes the approved servers at start-up and lists their tools as the person at sign-in. Servers of the installation receive the person's papaia-work token, forwarded as in LibreChat or later exchanged for one audience at Keycloak. External servers such as Atlassian receive the person's own provider token from the credential store; the person agrees once at the provider in a separate window. The browser holds no token.</desc>
+<style>
+  .bg{fill:#ffffff}
+  .box{fill:#f6f5f0;stroke:#8a877b;stroke-width:1.2}
+  .work{fill:#eef3f8;stroke:#0a2f4d;stroke-width:1.6}
+  .ext{fill:#ffffff;stroke:#8a877b;stroke-width:1.2}
+  .inner{fill:#ffffff;stroke:#c9c6ba;stroke-width:1}
+  .eng{fill:#ffffff;stroke:#0a2f4d;stroke-width:1.6}
+  .h{font:700 15px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .s{font:600 12.5px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .t{font:12px "Segoe UI",system-ui,sans-serif;fill:#3d3c37}
+  .m{font:11.5px "Segoe UI",system-ui,sans-serif;fill:#5f5f6b}
+  .lbl{font:italic 11.5px "Segoe UI",system-ui,sans-serif;fill:#0a2f4d}
+  .lblg{font:italic 11.5px "Segoe UI",system-ui,sans-serif;fill:#8a6014}
+  .ln{stroke:#0a2f4d;stroke-width:1.6;fill:none}
+  .lnd{stroke:#5f5f6b;stroke-width:1.3;fill:none;stroke-dasharray:5 4}
+  .lng{stroke:#8a6014;stroke-width:1.6;fill:none;stroke-dasharray:6 4}
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0a2f4d"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a6014"/></marker>
+  <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5f5f6b"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="1000" height="645"/>
+
+<!-- Browser -->
+<rect class="work" x="20" y="20" width="190" height="150" rx="10"/>
+<text class="h" x="34" y="44">Browser · work-web</text>
+<text class="t" x="34" y="68">Session cookie, no tokens</text>
+<text class="t" x="34" y="88">„Werkzeuge“ menu, chips</text>
+<text class="t" x="34" y="108">Connection card</text>
+<text class="t" x="34" y="128">Settings: connections</text>
+<text class="t" x="34" y="148">Sign-in window</text>
+
+<path class="ln" d="M210 70 H243" marker-end="url(#a)"/>
+<text class="lbl" x="227" y="62" text-anchor="middle">/api</text>
+
+<!-- work-bff -->
+<rect class="work" x="245" y="20" width="390" height="580" rx="10"/>
+<text class="h" x="263" y="44">work-bff · papaia-work</text>
+
+<rect class="inner" x="263" y="58" width="354" height="72" rx="6"/>
+<text class="s" x="275" y="78">Server directory</text>
+<text class="t" x="275" y="98">services.json (target) · librechat.yaml (bridge)</text>
+<text class="t" x="275" y="117">servers added by a work-admin (external)</text>
+
+<rect class="inner" x="263" y="140" width="354" height="72" rx="6"/>
+<text class="s" x="275" y="160">Catalogue · approval</text>
+<text class="t" x="275" y="180">who · default · identity mode · max class</text>
+<text class="t" x="275" y="199">tool fingerprints · requests · pause</text>
+
+<rect class="eng" x="263" y="222" width="354" height="72" rx="6"/>
+<text class="s" x="275" y="242">work-engine · tool loop</text>
+<text class="t" x="275" y="262">approved tools of the selected servers only</text>
+<text class="t" x="275" y="281">confirmation cards · foreign content</text>
+
+<rect class="inner" x="263" y="304" width="354" height="72" rx="6"/>
+<text class="s" x="275" y="324">Connection manager · per person</text>
+<text class="t" x="275" y="344">probe at start · warm-up at sign-in</text>
+<text class="t" x="275" y="363">tool lists as the person · idle after 15 min</text>
+
+<rect class="inner" x="263" y="388" width="111" height="88" rx="6"/>
+<text class="s" x="271" y="408">Session token</text>
+<text class="lbl" x="271" y="427">forward</text>
+<text class="m" x="271" y="446">refreshed by</text>
+<text class="m" x="271" y="463">SessionKeeper</text>
+
+<rect class="inner" x="384" y="388" width="111" height="88" rx="6"/>
+<text class="s" x="392" y="408">Exchange</text>
+<text class="lbl" x="392" y="427">exchange</text>
+<text class="m" x="392" y="446">RFC 8693,</text>
+<text class="m" x="392" y="463">one audience</text>
+
+<rect class="inner" x="505" y="388" width="112" height="88" rx="6"/>
+<text class="s" x="513" y="408">Credentials</text>
+<text class="lblg" x="513" y="427">oauth · key</text>
+<text class="m" x="513" y="446">encrypted,</text>
+<text class="m" x="513" y="463">per person</text>
+
+<rect class="inner" x="263" y="488" width="354" height="96" rx="6"/>
+<text class="s" x="275" y="508">OAuth client · external servers</text>
+<text class="t" x="275" y="528">Protected Resource Metadata · AS metadata</text>
+<text class="t" x="275" y="547">pre-registered · CIMD · DCR</text>
+<text class="t" x="275" y="566">PKCE S256 · resource · iss check</text>
+
+<!-- Keycloak -->
+<rect class="box" x="700" y="20" width="280" height="105" rx="10"/>
+<text class="h" x="714" y="44">Keycloak · realm papaia</text>
+<text class="t" x="714" y="66">client papaia-work</text>
+<text class="t" x="714" y="85">audience mappers (stage 1)</text>
+<text class="t" x="714" y="104">token exchange (stage 3)</text>
+
+<path class="lnd" d="M635 72 H698" marker-end="url(#ad)" marker-start="url(#ad)"/>
+<text class="lbl" x="667" y="64" text-anchor="middle">refresh</text>
+<text class="lbl" x="667" y="90" text-anchor="middle">exchange</text>
+
+<!-- Servers of the installation -->
+<rect class="box" x="700" y="145" width="280" height="240" rx="10"/>
+<text class="h" x="714" y="169">Servers of the installation</text>
+<text class="s" x="714" y="194">Core profiles</text>
+<text class="t" x="714" y="212">Qdrant · Qdrant Ingest · knowledge map</text>
+<text class="t" x="714" y="231">Firecrawl (no token)</text>
+<text class="s" x="714" y="257">Add-ons</text>
+<text class="t" x="714" y="275">Paperless</text>
+<text class="t" x="714" y="294">MediaWiki (own OAuth server)</text>
+<text class="m" x="714" y="322">check issuer, audience, expiry and</text>
+<text class="m" x="714" y="340">enforce the person's own rights</text>
+<text class="m" x="714" y="366">internal hosts only</text>
+
+<path class="ln" d="M617 341 H698" marker-end="url(#a)"/>
+<text class="lbl" x="658" y="333" text-anchor="middle">forward /</text>
+<text class="lbl" x="658" y="358" text-anchor="middle">exchange</text>
+
+<!-- External servers -->
+<rect class="ext" x="700" y="405" width="280" height="195" rx="10"/>
+<text class="h" x="714" y="429">External servers</text>
+<text class="t" x="714" y="453">Atlassian Rovo MCP, v2</text>
+<text class="m" x="714" y="471">mcp.atlassian.com/v2/mcp</text>
+<text class="t" x="714" y="495">Authorization server</text>
+<text class="m" x="714" y="513">auth.atlassian.com</text>
+<text class="t" x="714" y="537">GitHub, Microsoft</text>
+<text class="m" x="714" y="555">pre-registered client</text>
+<text class="m" x="714" y="579">the person's own permissions apply</text>
+
+<path class="lng" d="M617 536 H698" marker-end="url(#ag)"/>
+<text class="lblg" x="658" y="528" text-anchor="middle">person's</text>
+<text class="lblg" x="658" y="553" text-anchor="middle">token</text>
+
+<!-- Consent -->
+<path class="lng" d="M115 170 V625 H840 V602" marker-end="url(#ag)"/>
+<text class="lblg" x="460" y="617" text-anchor="middle">consent once per person at the provider, in a window; the code returns to work-bff</text>
+</svg>

@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>papaia-work Mock-up</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Manrope:wght@600;700;800&display=swap">
+<style>
+/* page around the frame */
+:root{--surface-0:#f4f4f1;--surface-1:#f1efe8;--surface-2:#fff;--text-primary:#1c1c1a;--text-secondary:#5f5e5a;--border:#d9d7cf;--border-strong:#b4b2a9;--bg-accent:#e6f1fb;--text-accent:#0c447c;--fill-primary:#0a2f4d;--radius:8px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--surface-0:#161a1f;--surface-1:#1f252c;--surface-2:#2a313a;--text-primary:#e8e8e4;--text-secondary:#a8a7a1;--border:#39414b;--border-strong:#56606c;--bg-accent:#14283b;--text-accent:#9cc6ee;--fill-primary:#2b6fa8}}
+:root[data-theme="dark"]{--surface-0:#161a1f;--surface-1:#1f252c;--surface-2:#2a313a;--text-primary:#e8e8e4;--text-secondary:#a8a7a1;--border:#39414b;--border-strong:#56606c;--bg-accent:#14283b;--text-accent:#9cc6ee;--fill-primary:#2b6fa8}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--surface-0);color:var(--text-primary);font:14px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+.wrap{max-width:1320px;margin:0 auto;padding:20px 16px 48px}
+h1{font:800 22px/1.2 Manrope,system-ui,sans-serif;margin:0 0 6px}
+p.note{margin:0 0 14px;color:var(--text-secondary);max-width:900px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.seg{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin-bottom:14px}
+.seg .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.seg .lab{font-size:12px;color:var(--text-secondary);margin-right:2px}
+.seg button{font:500 12.5px "IBM Plex Sans",sans-serif;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:999px;padding:3px 10px;cursor:pointer}
+.seg button.on{background:var(--fill-primary);border-color:var(--fill-primary);color:#fff}
+.seg button.sim.on{background:#8a6014;border-color:#8a6014}
+.notes{margin-top:14px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px}
+.notes b{font-family:Manrope,sans-serif}
+.notes ul{margin:6px 0 0;padding-left:20px}
+.notes li{margin:3px 0}
+.notes code{font:12.5px "IBM Plex Mono",monospace;background:var(--surface-1);padding:0 4px;border-radius:4px}
+
+/* product frame: papaia tokens (Studio console look, navy and gold) */
+.pw{--bg:#fff;--sf:#f6f5f0;--sf2:#efeee7;--rs:#fff;--tx:#07070a;--mu:#5f5f6b;--bd:#e4e2d8;--bd2:#8a877b;--pri:#0a2f4d;--prih:#123f66;--onp:#fff;--pris:#e2ecf4;--prit:#1b5e8c;--gold:#c8972a;--golds:#f5e9cc;--goldt:#89621a;--ok:#0d724e;--oks:#e2f3eb;--wn:#8a6014;--wns:#fbf3e2;--er:#c53c3c;--ers:#fcefef;--fb:#0a2f4d;--dci:#1b5e8c;--dcis:#e2ecf4;--dcp:#5b2fb0;--dcps:#f1ebfd;--dcc:#933a00;--dccs:#ffeadb;--dcu:#4a4840;--dcus:#efeee7;--c1:#1b5e8c;--c2:#c8972a;--grid:#e4e2d8;
+  background:var(--bg);color:var(--tx);border:1px solid var(--border-strong);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-height:760px;position:relative;font-size:14px}
+.pw[data-theme=dark]{--bg:#101214;--sf:#17191c;--sf2:#0b0c0e;--rs:#1d2024;--tx:#eef1f4;--mu:#a9b2bc;--bd:#2b3138;--bd2:#6b7581;--pri:#2b6fa8;--prih:#3a80bb;--pris:#15293a;--prit:#4ba5dd;--gold:#d1a33c;--golds:#2c2414;--goldt:#e0b65a;--ok:#46c98a;--oks:#11281e;--wn:#e0a63a;--wns:#2c2414;--er:#ef6a6a;--ers:#301818;--fb:#0b1c2b;--dci:#4ba5dd;--dcis:#13283a;--dcp:#b79cf0;--dcps:#251c38;--dcc:#f0a06a;--dccs:#33200f;--dcu:#c9c6ba;--dcus:#26282b;--c1:#4ba5dd;--c2:#d1a33c;--grid:#2b3138}
+.pw.narrow{max-width:390px;margin:0 auto;min-height:780px}
+.pw i.ti{font-size:18px;line-height:1;vertical-align:-3px}
+.pw h2,.pw h3,.pw h4{font-family:Manrope,system-ui,sans-serif;margin:0}
+.pw button{font:inherit;color:inherit}
+.pw a{color:var(--prit)}
+.pw code,.pw .mono{font:12.5px/1.45 "IBM Plex Mono",ui-monospace,monospace}
+
+/* top bar */
+.tb{height:54px;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--bd);background:var(--rs);flex:none}
+.brand{display:flex;align-items:center;gap:8px;font:800 16px Manrope,sans-serif;white-space:nowrap}
+.brand small{font:600 13px Manrope,sans-serif;color:var(--mu);border-left:1px solid var(--bd);padding-left:8px}
+.ib{border:0;background:transparent;border-radius:8px;width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;position:relative;color:var(--mu)}
+.ib:hover{background:var(--sf)}
+.ib .dot{position:absolute;top:4px;right:4px;min-width:16px;height:16px;border-radius:8px;background:var(--gold);color:#07070a;font:600 10px/16px "IBM Plex Sans";padding:0 4px}
+.search{flex:1;max-width:460px;margin-left:12px;display:flex;align-items:center;gap:8px;border:1px solid var(--bd);background:var(--sf);border-radius:8px;padding:6px 10px;color:var(--mu)}
+.search span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search .kbd{flex:none}
+.kbd{font:500 11px "IBM Plex Mono",monospace;border:1px solid var(--bd);border-radius:4px;padding:0 5px;background:var(--rs)}
+.tb .sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bd);border-radius:999px;padding:4px 10px 4px 6px;background:var(--rs);cursor:pointer;white-space:nowrap}
+.av{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font:700 11px Manrope,sans-serif;background:var(--pri);color:var(--onp);flex:none}
+.av.fido{background:var(--dcp);color:#fff}
+.av.ai{background:var(--gold);color:#07070a}
+.menu.r{left:auto;right:60px}
+.t-assist{background:var(--dcps);color:var(--dcp)}
+.menu{position:absolute;top:50px;left:150px;z-index:20;background:var(--rs);border:1px solid var(--bd2);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);width:300px;padding:8px}
+.menu h4{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);margin:6px 8px}
+.menu .mi{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer}
+.menu .mi:hover{background:var(--sf)}
+.menu .mi b{display:block;font-weight:600}
+.menu .mi small{color:var(--mu);display:block;font-size:12px;line-height:1.3}
+.menu .mi.cur{background:var(--golds)}
+.menu .ico{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:var(--pris);color:var(--prit);flex:none}
+
+/* layout */
+.body{flex:1;display:flex;min-height:0}
+.sb{width:216px;flex:none;border-right:1px solid var(--bd);background:var(--sf);padding:12px 8px;display:flex;flex-direction:column;gap:2px}
+.sb h5{font:600 11px "IBM Plex Sans";text-transform:uppercase;letter-spacing:.07em;color:var(--mu);margin:12px 10px 4px}
+.sb h5:first-child{margin-top:2px}
+.ni{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;color:var(--tx);border:0;background:transparent;text-align:left;width:100%;position:relative}
+.ni:hover{background:var(--sf2)}
+.ni.on{background:var(--rs);box-shadow:inset 3px 0 0 var(--gold);font-weight:600}
+.ni .cnt{margin-left:auto;font-size:11.5px;color:var(--mu)}
+.ni.off{color:var(--mu)}
+.sb .grow{flex:1}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
+.bb{display:none;border-top:1px solid var(--bd);background:var(--rs);flex:none}
+.bb button{flex:1;border:0;background:transparent;padding:8px 0 10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mu);cursor:pointer}
+.bb button.on{color:var(--prit);font-weight:600}
+.pw.narrow .sb,.pw.narrow .search,.pw.narrow .brand small,.pw.narrow .hide-n{display:none}
+.pw.narrow .bb{display:flex}
+.pw.narrow .menu{left:8px;right:8px;width:auto}
+
+/* common */
+.page{padding:22px 26px;overflow:auto}
+.pw.narrow .page{padding:16px}
+.card{background:var(--rs);border:1px solid var(--bd);border-radius:10px}
+.card.pad{padding:14px 16px}
+.sec{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.sec h3{font-size:15px}
+.sec .sp{flex:1}
+.mut{color:var(--mu)}
+.sm{font-size:12.5px}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bd2);background:var(--rs);border-radius:8px;padding:5px 11px;cursor:pointer;white-space:nowrap;font-weight:500}
+.btn:hover{background:var(--sf)}
+.btn.p{background:var(--pri);border-color:var(--pri);color:var(--onp)}
+.btn.p:hover{background:var(--prih)}
+.btn.g{border-color:transparent;background:transparent;color:var(--mu)}
+.btn.g:hover{background:var(--sf);color:var(--tx)}
+.btn.d{border-color:var(--er);color:var(--er)}
+.btn.sm{padding:3px 8px;font-size:12.5px}
+.btn i.ti{font-size:16px}
+.tag{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:500;white-space:nowrap;border:1px solid transparent}
+.dc-i{background:var(--dcis);color:var(--dci)}
+.dc-p{background:var(--dcps);color:var(--dcp)}
+.dc-c{background:var(--dccs);color:var(--dcc)}
+.dc-u{background:var(--dcus);color:var(--dcu)}
+.t-ok{background:var(--oks);color:var(--ok)}
+.t-wn{background:var(--wns);color:var(--wn)}
+.t-er{background:var(--ers);color:var(--er)}
+.t-src{background:var(--sf2);color:var(--mu);border-color:var(--bd)}
+.t-flow{background:var(--pris);color:var(--prit)}
+.t-studio{background:var(--golds);color:var(--goldt)}
+.al{display:flex;gap:10px;align-items:flex-start;border-radius:8px;padding:10px 12px;font-size:13px}
+.al.i{background:var(--pris);color:var(--tx)}
+.al.w{background:var(--wns)}
+.al.o{background:var(--oks)}
+.al i.ti{margin-top:1px}
+
+/* start */
+.hello{font:800 24px Manrope,sans-serif;margin:0}
+.ask{margin:14px 0 6px;border:1px solid var(--bd2);border-radius:12px;background:var(--rs);padding:10px 12px;display:flex;align-items:flex-end;gap:8px}
+.ask .ta{flex:1;color:var(--mu);min-height:42px;padding:4px 2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 22px}
+.chip{border:1px solid var(--bd);background:var(--sf);border-radius:999px;padding:4px 11px;font-size:12.5px;cursor:pointer}
+.chip:hover{border-color:var(--bd2)}
+.g3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px}
+.pw.narrow .g3{grid-template-columns:1fr}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.tile{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--bd);border-radius:10px;background:var(--rs);cursor:pointer;text-align:left}
+.tile:hover{border-color:var(--bd2)}
+.tile .ico{width:34px;height:34px;border-radius:9px;background:var(--pris);color:var(--prit);display:flex;align-items:center;justify-content:center;flex:none}
+.tile b{display:block;font-weight:600}
+.tile small{display:block;color:var(--mu);font-size:12px;line-height:1.35}
+.tile.down{opacity:.75}
+.tile.down .ico{background:var(--ers);color:var(--er)}
+.li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--bd)}
+.li:first-child{border-top:0}
+.li .tx{flex:1;min-width:0}
+.li b{font-weight:600;display:block}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* conversation + canvas */
+.split{flex:1;display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);min-height:0}
+.split.solo{grid-template-columns:minmax(0,1fr)}
+.conv{display:flex;flex-direction:column;border-right:1px solid var(--bd);min-height:0;background:var(--bg)}
+.split.solo .conv{border-right:0}
+.ch{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--bd)}
+.ch h4{font-size:14px;flex:1;min-width:0}
+.msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.split.solo .msgs{padding:18px max(18px,calc(50% - 380px))}
+.m{display:flex;gap:10px;align-items:flex-start}
+.m .bub{min-width:0;flex:1}
+.m.me{flex-direction:row-reverse}
+.m.me .bub{flex:none;max-width:85%;background:var(--pris);border-radius:12px 12px 2px 12px;padding:8px 12px}
+.who{font-size:12px;color:var(--mu);margin-bottom:2px}
+.bub p{margin:0 0 8px}
+.bub p:last-child{margin-bottom:0}
+.bub ul{margin:4px 0 8px;padding-left:20px}
+.bub table{border-collapse:collapse;margin:6px 0 8px;font-size:13px;width:100%}
+.bub th,.bub td{border:1px solid var(--bd);padding:4px 8px;text-align:left}
+.bub th{background:var(--sf)}
+.tool{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mu);border:1px dashed var(--bd2);border-radius:8px;padding:4px 8px;cursor:pointer;margin-bottom:6px;flex-wrap:wrap}
+.tool .sp{flex:1}
+.toolx{margin:-2px 0 8px;background:var(--sf);border-radius:8px;padding:8px 10px;white-space:pre;overflow:auto;font-size:12px}
+.acts{display:flex;gap:2px;margin-top:4px}
+.acts .ib{width:28px;height:28px}
+.att{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bd);border-radius:8px;padding:3px 8px;background:var(--rs);font-size:12.5px;margin-bottom:6px}
+.src{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.srcc{border:1px solid var(--bd);border-radius:10px;padding:8px 10px;background:var(--rs);flex:1 1 210px;min-width:0}
+.srcc b{display:block;font-size:13px}
+.srcc small{display:block;color:var(--mu);font-size:12px}
+.comp{border-top:1px solid var(--bd);padding:10px 12px;display:flex;gap:6px;align-items:flex-end}
+.comp .ta{flex:1;border:1px solid var(--bd2);border-radius:10px;padding:8px 10px;color:var(--mu);background:var(--rs);min-height:40px}
+.rc{border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--rs);margin-top:6px}
+.rcb{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--sf);border-bottom:1px solid var(--bd);font-size:12.5px;flex-wrap:wrap}
+.rcb b{font-weight:600}
+.rcb .sp{flex:1}
+.rcc{padding:10px}
+.notice{display:flex;gap:8px;align-items:center;font-size:12.5px;background:var(--wns);border-radius:8px;padding:6px 10px}
+
+.canvas{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--sf)}
+.fbar{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--rs);border-bottom:1px solid var(--bd);flex-wrap:wrap}
+.fbar h4{font-size:14px}
+.fbar .sp{flex:1}
+.cbody{flex:1;overflow:auto;padding:16px}
+.pw.narrow .split{grid-template-columns:1fr}
+.pw.narrow .split .conv{display:none}
+.pw.narrow.pc .split .conv{display:flex}
+.pw.narrow.pc .split:not(.solo) .canvas{display:none}
+.pw.narrow .split.solo .conv{display:flex}
+.phonebar{display:none}
+.pw.narrow .phonebar{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--bd);background:var(--rs)}
+
+/* analysis */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.pw.narrow .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kpi{background:var(--rs);border:1px solid var(--bd);border-radius:10px;padding:10px 12px}
+.kpi small{display:block;color:var(--mu);font-size:12px}
+.kpi b{display:block;font:800 19px Manrope,sans-serif;margin:2px 0}
+.up{color:var(--ok)}.dn{color:var(--er)}
+.segc{display:inline-flex;border:1px solid var(--bd2);border-radius:8px;overflow:hidden}
+.segc button{border:0;background:var(--rs);padding:4px 10px;cursor:pointer;display:inline-flex;gap:5px;align-items:center;font-size:12.5px}
+.segc button+button{border-left:1px solid var(--bd2)}
+.segc button.on{background:var(--pri);color:var(--onp)}
+.fl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.fchip{border:1px solid var(--bd);border-radius:999px;padding:2px 10px;font-size:12.5px;background:var(--rs)}
+.chart{background:var(--rs);border:1px solid var(--bd);border-radius:10px;padding:12px}
+.chart svg{display:block;width:100%;height:auto}
+.chart text{font:11.5px "IBM Plex Sans",system-ui,sans-serif;fill:var(--mu)}
+.chart .lb{fill:var(--tx);font-weight:500}
+.lg{display:flex;gap:14px;font-size:12.5px;color:var(--mu);margin:2px 0 6px}
+.lg span{display:inline-flex;align-items:center;gap:5px}
+.lg i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.tbl{width:100%;border-collapse:collapse;font-size:13px;background:var(--rs)}
+.tbl th,.tbl td{padding:7px 10px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+.tbl th{font-weight:600;color:var(--mu);font-size:12px;background:var(--sf)}
+.tbl td.n,.tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tblw{border:1px solid var(--bd);border-radius:10px;overflow:auto}
+.prov{margin-bottom:12px}
+.prov dl{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;margin:8px 0 0;font-size:13px}
+.prov dt{color:var(--mu)}
+.prov dd{margin:0}
+
+/* mail */
+.mp{display:grid;grid-template-columns:150px minmax(200px,250px) minmax(0,1fr);height:100%;min-height:520px;background:var(--rs)}
+.mp>div{min-width:0;overflow:auto}
+.mf{border-right:1px solid var(--bd);padding:8px;background:var(--sf)}
+.mf .ni{padding:6px 8px;font-size:13px}
+.ml{border-right:1px solid var(--bd)}
+.mi2{padding:9px 12px;border-bottom:1px solid var(--bd);cursor:pointer;position:relative}
+.mi2:hover{background:var(--sf)}
+.mi2.on{background:var(--pris)}
+.mi2.unr::before{content:"";position:absolute;left:4px;top:15px;width:6px;height:6px;border-radius:50%;background:var(--prit)}
+.mi2 .r1{display:flex;gap:6px;align-items:baseline}
+.mi2 .r1 b{flex:1;min-width:0;font-weight:600}
+.mi2 .r1 small{color:var(--mu);font-size:12px}
+.mi2 .s{font-size:13px}
+.mi2 .pv{font-size:12px;color:var(--mu)}
+.mr{padding:16px 20px}
+.mr h3{font-size:17px;margin-bottom:6px}
+.mh{display:flex;gap:10px;align-items:center;margin-bottom:12px;font-size:13px}
+.mtools{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.mbody p{margin:0 0 10px}
+.draft{border:1px solid var(--gold);background:var(--golds);border-radius:10px;padding:12px 14px;margin:4px 0 16px}
+.draft .txt{background:var(--rs);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;white-space:pre-wrap;font-size:13.5px;margin:8px 0}
+.pw.narrow .mp{grid-template-columns:1fr}
+.pw.narrow .mf{display:none}
+.pw.narrow .ml{border-right:0;max-height:300px;border-bottom:1px solid var(--bd)}
+
+/* confirmation card */
+.conf{border:2px solid var(--gold);border-radius:12px;background:var(--rs);padding:12px 14px;box-shadow:0 6px 18px rgba(0,0,0,.08)}
+.conf h4{font-size:14px;display:flex;gap:6px;align-items:center}
+.conf dl{display:grid;grid-template-columns:90px 1fr;gap:3px 10px;margin:8px 0 10px;font-size:13px}
+.conf dt{color:var(--mu)}
+.conf dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.conf .row{display:flex;gap:6px;flex-wrap:wrap}
+
+/* tasks */
+.tl{display:flex;flex-direction:column}
+.ti2{display:flex;gap:10px;padding:11px 14px;border-bottom:1px solid var(--bd);cursor:pointer;align-items:flex-start}
+.ti2:hover{background:var(--sf)}
+.ti2.on{background:var(--pris)}
+.ti2 .tx{flex:1;min-width:0}
+.ti2 b{display:block;font-weight:600}
+.due{font-size:12px;color:var(--mu);white-space:nowrap}
+.due.u{color:var(--er);font-weight:600}
+.emb{background:var(--rs);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.embb{display:flex;align-items:center;gap:8px;padding:7px 12px;background:var(--fb);color:#fff;font-size:12.5px;flex-wrap:wrap}
+.embb .sp{flex:1}
+.embb .tag{background:rgba(255,255,255,.16);color:#fff}
+.embc{padding:16px}
+.fld{display:flex;flex-direction:column;gap:4px;margin:10px 0}
+.fld label{font-size:12.5px;color:var(--mu)}
+.inp{border:1px solid var(--bd2);border-radius:8px;padding:7px 10px;background:var(--rs)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--bd);margin-bottom:0;padding:0 14px;background:var(--rs);flex-wrap:wrap}
+.tabs button{border:0;background:transparent;padding:9px 10px;cursor:pointer;border-bottom:2px solid transparent;font-size:13px;color:var(--mu)}
+.tabs button.on{border-bottom-color:var(--gold);color:var(--tx);font-weight:600}
+
+/* studio app */
+.lvl{height:8px;border-radius:4px;background:var(--sf2);overflow:hidden;width:120px;display:inline-block;vertical-align:middle}
+.lvl i{display:block;height:100%}
+
+/* dialog */
+.ov{position:absolute;inset:0;background:rgba(7,7,10,.45);display:flex;align-items:center;justify-content:center;z-index:30;padding:16px}
+.dlg{background:var(--rs);border-radius:12px;border:1px solid var(--bd2);width:min(520px,100%);padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.dlg h3{font-size:17px;margin-bottom:6px}
+.dlg dl{display:grid;grid-template-columns:130px 1fr;gap:5px 12px;font-size:13px;margin:12px 0}
+.dlg dt{color:var(--mu)}
+.dlg dd{margin:0}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.toast{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:var(--tx);color:var(--bg);border-radius:8px;padding:8px 14px;font-size:13px;z-index:40;max-width:90%}
+.pw.narrow .toast{bottom:70px}
+
+/* manager look for the module catalogue */
+.mg{flex:1;display:flex;min-height:0;--b1:#fff;--b2:#f3f5f7;--b3:#e0e5ea;--bc:#0b0e12;--mp:#0a2f4d;--ms:#1b5e8c}
+.pw[data-theme=dark] .mg{--b1:#14181d;--b2:#1b2027;--b3:#2a313a;--bc:#e8edf2;--mp:#2b6fa8;--ms:#4ba5dd}
+.mg{background:var(--b2);color:var(--bc)}
+.rail{width:52px;flex:none;background:var(--mp);display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0;color:#fff}
+.rail i.ti{font-size:20px;opacity:.75;padding:7px;border-radius:8px}
+.rail i.ti.on{opacity:1;background:rgba(255,255,255,.15)}
+.rail hr{width:26px;border:0;border-top:1px solid rgba(255,255,255,.25);margin:4px 0}
+.mgm{flex:1;min-width:0;display:flex;flex-direction:column}
+.hd{display:flex;align-items:center;gap:10px;padding:12px 20px;background:var(--b1);border-bottom:1px solid var(--b3)}
+.hd small{color:var(--mu);font-size:12px}
+.hd h3{font-size:18px}
+.hd .sp{flex:1}
+.mgb{flex:1;overflow:auto;padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+.pw.narrow .mgb{grid-template-columns:1fr;padding:12px}
+.pw.narrow .rail{display:none}
+.mgc{background:var(--b1);border:1px solid var(--b3);border-radius:10px;overflow:hidden}
+.mgc .tbl{background:var(--b1)}
+.mgc .tbl th{background:var(--b2)}
+.mgc .tbl tr.sel td{background:var(--pris)}
+.mgc .tbl tr{cursor:pointer}
+.sw{width:34px;height:20px;border-radius:10px;background:var(--b3);position:relative;display:inline-block;border:0;cursor:pointer;vertical-align:middle}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.sw.on{background:var(--ok)}
+.sw.on::after{left:16px}
+.sw.lk{opacity:.5;cursor:not-allowed}
+.det{padding:14px 16px}
+.det h4{font-size:15px;margin-bottom:4px}
+.det pre{background:var(--b2);border:1px solid var(--b3);border-radius:8px;padding:8px 10px;overflow:auto;font-size:12px;margin:8px 0}
+.det ul{margin:6px 0;padding-left:18px;font-size:13px}
+.ct{font:12px "IBM Plex Mono",monospace;background:var(--sf2);border-radius:4px;padding:0 4px;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>papaia-work: mock-up</h1>
+<p class="note">Clickable mock-up for concept W1 (<a href="concept.md">concept.md</a>). Product texts are German, as in Studio, Flow and Assist; data are synthetic and nothing is stored. Use the bar to switch screen, role, simulated states, theme and width.</p>
+<h2 class="sr-only">Mock-up of the papaia-work workplace with screens for start, chat, analysis, mail, tasks, the assistants of papaia-assist, a Studio app and the module and tool catalogue</h2>
+<div class="seg" id="ctl"></div>
+<div class="pw" id="pw" data-theme="light"></div>
+<div class="notes" id="notes"></div>
+</div>
+<script>
+"use strict";
+const S={screen:"start",role:"ctrl",theme:"light",width:(window.innerWidth<820?"narrow":"wide"),
+  nomail:false,stopped:false,chart:"bar",query:false,astext:false,dialog:null,draftReady:false,
+  mail:0,draft:false,confirm:false,sent:false,task:0,taskStep:0,taskFilter:"alle",sw:false,pc:false,
+  tool:false,cat:"module",mod:"analyse",killed:{},mcpok:{wiki:false},toast:"",noassist:false,pm:false,fpok:false};
+const ROLES={
+  sb:{label:"Sachbearbeitung",name:"Lena Vogt",first:"Lena",ini:"LV",mail:"lena.vogt@muster.example",dept:"Einkauf"},
+  ctrl:{label:"Controlling",name:"Jonas Keller",first:"Jonas",ini:"JK",mail:"jonas.keller@muster.example",dept:"Controlling"},
+  admin:{label:"Admin",name:"Mira Hoffmann",first:"Mira",ini:"MH",mail:"mira.hoffmann@muster.example",dept:"IT"}};
+const ALL=["sb","ctrl","admin"];
+const R=()=>ROLES[S.role];
+const can=l=>l.includes(S.role);
+const noA=()=>S.noassist||!!S.killed.assist;
+const on=x=>!(x.assist&&noA());
+const SERVICES=[
+  {id:"chat",name:"Gespräche",icon:"messages",desc:"Mit papaia fragen, analysieren, entwerfen",roles:ALL,go:"chat"},
+  {id:"post",name:"Post",icon:"mail",desc:"Postfach und Kalender aus „Meine Verbindungen“",roles:ALL,go:"post"},
+  {id:"tasks",name:"Aufgaben",icon:"checklist",desc:"Freigaben aus Flow, Prüfungen aus Studio",roles:ALL,go:"aufgaben"},
+  {id:"assist",name:"Assistenz",icon:"message-chatbot",desc:"Fido · papaia-assist: Erledigtes, Zusagen",roles:ALL,go:"assistenz",assist:true},
+  {id:"apps",name:"Apps",icon:"apps",desc:"papaia Studio · 9 Apps für Sie freigegeben",roles:ALL,go:"studio"},
+  {id:"docs",name:"Dokumente",icon:"files",desc:"Paperless · Belege und Verträge",roles:ALL,go:"chat",down:()=>S.stopped},
+  {id:"wiki",name:"Handbuch",icon:"book",desc:"Wiki · Prozesse und Regeln",roles:ALL,go:"chat"},
+  {id:"data",name:"Analysen",icon:"chart-bar",desc:"papaia Data · Vertrieb und Einkauf",roles:["ctrl","admin"],go:"analyse"},
+  {id:"erp",name:"ERP-Daten",icon:"database",desc:"SQL Server · lesend, nach Ihren Rollen",roles:["ctrl","admin"],go:"analyse"},
+  {id:"mgr",name:"Verwaltung",icon:"settings",desc:"papaia Manager · Add-ons und Module",roles:["admin"],go:"katalog"}];
+const PRODUCTS=[
+  {id:"work",name:"Arbeitsplatz",desc:"Gespräche, Aufgaben, Apps, Ansichten",icon:"layout-dashboard",roles:ALL,go:"start"},
+  {id:"studio",name:"Studio",desc:"Apps bauen, prüfen, verwalten",icon:"apps",roles:ALL,ext:true},
+  {id:"flow",name:"Flow",desc:"Abläufe und Formulare",icon:"route",roles:ALL,ext:true},
+  {id:"assist",name:"Assistenz",desc:"papaia-assist · Fido, Einstellungen, Transparenz",icon:"message-chatbot",roles:ALL,ext:true,assist:true},
+  {id:"data",name:"Data",desc:"Datensätze und Kennzahlen",icon:"chart-bar",roles:["ctrl","admin"],ext:true},
+  {id:"mgr",name:"Manager",desc:"Installation, Add-ons, Ansichtsmodule",icon:"settings",roles:["admin"],go:"katalog"},
+  {id:"me",name:"Meine Einstellungen",desc:"papaia Me · Benachrichtigungen, Vertretung, Meine Daten",icon:"user-circle",roles:ALL,ext:true}];
+const REG=[
+  {r:"Nord",q2:2.05,q3:2.28},{r:"Ost",q2:1.62,q3:1.71},{r:"Süd",q2:2.80,q3:2.61},
+  {r:"West",q2:2.31,q3:2.47},{r:"Mitte",q2:1.94,q3:2.03},{r:"Export",q2:1.27,q3:1.38}];
+const MAILS=[
+  {from:"Tobias Brandt",addr:"t.brandt@lieferant-nord.example",sub:"Lieferverzug Auftrag 4711",time:"08:42",ext:true,flag:"Antwort heute",
+   pv:"Guten Morgen, leider verschiebt sich die Lieferung der Position 3 um voraussichtlich zehn Tage …",
+   body:["Guten Morgen,","leider verschiebt sich die Lieferung der Position 3 (Regalsysteme, 24 Stück) um voraussichtlich zehn Tage, weil ein Vorlieferant ausgefallen ist. Die Positionen 1, 2 und 4 liefern wir wie geplant am 28. November.","Können Sie die Verschiebung akzeptieren, oder wünschen Sie eine Teillieferung aus unserem Lager Süd?","Viele Grüße<br>Tobias Brandt<br>Lieferant Nord GmbH"],att:"Lieferplan_4711.pdf"},
+  {from:"Einkauf Team",addr:"einkauf@muster.example",sub:"Freigabe Rahmenvertrag Büromaterial",time:"08:15",flag:"",
+   pv:"Die Freigabe läuft über den Ablauf „Bestellfreigabe“ in Flow, Sie finden sie unter Aufgaben …",
+   body:["Hallo zusammen,","die Freigabe des Rahmenvertrags läuft über den Ablauf „Bestellfreigabe“. Sie finden sie unter Aufgaben.","Danke!"]},
+  {from:"Sabine Kühn",addr:"sabine.kuehn@muster.example",sub:"Termin Quartalsgespräch",time:"07:58",flag:"",
+   pv:"Passt Ihnen Dienstag, 10 Uhr? Alternativ Mittwoch nach 14 Uhr …",body:["Hallo,","passt Ihnen Dienstag, 10 Uhr? Alternativ Mittwoch nach 14 Uhr.","Sabine"]},
+  {from:"Dokumente",addr:"noreply@paperless.muster.example",sub:"3 neue Belege zugeordnet",time:"07:30",flag:"",
+   pv:"Drei Eingangsrechnungen wurden dem Ordner „Rechnungen“ zugeordnet …",body:["Drei Eingangsrechnungen wurden dem Ordner „Rechnungen“ zugeordnet."]},
+  {from:"Marc Weber",addr:"m.weber@kunde-sued.example",sub:"Rückfrage Angebot A-2026-118",time:"07:12",ext:true,flag:"Antwort heute",
+   pv:"Bevor wir bestellen: Ist die Montage im Preis enthalten?",body:["Guten Tag,","bevor wir bestellen: Ist die Montage im Preis enthalten, und wie lange gilt das Angebot?","Freundliche Grüße<br>Marc Weber"]},
+  {from:"IT-Service",addr:"it@muster.example",sub:"Wartung Freitag ab 18 Uhr",time:"06:55",flag:"",
+   pv:"Am Freitag ab 18 Uhr ist das Netzlaufwerk für zwei Stunden nicht erreichbar …",body:["Am Freitag ab 18 Uhr ist das Netzlaufwerk für zwei Stunden nicht erreichbar."]}];
+const TASKS0=[
+  {src:"Flow",kind:"Freigabe",title:"Bestellung 2026-0412 · Büromaterial",meta:"1.840,00 € · Ablauf „Bestellfreigabe“",due:"heute",u:true},
+  {src:"Flow",kind:"Freigabe",title:"Reisekosten Oktober · Tim Berger",meta:"612,40 € · Ablauf „Reisekosten“",due:"morgen"},
+  {src:"Studio",kind:"Prüfung",title:"App „Tonerbestand“, Version 1.3",meta:"Prüfstufe T · neue Spalte „Standort“",due:"25.11."},
+  {src:"Flow",kind:"Formular",title:"Rückfrage zum Urlaubsantrag",meta:"Ablauf „Urlaub“ · Vertretung angeben",due:"27.11."}];
+const tasks=()=>noA()?TASKS0:TASKS0.concat([{src:"Assist",kind:"Zusage",title:"Angebot an Marc Weber nachfassen",meta:"notiert von Fido aus Ihrer Mail vom 18.11.",due:"Fr"}]);
+const srcTag=x=>`<span class="tag ${x==="Flow"?"t-flow":x==="Studio"?"t-studio":"t-assist"}">${x}</span>`;
+const f2=n=>n.toFixed(2).replace(".",",");
+const pct=(a,b)=>((b-a)/a*100);
+const fp=v=>(v>0?"+":"−")+Math.abs(v).toFixed(1).replace(".",",")+" %";
+const ic=(n,c)=>`<i class="ti ti-${n}"${c?` style="color:${c}"`:""} aria-hidden="true"></i>`;
+const dc=c=>({i:`<span class="tag dc-i">intern</span>`,p:`<span class="tag dc-p">personenbezogen</span>`,c:`<span class="tag dc-c">vertraulich</span>`,u:`<span class="tag dc-u">öffentlich</span>`})[c];
+const logo=`<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="9" height="9" rx="2" fill="var(--pri)"/><rect x="12" y="1" width="9" height="9" rx="2" fill="var(--gold)"/><rect x="1" y="12" width="9" height="9" rx="2" fill="var(--pri)"/><rect x="12" y="12" width="9" height="9" rx="2" fill="var(--prit)"/></svg>`;
+
+/* ---------- control bar ---------- */
+function ctl(){
+  const b=(a,v,l,on,cls)=>`<button data-a="${a}" data-v="${v}" class="${on?"on":""} ${cls||""}">${l}</button>`;
+  const scr=[["start","Start"],["chat","Chat"],["analyse","Analyse"],["post","Post"],["aufgaben","Aufgaben"],["assistenz","Assistenz"],["studio","Studio-App"],["katalog","Modulkatalog"]];
+  return `<div class="grp"><span class="lab">Screen:</span>${scr.map(s=>b("scr",s[0],s[1],S.screen===s[0])).join("")}</div>
+  <div class="grp"><span class="lab">Rolle:</span>${Object.keys(ROLES).map(k=>b("role",k,ROLES[k].label,S.role===k)).join("")}</div>
+  <div class="grp"><span class="lab">Simulieren:</span>${b("sim","nomail","Post-Modul aus",S.nomail,"sim")}${b("sim","write","Schreibende Aktion",S.confirm,"sim")}${b("sim","stopped","Paperless gestoppt",S.stopped,"sim")}${b("sim","noassist","Assist nicht installiert",S.noassist,"sim")}</div>
+  <div class="grp"><span class="lab">Ansicht:</span>${b("theme","light","Hell",S.theme==="light")}${b("theme","dark","Dunkel",S.theme==="dark")}${b("width","wide","Desktop",S.width==="wide")}${b("width","narrow","Telefon",S.width==="narrow")}</div>`;
+}
+
+/* ---------- shell ---------- */
+function topbar(){
+  return `<header class="tb">
+   <div class="brand">${logo}<span>papaia</span><small>Arbeitsplatz</small></div>
+   <button class="ib" data-a="sw" title="Dienste wechseln" aria-label="Dienste wechseln">${ic("grid-dots")}</button>
+   <div class="search">${ic("search")}<span>Suchen oder Befehl eingeben …</span><span class="kbd">Strg K</span></div>
+   <div class="sp"></div>
+   <span class="pill hide-n" data-a="pm" title="Gesprächspartner wählen"><span class="av ai">p</span>papaia ${ic("chevron-down")}</span>
+   <button class="ib" data-a="scr" data-v="aufgaben" aria-label="Benachrichtigungen">${ic("bell")}<span class="dot">3</span></button>
+   <span class="av" title="${R().name}">${R().ini}</span>
+  </header>`;
+}
+function switcher(){
+  if(!S.sw)return "";
+  const cur=S.screen==="katalog"?"mgr":"work";
+  return `<div class="menu" role="menu"><h4>Dienste der Plattform</h4>${PRODUCTS.filter(p=>can(p.roles)&&on(p)).map(p=>`<div class="mi ${p.id===cur?"cur":""}" data-a="${p.go?"scr":"toast"}" data-v="${p.go||("Öffnet "+p.name+" in einem neuen Tab")}"><span class="ico">${ic(p.icon)}</span><span><b>${p.name}${p.ext?" "+ic("external-link","var(--mu)"):""}</b><small>${p.desc}</small></span></div>`).join("")}<div class="mut sm" style="padding:6px 8px">Aus dem Dienste-Dokument des Kerns, gefiltert nach Ihren Rollen.</div></div>`;
+}
+function pmenu(){
+  if(!S.pm)return "";
+  const it=[[`<span class="av ai">p</span>`,"papaia","Standard · arbeitet mit Ihnen im Gespräch · Modell „Standard“, bis vertraulich","chat"]];
+  if(!noA()){it.push([`<span class="av fido">F</span>`,"Fido","Ihre Assistenz aus papaia-assist · handelt für Sie, auch wenn Sie nicht da sind","assistenz"]);
+    if(S.role!=="ctrl")it.push([`<span class="av fido">T</span>`,"Team Einkauf","Teamassistenz aus papaia-assist","assistenz"]);}
+  return `<div class="menu r" role="menu"><h4>Neues Gespräch mit</h4>${it.map(x=>`<div class="mi" data-a="scr" data-v="${x[3]}">${x[0]}<span><b>${x[1]}</b><small>${x[2]}</small></span></div>`).join("")}<div class="mut sm" style="padding:6px 8px">${noA()?"papaia-assist ist nicht installiert: nur der Standard-Gesprächspartner.":"Gespräche mit Fido laufen nach den Regeln von papaia-assist."} Eine Modellwahl gibt es nur, wo die Organisation sie erlaubt.</div></div>`;
+}
+const NAV=[
+  {h:"Arbeiten"},
+  {id:"start",icon:"home",l:"Start",roles:ALL},
+  {id:"chat",icon:"messages",l:"Gespräche",roles:ALL},
+  {id:"aufgaben",icon:"checklist",l:"Aufgaben",roles:ALL,cnt:()=>String(tasks().length)},
+  {id:"studio",icon:"apps",l:"Apps",roles:ALL},
+  {id:"wissen",icon:"bulb",l:"Wissen",roles:ALL,to:"chat"},
+  {id:"assistenz",icon:"message-chatbot",l:"Assistenz",roles:ALL,assist:true},
+  {h:"Ansichten"},
+  {id:"analyse",icon:"chart-bar",l:"Analysen",roles:["ctrl","admin"]},
+  {id:"post",icon:"mail",l:"Post",roles:ALL,cnt:"6",off:()=>S.nomail},
+  {id:"kal",icon:"calendar",l:"Kalender",roles:ALL,t:"Kalender ist im Mock-up nicht ausgearbeitet"},
+  {id:"docs",icon:"files",l:"Dokumente",roles:ALL,t:"Dokumente: Belegvorschau (Add-on-Modul von Paperless)",off:()=>S.stopped}];
+function sidebar(){
+  return `<nav class="sb" aria-label="Navigation">${NAV.filter(n=>n.h||(can(n.roles)&&on(n))).map(n=>n.h?`<h5>${n.h}</h5>`:
+   `<button class="ni ${S.screen===n.id?"on":""} ${n.off&&n.off()?"off":""}" data-a="${n.t?"toast":"scr"}" data-v="${n.t||n.to||n.id}">${ic(n.icon)}${n.l}${n.off&&n.off()?`<span class="cnt">aus</span>`:n.cnt?`<span class="cnt">${typeof n.cnt==="function"?n.cnt():n.cnt}</span>`:""}</button>`).join("")}
+   <div class="grow"></div><button class="ni" data-a="toast" data-v="Öffnet papaia Me: Benachrichtigungen, Vertretung, Meine Daten">${ic("user-circle")}Meine Einstellungen</button></nav>`;
+}
+function bottombar(){
+  const it=[["start","home","Start"],["chat","messages","Gespräche"],["aufgaben","checklist","Aufgaben"],["more","dots","Mehr"]];
+  return `<nav class="bb">${it.map(i=>`<button class="${S.screen===i[0]?"on":""}" data-a="${i[0]==="more"?"sw":"scr"}" data-v="${i[0]}">${ic(i[1])}${i[2]}</button>`).join("")}</nav>`;
+}
+
+/* ---------- screen: start ---------- */
+function vStart(){
+  const sug=S.role==="sb"?["Offene Freigaben anzeigen","Ungelesene Mails von heute","Wo finde ich die Reisekostenregel?"]:
+    S.role==="ctrl"?["Umsatz je Region, Q3 gegen Q2","Offene Freigaben anzeigen","Ungelesene Mails von heute"]:
+    ["Welche Module sind abgeschaltet?","Umsatz je Region, Q3 gegen Q2","Offene Freigaben anzeigen"];
+  const go={"Umsatz je Region, Q3 gegen Q2":"analyse","Ungelesene Mails von heute":"post","Offene Freigaben anzeigen":"aufgaben","Welche Module sind abgeschaltet?":"katalog"};
+  const pins=S.role==="sb"?
+   `<div class="card pad"><div class="sec">${ic("mail")}<h3>Post · Ordner „Rechnungen“</h3><div class="sp"></div>${dc("p")}</div><div class="mut sm">3 neue Belege seit gestern · zuletzt gelesen 07:30</div></div>`:
+   `<div class="card pad" data-a="scr" data-v="analyse" style="cursor:pointer"><div class="sec">${ic("chart-bar")}<h3>Umsatz je Region, Q3 gegen Q2</h3><div class="sp"></div>${dc("i")}</div>${miniBars()}<div class="mut sm" style="margin-top:6px">Angeheftet am 18.11. · wird beim Öffnen neu gelesen, als ${R().name}</div></div>`;
+  return `<div class="page">
+   <p class="mut sm" style="margin:0">Freitag, 20. November 2026</p>
+   <h2 class="hello">Guten Morgen, ${R().first}.</h2>
+   <div class="ask"><div class="ta">Fragen Sie papaia oder beschreiben Sie, was Sie brauchen …</div><button class="ib" aria-label="Datei anhängen">${ic("paperclip")}</button><button class="ib" aria-label="Spracheingabe">${ic("microphone")}</button><button class="btn p" data-a="scr" data-v="chat">${ic("send")}Senden</button></div>
+   <div class="chips">${sug.map(s=>`<span class="chip" data-a="scr" data-v="${go[s]||"chat"}">${s}</span>`).join("")}</div>
+   <div class="g3"><div>
+     <div class="sec"><h3>Ihre Dienste</h3><span class="mut sm">nur, was Ihre Rollen erlauben</span></div>
+     <div class="tiles">${SERVICES.filter(s=>can(s.roles)&&on(s)).map(s=>{const d=s.down&&s.down();return `<button class="tile ${d?"down":""}" data-a="scr" data-v="${s.go}"><span class="ico">${ic(d?"plug-off":s.icon)}</span><span><b>${s.name}</b><small>${d?"derzeit nicht erreichbar":s.desc}</small></span></button>`;}).join("")}</div>
+     <div class="sec" style="margin-top:22px"><h3>Angeheftet</h3></div>${pins}
+   </div><div>
+     <div class="card pad"><div class="sec"><h3>Offene Aufgaben</h3><div class="sp"></div><button class="btn g sm" data-a="scr" data-v="aufgaben">Alle</button></div>
+      ${tasks().slice(0,3).map(t=>`<div class="li">${srcTag(t.src)}<div class="tx"><b class="ell">${t.title}</b><span class="mut sm">${t.kind}</span></div><span class="due ${t.u?"u":""}">${t.due}</span></div>`).join("")}</div>
+     <div class="card pad" style="margin-top:14px"><div class="sec"><h3>Zuletzt</h3></div>
+      ${(noA()?[]:[["Fido: Erinnerung Angebot Weber","heute","message-chatbot","assistenz"]]).concat([["Aufbewahrung Eingangsrechnungen","gestern","message","chat"],["Lieferverzug Auftrag 4711","Mi","message","chat"],["Reisekosten: was ist erstattungsfähig?","Di","message","chat"]]).map(c=>`<div class="li" data-a="scr" data-v="${c[3]}" style="cursor:pointer">${ic(c[2])}<div class="tx"><b class="ell">${c[0]}</b></div><span class="due">${c[1]}</span></div>`).join("")}</div>
+   </div></div></div>`;
+}
+function miniBars(){
+  const w=300,h=60;const vals=REG.map(x=>pct(x.q2,x.q3));const mx=12;
+  return `<svg viewBox="0 0 ${w} ${h+14}" width="100%" style="max-width:420px" role="img" aria-label="Veränderung je Region">${vals.map((v,i)=>{const x=10+i*48,bh=Math.abs(v)/mx*(h/2-4),y=v>=0?h/2-bh:h/2;return `<rect x="${x}" y="${y}" width="30" height="${bh}" rx="3" fill="${v>=0?"var(--c1)":"var(--er)"}"/><text x="${x+15}" y="${h+12}" text-anchor="middle" style="font:10.5px 'IBM Plex Sans',system-ui,sans-serif;fill:var(--mu)">${REG[i].r}</text>`;}).join("")}<line x1="0" x2="${w}" y1="${h/2}" y2="${h/2}" stroke="var(--bd2)"/></svg>`;
+}
+
+/* ---------- screen: chat ---------- */
+function msgMe(t,att){return `<div class="m me"><div class="bub">${att?`<div class="att">${ic("file-text")}${att}</div><br>`:""}${t}</div></div>`;}
+function msgAI(inner,who){who=who||"papaia";return `<div class="m"><span class="av ${who==="papaia"?"ai":"fido"}">${who==="papaia"?"p":who[0]}</span><div class="bub"><div class="who">${who}</div>${inner}<div class="acts"><button class="ib" aria-label="Kopieren">${ic("copy")}</button><button class="ib" aria-label="Neu erzeugen">${ic("refresh")}</button><button class="ib" aria-label="Vorlesen">${ic("volume")}</button></div></div></div>`;}
+function toolLine(name,cls,x){return `<div class="tool" data-a="tool">${ic("tool")}<span>Werkzeug: ${name}</span>${dc(cls)}<span class="sp"></span>${ic(S.tool?"chevron-up":"chevron-down")}</div>${S.tool&&x?`<div class="toolx mono">${x}</div>`:""}`;}
+function composer(to){return `<div class="comp"><button class="ib" aria-label="Datei anhängen">${ic("paperclip")}</button><div class="ta">Nachricht an ${to||"papaia"} …</div><button class="ib" aria-label="Spracheingabe">${ic("microphone")}</button><button class="btn p" aria-label="Senden">${ic("send")}</button></div>`;}
+function vChat(){
+  const wikiOk=true,docsDown=S.stopped;
+  return `<div class="split solo"><section class="conv">
+   <div class="ch">${ic("messages")}<h4 class="ell">Aufbewahrung Eingangsrechnungen</h4><span class="tag t-src hide-n">papaia · Modell „Standard“ · bis vertraulich</span></div>
+   <div class="msgs">
+    ${msgMe("Wie lange müssen wir Eingangsrechnungen aufbewahren, und wo steht unsere Regel dazu? Die Verfahrensdoku hänge ich an.","Verfahrensdoku_2026.pdf")}
+    ${msgAI(`${toolLine("Wissenslandkarte · find_knowledge_source","i",`{ "need": "Aufbewahrung Eingangsrechnungen",\n  "routes": [\n    { "source": "wiki.handbuch-finanzen", "via": "mcp", "access": "granted" },\n    { "source": "paperless.verfahrensdoku", "via": "mcp", "access": "granted" } ] }`)}
+      <p>Nach dem <b>Handbuch Finanzen</b> (Abschnitt 4.2) gilt bei Ihnen:</p>
+      <table><thead><tr><th>Belegart</th><th>Frist</th><th>Ablage</th></tr></thead><tbody>
+       <tr><td>Eingangsrechnungen</td><td>8 Jahre</td><td>Paperless, Ordner „Rechnungen“</td></tr>
+       <tr><td>Lieferscheine ohne Rechnungsbezug</td><td>6 Jahre</td><td>Paperless, Ordner „Lieferungen“</td></tr>
+       <tr><td>Verträge</td><td>bis Laufzeitende + 6 Jahre</td><td>Paperless, Ordner „Verträge“</td></tr></tbody></table>
+      <p>Ihre angehängte Verfahrensdoku (42 Seiten, ganz gelesen) nennt in Kapitel 3 dieselben Fristen. Eine Abweichung: Sie verweist noch auf das alte Netzlaufwerk statt auf Paperless.</p>
+      <div class="src"><div class="srcc"><b>${ic("book")} Handbuch Finanzen › Aufbewahrung</b><small>Wiki · ${wikiOk?"Sie haben Zugriff":""}</small></div>
+      <div class="srcc"><b>${ic(docsDown?"plug-off":"files")} Verfahrensdokumentation 2025</b><small>Paperless · ${docsDown?"derzeit nicht erreichbar":"Sie haben Zugriff"}</small></div></div>`)}
+    ${msgMe("Kannst du mir die Fristen als CSV geben?")}
+    ${msgAI(`<p>Gern, hier als CSV:</p><div class="toolx mono" style="margin:0 0 8px">Belegart;Frist;Ablage
+Eingangsrechnungen;8 Jahre;Paperless/Rechnungen
+Lieferscheine ohne Rechnungsbezug;6 Jahre;Paperless/Lieferungen
+Verträge;Laufzeitende + 6 Jahre;Paperless/Verträge</div><p class="mut sm">Antwort ohne eigene Ansicht: Text wird vom Chat-Modul dargestellt.</p>`)}
+   </div>${composer()}</section></div>`;
+}
+
+/* ---------- screen: analysis ---------- */
+function chartBars(){
+  const W=640,H=270,L=56,B=36,T=16,max=3;const gw=(W-L-10)/REG.length;const y=v=>T+(H-T-B)*(1-v/max);
+  let g="";for(let v=0;v<=3;v++){g+=`<line x1="${L}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v} Mio</text>`;}
+  const bars=REG.map((d,i)=>{const x=L+i*gw+gw/2;const a=`<rect x="${x-30}" y="${y(d.q2)}" width="28" height="${y(0)-y(d.q2)}" rx="3" fill="var(--c2)"><title>${d.r} Q2: ${f2(d.q2)} Mio €</title></rect>`;
+    const b=`<rect x="${x+2}" y="${y(d.q3)}" width="28" height="${y(0)-y(d.q3)}" rx="3" fill="var(--c1)"><title>${d.r} Q3: ${f2(d.q3)} Mio €</title></rect>`;
+    return a+b+`<text x="${x}" y="${H-B+16}" text-anchor="middle" class="lb">${d.r}</text><text x="${x}" y="${H-B+30}" text-anchor="middle" style="fill:${d.q3<d.q2?"var(--er)":"var(--ok)"}">${fp(pct(d.q2,d.q3))}</text>`;}).join("");
+  return `<div class="lg"><span><i style="background:var(--c2)"></i>Q2 2026</span><span><i style="background:var(--c1)"></i>Q3 2026</span></div><svg viewBox="0 0 ${W} ${H+4}" role="img" aria-label="Balkendiagramm Umsatz je Region">${g}${bars}</svg>`;
+}
+function chartSlope(){
+  const W=640,H=280,x1=150,x2=470,T=20,B=30,lo=1.0,hi=3.0;const y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+  const ls=REG.map(d=>{const dn=d.q3<d.q2;const c=dn?"var(--er)":"var(--c1)";return `<line x1="${x1}" x2="${x2}" y1="${y(d.q2)}" y2="${y(d.q3)}" stroke="${c}" stroke-width="${dn?3:2}" opacity="${dn?1:.8}"/><circle cx="${x1}" cy="${y(d.q2)}" r="4" fill="${c}"/><circle cx="${x2}" cy="${y(d.q3)}" r="4" fill="${c}"/><text x="${x1-10}" y="${y(d.q2)+4}" text-anchor="end">${d.r} ${f2(d.q2)}</text><text x="${x2+10}" y="${y(d.q3)+4}" class="lb">${d.r} ${f2(d.q3)}</text><text x="${x2+86}" y="${y(d.q3)+4}" style="fill:${dn?"var(--er)":"var(--ok)"}">${fp(pct(d.q2,d.q3))}</text>`;}).join("");
+  return `<div class="lg"><span>Steigung je Region, Q2 → Q3, in Mio €</span></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Liniendiagramm Q2 zu Q3 je Region"><text x="${x1}" y="${H-6}" text-anchor="middle" class="lb">Q2 2026</text><text x="${x2}" y="${H-6}" text-anchor="middle" class="lb">Q3 2026</text><line x1="${x1}" x2="${x1}" y1="${T}" y2="${H-B}" stroke="var(--grid)"/><line x1="${x2}" x2="${x2}" y1="${T}" y2="${H-B}" stroke="var(--grid)"/>${ls}</svg>`;
+}
+function table(){
+  return `<div class="tblw"><table class="tbl"><thead><tr><th>Region</th><th class="n">Q2 2026 (Mio €)</th><th class="n">Q3 2026 (Mio €)</th><th class="n">Δ (Mio €)</th><th class="n">Δ %</th></tr></thead><tbody>${REG.map(d=>`<tr><td>${d.r}</td><td class="n">${f2(d.q2)}</td><td class="n">${f2(d.q3)}</td><td class="n">${(d.q3-d.q2>=0?"+":"−")+f2(Math.abs(d.q3-d.q2))}</td><td class="n ${d.q3<d.q2?"dn":"up"}">${fp(pct(d.q2,d.q3))}</td></tr>`).join("")}<tr><td><b>Summe</b></td><td class="n"><b>11,99</b></td><td class="n"><b>12,48</b></td><td class="n"><b>+0,49</b></td><td class="n up"><b>+4,1 %</b></td></tr></tbody></table></div>`;
+}
+function vAnalyse(){
+  if(S.role==="sb") return `<div class="split solo"><section class="conv"><div class="ch">${ic("messages")}<h4>Umsatz je Region</h4></div><div class="msgs">
+    ${msgMe("Wie hat sich der Umsatz je Region im Q3 gegenüber Q2 entwickelt?")}
+    ${msgAI(`<p>Auf Umsatzdaten haben Sie keinen Zugriff. Zuständig ist das Controlling; die Kennzahlen stehen in papaia Data.</p><div class="src"><div class="srcc"><b>${ic("chart-bar")} Kennzahlen (Data) › Vertrieb</b><small>Zugang über die Rolle „Controlling“ · <a href="#" data-a="toast" data-v="Zugang beantragen: startet den Ablauf „Zugangsantrag“ in Flow">Zugang beantragen</a></small></div></div><p class="mut sm" style="margin-top:8px">Werkzeuge von Data stehen Ihnen nicht zur Verfügung; die Wissenslandkarte zeigt nur, wo die Daten liegen.</p>`)}
+   </div>${composer()}</section></div>`;
+  const conv=`<section class="conv"><div class="ch">${ic("messages")}<h4 class="ell">Umsatz je Region</h4></div><div class="msgs">
+    ${msgMe("Wie hat sich der Umsatz je Region im Q3 gegenüber Q2 entwickelt?")}
+    ${msgAI(`${toolLine("papaia Data · sales_by_region","i",`view_intent: papaia.dataset/1\nsource: data.datasets / sales_by_region\nparams: quarters = [2026-Q2, 2026-Q3]\nan das Modell: Summen je Quartal und Region, keine Zeilen`)}
+     <p>Der Umsatz stieg im Q3 um <b>4,1 %</b> auf 12,48 Mio €. Fünf Regionen wuchsen, am stärksten <b>Nord (+11,2 %)</b>. <b>Süd</b> ging um 6,8 % zurück.</p>
+     <div class="rc"><div class="rcb">${ic("chart-bar")}<b>Analyse</b>${dc("i")}<span class="sp"></span><span class="mut">im Arbeitsbereich geöffnet</span></div><div class="rcc">${miniBars()}</div></div>`)}
+    ${msgMe("Warum ist Süd gefallen?")}
+    ${msgAI(`${toolLine("papaia Data · sales_by_group (Region Süd)","i",`rows: 14 (Warengruppen × Quartale)\nan das Modell: alle 14 Zeilen, weil die Frage sie braucht`)}<p>Im Datensatz liegt der Rückgang fast ganz bei der Warengruppe Regalsysteme (−0,17 Mio €). Ein Grund steht in den Daten nicht. Passend dazu liegt in Ihrer Post eine Mail zum Lieferverzug bei Regalsystemen (Auftrag 4711).</p><p class="mut sm">Vorschlag aus der Ansicht: „Nur Region Süd nach Warengruppe“, von Ihnen gesendet.</p>`)}
+   </div>${composer()}</section>`;
+  const view=S.astext?`<div class="card pad"><p class="mut sm" style="margin:0 0 8px">Als Text angezeigt (Chat-Modul), dieselben Daten:</p>${table()}</div>`:
+   `<div class="kpis"><div class="kpi"><small>Umsatz Q3 2026</small><b>12,48 Mio €</b><span class="up sm">+4,1 % zu Q2</span></div><div class="kpi"><small>Umsatz Q2 2026</small><b>11,99 Mio €</b><span class="mut sm">Basis</span></div><div class="kpi"><small>Stärkste Region</small><b>Nord</b><span class="up sm">+11,2 %</span></div><div class="kpi"><small>Schwächste Region</small><b>Süd</b><span class="dn sm">−6,8 %</span></div></div>
+    <div class="fl"><span class="fchip">Quartal: Q2, Q3 2026</span><span class="fchip">Regionen: alle 6</span><span class="fchip">Währung: EUR</span><span style="flex:1"></span>
+     <div class="segc" role="group" aria-label="Darstellung">${[["bar","chart-bar","Balken"],["line","chart-line","Linie"],["table","table","Tabelle"]].map(c=>`<button class="${S.chart===c[0]?"on":""}" data-a="chart" data-v="${c[0]}">${ic(c[1])}${c[2]}</button>`).join("")}</div></div>
+    <div class="chart">${S.chart==="bar"?chartBars():S.chart==="line"?chartSlope():table()}</div>
+    ${S.chart!=="table"?`<div style="margin-top:12px">${table()}</div>`:""}`;
+  const prov=S.query?`<div class="card pad prov"><div class="sec">${ic("database")}<h3>Abfrage und Herkunft</h3><div class="sp"></div><button class="btn g sm" data-a="query">${ic("x")}</button></div>
+    <dl><dt>Quelle</dt><dd>papaia Data · Datensatz <code>sales_by_region</code></dd><dt>Parameter</dt><dd><code>quarters = [2026-Q2, 2026-Q3]</code>; Mandant und Sparte aus Ihren Merkmalen</dd><dt>Gelesen</dt><dd>20.11.2026, 09:14, als ${R().name}, Token nur für <code>papaia-data</code>, 300 s</dd><dt>Zeilen</dt><dd>12 (6 Regionen × 2 Quartale)</dd><dt>Datenklasse</dt><dd>${dc("i")}</dd><dt>An das Modell</dt><dd>Summen je Quartal und Region und die Spaltennamen; die 12 Zeilen gingen nur an diese Ansicht.</dd></dl></div>`:"";
+  return `<div class="phonebar"><button class="btn sm" data-a="pc">${ic(S.pc?"chart-bar":"messages")}${S.pc?"Ansicht":"Gespräch"}</button></div><div class="split">${conv}
+   <section class="canvas"><div class="fbar">${ic("chart-bar")}<h4>Analyse · Umsatz je Region, Q3 gegen Q2</h4>${dc("i")}<span class="tag t-src">papaia Data</span><span class="sp"></span>
+     <button class="btn g sm" data-a="query">${ic("code")}Abfrage anzeigen</button><button class="btn g sm" data-a="astext">${ic("align-left")}${S.astext?"Als Ansicht":"Als Text"}</button><button class="btn g sm" data-a="toast" data-v="Angeheftet: erscheint auf Ihrer Startseite und wird beim Öffnen neu gelesen">${ic("pin")}Anheften</button><button class="btn g sm" data-a="toast" data-v="Export als XLSX: Datenklasse intern, ohne Rückfrage erlaubt">${ic("download")}Export</button><button class="btn p sm" data-a="dlg" data-v="studio">${ic("device-floppy")}Als Studio-App speichern</button></div>
+    <div class="cbody">${prov}${view}</div></section></div>`;
+}
+function dlgStudio(){
+  return `<div class="ov"><div class="dlg" role="dialog" aria-modal="true" aria-label="Als Studio-App speichern"><h3>Als Studio-App speichern</h3>
+   <p class="mut" style="margin:0">papaia bereitet einen <b>privaten Entwurf</b> in papaia Studio vor. Angelegt wird er erst, wenn Sie den Link öffnen und dort „Entwurf anlegen“ wählen.</p>
+   <dl><dt>Name</dt><dd>Umsatz je Region</dd><dt>Bausteine</dt><dd>Kennzahl × 4, Diagramm, Tabelle</dd><dt>Datenquelle</dt><dd>Datensicht <code>sales_by_region</code>, Quartal als Eingabe</dd><dt>Sichtbar für</dt><dd>nur Sie (privat)</dd><dt>Veröffentlichen</dt><dd>später in Studio, mit Prüfung (mindestens Stufe T)</dd></dl>
+   ${S.draftReady?`<div class="al o">${ic("circle-check")}<div>Entwurf vorbereitet. <a href="#" data-a="toast" data-v="Öffnet /my-apps/new in der Studio-Konsole">Entwurf in Studio öffnen</a> · Link gilt 24 Stunden und nur für Sie.</div></div>`:""}
+   <div class="row"><button class="btn" data-a="dlg" data-v="">${S.draftReady?"Schließen":"Abbrechen"}</button>${S.draftReady?"":`<button class="btn p" data-a="draftprep">${ic("sparkles")}Entwurf vorbereiten</button>`}</div></div></div>`;
+}
+
+/* ---------- screen: mail ---------- */
+function confCard(){
+  if(S.sent) return `<div class="al o">${ic("circle-check")}<div><b>Gesendet</b> um 09:20 an ${MAILS[0].addr}. Im Protokoll des Arbeitsplatzes vermerkt, ohne Inhalt.</div></div>`;
+  if(!S.confirm) return "";
+  const m=MAILS[0];
+  return `<div class="conf" role="group" aria-label="Bestätigung"><h4>${ic("shield-check","var(--gold)")}Bestätigung: Mail senden</h4>
+   <dl><dt>An</dt><dd>${m.addr} <span class="tag t-wn">extern</span></dd><dt>Betreff</dt><dd>AW: ${m.sub}</dd><dt>Wirkung</dt><dd>Nachricht an eine Person außerhalb der Firma</dd><dt>Inhalt</dt><dd>Entwurf im Lesebereich ${dc("i")}</dd><dt>Ausführung</dt><dd>Werkzeug <code>send_message</code>, mit Ihrem Zugang</dd><dt>Regel</dt><dd>extern bis „intern“: Ihre Bestätigung genügt; darüber Freigabe in Flow</dd></dl>
+   <div class="row"><button class="btn p" data-a="confirm" data-v="ok">${ic("send")}Senden bestätigen</button><button class="btn" data-a="confirm" data-v="edit">Bearbeiten</button><button class="btn g" data-a="confirm" data-v="no">Abbrechen</button></div></div>`;
+}
+function draftText(){return `Sehr geehrter Herr Brandt,\n\nvielen Dank für Ihre Nachricht. Eine Verschiebung von Position 3 um zehn Tage können wir akzeptieren, wenn die Positionen 1, 2 und 4 wie geplant am 28. November geliefert werden. Bitte bestätigen Sie uns den neuen Termin schriftlich.\n\nMit freundlichen Grüßen\n${R().name}`;}
+function vPost(){
+  const conv=`<section class="conv"><div class="ch">${ic("messages")}<h4 class="ell">Post von heute</h4></div><div class="msgs">
+    ${msgMe("Zeig mir meine ungelesenen Mails von heute.")}
+    ${S.nomail?msgAI(`${toolLine("Post · list_messages","p",`content_type: papaia.mail.list/1\nAnsicht „Post“: abgeschaltet → Chat-Modul`)}
+      <p>Sie haben <b>6 ungelesene Mails</b>. Zwei brauchen heute eine Antwort:</p>
+      <table><thead><tr><th>Zeit</th><th>Von</th><th>Betreff</th></tr></thead><tbody>${MAILS.map(m=>`<tr><td>${m.time}</td><td>${m.from}</td><td>${m.flag?"<b>":""}${m.sub}${m.flag?"</b>":""}</td></tr>`).join("")}</tbody></table>
+      <div class="al w">${ic("info-circle")}<div>Ansicht „Post“ nicht verfügbar, als Text angezeigt.</div></div>`):
+     msgAI(`${toolLine("Post · list_messages (nur für die Ansicht)","p",`view_intent: papaia.mail.list/1\naccount: ${R().mail} (Meine Verbindungen)\nfilter: ungelesen, heute\nan das Modell: Absender, Betreff, Vorschau; Mailtexte nur auf Nachfrage`)}
+      <p>Sie haben <b>6 ungelesene Mails</b>. Zwei brauchen heute eine Antwort: <b>Lieferverzug Auftrag 4711</b> (Lieferant Nord) und die <b>Rückfrage zum Angebot A-2026-118</b>. Die Freigabe zum Rahmenvertrag liegt bereits unter Aufgaben.</p>
+      <div class="rc"><div class="rcb">${ic("mail")}<b>Post</b> · 6 ungelesen${dc("p")}<span class="sp"></span><span class="mut">im Arbeitsbereich geöffnet</span></div></div>`)}
+    ${S.draft||S.confirm||S.sent?msgMe("Entwirf eine Antwort an Herrn Brandt: Verschiebung ok, wenn der Rest am 28. kommt."):""}
+    ${S.draft||S.confirm||S.sent?msgAI(`<p>Der Entwurf steht im Lesebereich. Er stützt sich nur auf die beantwortete Mail.</p>`):""}
+    ${confCard()}
+   </div>${composer()}</section>`;
+  if(S.nomail) return `<div class="split solo">${conv}</div>`;
+  const m=MAILS[S.mail];
+  const folders=[["inbox","Posteingang","6"],["file-text","Entwürfe",""],["send","Gesendet",""],["receipt","Rechnungen","3"],["archive","Archiv",""]];
+  return `<div class="phonebar"><button class="btn sm" data-a="pc">${ic(S.pc?"mail":"messages")}${S.pc?"Post":"Gespräch"}</button></div><div class="split" style="grid-template-columns:minmax(260px,320px) minmax(0,1fr)">${conv}
+   <section class="canvas"><div class="fbar">${ic("mail")}<h4>Post · Posteingang</h4>${dc("p")}<span class="tag t-src hide-n">${R().mail}</span><span class="sp"></span><button class="btn g sm" data-a="toast" data-v="Als Text anzeigen: dieselbe Liste im Chat-Modul">${ic("align-left")}Als Text</button><button class="btn g sm" data-a="toast" data-v="Ordner angeheftet">${ic("pin")}Anheften</button></div>
+    <div class="cbody" style="padding:0"><div class="mp">
+     <div class="mf">${folders.map((f,i)=>`<button class="ni ${i===0?"on":""}">${ic(f[0])}${f[1]}${f[2]?`<span class="cnt">${f[2]}</span>`:""}</button>`).join("")}</div>
+     <div class="ml">${MAILS.map((x,i)=>`<div class="mi2 unr ${i===S.mail?"on":""}" data-a="mail" data-v="${i}"><div class="r1"><b class="ell">${x.from}</b><small>${x.time}</small></div><div class="s ell">${x.sub}</div><div class="pv ell">${x.pv}</div>${x.flag&&!noA()?`<span class="tag t-assist" style="margin-top:4px">${ic("message-chatbot")} Fido: ${x.flag}</span>`:""}</div>`).join("")}</div>
+     <div class="mr"><h3>${m.sub}</h3><div class="mh"><span class="av" style="background:var(--sf2);color:var(--tx)">${m.from.split(" ").map(s=>s[0]).join("").slice(0,2)}</span><div><b>${m.from}</b> ${m.ext?`<span class="tag t-wn">extern</span>`:""}<br><span class="mut sm">${m.addr} · heute ${m.time} · an ${R().mail}</span></div></div>
+      <div class="mtools"><button class="btn sm ${S.mail===0?"p":""}" data-a="${S.mail===0?"draft":"toast"}" data-v="Im Mock-up nur für die erste Mail ausgearbeitet">${ic("sparkles")}Antwort entwerfen</button><button class="btn sm" data-a="toast" data-v="Weiterleiten: Schreiben, daher mit Bestätigung">${ic("arrow-forward-up")}Weiterleiten</button><button class="btn sm" data-a="toast" data-v="Verschieben: Stufe für Ihr eigenes Postfach legt die Organisation fest">${ic("folder")}Verschieben</button><button class="btn sm g" data-a="toast" data-v="Zusammenfassung: papaia liest die Mail als Fremdinhalt und schreibt nichts von selbst">${ic("list-details")}Zusammenfassen</button></div>
+      ${S.mail===0&&(S.draft||S.confirm)?`<div class="draft"><b>${ic("sparkles")} Entwurf von papaia</b> <span class="mut sm">· nur aus dieser Mail erstellt</span><div class="txt">${draftText()}</div><div class="row" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn p sm" data-a="send">${ic("send")}Senden …</button><button class="btn sm">${ic("pencil")}Bearbeiten</button><button class="btn sm g" data-a="draftdrop">Verwerfen</button></div></div>`:""}
+      <div class="mbody">${m.body.map(p=>`<p>${p}</p>`).join("")}${m.att?`<div class="att">${ic("file-text")}${m.att}</div>`:""}</div>
+      ${S.mail===0&&S.sent?`<div class="al o" style="margin-top:14px">${ic("circle-check")}<div>Antwort gesendet um 09:20.</div></div>`:""}
+     </div></div></div></section></div>`;
+}
+
+/* ---------- screen: tasks ---------- */
+function vTasks(){
+  const T=tasks(); if(S.task>=T.length)S.task=0;
+  if(noA()&&S.taskFilter==="zusage")S.taskFilter="alle";
+  const by=k=>T.filter(t=>t.kind===k);
+  const filt={alle:T,freigaben:by("Freigabe"),pruef:by("Prüfung"),form:by("Formular"),zusage:by("Zusage")}[S.taskFilter]||T;
+  const t=T[S.task];
+  let det="";
+  if(t.kind==="Freigabe"){
+    det=`<div class="emb"><div class="embb">${ic("route")}<b>papaia Flow</b> · Freigabe im Ablauf „Bestellfreigabe“<span class="sp"></span><span class="tag">eingebettet</span><span class="tag">intern</span></div><div class="embc">
+     <h3 style="margin-bottom:4px">${t.title}</h3><p class="mut sm" style="margin:0 0 10px">Angefordert von ${S.role==="sb"?"Tim Berger":"Lena Vogt"} (Einkauf) · Kostenstelle 4200 · Lieferant: Bürobedarf West KG</p>
+     <div class="tblw"><table class="tbl"><thead><tr><th>Position</th><th class="n">Menge</th><th class="n">Betrag</th></tr></thead><tbody><tr><td>Kopierpapier A4, 80 g</td><td class="n">120 Pack</td><td class="n">540,00 €</td></tr><tr><td>Ordner, breit</td><td class="n">200</td><td class="n">380,00 €</td></tr><tr><td>Toner Etagendrucker</td><td class="n">8</td><td class="n">920,00 €</td></tr><tr><td><b>Summe</b></td><td></td><td class="n"><b>1.840,00 €</b></td></tr></tbody></table></div>
+     ${S.taskStep===0?`<div class="al i" style="margin-top:12px">${ic("info-circle")}<div>Die Entscheidung trifft Flow. Bei Beträgen über 1.000 € fragt Flow eine erneute Anmeldung ab.</div></div>
+      <div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap"><button class="btn p" data-a="approve">${ic("check")}Freigeben</button><button class="btn d">${ic("x")}Ablehnen</button><button class="btn">${ic("message-question")}Rückfrage</button></div>`:
+      S.taskStep===1?`<div class="al w" style="margin-top:12px">${ic("lock")}<div><b>Erneute Anmeldung erforderlich.</b> Flow fordert sie beim Anmeldedienst an; papaia-work startet sie nur.<div style="margin-top:8px"><button class="btn p sm" data-a="reauth">${ic("key")}Anmelden und freigeben</button></div></div></div>`:
+      `<div class="al o" style="margin-top:12px">${ic("circle-check")}<div><b>Freigegeben</b> um 09:31. Der Lauf 8812 geht weiter; die Bestellung geht an den Lieferanten.</div></div>`}
+    </div></div>`;
+  } else if(t.kind==="Prüfung"){
+    det=`<div class="card pad"><div class="sec">${ic("apps")}<h3>${t.title}</h3>${srcTag("Studio")}</div><p>Prüfungen finden in der Studio-Konsole statt. Dort sehen Sie den Unterschied der Version, die Datenzugriffe und die Begründung.</p><p class="mut sm">Bauen, Prüfen und Verwalten bleiben in den Konsolen; der Arbeitsplatz zeigt die Aufgabe und verlinkt.</p><button class="btn p" data-a="toast" data-v="Öffnet die Prüfung in papaia Studio">${ic("external-link")}In Studio prüfen</button></div>`;
+  } else if(t.kind==="Zusage"){
+    det=`<div class="card pad"><div class="sec">${ic("message-chatbot")}<h3>${t.title}</h3>${srcTag("Assist")}</div><p>Fido hat diese Zusage am 18.11. aus Ihrer Mail an Herrn Weber notiert: „Ich melde mich bis Freitag mit dem überarbeiteten Angebot.“</p><p class="mut sm">Die Zusage gehört papaia-assist; der Arbeitsplatz zeigt sie als Aufgabe. Erledigen und Verschieben gehen an Assist zurück.</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn p" data-a="toast" data-v="An papaia-assist gemeldet: erledigt">${ic("check")}Erledigt</button><button class="btn" data-a="toast" data-v="An papaia-assist gemeldet: auf Montag verschoben">${ic("calendar")}Auf Montag</button><button class="btn g" data-a="scr" data-v="assistenz">${ic("message-chatbot")}Mit Fido besprechen</button></div></div>`;
+  } else {
+    det=`<div class="emb"><div class="embb">${ic("route")}<b>papaia Flow</b> · Formular im Ablauf „Urlaub“<span class="sp"></span><span class="tag">eingebettet</span><span class="tag">personenbezogen</span></div><div class="embc"><h3>Rückfrage zum Urlaubsantrag</h3><p class="mut sm">Urlaub 22.12.2026 bis 02.01.2027 · Rückfrage von der Teamleitung</p><div class="fld"><label>Vertretung</label><div class="inp">Tim Berger</div></div><div class="fld"><label>Hinweis an die Vertretung</label><div class="inp" style="min-height:52px">Offene Bestellungen siehe Liste im Teamordner.</div></div><button class="btn p" data-a="toast" data-v="Abgesendet: Flow prüft und setzt den Ablauf fort">${ic("send")}Absenden</button></div></div>`;
+  }
+  const tabs=[["alle","Alle"],["freigaben","Freigaben"],["pruef","Prüfungen"],["form","Formulare"]].concat(noA()?[]:[["zusage","Zusagen"]]);
+  const cnt={alle:T.length,freigaben:by("Freigabe").length,pruef:by("Prüfung").length,form:by("Formular").length,zusage:by("Zusage").length};
+  return `<div class="split" style="grid-template-columns:minmax(280px,420px) minmax(0,1fr)"><section class="conv">
+   <div class="ch">${ic("checklist")}<h4>Aufgaben</h4><span class="mut sm">aus Flow, Studio${noA()?"":" und Assist"}</span></div>
+   <div class="tabs">${tabs.map(x=>`<button class="${S.taskFilter===x[0]?"on":""}" data-a="tf" data-v="${x[0]}">${x[1]} (${cnt[x[0]]})</button>`).join("")}</div>
+   <div class="notice" style="margin:10px 14px 0">${ic("bell")}Hinweis aus einem Ablauf: Bestellung 2026-0412 wartet auf Ihre Freigabe.</div>
+   <div class="tl" style="margin-top:6px">${filt.map(x=>{const i=T.indexOf(x);return `<div class="ti2 ${i===S.task?"on":""}" data-a="task" data-v="${i}">${srcTag(x.src)}<div class="tx"><b class="ell">${x.title}</b><span class="mut sm">${x.kind} · ${x.meta}</span></div><span class="due ${x.u?"u":""}">${x.due}</span></div>`;}).join("")}</div>
+   <p class="mut sm" style="padding:10px 14px">Format <code>papaia.task-item/1</code>. Aufgaben tragen keine Entscheidung; entschieden wird im Dienst, dem die Aufgabe gehört.</p>
+  </section><section class="canvas"><div class="cbody">${det}</div></section></div>`;
+}
+
+/* ---------- screen: assistants of papaia-assist (add-on module) ---------- */
+function vAssist(){
+  if(noA()) return `<div class="page"><div class="card pad" style="max-width:640px"><div class="sec">${ic("message-chatbot")}<h3>Assistenz</h3></div><p>${S.noassist?"papaia-assist ist in dieser Installation nicht eingerichtet.":"Das Zusatzmodul Assistenz ist im Katalog abgeschaltet."} Der Arbeitsplatz funktioniert ohne: Gespräche mit papaia, Ansichten, Aufgaben aus Flow und Studio, Apps und Wissen bleiben gleich.</p><p class="mut sm">Mit papaia-assist kämen hinzu: Fido und Teamassistenzen als Gesprächspartner, Zusagen als Aufgaben, Markierungen in der Post.</p></div></div>`;
+  const conv=`<section class="conv"><div class="ch"><span class="av fido">F</span><h4 class="ell">Fido</h4><span class="tag t-assist hide-n">über papaia-assist</span></div><div class="msgs">
+    <div class="al i">${ic("info-circle")}<div>Gespräche mit Fido laufen nach den Regeln von papaia-assist: Fido liest Mails und Dokumente nur als Auszug, handelt auch, wenn Sie nicht da sind, und fragt vor jeder Wirkung nach außen.</div></div>
+    ${msgMe("Fido, erinnere mich am Freitag an das Angebot für Herrn Weber.")}
+    ${msgAI(`<p>Notiert: Am Freitag um 9 Uhr erinnere ich Sie an das Angebot A-2026-118 für Herrn Weber. Die Zusage steht auch unter Aufgaben.</p>`,"Fido")}
+    ${msgMe("Und such mir nächste Woche einen Termin mit Sabine Kühn.")}
+    ${msgAI(`<p>Frau Kühn hat Dienstag um 10 Uhr und Mittwoch ab 14 Uhr frei. Ich habe Dienstag 10 Uhr vorgemerkt. Die Einladung geht erst raus, wenn Sie sie bestätigen.</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn p sm" data-a="toast" data-v="Bestätigt: papaia-assist sendet die Einladung">${ic("check")}Einladung senden</button><button class="btn sm" data-a="toast" data-v="Fido schlägt Mittwoch vor">Lieber Mittwoch</button></div>`,"Fido")}
+   </div>${composer("Fido")}</section>`;
+  const done=[["mail","14 Mails sortiert, 2 als „Antwort heute“ markiert","heute 07:00"],["calendar-event","Termin mit Sabine Kühn vorgemerkt, wartet auf Ihre Bestätigung","heute 09:05"],["bookmark","Zusage notiert: Angebot an Herrn Weber bis Freitag","Mi 16:20"]];
+  const lv=[["Post lesen und sortieren","3 · selbstständig"],["Antworten an Kolleginnen und Kollegen","2 · Entwurf, Sie senden"],["Mails an Externe","1 · nur Vorschlag"],["Termine vorschlagen","2 · Sie bestätigen"]];
+  return `<div class="phonebar"><button class="btn sm" data-a="pc">${ic(S.pc?"layout-dashboard":"messages")}${S.pc?"Übersicht":"Gespräch"}</button></div><div class="split">${conv}
+   <section class="canvas"><div class="fbar">${ic("message-chatbot")}<h4>Assistenz · Fido</h4><span class="tag t-assist">Zusatzmodul papaia-assist</span><span class="sp"></span><button class="btn g sm" data-a="toast" data-v="Öffnet die Transparenzseite von papaia-assist">${ic("eye")}Transparenz</button><button class="btn g sm" data-a="toast" data-v="Öffnet die Einstellungen der Assistenz in papaia-assist bzw. papaia Me">${ic("settings")}Einstellungen</button></div>
+    <div class="cbody">
+     <div class="card pad"><div class="sec"><h3>Seit gestern erledigt</h3></div>${done.map(d=>`<div class="li">${ic(d[0])}<div class="tx"><b>${d[1]}</b></div><span class="due">${d[2]}</span></div>`).join("")}</div>
+     <div class="g3" style="margin-top:14px"><div class="card pad"><div class="sec"><h3>Was Fido darf</h3><div class="sp"></div><span class="mut sm">Stufen 0 bis 5</span></div><div class="tblw"><table class="tbl"><tbody>${lv.map(l=>`<tr><td style="white-space:normal">${l[0]}</td><td class="n" style="white-space:normal">${l[1]}</td></tr>`).join("")}</tbody></table></div><p class="mut sm" style="margin:8px 0 0">Die Obergrenzen legt die Organisation fest; ändern in den Einstellungen der Assistenz.</p></div>
+     <div class="card pad"><div class="sec"><h3>Offene Zusagen</h3></div><div class="li">${srcTag("Assist")}<div class="tx"><b>Angebot an Marc Weber</b><span class="mut sm">bis Freitag</span></div></div><div class="li">${srcTag("Assist")}<div class="tx"><b>Rückruf Lieferant Nord</b><span class="mut sm">bis Montag</span></div></div></div></div>
+     <div class="al i" style="margin-top:14px">${ic("info-circle")}<div><b>papaia</b> arbeitet mit Ihnen im Gespräch. <b>Fido</b> handelt für Sie, auch in Mail und Chat-Werkzeugen und wenn Sie nicht da sind.</div></div>
+    </div></section></div>`;
+}
+
+/* ---------- screen: studio app ---------- */
+function vStudio(){
+  const pr=[["Etagendrucker 2. OG Nord","IT-Raum 2.14",[12,64,58,71]],["Etagendrucker 3. OG Süd","Flur 3.02",[48,22,80,77]],["Farbdrucker Marketing","Raum 1.07",[66,9,40,51]],["Etagendrucker EG Empfang","Empfang",[81,90,88,92]]];
+  const col=["#07070a","#1aa3c9","#c2348f","#d4b106"],nm=["Schwarz","Cyan","Magenta","Gelb"];
+  return `<div class="split" style="grid-template-columns:minmax(220px,260px) minmax(0,1fr)"><section class="conv">
+   <div class="ch">${ic("apps")}<h4>Apps</h4></div><div class="msgs" style="gap:4px">
+    <div class="mut sm" style="margin:2px 4px">Favoriten</div>
+    ${[["printer","Tonerbestand",1],["alert-triangle","Mängelliste"],["calendar-event","Urlaubsplaner"],["id-badge","Besucheranmeldung"]].map(a=>`<button class="ni ${a[2]?"on":""}">${ic(a[0])}${a[1]}</button>`).join("")}
+    <div class="mut sm" style="margin:10px 4px 2px">Formulare aus Flow</div>
+    ${[["receipt","Reisekostenantrag"],["shopping-cart","Bestellanforderung"]].map(a=>`<button class="ni" data-a="toast" data-v="Öffnet das Formular aus Flow im Arbeitsbereich">${ic(a[0])}${a[1]}</button>`).join("")}
+    <button class="btn g sm" style="margin-top:10px" data-a="toast" data-v="Katalog in papaia Studio: alle Apps, die Sie öffnen dürfen">${ic("search")}Alle Apps im Katalog</button>
+   </div></section>
+   <section class="canvas"><div class="fbar">${ic("apps")}<h4>Apps › Tonerbestand</h4><span class="sp"></span><button class="btn g sm" data-a="toast" data-v="Angeheftet">${ic("pin")}Anheften</button><button class="btn g sm" data-a="toast" data-v="Öffnet die App in papaia Studio">${ic("external-link")}In Studio öffnen</button></div>
+    <div class="cbody"><div class="emb"><div class="embb">${ic("printer")}<b>Tonerbestand</b> · Verantwortlich: IT-Service · Version 1.3<span class="sp"></span><span class="tag">geprüft, Stufe T</span><span class="tag">intern</span><span class="tag">${ic("shield-check")} Sandbox</span></div>
+     <div class="embc"><div class="sec"><h3>Füllstand je Drucker</h3><div class="sp"></div><span class="mut sm">Stand 09:00</span></div>
+      <div class="tblw"><table class="tbl"><thead><tr><th>Drucker</th><th>Standort</th>${nm.map(n=>`<th>${n}</th>`).join("")}</tr></thead><tbody>${pr.map(p=>`<tr><td>${p[0]}</td><td>${p[1]}</td>${p[2].map((v,i)=>`<td><span class="lvl" style="width:44px"><i style="width:${v}%;background:${v<20?"var(--er)":col[i]}"></i></span> <span class="sm ${v<20?"dn":""}">${v} %</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn p" data-a="toast" data-v="Startet den Ablauf „Bestellanforderung“ in Flow, als Sie">${ic("shopping-cart")}Toner anfordern</button><button class="btn" data-a="toast" data-v="Export über die Shell, als Ausgang geprüft">${ic("download")}Export</button></div>
+      <p class="mut sm" style="margin-top:12px">Die App läuft in Studios Rahmen auf eigener Domain; Studio prüft jeden Datenzugriff. papaia-work stellt nur den Platz im Arbeitsbereich.</p></div></div></div></section></div>`;
+}
+
+/* ---------- screen: module and tool catalogue (manager look) ---------- */
+function mods(){
+  const k=id=>S.killed[id];
+  return [
+   {id:"chat",name:"Chat",kind:"eingebaut",src:"papaia-work 1.0",types:["alle (Rückfall)"],roles:"work-user",max:"—",st:"läuft",on:true,lock:true},
+   {id:"analyse",name:"Analyse",kind:"eingebaut",src:"papaia-work 1.0",types:["papaia.dataset/1","papaia.blocks/1"],roles:"work-user",max:"vertraulich",st:k("analyse")?"abgeschaltet":"läuft",on:!k("analyse")},
+   {id:"post",name:"Post",kind:"eingebaut",src:"papaia-work 1.0",types:["papaia.mail.list/1","papaia.mail.message/1"],roles:"work-user",max:"personenbezogen",st:(S.nomail||k("post"))?"abgeschaltet":"läuft",on:!(S.nomail||k("post"))},
+   {id:"aufgaben",name:"Aufgaben",kind:"eingebaut",src:"papaia-work 1.0",types:["papaia.task-item/1"],roles:"work-user",max:"personenbezogen",st:"läuft",on:true},
+   {id:"quellen",name:"Quellenkarten",kind:"eingebaut",src:"papaia-work 1.0",types:["papaia.knowledge.route/1","papaia.find/1"],roles:"work-user",max:"intern",st:"läuft",on:true},
+   {id:"kunde",name:"Kundenakte",kind:"Add-on",src:"crm 2.1.0",types:["papaia.crm.account/1"],roles:"work-user, crm-user",max:"personenbezogen",st:k("kunde")?"abgeschaltet":"läuft",on:!k("kunde")},
+   {id:"beleg",name:"Belegvorschau",kind:"Add-on",src:"paperless 1.4.2",types:["papaia.document.list/1"],roles:"work-user",max:"intern",st:S.stopped?"gestoppt":k("beleg")?"abgeschaltet":"läuft",on:!S.stopped&&!k("beleg")},
+   {id:"wiki",name:"Wiki-Seite",kind:"MCP-App",src:"mediawiki-mcp · ui://wiki/page",types:["(Werkzeug get_page)"],roles:"work-user",max:"intern",st:S.mcpok.wiki?(k("wiki")?"abgeschaltet":"läuft"):"Server nicht freigegeben",on:S.mcpok.wiki&&!k("wiki")},
+   {id:"assist",name:"Assistenz (Fido)",kind:"Zusatzmodul",src:"papaia-assist",types:["Gespräche mit Fido","papaia.task-item/1"],roles:"work-user",max:"vertraulich",st:S.noassist?"nicht installiert":k("assist")?"abgeschaltet":"läuft",on:!S.noassist&&!k("assist")}];
+}
+const kindTag=x=>`<span class="tag ${x==="eingebaut"?"t-src":x==="Add-on"?"t-studio":x==="Zusatzmodul"?"t-assist":"t-flow"}">${x}</span>`;
+function stTag(s){return `<span class="tag ${s==="läuft"?"t-ok":s==="gestoppt"||s==="abgeschaltet"?"t-er":"t-wn"}">${s}</span>`;}
+function vCatalog(){
+  const L=mods();const sel=L.find(m=>m.id===S.mod)||L[1];
+  const rules=`<div class="mgc det"><h4>Regeln</h4><ul><li>Reihenfolge: Modul, freigegebene MCP-Oberfläche, allgemeine Ansicht, Chat</li><li>Neue Add-on-Module sind aus, bis eine Administratorin sie einschaltet</li><li>Notschalter wirken mit dem nächsten Ereignis</li></ul></div>`;
+  let body="",side=rules;
+  if(S.cat==="module"){
+    body=`<div class="mgc"><div class="tblw" style="border:0;border-radius:0"><table class="tbl"><thead><tr><th>Modul</th><th>Art</th><th class="hide-n">Inhaltstypen</th><th class="hide-n">Rollen</th><th>Status</th><th>Aktiv</th></tr></thead><tbody>
+     ${L.map(m=>`<tr class="${m.id===sel.id?"sel":""}" data-a="mod" data-v="${m.id}"><td><b>${m.name}</b><br><span class="mut sm">${m.src}</span></td><td>${kindTag(m.kind)}</td><td class="hide-n">${m.types.map(t=>`<span class="ct">${t}</span>`).join("<br>")}</td><td class="hide-n sm">${m.roles}</td><td>${stTag(m.st)}</td><td><span class="sw ${m.on?"on":""} ${m.lock?"lk":""}" role="switch" aria-checked="${m.on}" aria-label="${m.name} aktiv"></span></td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  } else if(S.cat==="types"){
+    const T=[["papaia.dataset/1","Analyse"],["papaia.blocks/1","Analyse"],["papaia.mail.list/1",S.nomail?"Chat (Post abgeschaltet)":"Post"],["papaia.task-item/1","Aufgaben"],["papaia.document.list/1",S.stopped?"Chat (Belegvorschau gestoppt)":"Belegvorschau"],["papaia.crm.account/1","Kundenakte"],["papaia.knowledge.route/1","Quellenkarten"]];
+    body=`<div class="mgc"><table class="tbl"><thead><tr><th>Inhaltstyp</th><th>Standardansicht</th><th>Rückfall</th></tr></thead><tbody>${T.map(r=>`<tr><td><span class="ct">${r[0]}</span></td><td>${r[1]}</td><td class="mut">Chat</td></tr>`).join("")}</tbody></table></div>`;
+  } else if(S.cat==="tools"){
+    const TL=[["Wissenslandkarte","find_knowledge_source","lesend","für alle","ok"],["Paperless","search_documents","lesend","für alle",S.stopped?"Server gestoppt":"ok"],["Paperless","update_document","schreibend","auf Anfrage","ok"],["ERP (SQL Server)","query_view","lesend","für alle","ok"],["ERP (SQL Server)","run_select","lesend, freie Abfrage","aus","ok"],["Post","send_message","schreibend","für alle, mit Bestätigung","ok"],["papaia-assist","list_commitments","lesend","für alle",S.noassist?"nicht installiert":"ok"],["MediaWiki","search_pages","lesend","für alle",S.fpok?"ok":"geändert"]];
+    body=`<div class="mgc"><div class="tblw" style="border:0;border-radius:0"><table class="tbl"><thead><tr><th>Server</th><th>Werkzeug</th><th>Art</th><th>Freigabe</th><th>Fingerabdruck</th></tr></thead><tbody>${TL.map(r=>`<tr><td>${r[0]}</td><td><span class="ct">${r[1]}</span></td><td class="sm">${r[2]}</td><td class="sm">${r[3]}</td><td>${r[4]==="ok"?`<span class="tag t-ok">unverändert</span>`:r[4]==="geändert"?`<span class="tag t-wn">geändert, nicht angeboten</span> <button class="btn sm" data-a="fp">Prüfen</button>`:`<span class="tag t-er">${r[4]}</span>`}</td></tr>`).join("")}</tbody></table></div></div>`;
+    side=`<div class="mgc det"><h4>Werkzeugfreigabe</h4><ul><li>Lesend oder schreibend entscheidet die Administration; der Hinweis des Servers wird nur angezeigt.</li><li>Ändert ein Server Name, Beschreibung oder Schema, wird das Werkzeug nicht mehr angeboten, bis es neu geprüft ist.</li><li>Schreibende Werkzeuge laufen immer über eine Bestätigungskarte; Vier-Augen-Regeln über Flow.</li></ul><b class="sm">Anfragen</b><div class="li"><div class="tx"><b>Lena Vogt · Paperless update_document</b><span class="mut sm">„Belege nach dem Scannen umbenennen“</span></div></div><div style="display:flex;gap:6px"><button class="btn p sm" data-a="toast" data-v="Für Lena Vogt erlaubt">Erlauben</button><button class="btn sm" data-a="toast" data-v="Abgelehnt, mit Begründung an Lena Vogt">Ablehnen</button></div></div>`;
+  } else {
+    const SV=[["Wissenslandkarte","knowledge-map-mcp","keine"],["Qdrant","qdrant-mcp","keine"],["Paperless","paperless-mcp","keine"],["MediaWiki","mediawiki-mcp","1: ui://wiki/page"],["ERP (SQL Server)","database-mcp","keine"]];
+    body=`<div class="mgc"><table class="tbl"><thead><tr><th>Server</th><th>Oberflächen</th><th>Erlauben</th></tr></thead><tbody>${SV.map(s=>`<tr><td><b>${s[0]}</b><br><span class="mut sm">${s[1]}</span></td><td class="sm">${s[2]}</td><td>${s[2]==="keine"?`<span class="mut sm">—</span>`:`<span class="sw ${S.mcpok.wiki?"on":""}" data-a="mcpok" data-v="wiki" role="switch" aria-checked="${S.mcpok.wiki}" aria-label="Oberflächen von MediaWiki erlauben"></span>`}</td></tr>`).join("")}</tbody></table></div>
+     <div class="al i" style="margin-top:12px">${ic("info-circle")}<div>Oberflächen von MCP-Servern laufen in derselben Sandbox wie Add-on-Module. Ohne Freigabe zeigt der Arbeitsplatz die Ergebnisse im Chat-Modul.</div></div>`;
+  }
+  const man=sel.kind==="Add-on"?`work:
+  modules:
+    - id: ${sel.src.split(" ")[0]}/${sel.id}
+      handles:
+        - content_type: ${sel.types[0]}
+      placements: [inline, canvas]
+      bundle: {path: work/${sel.id}/index.html,
+               sha256: "9f2c…e41a", max_kib: 512}
+      bridge:
+        tools: [${sel.id==="kunde"?"crm-get_account, crm-list_activities":"paperless-search_documents"}]
+        actions: [${sel.id==="kunde"?"crm-log_call":""}]
+        prompt: true
+      roles: [${sel.id==="kunde"?"crm-user":""}]
+      max_class: ${sel.id==="kunde"?"personal":"internal"}`:sel.kind==="MCP-App"?`tool: get_page
+_meta.ui.resourceUri: ui://wiki/page
+mimeType: text/html;profile=mcp-app
+csp: (Netzwerkangaben werden ignoriert)`:sel.kind==="Zusatzmodul"?(S.noassist?`papaia-assist ist nicht installiert`:`papaia-assist erkannt
+Kanal: Web-Arbeitsplatz
+  Token für papaia-assist, azp papaia-work
+Werkzeugserver: assist-mcp (lesend)
+Aufgaben: papaia.task-item/1`):`eingebaut in papaia-work 1.0
+geprüft mit dem Release, kein Rahmen`;
+  const rights=sel.kind==="eingebaut"?"<li>wie die Shell; Daten nur über work-bff</li>":sel.kind==="Zusatzmodul"?"<li>Gespräche über den Kanal „Web-Arbeitsplatz“ von papaia-assist, nach dessen Regeln</li><li>Beiträge: Zusagen als Aufgaben, Markierungen in der Post, lesende Werkzeuge</li><li>keine Ansichten mit eigenem Code</li>":"<li>lesende Werkzeuge der eigenen Quelle</li><li>Vorschläge für Nachrichten (die Person sendet)</li><li>Schreiben nur über eine Bestätigungskarte</li><li>kein Netz, kein Speicher, keine Cookies</li>";
+  const det=`<div class="mgc det"><h4>${sel.name}</h4><div class="mut sm">${sel.kind} · ${sel.src}</div><div style="margin:8px 0">${stTag(sel.st)} <span class="tag t-src">max. ${sel.max}</span></div>
+    <b class="sm">${sel.kind==="Add-on"?"Manifest (papaia-app.yaml)":"Herkunft"}</b><pre>${man}</pre>
+    <b class="sm">Rechte</b><ul>${rights}</ul>
+    ${sel.id==="kunde"?`<b class="sm">Zuletzt abgelehnt</b><ul><li><code>09:02</code> tools/call <code>crm-update_account</code>: nicht freigegeben</li><li><code>08:47</code> ui/open-link <code>https://tracker.example</code>: kein Dienst der Plattform</li></ul>`:""}
+    ${sel.lock?`<p class="mut sm">Das Chat-Modul ist der Rückfall und lässt sich nicht abschalten.</p>`:sel.st==="nicht installiert"?"":`<button class="btn ${S.killed[sel.id]?"":"d"} sm" data-a="kill" data-v="${sel.id}">${ic("power")}${S.killed[sel.id]?"Wieder einschalten":"Sofort abschalten"}</button>`}
+   </div>`;
+  if(S.cat==="module")side=det;
+  return `<div class="mg"><nav class="rail" aria-hidden="true"><i class="ti ti-layout-dashboard"></i><hr><i class="ti ti-puzzle on"></i><i class="ti ti-users"></i><i class="ti ti-database"></i><i class="ti ti-shield-check"></i><hr><i class="ti ti-settings"></i></nav>
+   <div class="mgm"><header class="hd"><div><small>Add-ons ›</small><h3>Ansichtsmodule und Werkzeuge für den Arbeitsplatz</h3><small>Welche Ansicht welchen Inhaltstyp zeigt, welche Werkzeuge der Arbeitsplatz anbieten darf und welche Server eigene Oberflächen mitbringen.</small></div><div class="sp"></div><button class="ib" data-a="sw" style="color:var(--mu)" aria-label="Dienste wechseln">${ic("grid-dots")}</button><span class="av">${R().ini}</span></header>
+    <div class="tabs" style="background:var(--b1);border-bottom-color:var(--b3)">${[["module","Module"],["types","Inhaltstypen"],["tools","Werkzeuge"],["mcp","MCP-Oberflächen"]].map(t=>`<button class="${S.cat===t[0]?"on":""}" data-a="cat" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
+    <div class="mgb"><div>${body}</div>${side}</div></div></div>`;
+}
+
+/* ---------- notes ---------- */
+const NOTES={
+ start:["Services and sidebar entries come from the core's services document and are filtered on the server by role: switch <b>Rolle</b> in the bar. Nothing locked is shown.","The grid icon opens the suite switcher, the same in every surface; <i>Manager</i> appears only for Admin.","The partner selector (top right, „papaia ▾“) starts a conversation with papaia, or with Fido when papaia-assist is installed.","A pin stores a view intent, not data; opening it reads again as the person.","Simulate <i>Assist nicht installiert</i>: the Assistenz tile, the Fido conversation and Assist's task disappear; everything else stays."],
+ chat:["The default partner <b>papaia</b> runs on papaia-work's own conversation engine: models through LiteLLM, the tools of all services the person may use.","The attached document is read in full; each tool call is one collapsible line with server, tool and data class (click it).","Knowledge-map results render as source cards with the person's access; with <i>Paperless gestoppt</i> the card says it is unreachable."],
+ analyse:["<b>Show, don't feed</b>: the step returns a view intent; work-bff reads the 12 rows as the person, the model got the totals (see <i>Abfrage anzeigen</i>).","The follow-up „Warum ist Süd gefallen?“ needs detail: then the rows of Süd go to the model as a normal tool result.","Balken / Linie / Tabelle switch locally, without a model call. <i>Als Text</i> shows the chat rendering of the same result.","<i>Als Studio-App speichern</i> prepares a private Studio draft (Studio ADR-0072 phase 2); nothing is created until the person opens the link.","Switch the role to <i>Sachbearbeitung</i>: no tool of Data is offered, and the knowledge map shows how to request access."],
+ post:["Three panes like a desktop mail client: folders, list, reading pane. The list is read through a tool that only the view may call (<code>visibility: [\"app\"]</code>).","<i>Antwort entwerfen</i> → <i>Senden …</i> shows papaia-work's confirmation card: recipient, external flag, effect, rule. Nothing is sent without it.","The marks „Fido: Antwort heute“ come from papaia-assist; with <i>Assist nicht installiert</i> they disappear.","Simulate <i>Post-Modul aus</i>: the same result appears in the chat module with the note „als Text angezeigt“."],
+ aufgaben:["One inbox for <code>papaia.task-item/1</code> items from Flow, Studio and, when installed, papaia-assist (commitments).","Flow's approval page is embedded; the decision stays in Flow, including the fresh sign-in above 1,000 € (click <i>Freigeben</i>).","A Studio review only links to the Studio console; a commitment from Assist goes back to Assist when it is done or moved."],
+ assistenz:["The add-on module of papaia-assist: Fido is a further conversation partner, under Assist's own rules, with its history in Assist.","The overview shows what Fido did, its levels and open commitments; settings and transparency stay in papaia-assist.","Simulate <i>Assist nicht installiert</i>: this area explains what is missing, and the rest of the workplace is unchanged."],
+ studio:["A Studio app opens in Studio's runner frame inside the canvas; Studio keeps its sandbox, gateway and frame bar.","Actions of the app (<i>Toner anfordern</i>) start a Flow workflow as the person, as in Studio today."],
+ katalog:["The catalogue sits in the manager (admin only) and is reached through the suite switcher.","Module kinds: built-in, add-on (sandboxed frame), MCP App (same sandbox, approved per server in <i>MCP-Oberflächen</i>), and the add-on module of papaia-assist.","<i>Werkzeuge</i>: approval per tool with a fingerprint; the changed MediaWiki tool is not offered until it is checked again (click <i>Prüfen</i>).","Select <i>Kundenakte</i> to see the manifest, rights and refused calls; <i>Sofort abschalten</i> is the kill switch."]};
+
+/* ---------- render ---------- */
+function render(){
+  document.documentElement.setAttribute("data-theme",S.theme);
+  document.getElementById("ctl").innerHTML=ctl();
+  const pw=document.getElementById("pw");
+  pw.setAttribute("data-theme",S.theme);
+  pw.className="pw"+(S.width==="narrow"?" narrow":"")+(S.pc?" pc":"");
+  let main;
+  if(S.screen==="katalog"){
+    pw.innerHTML=`<div class="body">${vCatalog()}</div>${switcher()}${S.toast?`<div class="toast" role="status">${S.toast}</div>`:""}`;
+  } else {
+    main={start:vStart,chat:vChat,analyse:vAnalyse,post:vPost,aufgaben:vTasks,assistenz:vAssist,studio:vStudio}[S.screen]();
+    pw.innerHTML=`${topbar()}<div class="body">${sidebar()}<main class="main">${main}</main></div>${bottombar()}${switcher()}${pmenu()}${S.dialog==="studio"?dlgStudio():""}${S.toast?`<div class="toast" role="status">${S.toast}</div>`:""}`;
+  }
+  document.getElementById("notes").innerHTML=`<b>What to look at</b><ul>${NOTES[S.screen].map(n=>`<li>${n}</li>`).join("")}</ul>`;
+}
+let tt;
+function toast(m){S.toast=m;clearTimeout(tt);tt=setTimeout(()=>{S.toast="";render();},2600);}
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-a]");
+  if(!t){ if((S.sw||S.pm)&&!e.target.closest(".menu")){S.sw=false;S.pm=false;render();} return; }
+  e.preventDefault();
+  const a=t.dataset.a,v=t.dataset.v;
+  if(a!=="sw")S.sw=false;
+  if(a!=="pm")S.pm=false;
+  switch(a){
+    case "scr": if(v==="more"){S.sw=true;break;} if(v==="katalog"&&S.role!=="admin"){S.role="admin";toast("Rolle auf Admin gestellt: der Modulkatalog ist nur für Admins");} S.screen=v;S.dialog=null;S.pc=false;break;
+    case "role": S.role=v; if(S.screen==="katalog"&&v!=="admin")S.screen="start"; break;
+    case "theme": S.theme=v;break;
+    case "width": S.width=v;S.pc=false;break;
+    case "sim":
+      if(v==="write"){ if(S.confirm){S.confirm=false;S.draft=false;} else {S.screen="post";S.mail=0;S.draft=true;S.confirm=true;S.sent=false;S.nomail=false;S.pc=true;} }
+      else { S[v]=!S[v]; if(v==="nomail"&&S.nomail){S.confirm=false;S.draft=false;} if(S.task>=tasks().length)S.task=0; }
+      break;
+    case "sw": S.sw=!S.sw;break;
+    case "pm": S.pm=!S.pm;break;
+    case "fp": S.fpok=!S.fpok; toast(S.fpok?"Neu geprüft und freigegeben: search_pages wird wieder angeboten":"Freigabe zurückgenommen"); break;
+    case "chart": S.chart=v;S.astext=false;break;
+    case "query": S.query=!S.query;break;
+    case "astext": S.astext=!S.astext;break;
+    case "dlg": S.dialog=v||null; if(!v)S.draftReady=false; break;
+    case "draftprep": S.draftReady=true;break;
+    case "mail": S.mail=+v; if(S.mail!==0){S.draft=false;S.confirm=false;} break;
+    case "draft": S.draft=true;S.sent=false;break;
+    case "draftdrop": S.draft=false;S.confirm=false;break;
+    case "send": S.confirm=true;S.pc=true;break;
+    case "confirm": if(v==="ok"){S.sent=true;S.confirm=false;S.draft=false;} else if(v==="edit"){S.confirm=false;} else {S.confirm=false;} break;
+    case "task": S.task=+v;S.taskStep=0;break;
+    case "tf": S.taskFilter=v;break;
+    case "approve": S.taskStep=1;break;
+    case "reauth": S.taskStep=2;break;
+    case "pc": S.pc=!S.pc;break;
+    case "tool": S.tool=!S.tool;break;
+    case "cat": S.cat=v;break;
+    case "mod": S.mod=v;break;
+    case "kill": S.killed[v]=!S.killed[v]; toast(S.killed[v]?"Abgeschaltet: offene Rahmen werden geschlossen, Ergebnisse erscheinen im Chat-Modul":"Wieder eingeschaltet"); break;
+    case "mcpok": S.mcpok[v]=!S.mcpok[v]; e.stopPropagation(); break;
+    case "toast": toast(v);break;
+  }
+  render();
+});
+render();
+</script>
+</body>
+</html>

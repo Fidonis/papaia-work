@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+The first version of the workplace, on its own conversation engine. See the
+[README](README.md) for what it contains and the [concept](docs/concept.md) for where it goes.
+
+### Added
+
+- **Shell**: sign-in through the identity provider (OIDC code flow with PKCE, tokens
+  only on the server, one session cookie and a CSRF token), sidebar, person menu,
+  German and English, light and dark, phone width.
+- **Chat module**: conversations grouped by day, rename and delete; answers streamed
+  as server-sent events with the model's reasoning collapsible; stop and regenerate;
+  Markdown with tables, code and formulas, no HTML from the model; model choice.
+- **Analysis module**: upload a table as CSV or XLSX. Titles above the table and total
+  or note lines below it are skipped, percentages stay percentages, and monthly dates
+  show as months. The view (group by, measure, split by, filters) is computed in the
+  back end with KPI tiles, a bar or line chart, the result table and the rows; the
+  conversation beside it gets the same figures, suggests views to apply with one click,
+  and "Abfrage anzeigen" shows the exact text sent to the model. Export as CSV.
+- **Personal settings**: language, colour scheme, default model, send key, reasoning
+  shown, personal notes for the model; download of all data and deletion of all
+  conversations or analyses; a link to papaia Me.
+- **Containers**: images for work-bff and work-web and a compose file with PostgreSQL.
+- **Sign-in and profile**: the session follows the identity provider (refresh of the access
+  token with the current roles and names, sessions ended there end here, back-channel logout);
+  a profile page with the person's details from the identity provider's userinfo endpoint,
+  their roles and groups, the session's times and a link to the account at the identity
+  provider.

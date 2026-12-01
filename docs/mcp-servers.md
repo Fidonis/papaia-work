@@ -1,0 +1,980 @@
+# W2 — MCP servers in papaia-work: add-ons and external servers
+
+| | |
+|---|---|
+| **Component** | `papaia-work` (work-bff, work-engine, work-web). Changes proposed in the papaia core, papaia-addons, papaia-manager and the MCP servers of the suite (§14) |
+| **Status** | Concept, draft of 2026-11-22. Extends [W1](concept.md) §7.1, §7.2 and §12. It amends D9 for a transition (D19) and moves the approval pages of §12 into papaia-work (D25). The part inside papaia-work is implemented (see §15.1); the upstream proposals are not filed |
+| **Checked against** | Working copies of `papaia` (`releases/1.9.0`), `papaia-addons`, `papaia-manager`, `papaia-studio`, `papaia-flow`, `qdrant-mcp-rbac`, `paperless-mcp-rbac`, `mediawiki-mcp-rbac`, `qdrant-ingest` and `papaia-knowledge-map` on 2026-11-22. External: MCP specification 2026-07-28, LibreChat documentation (v0.8.9), Atlassian Rovo MCP documentation and Keycloak 26.8 documentation, all read on 2026-11-22 |
+| **Effort** | Stage 0: S · Stage 1: M · Stage 2: M · Stage 3: M |
+| **Depends on** | Keycloak client `papaia-work` (W1 WORK-P01); for stage 3 the platform services catalogue `papaia.platform-services/1` (W1 WORK-P07) |
+| **Related** | W1 §7 (conversation engine), §11 (identity), §12 (catalogue), §15 (parity: "MCP tools of the six servers", "MCP OAuth") |
+
+> Concept. Facts about other repositories are given with their paths. Where this concept needs a
+> change elsewhere, §14 lists it as a proposal; nothing in another repository has been changed.
+
+## Contents
+
+1. [Summary](#1-summary)
+2. [Requirements](#2-requirements)
+3. [Current behaviour](#3-current-behaviour)
+4. [Goals and non-goals](#4-goals-and-non-goals)
+5. [Decisions](#5-decisions)
+6. [Overview](#6-overview)
+7. [Server directory](#7-server-directory)
+8. [Approval](#8-approval)
+9. [Connections as the person](#9-connections-as-the-person)
+10. [Choosing servers in a conversation](#10-choosing-servers-in-a-conversation)
+11. [External servers and OAuth](#11-external-servers-and-oauth)
+12. [Security](#12-security)
+13. [Data model, API and configuration](#13-data-model-api-and-configuration)
+14. [Upstream proposals (not filed)](#14-upstream-proposals-not-filed)
+15. [Rollout](#15-rollout)
+16. [Acceptance criteria](#16-acceptance-criteria)
+17. [Risks](#17-risks)
+18. [Alternatives considered](#18-alternatives-considered)
+19. [Open questions](#19-open-questions)
+20. [References](#20-references)
+
+## 1. Summary
+
+papaia-work connects to MCP servers in three steps:
+- An administrator approves a server once.
+- From then on the server is active and connected for everyone who may use it, from the start of
+  papaia-work and without a second sign-in.
+- People choose per conversation which approved servers the model may use, as they do in
+  LibreChat's composer today.
+
+There are two kinds of server:
+
+- **Servers of the installation**: the MCP servers of the core profiles and of add-ons (Qdrant,
+  Qdrant Ingest, knowledge map, Paperless, MediaWiki, Firecrawl).
+  - papaia-work passes the person's identity on as LibreChat does: the person's own access token
+    goes to the server, and the server enforces the person's rights.
+  - This works with every server as it is today. The token exchange of W1 D9, one token per
+    server, remains the target and is switched on per server later.
+- **External servers**, for example Atlassian's Rovo MCP server for Jira and Confluence.
+  - An administrator adds and approves them centrally.
+  - Each person signs in at the provider once (OAuth with PKCE) and agrees there.
+  - papaia-work keeps the person's provider token encrypted on the server, uses it only while the
+    person works, and never sends the person's papaia token outside the installation.
+
+Four rules carry the design:
+
+1. **Nothing connects without approval.** A new server, a new tool and a changed tool are not
+   offered until an administrator has approved them (W1 D14).
+2. **Every call runs as the person.** papaia-work has no identity of its own at any server: no
+   shared service account and no shared provider token for work done in a person's name.
+3. **The model sees only what the person chose.** Only the approved tools of the servers selected
+   in the conversation are offered, with the approved descriptions.
+4. **The person's papaia token never leaves the installation.** It is sent only to servers on
+   internal hosts whose authorization server is the installation's own identity provider.
+
+## 2. Requirements
+
+| # | Requirement | Where |
+|---|---|---|
+| R1 | MCP servers of papaia add-ons can be used in papaia-work without a change to papaia-work. | §7 |
+| R2 | They are used only after an administrator approved them. Once approved, they are active and connected from the start of papaia-work, with the person's token passed on as in LibreChat. | §8, §9 |
+| R3 | People select servers in a conversation, similar to LibreChat. | §10 |
+| R4 | External MCP servers, for example Atlassian, can be approved centrally and are then available in papaia-work. | §11 |
+| R5 | For an external server the person authenticates at the provider, for Atlassian through OAuth. | §11.3 |
+| R6 | The rules of W1 stay in force: no tokens in the browser, writes only after a confirmation card, tool fingerprints, data classes, foreign content labelled. | §12 |
+
+## 3. Current behaviour
+
+### 3.1 How LibreChat connects today
+
+LibreChat (`ghcr.io/librechat-ai/librechat:v0.8.8`) reads its MCP servers from the rendered
+`$PAPAIA_CONFIG_DIR/ai/librechat/librechat.yaml`. `papaia/tools/lib/render_core.py` merges the
+following, in this order:
+1. the base file `src/ai/librechat/librechat.yaml`;
+2. the fragments of active core profiles (`PROFILE_FRAGMENTS`: `rag`, `voice`, `knowledge-map`);
+3. the fragment of each active add-on at `<addon>/integration/ai/librechat/librechat.yaml`;
+4. generated fragments;
+5. the customer overlay `$PAPAIA_CONFIG_DIR/overlay/ai/librechat/librechat.yaml`.
+
+Dictionaries merge recursively, and lists are appended without duplicates (`_deep_merge`).
+
+| Server | Source | URL | Identity |
+|---|---|---|---|
+| FirecrawlMCP | base file | `http://mcp-firecrawl:3000/mcp` | none; headers `X-User-Email`, `X-User-Id`; `startup: true` |
+| Qdrant, QdrantIngest | `src/ai/rag/integration/ai/librechat/librechat.yaml` | `http://qdrant-mcp:8000/mcp`, `http://qdrant-ingest:8300/mcp` | `Authorization: "Bearer {{LIBRECHAT_OPENID_ACCESS_TOKEN}}"`, `startup: false` |
+| KnowledgeMap | `src/ai/knowledge-map/integration/ai/librechat/librechat.yaml` | `http://knowledge-map-mcp:8200/mcp` | same |
+| Paperless | `papaia-addons/paperless/integration/ai/librechat/librechat.yaml` | `http://paperless-mcp:8000/mcp` | same |
+| MediaWiki | `papaia-addons/mediawiki/integration/ai/librechat/librechat.yaml` | `https://host.docker.internal:8020/mcp` | `requiresOAuth: true`, `startup: false` |
+
+What this means:
+
+- **The placeholder is plain passthrough.** `{{LIBRECHAT_OPENID_ACCESS_TOKEN}}` sends the person's
+  LibreChat access token unchanged; it needs `OPENID_REUSE_TOKENS=true`
+  (`src/ai/librechat/.env.example`). LibreChat's own documentation recommends it only for servers
+  that are trusted to receive the person's token.
+- **`startup: false` is a workaround.** A start-up connection carries the unsubstituted placeholder.
+  The server answers 401, LibreChat then tries an OAuth discovery the server does not speak, and
+  loses 120 s per retry (comment in the `rag` fragment).
+- **Address allowlist.** Each internal server needs an `mcpSettings.allowedDomains` entry.
+- **No approval step.** An add-on's fragment is active with the next render. External servers are
+  added only through the customer overlay, which the manager edits under *Einstellungen › Overlay*
+  (`papaia-manager/src/app/core/config/overlay.py`; example: `papaia/docs/parallel-search-mcp.md`).
+- **The knowledge map depends on this file.** It takes its inventory of MCP servers from the
+  rendered `librechat.yaml` (`papaia/tools/lib/knowledge_map.py: librechat_servers`).
+
+### 3.2 Identity at the servers
+
+- **One token, many audiences.** The realm template
+  (`src/infra/keycloak/realm-import/papaia-realm.json.template`) gives the client `librechat` three
+  audience mappers: `mcp-qdrant`, `mcp-qdrant-ingest` and `mcp-knowledge-map`.
+- **Add-on audiences are a manual step.** Add-ons add their audience to the LibreChat token through
+  `integration.keycloak.client_mappers.librechat` in `papaia-app.yaml`; Paperless does this with
+  `librechat-audience-mapper.json`. `papaia-ctl addon install` prints this as a manual step of its
+  Keycloak checklist.
+- **No exchange yet.** No client in the template has token exchange enabled. There is no client
+  `papaia-work` and no role `work-user` yet.
+- **Tokens are short-lived.** The access token lives 300 s.
+
+| Server | Checks | `azp` | Protected Resource Metadata |
+|---|---|---|---|
+| `qdrant-mcp-rbac` | signature, `iss`, `aud` = `mcp-qdrant`, `exp`; roles from `realm_access` and `resource_access` | not checked | no |
+| `paperless-mcp-rbac` | the same with `mcp-paperless`; acts as the person in Paperless (`X-Papaia-Remote-User`) | not checked | no |
+| `qdrant-ingest` | the same with `mcp-qdrant-ingest`; 403 without `qdrant-ingest-operator` | not checked | no |
+| `papaia-knowledge-map` | the same with a set of audiences; rejects tokens that are not bearer tokens | optional allowlist `OIDC_ALLOWED_AZP` (empty: any client) | no |
+| MediaWiki add-on (`professionalwiki/mediawiki-mcp-server:0.20.0`) | its own OAuth authorization server for MCP clients, backed by the wiki's OAuth consumer; people sign in to the wiki through Keycloak and agree once | — | yes, through its proxy (`image/mcp-proxy.conf`) |
+
+**What follows from the table:**
+- Every server built on Keycloak accepts a token of any client that carries its audience and
+  issuer. A token of the client `papaia-work` with the same audiences therefore works with these
+  servers unchanged.
+- None of them publishes Protected Resource Metadata (RFC 9728) yet. Their 401 answers carry
+  `WWW-Authenticate: Bearer realm="mcp", error="invalid_token"` without `resource_metadata`.
+
+**Token exchange in the suite.** Studio's gateway client
+(`papaia-studio/deploy/papaia-addon/integration/infra/keycloak/papaia-studio-gateway.json`) and
+Flow's client `flow` (`papaia-flow` `idp_setup.py`) already use Keycloak's standard token exchange.
+Flow ADR 0012 records what was found with Keycloak:
+- every target must exist as a client;
+- narrowing the audience needs the client policy executor `downscope-assertion-grant-enforcer`;
+- an exchanged token gets the full 300 s, whatever the subject token's expiry.
+
+### 3.3 What does not exist yet
+
+- **The platform services catalogue.** At the time of writing, `papaia.platform-services/1` was
+  not rendered by the core: there was no `platform/services.json` on `releases/1.9.0`, `main` or
+  `releases/1.10.0`. The core now renders it (Fidonis/papaia#435, §15.1).
+  - The schema and the contract live in Studio (`docs/contracts/platform-services.v1.schema.json`,
+    `docs/contracts/platform-services.md`).
+  - The rendering is a draft proposal that needs add-on API generation 7 (Studio
+    `docs/upstream/core-p01-exposes-and-services-catalogue.md`), as are the `exposes:` entries of
+    the add-ons (`docs/upstream/addons-p01-exposes-entries.md`).
+  - Only papaia Flow declares `exposes:` today.
+- **An MCP client in papaia-work.** work-bff has none: `engine/llm.py` sends no `tools`, and
+  `engine/prompts.py` tells the model it has no tools.
+- **The connection registry** is proposed only: Flow ADR 0108 and Studio's draft
+  `docs/upstream/connections-p01-studio-as-consumer.md`. Studio connects only catalogue entries with
+  `auth: oidc_bearer` and token exchange; it shows `own_oauth` entries but never connects them
+  (`packages/core/src/papaia_studio_core/platform_services.py`).
+
+### 3.4 External facts this concept relies on
+
+**MCP specification, revision 2026-07-28** (current at the time of writing):
+- Streamable HTTP has no session and no `initialize` handshake; `server/discover` is mandatory, and
+  HTTP with SSE is deprecated.
+- An MCP server is an OAuth 2.1 resource server and must publish Protected Resource Metadata.
+- Clients register in this order: a pre-registered client, a Client ID Metadata Document (CIMD),
+  then Dynamic Client Registration (DCR), which is now deprecated. Stored client credentials are
+  keyed by issuer.
+- Clients must use PKCE with S256, send `resource` with the server's URI in the authorization and
+  the token request, and check a returned `iss` (RFC 9207).
+- From the security best practices: "MCP servers MUST NOT accept any tokens that were not
+  explicitly issued for the MCP server."
+
+**LibreChat** (documentation of v0.8.9, a pre-release):
+- **Choosing servers.** In a plain conversation, people open the composer's "+" menu, choose "MCP
+  Servers" and switch servers on for the conversation; active servers show as chips. Choosing a server that
+  is not connected starts the connection, including an OAuth sign-in.
+- **Connections** are kept per person and closed after 15 minutes without use.
+- **OAuth tokens** are stored per person, encrypted.
+- **Server options** include `chatMenu`, `serverInstructions` and `oauthPrompt` (`on_start` or
+  `on_use`).
+
+**Atlassian Rovo MCP server:**
+- **Endpoints.** The current endpoint is `https://mcp.atlassian.com/v2/mcp`. From 2027-03-01, v1
+  connections switch to the v2 tools automatically, but v2 is a separate OAuth resource, so v1
+  credentials do not carry over.
+- **Sign-in.** Its authorization server supports CIMD and DCR, with S256 only.
+- **Who may connect.** An Atlassian organisation administrator keeps a domain allowlist (Atlassian
+  Administration › Connectors › Atlassian MCP server › Domains). The client's origin must match an
+  entry there.
+- **No own OAuth app.** An organisation's own OAuth 2.0 (3LO) app is not supported; the feature
+  request ROVO-870 is open.
+- **API tokens.** An organisation administrator can allow them as an alternative; with them some
+  tools are missing.
+- **Service accounts** can use client credentials since 2026-11-12.
+- **Rights.** Access follows the person's own Atlassian permissions, and consent is given per site.
+
+**Keycloak 26.8:**
+- **Token exchange.** Standard token exchange (RFC 8693) is supported since 26.2. Its `audience`
+  parameter only narrows the audiences the client may already obtain, and `resource` is not
+  supported.
+- **Resource indicators.** RFC 8707 is experimental (`--features=resource-indicators`).
+
+## 4. Goals and non-goals
+
+**Goals**
+
+- **G1** Add-ons bring their MCP servers to papaia-work the same way they bring them to LibreChat
+  today, with no change to papaia-work's code.
+- **G2** One approval per server and tool. After it, people use the server without setup, as in
+  LibreChat.
+- **G3** People decide per conversation which servers the model may use.
+- **G4** External servers with OAuth, API keys or no authentication can be approved in the same
+  catalogue, and each person signs in at the provider only once.
+- **G5** A path from LibreChat's token passthrough to one token per server (W1 D9) that does not
+  block the first stage.
+
+**Non-goals**
+
+- **N1** No servers started as processes by papaia-work (stdio). Servers run as containers or
+  external services.
+- **N2** No servers added by people themselves. LibreChat allows this; in papaia-work every server
+  goes through an administrator.
+- **N3** No shared identity for work done in a person's name. A provider's service account or a
+  shared key is allowed only for servers that hold no personal data (§11.6).
+- **N4** No view modules and MCP Apps here; they stay in W1 §9.
+- **N5** No background work with a person's tokens. Scheduled or unattended work belongs to Flow
+  and papaia-assist.
+
+## 5. Decisions
+
+The numbering continues W1.
+
+| # | Decision | Reason |
+|---|---|---|
+| D16 | papaia-work keeps one **server directory**. It is fed by the platform services catalogue, which the core renders from the `exposes` declarations of its modules and add-ons, and by servers an administrator adds. Each server keeps its origin. papaia-work never reads LibreChat's configuration. | Add-ons need no papaia-work release (R1). papaia-work is independent of LibreChat, whose configuration stays as it is (decided 2026-11-22; first drafted with the rendered `librechat.yaml` as a bridge). |
+| D17 | **Nothing connects before approval.** A server from any source appears as "neu". An administrator approves who may use it, whether it is on by default, its identity mode, its maximum data class and each tool (fingerprint, reads or writes). | R2 and W1 D14. Today an add-on fragment is live with the next render, without anyone deciding. |
+| D18 | Each server has one **identity mode**: `forward`, `exchange`, `oauth`, `key` or `none` (§9.1). `forward` and `exchange` are allowed only for internal hosts whose authorization server is the installation's issuer. | The person's papaia token never leaves the installation or reaches a server that expects another issuer's tokens (§12, T14). |
+| D19 | **`forward` is the starting mode** for the servers of the installation. It passes on the person's papaia-work access token, as LibreChat does. `exchange` (RFC 8693, one audience, W1 D9) is the target and is switched on per server once the realm offers it. This amends D9 for the transition. | It works with every server today: they check issuer and audience, not the client. It keeps the rights path people know from LibreChat, which R2 asks for, and needs no change in the servers before anything works. |
+| D20 | **"Active and connected" has three levels.** The installation level runs at the start of papaia-work: the directory is reconciled and each approved server is probed. The person level runs at sign-in: a warm-up in the background lists the tools as the person. The conversation level is the person's selection. Nothing calls a server with a person's token before that person signs in. | R2 without LibreChat's `startup: false` workaround: no connection is attempted without a token, so no OAuth fallback is triggered. Under MCP 2026-07-28 there is no session to keep open; "connected" means a valid token, a known tool list and a working last call. |
+| D21 | **Servers are chosen per conversation** in the composer, as in LibreChat: a "Werkzeuge" menu with a switch per server and chips above the input. New conversations start with the administrator's defaults, overridden by the person's own defaults; presets bring their own selection. | R3. Fewer tools in the request give better answers and lower cost. People can see what the model may use. |
+| D22 | **External servers** are added and approved by an administrator. papaia-work is one OAuth client per installation and authorization server. It registers in the order of the specification: pre-registered, CIMD, then DCR as the fallback. It uses PKCE S256, `resource` and the `iss` check. Each person agrees once at the provider. | R4, R5 and MCP 2026-07-28. Atlassian supports CIMD and DCR; GitHub and Microsoft need a pre-registered client. |
+| D23 | A person's **provider tokens and personal keys** are stored in `work-db`, encrypted with a key of their own, until the connection registry can hold them. The seam is a `CredentialStore` protocol, as `MailService` is for mail accounts. | The same path as the mail accounts (W1 §6.2, D11). |
+| D24 | **External servers have a maximum data class**, `internal` unless the administrator decides otherwise. They are offered only in conversations whose class does not exceed it. Their results are foreign content. Their write tools start switched off and are approved one by one. | Data leaves the installation (W1 §11.3). The provider's terms and the data-protection agreement decide what may go there, not the model. |
+| D25 | **The approval pages are part of papaia-work**, visible only to `work-admin`, under *Verwaltung › Werkzeuge*. The manager links to them from the add-on page. This amends W1 §12. | Listing the tools runs as the approving administrator with papaia-work's session. The OAuth redirect and the test sign-in at an external provider need papaia-work's origin. The catalogue is papaia-work's own runtime state (W1 §12). |
+| D26 | **Provider tokens are used only during the person's live papaia session**, for requests the person makes. | Disabling a person in Keycloak ends their sessions (back-channel logout), and with that every use of their provider tokens, even when the provider would still accept them. |
+| D27 | **Server instructions** (the server's `instructions`, LibreChat's `serverInstructions`) are used for servers of the installation and ignored for external servers, unless the administrator decides otherwise. They are part of the fingerprint. | Instructions go into the system prompt. Text from outside the installation must not steer the model unseen. |
+
+## 6. Overview
+
+![Fig. 4 — Server directory, approval and the three ways to a server](assets/04-mcp-connections.svg)
+
+| Part of work-bff | Responsibility |
+|---|---|
+| Server directory | reads the sources (§7), reconciles them, keeps the origin of each server |
+| Catalogue | approvals of servers and tools, fingerprints, requests from people (§8) |
+| Connection manager | per person: warm-up, tool lists, tokens per call, idle closing, health (§9) |
+| Credential store | provider tokens and personal keys, encrypted (§11.4) |
+| OAuth client | discovery, client registration, sign-in and refresh at external authorization servers (§11) |
+| work-engine | offers the selected servers' approved tools to the model, runs the tool loop, confirmation cards, foreign content (W1 §7) |
+
+![Fig. 5 — From an installed add-on to a tool call](assets/05-mcp-lifecycle.svg)
+
+## 7. Server directory
+
+### 7.1 Sources
+
+| Source | Read from | Origin shown | Status |
+|---|---|---|---|
+| Platform services catalogue | `<PAPAIA_CONFIG_DIR>/platform/services.json` (`papaia.platform-services/1`), mounted read-only, entries with `kind: mcp` | `platform:<addon>/<id>@<version>` | rendered by the core (Fidonis/papaia#435) |
+| Added by an administrator | *Verwaltung › Werkzeuge › Server hinzufügen* | `manual` | from stage 2 |
+
+The core declares its own servers in an `exposes.yaml` per module (Firecrawl in every
+installation, Qdrant and Qdrant Ingest with the profile `rag`, the knowledge map with its
+profile); add-ons declare theirs under `exposes:` in `papaia-app.yaml` (add-on API 7). An add-on
+without `exposes:` does not appear in papaia-work, whatever its LibreChat fragment says.
+
+**Mapping from the catalogue.** The catalogue's fields map directly:
+- `auth: oidc_bearer` with `audience` gives `forward`, or `exchange` when `token_exchange: true`;
+- `auth: own_oauth` gives `oauth`, and such entries are read although the catalogue marks them
+  `consumable: false` (no platform token reaches them); other entries with `consumable: false`
+  are left out;
+- `auth: none` gives `none`;
+- `max_class` is the proposed maximum data class;
+- `suggested_tools` are the proposed reading or writing marks.
+
+### 7.2 Reconciliation
+
+work-bff reconciles the directory at start-up and then every five minutes:
+
+| Change | Effect |
+|---|---|
+| new server | state "neu"; offered to nobody |
+| URL, transport or authentication changed | back to "neu prüfen"; offered to nobody until approved again |
+| server disappeared (add-on removed, profile off) | state "entfernt"; it disappears from all menus; its approval is kept for 30 days so that a reinstall needs only a fingerprint check |
+| add-on stopped (server not reachable) | state "nicht erreichbar"; shown in the menu with that note; probed again every minute |
+
+### 7.3 Networks
+
+work-bff must reach the internal servers. Today add-ons attach their network to LibreChat's
+container (`networks.attach: [nginx-proxy-manager, librechat]` in `paperless/papaia-app.yaml`). The
+core profile `work` (W1 WORK-P02) adds `papaia-work` as a further target of `attach`, and add-ons
+list it next to `librechat` (§14, WORK-P19). Until then, a compose override joins work-bff to the
+add-on networks, as in the local test of the papaia-work container.
+
+## 8. Approval
+
+### 8.1 States
+
+| State | Meaning | Offered to people |
+|---|---|---|
+| neu | found in the directory, never approved | no |
+| freigegeben | approved; tools offered by their own approval | yes |
+| pausiert | approved, switched off by an administrator (kill switch) | no; open conversations lose it with the next turn |
+| neu prüfen | URL, transport, authentication or instructions changed | no |
+| entfernt | gone from the directory | no |
+
+Separately from the approval, every approved server has a **health state**: "erreichbar", "nicht
+erreichbar" or "Fehler bei der Anmeldung".
+
+### 8.2 What the administrator decides
+
+| Field | Values | Default |
+|---|---|---|
+| Who | everyone with `work-user`; the listed realm roles; "auf Anfrage" (a person asks, an administrator allows it for that person) | everyone |
+| On in new conversations | yes or no | no |
+| Identity mode | `forward`, `exchange`, `oauth`, `key`, `none` (§9.1), restricted by D18 | from the directory (§7.1) |
+| Maximum data class | Studio's classes, `public` to `professional_secret` | from the catalogue; otherwise `internal` |
+| Server instructions | use, ignore, replace with own text | internal: use; external: ignore (D27) |
+| Title, description, icon | shown in menus | from the directory or the server |
+| Scopes (OAuth only) | chosen from the server's metadata | read scopes plus `offline_access` |
+
+### 8.3 Tools
+
+- **"Werkzeuge abrufen".** The administrator lists the server's tools as themselves, with the
+  identity mode they chose. A server that shows a person only the tools of their roles shows the
+  administrator theirs; tools that appear later for other people are listed as "neu" and are not
+  offered until approved.
+- **One row per tool:** name, title, description, input and output schema, the server's
+  annotations (`readOnlyHint`, `destructiveHint`), "liest" or "schreibt" as confirmed by the
+  administrator, "an" or "aus".
+- **Fingerprint.** It covers name, title, description, schemas, annotations and the server
+  instructions (W1 §7.2). A tool whose fingerprint differs is not offered, and the catalogue shows
+  "geändert, neu prüfen".
+- **The model gets the approved text.** It receives the description and schema stored at approval,
+  never text fetched later.
+- **Writes.** Write tools always run after a confirmation card (W1 §7.4). On external servers they
+  start "aus" (D24).
+
+### 8.4 Pages
+
+*Verwaltung › Werkzeuge* is reached from the person menu, for `work-admin` only:
+
+- **Server list:** name, origin, identity mode, approval state, health, who, default, class,
+  number of people connected (external servers only). Actions: "Prüfen und freigeben",
+  "Pausieren", "Fortsetzen", "Alle Verbindungen trennen" (external), "Entfernen" (servers added by
+  an administrator).
+- **Detail:** the fields of §8.2, the tool table of §8.3, the last refused calls (server, tool,
+  reason, time; no arguments) and, for OAuth, the authorization server, the registration and a test
+  sign-in.
+- **Anfragen:** requests from people for "auf Anfrage" servers and tools, to allow or decline.
+
+In the manager, the add-on page shows per MCP server "In papaia-work: freigegeben / nicht
+freigegeben" and a link to the detail page (§14, WORK-P23).
+
+### 8.5 Audit
+
+Approvals, changes, pauses, removals, requests and their answers are logged with the administrator,
+time, server, tool and the fingerprint before and after (W1 §11.5).
+
+## 9. Connections as the person
+
+### 9.1 Identity modes
+
+| Mode | What the server receives | For | Condition |
+|---|---|---|---|
+| `forward` | the person's access token of the client `papaia-work`, as LibreChat sends its own | servers of the installation on Keycloak (Qdrant, Qdrant Ingest, knowledge map, Paperless) | internal host; the server's audience is mapped into the `papaia-work` token; if the server publishes Protected Resource Metadata, it names the installation's issuer |
+| `exchange` | a token exchanged per server: exactly one audience, at most 300 s, `azp` = `papaia-work` | the same servers, as the target (W1 D9) | as `forward`, plus token exchange enabled for `papaia-work` and an audience scope per server (§14, WORK-P18) |
+| `oauth` | the person's token from the server's own authorization server | external servers (Atlassian, GitHub); internal servers with their own OAuth (MediaWiki add-on) | a registration with that authorization server (§11.2); the person has agreed once |
+| `key` | a static key in a header: the administrator's (shared) or the person's own | providers with API keys (a search provider; Atlassian with API tokens) | shared keys only for servers without personal data (N3, §11.6) |
+| `none` | nothing, or identity headers (subject, address) for servers that use them for attribution | Firecrawl | internal host only |
+
+### 9.2 `forward`
+
+- **The token.** It is the access token of the person's papaia-work session. `SessionKeeper`
+  refreshes it 30 seconds before it expires (`auth/keeper.py`), so a call never carries an expired
+  token. It goes in the `Authorization` header as a bearer token.
+- **Audiences.** They come from audience mappers on the client `papaia-work`: the same mappers the
+  client `librechat` has for the core servers, and the same JSON files the add-ons ship for
+  LibreChat (§14, WORK-P18 and WORK-P19). papaia-work does not need to know the audience: it sends
+  the token, and the server checks its own audience.
+- **A refused call.** On 401, work-bff refreshes the session once and repeats a reading call once.
+  A writing call is never repeated by itself; the person sees the error and decides.
+- **The weakness.** The token carries every mapped audience, as LibreChat's does today (W1 §2.1,
+  T8). §12 (T15) lists what limits it until `exchange` replaces it.
+
+### 9.3 `exchange`
+
+- **The request.** work-bff exchanges the person's access token at Keycloak (RFC 8693,
+  `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`) with `audience=<server audience>`
+  and the server's audience scope. The result has one audience and the person as subject.
+- **Caching.** Exchanged tokens are cached per session and audience, never beyond the subject
+  token's expiry. This also covers Keycloak giving an exchanged token the full 300 s (Flow ADR 0012).
+- **Prerequisites** (§14, WORK-P18):
+  - `standard.token.exchange.enabled` on `papaia-work`;
+  - every server audience as a client in the realm, which is the case today;
+  - one optional client scope per audience;
+  - the executor `downscope-assertion-grant-enforcer`, so that a token carries only the requested
+    audience.
+- **Switching.** The mode is changed per server in the catalogue. Switching back to `forward` is
+  possible and is logged.
+
+### 9.4 Start-up and warm-up
+
+1. **Start of work-bff.** It reconciles the directory (§7.2) and loads the approved servers.
+2. **Probe.** For each approved server, work-bff sends a request without a token:
+   - 401 means "erreichbar"; a `resource_metadata` in the answer is read and checked (D18);
+   - 200 means "erreichbar" for servers in mode `none`;
+   - anything else means "nicht erreichbar", probed again every minute.
+   No person's token is used, so a server that expects one does not start an OAuth discovery.
+3. **Sign-in of a person.** In the background, work-bff starts a warm-up for every approved server
+   the person may use:
+   - it lists the tools as the person (with `forward`, `exchange`, `key` or `none`, or with a stored
+     OAuth token);
+   - it keeps the tools whose fingerprint matches the approval;
+   - it records the person's state per server.
+4. **Use.** A turn uses the cached tool list. The list is fetched again when the session's roles
+   change (`SessionKeeper` updates them on refresh), when the approval changes, and after 15
+   minutes without use, as LibreChat does.
+5. **Sign-out.** The person's cache and exchanged tokens are dropped; stored provider tokens stay
+   until the person disconnects them (§10.5).
+
+What the person sees per server in the menu:
+
+| State | Shown as |
+|---|---|
+| ready | "verbunden" |
+| OAuth server without a stored token, or one whose refresh failed | "Anmeldung nötig" with "Verbinden" |
+| server not reachable | "nicht erreichbar", switch disabled |
+| conversation class above the server's maximum class | "in diesem Gespräch nicht möglich: Datenklasse" |
+| server "auf Anfrage", not yet allowed for the person | "Zugang anfragen" |
+
+### 9.5 Protocol and library
+
+- **Transport.** Streamable HTTP only. The client speaks MCP 2026-07-28 and falls back to
+  2025-11-25 (with `initialize` and `Mcp-Session-Id`) for servers that do not answer
+  `server/discover`. The servers of the suite run FastMCP and are expected to need the fallback
+  until they move to the new revision. HTTP with SSE is not supported: it is deprecated, and
+  Atlassian has removed its SSE endpoint.
+- **Library.** The official MCP Python SDK (MIT, passes the copyleft check of `scripts/licenses.py`),
+  if its release covers both revisions; otherwise a small client of its own on `httpx`. Stage 0
+  decides.
+- **Limits.** As in W1 §7.5: 8 tool calls per step, 256 kB per result, 20 s per call, no
+  redirects followed. In addition: 10 s for the probe and for listing tools.
+
+## 10. Choosing servers in a conversation
+
+### 10.1 In the composer
+
+```
+ Gespräch · Angebot Müller GmbH
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │ Fragen Sie papaia …                                                  │
+ │                                                                      │
+ │ [Dokumente (Paperless) ×] [Jira und Confluence ×]                    │
+ │ [+ Datei]  [Werkzeuge ▾ 2]                       Modell ▾   [Senden] │
+ └──────────────────────────────────────────────────────────────────────┘
+
+ Werkzeuge ▾
+ ┌──────────────────────────────────────────────────────┐
+ │ Wissenslandkarte                    verbunden    [ ] │
+ │ Vektorsuche (Qdrant)                verbunden    [ ] │
+ │ Dokumente (Paperless)               verbunden    [x] │
+ │ Jira und Confluence · extern        verbunden    [x] │
+ │ GitHub · extern                     Anmeldung nötig  │
+ │                                     [Verbinden]      │
+ │ Wiki (MediaWiki)                    nicht erreichbar │
+ │ ──────────────────────────────────────────────────── │
+ │ Werkzeuge einzeln wählen …                           │
+ │ Als Standard für neue Gespräche speichern            │
+ └──────────────────────────────────────────────────────┘
+```
+
+- **The menu.** "Werkzeuge" opens a menu with the approved servers the person may use. Each row
+  shows the icon, the title, "extern" for external servers, the state of §9.4 and a switch. The
+  counter on the button shows how many servers are on.
+- **Chips.** Active servers show as chips above the input and can be removed there, as in
+  LibreChat.
+- **Single tools.** "Werkzeuge einzeln wählen …" lists the tools of the active servers with a switch
+  each, for people who want to narrow further. Most people never open it.
+- **Starting a connection.** Switching on a server that needs a sign-in starts it (§11.3); the
+  switch turns on when the sign-in succeeds.
+- **Models without tools.** For a model that does not support tools, the menu is disabled with a
+  note. LiteLLM's model information carries `supports_function_calling`, and `engine/llm.py`
+  already reads `/v1/model/info`.
+
+### 10.2 Rules
+
+- **Starting selection.** A new conversation starts with the servers the administrator marked "on
+  in new conversations", changed by the person's own defaults (*Einstellungen › Werkzeuge*), or
+  with the selection of the preset it starts from (W1 §7.6).
+- **Storage.** The selection is stored per conversation and applies to every following turn. A
+  regenerated answer uses the selection at that moment.
+- **Too many tools.** Above 40 active tools (configurable), the menu warns that answers may get
+  worse. Above the hard limit `WORK_MCP_MAX_TOOLS` (default 80), no further server can be switched
+  on.
+- **Pausing.** A server that is paused, removed, or not allowed in the conversation's class leaves
+  the selection with the next turn. A chip with a note says so.
+- **Where the menu is.** Wherever the person talks to the partner (decided 2026-11-22):
+  - in the composer of the start page, before the conversation exists; the selection starts with
+    the defaults and is sent along when the conversation is created;
+  - on the chat page;
+  - in the conversation beside an analysis or the mailbox. These conversations start without
+    servers; the person switches them on.
+
+### 10.3 What the model receives
+
+- **Names.** Tools are named `<server>__<tool>`: `server` is a short name from the directory,
+  letters, digits, `-` and `_`, at most 64 characters, shortened with a hash if needed.
+- **Text.** Descriptions and schemas are the approved ones (§8.3).
+- **Instructions.** Server instructions follow D27 and are added to the system prompt only while
+  the server is on in the conversation.
+- **Results.** They are foreign content with source and data class (W1 §7.3). One collapsible line
+  per call in the conversation shows the server, the tool and the data class (W1 §10.1).
+
+### 10.4 Sign-in from the conversation
+
+When a selected OAuth server has no valid token, or a call fails because the provider no longer
+accepts the token, the conversation shows a card. Its text reads "Für *Jira und Confluence* ist
+eine Anmeldung bei Atlassian nötig. Ihre Anfrage wurde nicht ausgeführt.", with the buttons
+"Verbinden" and "Ohne diesen Server fortfahren".
+- The card comes from the event `connection.required` (§13.3).
+- After the sign-in, "Erneut senden" repeats the person's last message. Nothing is repeated
+  automatically.
+
+### 10.5 Personal settings
+
+*Einstellungen › Werkzeuge und Verbindungen*:
+
+- **Standard in neuen Gesprächen:** per server, "wie vorgegeben", "an" or "aus".
+- **Verbindungen:** each external server the person connected, with the account or site, "verbunden
+  seit", "zuletzt genutzt" and "Trennen". Disconnecting revokes the token at the provider where it
+  offers revocation, and deletes it.
+- **Persönliche Schlüssel:** for servers in mode `key` with a personal key, enter, replace and
+  delete the key. It is never shown again after saving.
+
+## 11. External servers and OAuth
+
+### 11.1 Adding a server
+
+The administrator enters the URL under *Verwaltung › Werkzeuge › Server hinzufügen*. work-bff
+then:
+
+1. **Checks the address.** HTTPS, a public address, the port allowed. It uses the `NetPolicy` of
+   the mail module (`mail/net.py`): the socket is opened to the address that was checked, and
+   redirects are not followed.
+2. **Asks the server without a token.** It reads `resource_metadata` from `WWW-Authenticate`, or
+   `/.well-known/oauth-protected-resource/<path>` and then the root path (RFC 9728). Without
+   metadata, the server is offered as `key` or `none`.
+3. **Reads the authorization server's metadata** (RFC 8414, then OpenID Connect discovery, in the
+   order of the specification). It requires `code_challenge_methods_supported` with S256 and
+   refuses the server otherwise.
+4. **Shows what it found:** authorization server, scopes, registration options (pre-registered,
+   CIMD, DCR) and whether `iss` is returned.
+5. **Registers** (§11.2).
+6. **Runs a test sign-in** as the administrator.
+7. **Lists the tools** as the administrator (§8.3).
+8. **Approval** follows (§8.2).
+
+### 11.2 Client registration
+
+papaia-work is one OAuth client per installation and authorization server. Registrations are keyed
+by issuer and used only with that issuer (MCP 2026-07-28).
+
+| Option | When | papaia-work |
+|---|---|---|
+| Pre-registered | the provider has no DCR or CIMD (GitHub, Microsoft) or the organisation wants its own app | the administrator enters client ID and secret; the redirect URI to register at the provider is shown |
+| CIMD | the authorization server sets `client_id_metadata_document_supported` (Atlassian) **and** the work host can be reached from the internet | the client ID is the URL of a document work-bff serves at `<WORK_PUBLIC_URL>/oauth/client-metadata.json` (name, logo, redirect URI, grant types); with `private_key_jwt` and `<WORK_PUBLIC_URL>/oauth/jwks.json` where the server supports it, otherwise a public client with PKCE |
+| DCR | the authorization server offers `registration_endpoint` and CIMD is not possible (Atlassian from a closed network; MediaWiki add-on) | registers once at approval with `application_type: web`; stores the result encrypted; registers again on `invalid_client` |
+
+- **Order.** Pre-registered first if the administrator entered a client, then CIMD, then DCR.
+- **CIMD and closed networks.** The provider fetches the metadata document itself, so CIMD needs
+  that one path of the work host to be reachable from the internet. Installations without that use
+  DCR, which still works but is deprecated.
+- **Redirect URI.** One for all servers: `<WORK_PUBLIC_URL>/api/v1/mcp/oauth/callback`. Providers
+  with an origin allowlist (Atlassian) need the work origin; providers with an exact allowlist
+  (MediaWiki's `MEDIAWIKI_MCP_ALLOWED_REDIRECTS`) need this URL.
+
+### 11.3 A person connects
+
+1. The person presses "Verbinden" in the menu, in the card of §10.4 or in the settings. The browser
+   asks `POST /api/v1/mcp/servers/{id}/connect`.
+2. work-bff creates a pending sign-in: `state`, PKCE verifier (S256), the issuer, the server, and
+   the browser session it belongs to. It expires after 10 minutes. This is the pattern of the
+   outlook.com sign-in (`mail/microsoft.py`).
+3. The browser opens the provider's authorization endpoint in a new window, with `client_id`,
+   `redirect_uri`, `scope`, `state`, `code_challenge` and `resource` set to the server's URI.
+4. The person signs in at the provider and agrees there. For Atlassian they choose the site.
+5. The provider redirects to `/api/v1/mcp/oauth/callback`. work-bff then:
+   - checks `state` against the pending sign-in and the session;
+   - checks `iss` against the recorded issuer, if the provider sends it;
+   - redeems the code with the verifier and `resource`.
+6. work-bff stores access token, refresh token, expiry, scopes and account or site, encrypted
+   (§11.4). The window closes, and the menu shows "verbunden".
+
+Tokens never reach the browser. The window only carries the provider's pages and the redirect.
+
+### 11.4 Tokens of a person
+
+- **Storage.** Table `mcp_credentials` in `work-db`, one row per person and server. Tokens are
+  encrypted with `WORK_MCP_CREDENTIALS_KEY` (MultiFernet; comma-separated for rotation), a key of
+  their own, not the mail key.
+- **Refresh.** Only one refresh runs per person and server at a time, under a lock as in
+  `SessionKeeper`. A rotated refresh token replaces the old one at once.
+- **A refused refresh.** `invalid_grant` deletes the tokens, and the state becomes "Anmeldung
+  nötig". `invalid_client` deletes the registration and starts registration again with the next
+  administrator action.
+- **Use.** Tokens are used only for the person's own requests in a live session (D26).
+- **Never shown.** Tokens are never logged, returned or part of an error response.
+- **Deletion.** Tokens are deleted when the person disconnects, when an administrator presses
+  "Alle Verbindungen trennen", when the server is removed, and with the person's data (W1 §11.5).
+- **Later.** The `CredentialStore` protocol lets the tokens move to the connection registry once it
+  exists (D23, §19 question 7).
+
+### 11.5 Reference: Atlassian
+
+What the Atlassian organisation administrator does:
+1. Under Atlassian Administration › Connectors › Atlassian MCP server › Domains, add the work
+   origin `https://work.<host>`. Custom entries need the protocol and may use wildcards.
+2. Decide whether `delete_jira` and `manage_jira` stay off. They are off by default at Atlassian.
+
+What the papaia-work administrator does:
+1. Add `https://mcp.atlassian.com/v2/mcp`. The discovery finds the authorization server on
+   `auth.atlassian.com`.
+2. Registration: CIMD where the work host is reachable from the internet, otherwise DCR.
+3. Scopes: the Protected Resource Metadata lists them. Start with the reading scopes for Jira and
+   Confluence plus `offline_access`, and add writing scopes only together with approved write
+   tools.
+4. Maximum data class: `internal`, or what the data-protection agreement with Atlassian allows.
+5. Tools: approve the reading tools; approve write tools such as creating an issue one by one, and
+   they always run after a confirmation card.
+6. Who: everyone, or a role such as `atlassian-user`.
+
+What people do: connect once and choose the site. Atlassian then applies the person's own Jira and
+Confluence permissions to every call.
+
+Notes:
+- v1 credentials do not carry over to v2. Approve only the v2 endpoint.
+- An own OAuth app of the organisation is not supported (ROVO-870), so the pre-registered option
+  does not apply to Atlassian.
+- API tokens: an Atlassian organisation administrator can allow them. A person can then enter their
+  own token as a personal key (mode `key`, §10.5), with fewer tools.
+- Service accounts with client credentials act as one shared identity and are not used for work in
+  a person's name (N3).
+- Atlassian publishes no official rate limits for the organisation, and some calls use Rovo
+  credits. Stage 0 measures what a typical day costs.
+
+### 11.6 Other external servers
+
+| Provider | Registration | Note |
+|---|---|---|
+| GitHub's remote MCP server | pre-registered: a GitHub App (recommended) or OAuth App of the organisation; no DCR | organisations may have to approve the app; personal access tokens as personal keys |
+| Microsoft (`https://mcp.svc.cloud.microsoft/admin`) | pre-registered: an app registration in the tenant with admin consent; no DCR | delegated permissions only |
+| Search or crawling providers with an API key | `key`, shared | allowed only for servers that hold no personal data and receive no personal data (N3); the key is entered in the catalogue and stored encrypted |
+
+### 11.7 Internal servers with their own OAuth
+
+The MediaWiki add-on runs `professionalwiki/mediawiki-mcp-server`. It is its own authorization
+server for MCP clients, backed by the wiki's OAuth consumer `papaia-mcp`.
+- **In papaia-work** it is a server of the installation in mode `oauth`. papaia-work registers with
+  DCR, and `MEDIAWIKI_MCP_ALLOWED_REDIRECTS` must list papaia-work's callback next to LibreChat's
+  (§14, WORK-P24).
+- **The token outlives the person.** The add-on's README says the wiki token is refreshed for up to
+  30 days, also after the person was disabled in Keycloak. D26 limits that in papaia-work: without
+  a live session the token is not used.
+- **Later.** The target is `mediawiki-mcp-rbac`, which already accepts Keycloak tokens with its
+  audience directly. With it the wiki moves to `forward` or `exchange`, and the second consent goes
+  away.
+
+## 12. Security
+
+The numbering continues W1 §11.4.
+
+| # | Threat | Measure |
+|---|---|---|
+| T14 | The person's papaia token reaches a server outside the installation, or a server that expects tokens of another issuer | `forward` and `exchange` only for internal hosts: container names or hosts in `WORK_MCP_INTERNAL_HOSTS`, an operator setting that the catalogue cannot change. Servers added by an administrator can use them only on such hosts. A server whose Protected Resource Metadata names another authorization server never receives the token. The check runs before every call, not only at approval |
+| T15 | A token with many audiences is replayed from one internal server to another (`forward`) | transition only (D19); the catalogue shows the mode per server; `exchange` per server in stage 3; servers can restrict `azp` as the knowledge map already can (§14, WORK-P21); access tokens live 300 s |
+| T16 | Server-side request forgery through URLs an administrator enters or metadata a server returns | `NetPolicy`: HTTPS, public addresses only for external servers, allowed ports, pinned socket, no redirects; metadata URLs are checked the same way |
+| T17 | Tool poisoning or a changed tool ("rug pull") | approval with fingerprint; the model gets the approved text; changed tools are not offered; external server instructions are ignored by default (D27) |
+| T18 | A provider token is stolen | encrypted with its own key; never in the browser, logs or errors; used only in a live session; revoked and deleted on disconnect; deleted with the person |
+| T19 | Authorization code injection or mix-up between providers | `state` bound to the browser session; PKCE S256; `iss` checked (RFC 9207); registrations keyed by issuer; one redirect URI, with the server taken from the pending sign-in, not from the request |
+| T20 | Data leaves the installation for a provider | maximum class per external server; the conversation class decides (W1 §11.3); "extern" shown in the menu and on every tool line; write tools start "aus" |
+| T21 | Confused deputy at a provider | one client per installation, but each person agrees at the provider and gets their own token; no shared tokens, no service account for work in a person's name |
+| T22 | Injection through results of external servers | foreign content (W1 §7.3); after foreign content no automatic writes; confirmation cards |
+| T23 | A server is approved too broadly | approval per server and tool, scopes chosen by the administrator, audit with before and after, pause as a kill switch with effect on the next turn |
+
+**Logging and co-determination**, in addition to W1 §11.5:
+- Logged: connections and disconnections (person pseudonymous, server, time), refused calls with
+  the reason, refused sign-ins.
+- Administrators see how many people connected an external server, not who.
+- Tool calls are logged without arguments or results.
+
+## 13. Data model, API and configuration
+
+### 13.1 Tables in `work-db`
+
+| Table | Content |
+|---|---|
+| `mcp_servers` | id, short name, origin (`platform:<addon>/<id>@<version>`, `librechat:<name>`, `manual`), title, description, icon, URL, identity mode, audience, maximum class, instructions mode and text, approval state, health, default on, approved by and at |
+| `mcp_server_access` | server, kind (`all`, `role`, `person`), value |
+| `mcp_tools` | server, name, approved fingerprint, approved description and schemas, reads or writes, on or off, approved by and at, last seen |
+| `mcp_oauth_clients` | issuer, registration kind, client ID, secret or key reference (encrypted), metadata, created |
+| `mcp_credentials` | person, server, tokens (encrypted), expiry, scopes, account or site, connected at, last used |
+| `mcp_oauth_pending` | state, PKCE verifier, issuer, server, person, browser session, expiry |
+| `mcp_access_requests` | person, server or tool, reason, state, decided by and at |
+| `conversation_servers` | conversation, server, optional tool subset |
+| `mcp_person_defaults` | person, server, `on` or `off` |
+
+### 13.2 API of work-bff
+
+For people (`work-user`, session cookie, CSRF on changes):
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/v1/mcp/servers` | the servers the person may use, with state (§9.4) |
+| `POST /api/v1/mcp/servers/{id}/connect` | start a sign-in; returns the authorization URL |
+| `GET /api/v1/mcp/oauth/callback` | end of the sign-in (§11.3) |
+| `DELETE /api/v1/mcp/servers/{id}/connection` | disconnect |
+| `PUT /api/v1/mcp/servers/{id}/key` · `DELETE …/key` | personal key |
+| `POST /api/v1/mcp/servers/{id}/access-request` | ask for an "auf Anfrage" server |
+| `GET` · `PUT /api/v1/conversations/{id}/servers` | the conversation's selection |
+| `GET` · `PUT /api/v1/me/mcp-defaults` | personal defaults |
+
+For administrators (`work-admin`):
+
+| Method and path | Purpose |
+|---|---|
+| `GET` · `POST /api/v1/admin/mcp/servers` | list; add a server (§11.1) |
+| `GET` · `PUT /api/v1/admin/mcp/servers/{id}` | detail; approval fields |
+| `POST /api/v1/admin/mcp/servers/{id}/discover` | list tools as the administrator |
+| `POST …/{id}/register` · `POST …/{id}/test-sign-in` | OAuth registration and test |
+| `PUT /api/v1/admin/mcp/servers/{id}/tools/{tool}` | tool approval |
+| `POST …/{id}/pause` · `POST …/{id}/resume` · `DELETE …/{id}/connections` · `DELETE …/{id}` | kill switch, resume, disconnect everyone, remove |
+| `GET /api/v1/admin/mcp/requests` · `POST …/{id}/decision` | requests from people |
+
+Public, without a session: `GET /oauth/client-metadata.json` and `GET /oauth/jwks.json` (CIMD).
+
+### 13.3 Events
+
+The stream of W1 §6.4 gets the tool events filled in, plus one new event:
+
+| Event | Content |
+|---|---|
+| `tool.started`, `tool.finished` | server, tool, data class, "extern", outcome; arguments on request |
+| `confirm.requested`, `confirm.resolved` | the confirmation card of a write tool (W1 §7.4) |
+| `connection.required` (new) | server, title, provider, reason (`no_token`, `token_rejected`) |
+
+### 13.4 Configuration
+
+| Variable | Purpose |
+|---|---|
+| `WORK_ADMIN_ROLE` | realm role for *Verwaltung* (default `work-admin`) |
+| `WORK_MCP_DIRECTORY_FILE` | path of `platform/services.json`; empty: not read |
+| `WORK_MCP_INTERNAL_HOSTS` | hosts where `forward`, `exchange` and identity headers are allowed, in addition to container names without a dot |
+| `WORK_MCP_ALLOW_EXTERNAL` | allows external servers at all (default off) |
+| `WORK_MCP_CREDENTIALS_KEY` | encrypts provider tokens, personal keys and client secrets; comma-separated for rotation; without it, `oauth` and `key` are not available |
+| `WORK_MCP_MAX_TOOLS` | hard limit of active tools in a conversation (default 80) |
+| `WORK_MCP_IDLE_SECONDS` | tool lists and exchanged tokens are dropped after this time without use (default 900) |
+
+Outgoing connections to external servers honour the standard proxy variables, as `httpx` does.
+
+## 14. Upstream proposals (not filed)
+
+The numbering continues W1 §13.
+
+| ID | Repository | Proposal |
+|---|---|---|
+| WORK-P18 | `Fidonis/papaia` | Realm template (extends WORK-P01). Client `papaia-work` with the audience mappers `librechat` has for `mcp-qdrant`, `mcp-qdrant-ingest` and `mcp-knowledge-map` (stage 1). Later `standard.token.exchange.enabled`, one optional client scope per audience and the `downscope-assertion-grant-enforcer` policy (stage 3). `keycloak_role_sync` applies the add-ons' audience mappers to `papaia-work` as well as to `librechat`, instead of printing them as a manual step |
+| WORK-P19 | `Fidonis/papaia-addons` | Add-ons with an MCP server attach their network to `papaia-work` as well as `librechat`, and ship their audience mapper for `papaia-work`. Their `exposes:` entries follow Studio's draft `addons-p01-exposes-entries.md` |
+| WORK-P20 | `Fidonis/papaia` | Render `platform/services.json` (Studio's draft `core-p01-exposes-and-services-catalogue.md`, add-on API generation 7). This is the directory of W1 WORK-P07. Filed and implemented as Fidonis/papaia#435 |
+| WORK-P21 | `qdrant-mcp-rbac`, `paperless-mcp-rbac`, `qdrant-ingest`, `papaia-knowledge-map`, `mediawiki-mcp-rbac` | Publish Protected Resource Metadata (RFC 9728) with the installation's issuer, and `resource_metadata` in `WWW-Authenticate`, as the MCP specification requires. An optional `azp` allowlist like the knowledge map's `OIDC_ALLOWED_AZP` (`librechat`, `papaia-work`) |
+| WORK-P22 | `Fidonis/papaia` | The knowledge map takes its inventory of MCP servers from `platform/services.json`, not from the rendered `librechat.yaml`. Otherwise the inventory is lost when the `librechat` profile becomes optional (W1 D12) |
+| WORK-P23 | `Fidonis/papaia-manager` | The add-on page shows per MCP server whether it is approved in papaia-work, with a link to the detail page (D25). The overlay editor stays for LibreChat only |
+| WORK-P24 | `Fidonis/papaia-addons` | MediaWiki: list papaia-work's callback in `MEDIAWIKI_MCP_ALLOWED_REDIRECTS` (prompt hint and documentation). Later, move the add-on to `mediawiki-mcp-rbac` with Keycloak tokens |
+
+## 15. Rollout
+
+| Stage | Content | Effort | Done when |
+|---|---|---|---|
+| 0 — Spikes | (a) MCP client against `qdrant-mcp-rbac` (2025-11-25 fallback) and Atlassian v2 (2026-07-28); (b) Atlassian with CIMD from an origin reachable from the internet, and with DCR from a closed network, both with the domain allowlist; (c) latency of `forward` and `exchange` per call (W1 spike a) | S | a record per spike with the command that reproduces it |
+| 1 — Servers of the installation | directory from `platform/services.json` (WORK-P20); approval pages; fingerprints; probe and warm-up; mode `forward` and `none`; "Werkzeuge" menu and chips; tool loop in work-engine with confirmation cards and foreign content; WORK-P18 (mappers) and the network attachment | M | §16, stage 1 |
+| 2 — External servers | OAuth client (discovery, CIMD, DCR, pre-registered, PKCE, `resource`, `iss`); credential store; card `connection.required`; *Werkzeuge und Verbindungen*; mode `key`; Atlassian as the reference; MediaWiki add-on (WORK-P24) | M | §16, stage 2 |
+| 3 — One token per server | mode `exchange` per server (WORK-P18 second part, WORK-P21); directory from `platform/services.json` (WORK-P20); knowledge map inventory (WORK-P22); credentials into the connection registry once it exists | M | §16, stage 3 |
+
+Stage 1 is the item "the existing MCP tools with the tool catalogue" of W1 phase 1. Stage 2
+covers "MCP OAuth (MediaWiki)" of the parity matrix (W1 §15) and goes beyond it with external
+servers.
+
+### 15.1 State of the implementation
+
+The part of stages 1 to 3 that lies in papaia-work is built, and the core renders the
+platform services catalogue (Fidonis/papaia#435, WORK-P20):
+
+- **Directory and approval:** the directory from the catalogue, the approval pages, fingerprints
+  and the pinned server instructions. papaia-work does not read LibreChat's configuration.
+- **Connections:** the probe at start-up, the warm-up per person, and the modes `forward`,
+  `exchange`, `oauth`, `key` and `none`.
+- **External sign-in:** the OAuth client with discovery, pre-registered clients, CIMD, DCR, PKCE,
+  `resource` and `iss`, and the credential store.
+- **In the workplace:** the "Werkzeuge" menu and chips, the tool loop with confirmation cards,
+  the conversation class, and *Werkzeuge und Verbindungen*.
+
+Of the upstream proposals, WORK-P20 is implemented in the core (Fidonis/papaia#435); WORK-P18,
+WORK-P19 and WORK-P21 to WORK-P24 are untouched. Until WORK-P18 lands, `forward` needs
+the audience mappers added to the client `papaia-work` by hand.
+
+Deviations from §13:
+
+- **Who may use a server** is stored as `access` and `roles` on `mcp_servers`, with the persons
+  allowed "auf Anfrage" in `mcp_access_grants`; there is no `mcp_server_access` table.
+- **The pending sign-in** is an encrypted cookie bound to the browser session, as for outlook.com,
+  instead of the table `mcp_oauth_pending`.
+- **Two further tables:** `message_tools` holds the tool lines of answers, and `pending_actions`
+  holds the writes waiting for a decision together with the messages of their step.
+
+Not yet done:
+
+- **MCP revision 2026-07-28.** The client speaks 2025-11-25, 2025-06-18 and 2025-03-26; spike (a)
+  decides the move.
+- **`private_key_jwt` for CIMD.** papaia-work registers as a public client with PKCE.
+- **Tool results across turns.** Later steps of a conversation get the earlier answers, not the
+  earlier tool results.
+- **Tests against real systems.** Everything is tested against stand-ins: the client, the OAuth
+  flow and the tool loop with fakes, the interface in a browser with a stand-in server and model.
+  `forward` and `exchange` against the real Keycloak and the sign-in at Atlassian are still open
+  (spikes (a) to (c)).
+
+## 16. Acceptance criteria
+
+**Stage 1**
+
+- [ ] A server of a core profile or an add-on appears as "neu" and is offered to nobody until a
+      `work-admin` approves it.
+- [ ] After approval and a restart of work-bff, a person with the right role sees the server as
+      "verbunden" without another sign-in.
+- [ ] Two test persons with different Qdrant grants see different collections through the same
+      approved server.
+- [ ] A tool with a changed fingerprint is not offered; the catalogue shows "geändert, neu prüfen".
+- [ ] A conversation offers the model only the tools of the servers selected in it; a new
+      conversation starts with the defaults; a paused server is gone from the next turn.
+- [ ] Tests show that the person's papaia token is never sent to a host outside
+      `WORK_MCP_INTERNAL_HOSTS`, nor to a server whose Protected Resource Metadata names another
+      authorization server.
+- [ ] A write tool runs only after a confirmation card and is never repeated automatically.
+- [ ] Probes at start-up use no person's token, and a server in mode `forward` causes no OAuth
+      discovery.
+- [ ] The browser never holds an access token (the existing test, extended to the new routes).
+
+**Stage 2**
+
+- [ ] An administrator adds Atlassian's v2 endpoint by its URL. papaia-work finds the
+      authorization server, registers with CIMD or DCR, and the test sign-in works.
+- [ ] A person connects once; later conversations use the stored token; a refresh works without
+      the person noticing; "Trennen" revokes and deletes the token.
+- [ ] Atlassian's tools are not offered in a conversation whose class is above the server's
+      maximum class.
+- [ ] After the person is disabled in Keycloak, their Atlassian token is not used again.
+- [ ] A callback with a wrong `state`, a wrong `iss` or a missing verifier is refused and logged.
+- [ ] Provider tokens appear in no log, response or error (tests as for the mail module).
+
+**Stage 3**
+
+- [ ] A server switched to `exchange` receives a token with exactly one audience, at most 300 s
+      long, with `azp` `papaia-work`.
+- [ ] The directory reads `platform/services.json`; with the LibreChat source switched off,
+      nothing changes for the approved servers.
+
+## 17. Risks
+
+The numbering continues W1 §19.
+
+| # | Risk | Handling |
+|---|---|---|
+| R11 | `forward` stays longer than planned, and so does the token with many audiences | the catalogue shows the mode per server; stage 3 has its own acceptance criteria; WORK-P21 lets servers restrict `azp` meanwhile |
+| R12 | Atlassian changes endpoint, registration or allowlist again | no Atlassian-specific code, only the generic OAuth client; the reference in §11.5 carries its date; spike (b) repeated before each release that touches OAuth |
+| R13 | Providers issue short-lived tokens, and people have to sign in often | refresh in the background before expiry; the card of §10.4 instead of an error; measured in spike (b) |
+| R14 | Too many tools make answers worse | selection per conversation, warning and hard limit, single tools switchable |
+| R15 | Customers do not allow outgoing connections from the server | external servers are optional (`WORK_MCP_ALLOW_EXTERNAL`); proxy variables; servers of the installation work without the internet |
+| R16 | The MCP library lags behind the specification | spike (a); a small client of its own on `httpx` as the fallback; both revisions tested against fakes |
+| R17 | Pages for administrators in papaia-work go against W1 N2 | limited to papaia-work's own catalogue; linked from the manager; §19 question 1 |
+| R18 | Add-ons that ship no `exposes:` yet do not appear in papaia-work | the add-ons of the catalogue add `exposes:` entries (WORK-P19); until then an administrator can add such a server by hand |
+
+## 18. Alternatives considered
+
+- **Token exchange from the first stage.** It needs realm changes (exchange, scopes, policy) and
+  their tests before any tool works, and does not match the user expectation of R2. It is kept as
+  the target (stage 3); `forward` bridges the gap.
+- **One gateway service in front of all MCP servers**, doing authentication and approval for every
+  consumer (papaia-work, LibreChat, Studio, Assist). It would be one place for the rules (W1 R1)
+  and could be a later step. It adds a component and a hop to every call, and for now papaia-work
+  is the only consumer that needs per-person OAuth to external servers. Not now; §19 question 9.
+- **A shared identity at external providers** (a service account, an organisation API key). It is
+  simpler to run, but every person would act with the same rights at the provider, and the
+  provider's audit would show no person. Rejected for work in a person's name (N3).
+- **Servers added by people themselves**, as in LibreChat. Rejected for this concept: R2 and R4
+  require approval by an administrator.
+- **Approval pages in the manager** over an admin API of papaia-work (W1 §12). Possible, but tool
+  listing as the administrator and the OAuth test sign-in still have to happen in papaia-work's
+  origin, so the work would be split across two surfaces (§19 question 1).
+- **Keeping LibreChat's configuration as the only source.** This needs no catalogue, but it keeps
+  the core's MCP list in a format that is going away. It is used only as the bridge of stage 1.
+
+## 19. Open questions
+
+1. **Where approval happens**: in papaia-work under *Verwaltung* (recommended, D25), or in the
+   manager over an admin API, as W1 §12 says?
+2. **Starting mode**: is `forward` (LibreChat's passthrough) right for stage 1, as D19 proposes, or
+   should stage 1 wait for `exchange`?
+3. **Servers of people**: should people ever be able to add their own servers (LibreChat allows it),
+   or does every server stay with the administrator?
+4. **Conversation kinds** (decided 2026-11-22): the menu is in every conversation, also on the
+   start page and beside analyses and the mailbox (§10.2).
+5. **Shared keys**: allow them only for servers that hold and receive no personal data, as proposed?
+6. **Atlassian**: which Atlassian organisation and site for the reference, and who maintains the
+   domain allowlist there? Is the work host reachable from the internet for CIMD, or does the first
+   installation use DCR?
+7. **Connection registry**: when do provider tokens and personal keys move there? Flow ADR 0108
+   proposes values sealed per call; does that fit tokens that are refreshed?
+8. **Bridge source** (decided 2026-11-22): no bridge. papaia-work reads only the platform
+   services catalogue, which the core renders (Fidonis/papaia#435); LibreChat stays as it is.
+9. **Shared rules**: should papaia-work, Studio and Assist later share one gateway or one library
+   for approval, fingerprints and token handling (W1 §20 question 9)?
+
+## 20. References
+
+- **papaia core**: `src/ai/librechat/librechat.yaml`; `src/ai/rag/integration/ai/librechat/librechat.yaml`;
+  `src/ai/knowledge-map/integration/ai/librechat/librechat.yaml`; `src/ai/librechat/.env.example`;
+  `src/infra/keycloak/realm-import/papaia-realm.json.template`; `tools/lib/render_core.py`;
+  `tools/lib/cli_addon.py`; `tools/lib/knowledge_map.py`; `tools/lib/keycloak_role_sync.py`;
+  `docs/architecture.md` (add-on manifest); `docs/parallel-search-mcp.md`; ADR 0006.
+- **papaia-addons**: `paperless/papaia-app.yaml`, `paperless/integration/`; `mediawiki/papaia-app.yaml`,
+  `mediawiki/docker-compose.yml`, `mediawiki/image/mcp-proxy.conf`, `mediawiki/README.md`.
+- **papaia-manager**: `src/app/core/config/overlay.py`, `src/app/routers/api_addons.py`,
+  `src/app/routers/ui_config.py`.
+- **MCP servers**: `qdrant-mcp-rbac/src/auth/oidc.py`; `paperless-mcp-rbac/src/auth/oidc.py`;
+  `qdrant-ingest/src/mcp_app/server.py`; `papaia-knowledge-map/src/config.py`;
+  `mediawiki-mcp-rbac/src/mcp_app/server.py`.
+- **papaia Studio**: `docs/contracts/platform-services.md` and `platform-services.v1.schema.json`;
+  `docs/upstream/core-p01-exposes-and-services-catalogue.md`, `addons-p01-exposes-entries.md`,
+  `connections-p01-studio-as-consumer.md`; ADR-0070;
+  `packages/core/src/papaia_studio_core/platform_services.py`;
+  `deploy/papaia-addon/integration/infra/keycloak/papaia-studio-gateway.json`.
+- **papaia Flow**: ADR 0012, ADR 0108; `deploy/papaia-addon/papaia-app.yaml` (`exposes:`).
+- **papaia-work**: [W1 concept](concept.md); `src/work-bff/work_bff/auth/keeper.py`,
+  `engine/llm.py`, `engine/prompts.py`, `mail/net.py`, `mail/microsoft.py`.
+- **External**:
+  - MCP specification 2026-07-28: authorization, security best practices, changelog;
+  - RFC 6749, 7636 (PKCE), 8414, 8693 (token exchange), 8707 (resource indicators), 9207 (`iss`),
+    9728 (Protected Resource Metadata); OAuth Client ID Metadata Documents;
+  - LibreChat documentation: `mcpServers`, `mcpSettings`, MCP feature page, composer;
+  - Atlassian: Rovo MCP getting started, authentication and authorization, domain allowlist,
+    upgrade from v1 to v2, changelog; ROVO-870;
+  - GitHub MCP server: remote server and host integration;
+  - Keycloak 26.8: token exchange, MCP authorization server guide.

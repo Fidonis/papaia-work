@@ -1,0 +1,279 @@
+# papaia-work
+
+The workplace of the papaia platform: one place where people work with models, tools and the
+services of the suite. The design is in [docs/concept.md](docs/concept.md), the clickable
+mock-up in [docs/mockup.html](docs/mockup.html).
+
+## Contents: shell, start page, chat, analysis, mail and personal settings
+
+The first version runs on papaia-work's own conversation engine and contains:
+
+**Sign-in and profile** (concept D9; after 0.1)
+
+- sign-in at the identity provider of the stack (Keycloak in papaia) with the OIDC code flow and
+  PKCE; the tokens stay in work-bff, the browser holds one session cookie and a CSRF token;
+- the session follows the identity provider: the access token is refreshed when it runs out,
+  which carries changed roles and names into the session, and a session that has ended there
+  (signed out, expired, ended by an administrator, account disabled) ends in the workplace too;
+  back-channel logout ends it at once;
+- *Profil* (person menu and settings): name, user name, address with its confirmation, language,
+  roles and groups, read from the identity provider's userinfo endpoint each time the page
+  opens, the time of the sign-in and the session, and a link to the account at the identity
+  provider (Keycloak's account console) to change them;
+- signing out ends the session at the identity provider too.
+
+**Start page** (concept §8.2; after 0.1)
+
+- greeting and prompt box on top, the person's widgets below on a grid of twelve columns;
+- "Startseite anpassen": move widgets by dragging them, resize them at their bottom right corner,
+  or with the keyboard (arrow keys move, Shift and arrow keys resize); widgets that are in the
+  way move down, gaps stay until "Lücken schließen"; add, set up (title, number of entries,
+  mailbox and folder, …) and remove widgets, or go back to the default;
+- widgets: *Ihre Dienste* (the areas the person may use), *Zuletzt* (latest conversations),
+  *Analysen* (latest analyses), *Angeheftete Analyse* (figures and chart of one analysis, pinned
+  from the analysis page with "Auf Startseite"), *Post* (the latest mails of one folder) and
+  *Notiz* (a note written in place);
+- the layout is stored per person in work-db and follows them across devices; a widget stores
+  what to show, never the data: every visit reads again as the person, and a widget whose
+  analysis or mailbox is gone says "Nicht mehr verfügbar";
+- below 720 px of width the widgets are stacked in reading order.
+
+The services of the suite (from the core's services document) and the task inbox join the start
+page when those sources exist.
+
+**Chat module** (concept §10.1)
+
+- sign-in through the identity provider (OIDC code flow with PKCE); the tokens stay on the
+  server, the browser holds one session cookie and a CSRF token (D9);
+- conversations of the person: new, list grouped by day, rename, delete;
+- answers streamed as server-sent events (§6.4), with the model's reasoning collapsible;
+- stop an answer (the partial text is kept as "stopped"), regenerate the last answer;
+- Markdown with tables, code blocks and formulas; no HTML from the model, images shown as links
+  and never loaded;
+- model choice where more than one model is offered;
+- German and English, light and dark, phone width.
+
+**Analysis module** (concept §10.2, with the person's own files as the first source)
+
+- upload a table as CSV (UTF-8 or Windows-1252, delimiter and decimal comma detected) or XLSX;
+  columns are typed as number, date or text; a title above the table and total or note lines
+  below it are skipped and named under "Abfrage anzeigen"; percentages (Excel's percent format,
+  "51,2 %" in CSV) stay percentages, and dates on the first of each month show as months;
+- the view beside the conversation: group by, measure (sum, average, minimum, maximum, count),
+  split by, filters; KPI tiles, bar or line chart, the result as a table, the rows with sorting;
+- the figures are computed in work-bff, so the person and the model see the same numbers;
+- questions in the conversation beside the view: the model gets the columns, the open view
+  with its result and the rows (as many as the budget allows), marked as data from the file;
+- the model may suggest another view in a `papaia-view` block; the person applies it with one
+  click, and only known columns and settings are taken (D7: data, not code);
+- "Abfrage anzeigen" shows the origin and the exact text that goes to the model;
+- export of the view or the filtered rows as CSV (German: semicolon and decimal comma).
+
+Datasets read as the person from papaia Data, Studio data views or a database MCP server need the
+tools and the token exchange and follow with them (§7).
+
+**Mail module** (concept §10.3, with the person's own accounts as the first source; after 0.1)
+
+- accounts over IMAP, POP3 (both sending through SMTP) and outlook.com (Microsoft Graph, connected
+  through the sign-in at Microsoft); configured per person in the workplace's settings for now, and
+  moving to papaia Me and the connection registry later (concept D11);
+- the area *Post* with folders, message list and reading pane; search and "unread only", read
+  marks (POP3's are kept by the workplace, nothing is deleted on the server), attachments as
+  downloads;
+- mail is shown as text: HTML mail is converted, so no remote image, script or style is loaded,
+  and links show their address;
+- reply, reply to all and new mail; "Senden …" first shows a confirmation card with account,
+  recipients (external ones marked) and effect;
+- a conversation with the partner beside the mailbox, as beside an analysis: with every question
+  the model gets the open folder's newest messages (headers and previews) and the open mail,
+  framed and labelled as foreign content; "Welche E-Mails sind heute gekommen?" or "Entwirf eine
+  Antwort" work there, and a drafted mail comes as a card ("In E-Mail übernehmen") that opens the
+  editor, threaded to the open mail where it is a reply;
+- "Zusammenfassen" and "Antwort entwerfen" on the open mail; the draft opens in the reply for
+  review. Conversations elsewhere point to the *Post* area when asked about mail.
+
+The operator switches the module on with `WORK_MAIL_CREDENTIALS_KEY`, which encrypts the stored
+passwords and tokens. outlook.com additionally needs an app registration (see "Containers").
+
+**Tools from MCP servers** (concept [docs/mcp-servers.md](docs/mcp-servers.md), W2)
+
+- the MCP servers of the installation: read from the platform services catalogue
+  (`papaia.platform-services/1`, `platform/services.json`) that the core renders from the
+  `exposes` declarations of its modules and add-ons; papaia-work does not read LibreChat's
+  configuration. Servers an administrator adds, including external ones such as Atlassian's Rovo
+  MCP server;
+- nothing is offered before a `work-admin` approves the server and each tool under
+  *Verwaltung › Werkzeuge* (person menu); the model gets the approved text, a changed tool or
+  changed server instructions are not offered until approved again, and pausing a server takes
+  effect with the next turn;
+- servers of the installation receive the person's token as in LibreChat (`forward`), or one
+  exchanged token per server (`exchange`); the person's papaia token never goes to a host
+  outside `WORK_MCP_INTERNAL_HOSTS` or to a server that names another authorization server;
+- external servers with their own sign-in: discovery through Protected Resource Metadata,
+  registration as a pre-registered client, through a Client ID Metadata Document or Dynamic Client
+  Registration, code flow with PKCE, `resource` and the `iss` check; each person signs in once,
+  the tokens are kept encrypted and used only during the person's own session; API keys of the
+  administration or of each person;
+- "Werkzeuge" in the composer switches servers on per conversation, with chips above the input;
+  new conversations start with the administrator's and the person's own defaults;
+- reading tools run at once as the person and show as a line in the answer; writing tools wait
+  for a confirmation card ("Ausführen" / "Ablehnen"); results reach the model framed as foreign
+  content, and a server is not offered in a conversation whose results exceed its data class;
+- *Einstellungen › Werkzeuge und Verbindungen*: own defaults, connections with "Trennen",
+  personal keys.
+
+**Personal settings** (stored per person, on all devices)
+
+- language and colour scheme, default model, Enter or Ctrl+Enter to send, reasoning expanded;
+- personal notes ("what papaia should know about you", "how papaia should answer"), sent with
+  every message while switched on;
+- download all data as JSON (including the start page), delete all conversations or all analyses;
+- a link to papaia Me for settings across the suite (`WORK_ME_URL`).
+
+Not yet included: view modules and MCP Apps for tool results, document uploads in the chat, memory, presets, further view
+modules, the suite's services and the tasks on the start page, the suite switcher; in mail: forwarding,
+moving and deleting messages, attachments in outgoing mail, calendars and Microsoft 365 work
+accounts beyond the tenant setting. See the rollout in concept §14.
+
+## Layout
+
+| Path | Content | Stack |
+|---|---|---|
+| [src/work-web/](src/work-web/) | front end: shell, start page, chat, analysis and mail modules, settings | React 19, Vite, TypeScript, TanStack Query |
+| [src/work-bff/](src/work-bff/) | back end for the front end with the conversation engine, the analysis computations and the mail connections | Python 3.12, FastAPI, SQLAlchemy, openpyxl, PostgreSQL |
+| [tests/](tests/) | tests of both components: `tests/work-bff` (pytest), `tests/work-web` (Vitest) | |
+| [docker/](docker/) | Dockerfiles of both images, the nginx template of work-web; front end, back end and database as containers | Docker, Docker Compose |
+| [docs/](docs/) | concept, mock-up, the API of work-bff | |
+| [scripts/](scripts/) | license check and list | |
+
+The front end, its tests and ESLint form one npm workspace at the repository root
+(`package.json`, `package-lock.json`); the back end is a uv project in `src/work-bff`.
+
+The front end never talks to LiteLLM or the identity provider itself. In development the Vite
+server forwards `/api` and `/auth` to work-bff; in the container nginx in `work-web` does the same.
+Either way the browser sees one origin.
+
+## Development
+
+Back end (terminal 1):
+
+```sh
+cd src/work-bff
+uv sync
+cp .env.example .env     # WORK_SECRET_KEY, WORK_LITELLM_URL, WORK_LITELLM_API_KEY; WORK_AUTH_MODE=dev
+uv run papaia-work-bff   # http://localhost:8400
+```
+
+Front end (terminal 2):
+
+```sh
+npm install              # at the repository root: the npm workspace
+npm run dev              # http://localhost:5173
+```
+
+`WORK_AUTH_MODE=dev` signs everybody in as one fixed person, without an identity provider. It is
+meant for local development only.
+
+## Containers
+
+```sh
+cp docker/.env.example docker/.env   # fill in the secrets, the identity provider and the LiteLLM key
+docker compose -f docker/docker-compose.yml up -d --build
+```
+
+The front end listens on `127.0.0.1:8410`. In production it sits behind the TLS proxy of the
+stack; keep `WORK_COOKIE_SECURE=true` there.
+
+### Sign-in
+
+The identity provider needs a confidential client `papaia-work` (concept WORK-P01). In Keycloak:
+
+| Setting | Value |
+|---|---|
+| Client authentication | on (confidential); its secret goes into `WORK_OIDC_CLIENT_SECRET` |
+| Standard flow | on; implicit flow and direct access grants off |
+| PKCE method | `S256` |
+| Valid redirect URIs | `<WORK_PUBLIC_URL>/auth/callback` |
+| Valid post logout redirect URIs | `<WORK_PUBLIC_URL>/*` |
+| Backchannel logout URL | `<WORK_PUBLIC_URL>/auth/backchannel-logout`, or work-bff's address inside the stack's network |
+| Backchannel logout session required | on |
+| Client scopes | the defaults (`profile`, `email`, `roles`, …) |
+
+Everyone who may sign in needs the realm role `work-user` (`WORK_USER_ROLE`); without it the
+sign-in is refused. Realm roles reach work-bff in `realm_access.roles` or in a `roles` claim.
+Groups show on the profile page when a group membership mapper puts them into a `groups` claim.
+
+`WORK_OIDC_ISSUER` is the issuer exactly as the identity provider names it (for Keycloak
+`https://<host>/realms/<realm>`, the host from `KC_HOSTNAME`), and work-bff must reach that
+address. With a certificate of a private CA, mount the CA into the container and set
+`WORK_OIDC_CA_FILE`. The profile page links to `<issuer>/account` for a Keycloak issuer;
+`WORK_OIDC_ACCOUNT_URL` sets another address.
+
+work-bff refreshes the access token when it runs out (Keycloak: after five minutes), so the
+realm's *SSO Session Idle* and *SSO Session Max* also limit a session in the workplace, next to
+`WORK_SESSION_IDLE_TIMEOUT` and `WORK_SESSION_MAX_AGE`. While the identity provider cannot be
+reached, sessions go on and the refresh is tried again a minute later.
+
+### Mail
+
+- `WORK_MAIL_CREDENTIALS_KEY` switches the mail module on. It encrypts the passwords and tokens of
+  the mail accounts in work-db and is separate from `WORK_SECRET_KEY`. Several keys separated by
+  commas allow a rotation: the first encrypts, all of them decrypt. Losing the key means that
+  everybody enters their passwords again.
+- People type in the servers of their IMAP and POP3 accounts, so work-bff only connects to the
+  ports in `WORK_MAIL_PORTS`, only over TLS (`WORK_MAIL_ALLOW_PLAINTEXT` allows plain connections
+  for internal relays), and never to addresses in private networks unless
+  `WORK_MAIL_ALLOW_PRIVATE_HOSTS` is on, which an on-premises mail server needs.
+  `WORK_MAIL_HOSTS` limits the servers to a list. A mail server with a certificate of a private CA
+  needs `WORK_MAIL_CA_FILE`.
+- outlook.com no longer accepts passwords over IMAP or POP3. Register an app at Microsoft (Entra
+  admin center, "App registrations"): supported account types "personal Microsoft accounts", a
+  web platform with the redirect URI `<WORK_PUBLIC_URL>/api/v1/mail/oauth/microsoft/callback`, a
+  client secret, and the delegated Microsoft Graph permissions `User.Read`, `Mail.ReadWrite`,
+  `Mail.Send` and `offline_access`. Its client id and secret go into
+  `WORK_MAIL_MICROSOFT_CLIENT_ID` and `WORK_MAIL_MICROSOFT_CLIENT_SECRET`;
+  `WORK_MAIL_MICROSOFT_TENANT` stays `consumers` for outlook.com, hotmail.com and live.com.
+
+### MCP servers
+
+- The directory of the installation's servers is the platform services catalogue, mounted read
+  only: `WORK_MCP_DIRECTORY_FILE` points at it (inside the papaia stack
+  `<PAPAIA_CONFIG_DIR>/platform/services.json`, rendered by `papaia-ctl` since add-on API 7). An
+  add-on appears once it declares `exposes:`. work-bff must reach the servers' networks.
+- `forward` needs the servers' audiences in the access token of the client `papaia-work`: the
+  same audience mappers the client `librechat` has (`mcp-qdrant`, `mcp-qdrant-ingest`,
+  `mcp-knowledge-map`, and the add-ons' mappers). `exchange` needs Keycloak's standard token
+  exchange on `papaia-work` and an audience per server. The dev sign-in has no token to pass on.
+- `WORK_MCP_INTERNAL_HOSTS` lists the hosts besides container names where the person's papaia
+  token may go (for example `host.docker.internal`).
+- External servers need `WORK_MCP_ALLOW_EXTERNAL=true`, outgoing HTTPS from work-bff and
+  `WORK_MCP_CREDENTIALS_KEY`, which encrypts the people's provider tokens and keys. The redirect
+  URI at a provider is `<WORK_PUBLIC_URL>/api/v1/mcp/oauth/callback`; providers that read Client
+  ID Metadata Documents fetch `<WORK_PUBLIC_URL>/oauth/client-metadata.json`, which needs the
+  workplace reachable from the internet over HTTPS (otherwise Dynamic Client Registration is
+  used). For Atlassian, an organisation administrator adds the workplace's address to the domain
+  allowlist of the Rovo MCP server.
+- Beside a local papaia stack, `docker/docker-compose.papaia.yml` joins work-bff to the stack
+  network `papaia-net` (LiteLLM, the MCP servers, Keycloak's back-channel logout to
+  `http://papaia-work-bff:8000`) and mounts the stack's local CA. Set `PAPAIA_CONFIG_DIR` and
+  `WORK_PLATFORM_DIR=<PAPAIA_CONFIG_DIR>/platform` in `docker/.env`, then
+  `docker compose --env-file docker/.env -f docker/docker-compose.yml -f docker/docker-compose.papaia.yml up -d`.
+
+## Checks
+
+```sh
+uv run --project src/work-bff ruff check . && uv run --project src/work-bff ruff format --check .
+(cd src/work-bff && uv run mypy && uv run pytest)
+npm run lint && npm run typecheck && npm test && npm run build
+```
+
+## Contributing, security and license
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): issues, branches, pull requests, checks.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability, and the security design.
+- [docs/development.md](docs/development.md): structure and conventions of the repository.
+- [CHANGELOG.md](CHANGELOG.md): changes per release.
+
+papaia-work is published under the [MIT license](LICENSE); the names are covered by
+[TRADEMARK.md](TRADEMARK.md). The runtime dependencies and their licenses are listed in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

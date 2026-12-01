@@ -1,0 +1,545 @@
+// Shapes of work-bff's API (see docs/work-bff.md).
+
+export type LocaleChoice = "auto" | "de" | "en";
+export type ThemeChoice = "system" | "light" | "dark";
+
+export interface PersonalSettings {
+  locale: LocaleChoice;
+  theme: ThemeChoice;
+  default_model: string | null;
+  send_on_enter: boolean;
+  show_reasoning: boolean;
+  notes_enabled: boolean;
+  about_me: string;
+  answer_style: string;
+}
+
+export interface MailInfo {
+  /** The mail module is switched on by the operator. */
+  enabled: boolean;
+  /** outlook.com can be connected. */
+  outlook: boolean;
+  /** Servers without TLS may be entered. */
+  plaintext: boolean;
+}
+
+export interface Me {
+  sub: string;
+  name: string;
+  email: string;
+  roles: string[];
+  csrf_token: string;
+  partner_name: string;
+  settings: PersonalSettings;
+  me_url: string | null;
+  mail: MailInfo;
+  /** The person may approve MCP servers (Verwaltung > Werkzeuge). */
+  admin?: boolean;
+  mcp?: McpInfo | null;
+}
+
+export interface McpInfo {
+  /** Sign-in at providers and personal keys are possible. */
+  credentials: boolean;
+  max_tools: number;
+  warn_tools: number;
+}
+
+/** The person as the identity provider knows them (GET /api/v1/me/profile). */
+export interface Profile {
+  /** oidc: from the identity provider; dev: the fixed person of the dev sign-in. */
+  source: "oidc" | "dev";
+  /** False: the identity provider did not answer; the copy from the sign-in is shown. */
+  fresh: boolean;
+  sub: string;
+  name: string;
+  username: string | null;
+  given_name: string | null;
+  family_name: string | null;
+  email: string | null;
+  email_verified: boolean | null;
+  locale: string | null;
+  zoneinfo: string | null;
+  phone_number: string | null;
+  phone_number_verified: boolean | null;
+  groups: string[];
+  roles: string[];
+  /** The role that opens the workplace. */
+  work_role: string;
+  issuer: string | null;
+  account_url: string | null;
+  signed_in_at: string | null;
+  updated_at: string | null;
+  session_started_at: string;
+  session_expires_at: string;
+}
+
+export interface ModelList {
+  models: string[];
+  default: string | null;
+  /** Models that cannot use tools. */
+  no_tools?: string[];
+}
+
+export type MessageStatus = "complete" | "streaming" | "stopped" | "failed";
+
+export interface Message {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  reasoning: string | null;
+  status: MessageStatus;
+  error: string | null;
+  model: string | null;
+  created_at: string;
+  tools?: ToolLine[];
+}
+
+export type ToolStatus =
+  | "running"
+  | "done"
+  | "failed"
+  | "pending"
+  | "confirmed"
+  | "declined"
+  | "expired";
+
+/** A tool call of an answer; a write waiting for the person carries its action id. */
+export interface ToolLine {
+  id: string;
+  server_id: string | null;
+  server: string;
+  tool: string;
+  title: string;
+  access: "read" | "write";
+  external: boolean;
+  data_class: string;
+  status: ToolStatus;
+  error: string | null;
+  arguments: Record<string, unknown>;
+  action_id: string | null;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  model: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Conversation extends ConversationSummary {
+  messages: Message[];
+}
+
+export interface ConversationList {
+  items: ConversationSummary[];
+}
+
+// --- Analyses ------------------------------------------------------------------------------
+
+export type ColumnType = "number" | "date" | "text";
+export type Agg = "sum" | "avg" | "count" | "min" | "max";
+export type ChartKind = "bar" | "line" | "table";
+export type Cell = number | string | null;
+
+export interface ColumnInfo {
+  name: string;
+  type: ColumnType;
+  /** "percent": the cells are fractions shown as percentages (0.25 = 25 %). */
+  format?: "percent" | null;
+  count: number;
+  empty: number;
+  distinct: number;
+  integer: boolean;
+  sum: number | null;
+  mean: number | null;
+  min: number | string | null;
+  max: number | string | null;
+  categories: string[] | null;
+  top: [string, number][] | null;
+}
+
+export interface FilterSpec {
+  column: string;
+  values: string[];
+}
+
+export interface ViewSpec {
+  chart: ChartKind;
+  x: string | null;
+  measure: string | null;
+  agg: Agg;
+  series: string | null;
+  filters: FilterSpec[];
+}
+
+export interface Kpi {
+  kind: "overall" | "rows" | "series" | "best" | "worst" | "top" | "bottom";
+  value: number | null;
+  label: string | null;
+  change: number | null;
+  base: string | null;
+}
+
+export interface ViewResult {
+  categories: string[];
+  series: string[];
+  values: (number | null)[][];
+  totals: (number | null)[];
+  series_totals: (number | null)[];
+  overall: number | null;
+  rows: number;
+  categories_total: number;
+  series_total: number;
+  kpis: Kpi[];
+}
+
+export interface AnalysisSummary {
+  id: string;
+  title: string;
+  conversation_id: string;
+  source_kind: string;
+  source_name: string;
+  source_size: number;
+  row_count: number;
+  column_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AnalysisList {
+  items: AnalysisSummary[];
+}
+
+export interface Analysis extends AnalysisSummary {
+  source_info: Record<string, string | number>;
+  columns: ColumnInfo[];
+  view: ViewSpec;
+  result: ViewResult;
+}
+
+export interface RowsPage {
+  total: number;
+  offset: number;
+  rows: Cell[][];
+}
+
+export interface ModelContext {
+  text: string;
+  rows_sent: number;
+  rows_total: number;
+  chars: number;
+}
+
+// --- Mail ----------------------------------------------------------------------------------
+
+export type MailKind = "imap" | "pop3" | "outlook";
+export type MailSecurity = "ssl" | "starttls" | "none";
+export type FolderRole = "inbox" | "drafts" | "sent" | "archive" | "junk" | "trash";
+
+export interface MailServer {
+  host: string;
+  port: number;
+  security: MailSecurity;
+  username: string;
+}
+
+export interface MailCapabilities {
+  folders: boolean;
+  search: boolean;
+  server_flags: boolean;
+  send: boolean;
+}
+
+export interface MailAccount {
+  id: string;
+  kind: MailKind;
+  label: string;
+  address: string;
+  sender_name: string;
+  capabilities: MailCapabilities;
+  incoming: MailServer | null;
+  outgoing: MailServer | null;
+  outgoing_same_login: boolean;
+  save_sent: boolean;
+  created_at: string;
+}
+
+export interface MailAccountList {
+  items: MailAccount[];
+}
+
+export interface MailServerInput extends MailServer {
+  /** Empty when an account is changed: the stored password stays. */
+  password: string;
+}
+
+export interface MailAccountInput {
+  kind: "imap" | "pop3";
+  label: string;
+  address: string;
+  sender_name: string;
+  incoming: MailServerInput;
+  outgoing: MailServerInput | null;
+  outgoing_same_login: boolean;
+  save_sent: boolean;
+}
+
+export interface MailFolder {
+  id: string;
+  name: string;
+  role: FolderRole | null;
+  depth: number;
+  selectable: boolean;
+  unread: number | null;
+  total: number | null;
+}
+
+export interface MailFolderList {
+  items: MailFolder[];
+}
+
+export interface MailAddress {
+  name: string;
+  email: string;
+}
+
+export interface MailSummary {
+  id: string;
+  subject: string;
+  sender: MailAddress | null;
+  to: MailAddress[];
+  date: string | null;
+  unread: boolean;
+  flagged: boolean;
+  answered: boolean;
+  has_attachments: boolean;
+  size: number | null;
+  preview: string;
+}
+
+export interface MailAttachment {
+  id: string;
+  name: string;
+  content_type: string;
+  size: number | null;
+  inline: boolean;
+}
+
+export interface MailMessage extends MailSummary {
+  cc: MailAddress[];
+  reply_to: MailAddress[];
+  body: string;
+  body_source: "text" | "html" | "none";
+  truncated: boolean;
+  too_large: boolean;
+  attachments: MailAttachment[];
+}
+
+export interface MailPage {
+  items: MailSummary[];
+  total: number | null;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+}
+
+export interface MailSendInput {
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+  reply_to: { folder_id: string; message_id: string } | null;
+}
+
+export interface MailSendResult {
+  sent_at: string;
+  recipients: number;
+  refused: string[];
+}
+
+export interface MailAssistResult {
+  text: string;
+  model: string;
+}
+
+// --- Start page ------------------------------------------------------------------------------
+
+export type WidgetType = "services" | "recent" | "analyses" | "analysis" | "mail" | "note";
+
+interface WidgetBase {
+  id: string;
+  /** Place on the grid, in cells from the top left. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Empty: the kind's own title. */
+  title: string;
+}
+
+export type Widget =
+  | (WidgetBase & { type: "services" })
+  | (WidgetBase & { type: "recent"; limit: number })
+  | (WidgetBase & { type: "analyses"; limit: number })
+  | (WidgetBase & { type: "analysis"; analysis_id: string | null })
+  | (WidgetBase & {
+      type: "mail";
+      /** null: the first account and its inbox. */
+      account_id: string | null;
+      folder_id: string | null;
+      unread_only: boolean;
+      limit: number;
+    })
+  | (WidgetBase & { type: "note"; text: string });
+
+export type WidgetOf<K extends WidgetType> = Extract<Widget, { type: K }>;
+
+export interface Dashboard {
+  widgets: Widget[];
+  /** False: the default start page. */
+  customized: boolean;
+}
+
+// --- MCP servers (concept W2) -------------------------------------------------------------
+
+export type McpMode = "forward" | "exchange" | "oauth" | "key" | "none";
+export type McpServerState =
+  | "connected"
+  | "sign_in"
+  | "unreachable"
+  | "error"
+  | "unavailable"
+  | "request"
+  | "requested";
+
+export interface McpToolBrief {
+  name: string;
+  title: string;
+  access: "read" | "write";
+}
+
+export interface McpServer {
+  id: string;
+  title: string;
+  description: string;
+  external: boolean;
+  mode: McpMode;
+  max_class: string;
+  state: McpServerState;
+  detail: string;
+  default_on: boolean;
+  /** The person's own default; null: as the administrator set it. */
+  personal_default: boolean | null;
+  key_scope: "admin" | "personal" | null;
+  tools: McpToolBrief[];
+}
+
+export interface McpServerList {
+  items: McpServer[];
+  max_tools: number;
+  warn_tools: number;
+}
+
+export interface SelectionItem {
+  server_id: string;
+  /** Tools switched on; null: every approved tool of the server. */
+  tools: string[] | null;
+}
+
+export interface Selection {
+  items: SelectionItem[];
+}
+
+export interface McpConnection {
+  server_id: string;
+  title: string;
+  kind: "oauth" | "key";
+  account: string;
+  scopes: string;
+  connected_at: string;
+  last_used_at: string | null;
+}
+
+export interface AdminTool {
+  name: string;
+  title: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  output_schema: Record<string, unknown> | null;
+  annotations: Record<string, unknown>;
+  access: "read" | "write";
+  enabled: boolean;
+  state: "offered" | "new" | "changed" | "off" | "gone";
+  seen_at: string;
+}
+
+export interface AdminOAuth {
+  issuer: string;
+  resource: string;
+  registration: "preregistered" | "cimd" | "dcr" | null;
+  client_id: string | null;
+  cimd_supported: boolean;
+  dcr_supported: boolean;
+  iss_supported: boolean;
+  scopes_supported: string[];
+}
+
+export interface AdminServer {
+  id: string;
+  slug: string;
+  origin: string;
+  title: string;
+  description: string;
+  url: string;
+  internal: boolean;
+  internal_host: boolean;
+  mode: McpMode;
+  mode_hint: McpMode;
+  audience: string | null;
+  max_class: string;
+  state: "new" | "approved" | "paused" | "review" | "removed";
+  health: "unknown" | "reachable" | "unreachable" | "auth_error";
+  health_detail: string;
+  checked_at: string | null;
+  default_on: boolean;
+  access: "all" | "roles" | "request";
+  roles: string[];
+  instructions_mode: "use" | "ignore" | "replace";
+  instructions_text: string;
+  seen_instructions: string;
+  instructions_changed: boolean;
+  identity_headers: boolean;
+  key_header: string;
+  key_scheme: "bearer" | "plain";
+  key_scope: "admin" | "personal";
+  admin_key_set: boolean;
+  exchange_scope: string;
+  scopes: string[];
+  discovered: boolean;
+  oauth: AdminOAuth | null;
+  connected: number;
+  approved_by: string | null;
+  approved_at: string | null;
+  tools: AdminTool[];
+}
+
+export interface AdminServerList {
+  items: AdminServer[];
+  allow_external: boolean;
+  credentials: boolean;
+  requests_open: number;
+}
+
+export interface AccessRequest {
+  id: string;
+  server_id: string;
+  server_title: string;
+  sub: string;
+  name: string;
+  reason: string;
+  state: string;
+  created_at: string;
+}

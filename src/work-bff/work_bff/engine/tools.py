@@ -1,0 +1,55 @@
+"""What the conversation engine needs from tools, independent of where they come from.
+
+A `ToolBox` holds the tools offered in one step: their definitions for the model and a way to
+run one as the person. Results are foreign content (W1 §7.3): `frame` wraps them between
+markers with a random tag, so a result cannot close its own frame by quoting a marker.
+"""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRef:
+    """A tool as the model names it, and where it runs."""
+
+    model_name: str
+    server_id: str
+    server_title: str
+    tool: str
+    tool_title: str
+    access: str  # read | write
+    external: bool
+    max_class: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolOutcome:
+    text: str
+    data_class: str
+    # A code for the person when the call failed; the text then explains it to the model.
+    error: str | None = None
+    # The server needs the person to sign in (again) at its provider.
+    sign_in: bool = False
+
+
+class ToolBox(Protocol):
+    @property
+    def specs(self) -> list[dict[str, Any]]: ...
+
+    def lookup(self, model_name: str) -> ToolRef | None: ...
+
+    async def run(
+        self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
+    ) -> ToolOutcome: ...
+
+
+def frame(ref: ToolRef, text: str, data_class: str) -> str:
+    tag = secrets.token_hex(6)
+    source = f"{ref.server_title} · {ref.tool_title or ref.tool} · {data_class}"
+    if ref.external:
+        source += " · extern"
+    return f"<<<TOOL-RESULT-{tag}>>> {source}\n{text}\n<<<END-TOOL-RESULT-{tag}>>>"

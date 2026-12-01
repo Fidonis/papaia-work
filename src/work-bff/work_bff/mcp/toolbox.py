@@ -1,0 +1,132 @@
+"""The tools of the servers switched on in a conversation, for work-engine (W2 §10.3)."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from typing import Any
+
+from work_bff.auth.sessions import Principal
+from work_bff.engine.tools import ToolOutcome, ToolRef
+from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
+from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
+
+logger = logging.getLogger(__name__)
+
+_NAME = re.compile(r"[^A-Za-z0-9_-]")
+
+
+def model_name(server_slug: str, tool: str) -> str:
+    """`<server>__<tool>`, at most 64 characters of [A-Za-z0-9_-]."""
+    name = _NAME.sub("_", f"{server_slug}__{tool}")
+    if len(name) <= 64:
+        return name
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    return f"{name[:55]}_{digest}"
+
+
+class McpToolBox:
+    def __init__(
+        self,
+        service: McpService,
+        principal: Principal,
+        offered: list[Offered],
+        *,
+        result_chars: int,
+    ) -> None:
+        self._service = service
+        self._principal = principal
+        self._chars = result_chars
+        self._refs: dict[str, ToolRef] = {}
+        self._specs: list[dict[str, Any]] = []
+        for tool in offered:
+            name = model_name(tool.server_slug, tool.name)
+            if name in self._refs:
+                continue
+            self._refs[name] = ToolRef(
+                model_name=name,
+                server_id=tool.server_id,
+                server_title=tool.server_title,
+                tool=tool.name,
+                tool_title=tool.title,
+                access=tool.access,
+                external=tool.external,
+                max_class=tool.max_class,
+            )
+            description = tool.description or tool.title or tool.name
+            if tool.access == "write":
+                description += (
+                    "\n\n(Writes: runs only after the person confirms it in the workplace.)"
+                )
+            self._specs.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "description": f"[{tool.server_title}] {description}"[:4000],
+                        "parameters": tool.input_schema or {"type": "object", "properties": {}},
+                    },
+                }
+            )
+
+    @property
+    def specs(self) -> list[dict[str, Any]]:
+        return self._specs
+
+    def __len__(self) -> int:
+        return len(self._specs)
+
+    def lookup(self, model_name: str) -> ToolRef | None:
+        return self._refs.get(model_name)
+
+    async def run(
+        self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
+    ) -> ToolOutcome:
+        server = await self._service.server(ref.server_id)
+        if server is None or server.state != "approved":
+            return ToolOutcome("The server is no longer available.", ref.max_class, "unavailable")
+        try:
+            result = await self._service.call(
+                self._principal, server, ref.tool, arguments, may_repeat=may_repeat
+            )
+        except SignInRequired:
+            return ToolOutcome(
+                "The person must first sign in to this server; nothing was run.",
+                ref.max_class,
+                "sign_in_required",
+                sign_in=True,
+            )
+        except McpError as exc:
+            logger.info("tool %s/%s failed: %s", server.slug, ref.tool, exc.code)
+            return ToolOutcome(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
+        # A result without a class counts as the highest class its server may hold (W1 §9.2).
+        data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
+        text = result.text(self._chars) or "(no content)"
+        if result.is_error:
+            return ToolOutcome(f"The tool reported an error:\n{text}", data_class, "tool_error")
+        return ToolOutcome(text, data_class)
+
+
+def offered_tools(
+    servers: list[PersonServer],
+    selection: dict[str, list[str] | None],
+    *,
+    conversation_class: str | None,
+) -> tuple[list[Offered], list[PersonServer]]:
+    """The tools of the selected, connected servers the conversation's class allows."""
+    tools: list[Offered] = []
+    used: list[PersonServer] = []
+    rank = class_rank(conversation_class) if conversation_class else -1
+    for person_server in servers:
+        server = person_server.server
+        if server.id not in selection or person_server.state != "connected":
+            continue
+        if class_rank(server.max_class) < rank:
+            continue  # the conversation holds content above the server's class (W1 §11.3)
+        allowed = selection[server.id]
+        picked = [t for t in person_server.tools if allowed is None or t.name in allowed]
+        if picked:
+            tools.extend(picked)
+            used.append(person_server)
+    return tools, used

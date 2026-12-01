@@ -1,0 +1,24 @@
+# Ruff settings for all Python in the repository: the back end (src/work-bff), its tests
+# (tests/work-bff) and the scripts. Run `ruff check .` and `ruff format --check .` from the root.
+target-version = "py312"
+line-length = 100
+# work_bff and the test helpers (conftest, mailfakes) count as first-party in the import order.
+src = ["src/work-bff", "tests/work-bff"]
+
+[lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # bugbear
+    "UP",   # pyupgrade
+    "S",    # bandit
+    "ASYNC",
+    "RUF",
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S107"]
+# The licence script runs uv, a fixed command without user input.
+"scripts/licenses.py" = ["S603", "S607"]

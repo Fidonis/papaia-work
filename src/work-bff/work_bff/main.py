@@ -1,0 +1,153 @@
+"""Application factory."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from work_bff import __version__
+from work_bff.api import analyses, conversations, mail, mcp, mcp_admin, me, meta
+from work_bff.auth import routes as auth_routes
+from work_bff.auth.keeper import SessionKeeper
+from work_bff.auth.oidc import OIDCClient
+from work_bff.auth.sessions import SessionStore
+from work_bff.config import Settings, get_settings
+from work_bff.db import Database
+from work_bff.engine.llm import LLMClient
+from work_bff.engine.turns import TurnLocks, recover_interrupted
+from work_bff.mail.model import MailError
+from work_bff.mail.service import MailService
+from work_bff.mcp.net import Resolver
+from work_bff.mcp.service import McpService
+from work_bff.security import Crypto
+from work_bff.state import AppState
+
+logger = logging.getLogger("work_bff")
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    llm_transport: httpx.AsyncBaseTransport | None = None,
+    oidc_transport: httpx.AsyncBaseTransport | None = None,
+    mail_transport: httpx.AsyncBaseTransport | None = None,
+    mcp_transport: httpx.AsyncBaseTransport | None = None,
+    mcp_resolver: Resolver | None = None,
+) -> FastAPI:
+    settings = settings or get_settings()
+    logging.basicConfig(
+        level=settings.log_level.upper(), format="%(levelname)s %(name)s %(message)s"
+    )
+    # One line per model request would bury the useful log lines.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        db = Database(settings.database_url)
+        await db.create_schema()
+        recovered = await recover_interrupted(db.sessionmaker)
+        if recovered:
+            logger.info("marked %d interrupted answers as stopped", recovered)
+        crypto = Crypto(settings.secret_key)
+        llm = LLMClient(
+            base_url=settings.litellm_url,
+            api_key=settings.litellm_api_key,
+            timeout=settings.llm_timeout,
+            allowlist=settings.model_allowlist,
+            default_model=settings.default_model,
+            cache_seconds=settings.models_cache_seconds,
+            transport=llm_transport,
+        )
+        oidc = None
+        if settings.auth_mode == "oidc":
+            oidc = OIDCClient(
+                issuer=settings.oidc_issuer,
+                client_id=settings.oidc_client_id,
+                client_secret=settings.oidc_client_secret,
+                redirect_uri=settings.redirect_uri,
+                scope=settings.oidc_scope,
+                ca_file=settings.oidc_ca_file,
+                transport=oidc_transport,
+            )
+        else:
+            logger.warning(
+                "WORK_AUTH_MODE=dev: everybody is signed in as %r without an identity provider. "
+                "Never use this outside local development.",
+                settings.dev_user_sub,
+            )
+        mail_service = None
+        if settings.mail_enabled:
+            mail_service = MailService(
+                settings=settings, sessionmaker=db.sessionmaker, transport=mail_transport
+            )
+        else:
+            logger.info("mail module off: WORK_MAIL_CREDENTIALS_KEY is not set")
+        sessions = SessionStore(
+            db.sessionmaker,
+            crypto,
+            max_age=settings.session_max_age,
+            idle_timeout=settings.session_idle_timeout,
+        )
+        keeper = SessionKeeper(sessions, oidc) if oidc is not None else None
+        mcp_service = McpService(
+            settings=settings,
+            sessionmaker=db.sessionmaker,
+            sessions=sessions,
+            keeper=keeper,
+            oidc=oidc,
+            transport=mcp_transport,
+            resolver=mcp_resolver,
+        )
+        await mcp_service.start()
+        app.state.work = AppState(
+            settings=settings,
+            db=db,
+            crypto=crypto,
+            sessions=sessions,
+            llm=llm,
+            oidc=oidc,
+            turn_locks=TurnLocks(max_age=settings.llm_timeout + 60),
+            keeper=keeper,
+            mail=mail_service,
+            mcp=mcp_service,
+        )
+        try:
+            yield
+        finally:
+            await mcp_service.aclose()
+            await llm.aclose()
+            if mail_service is not None:
+                await mail_service.aclose()
+            if oidc is not None:
+                await oidc.aclose()
+            await db.dispose()
+
+    app = FastAPI(
+        title="papaia-work BFF",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url="/api/v1/openapi.json",
+    )
+    app.include_router(meta.router)
+    app.include_router(me.router)
+    app.include_router(auth_routes.router)
+    app.include_router(conversations.router)
+    app.include_router(analyses.router)
+    app.include_router(mail.router)
+    app.include_router(mcp.router)
+    app.include_router(mcp_admin.router)
+
+    @app.exception_handler(MailError)
+    async def _mail_error(_request: Request, exc: MailError) -> JSONResponse:
+        # `detail` is a code the front end translates; `message` is the server's own words.
+        body = {"detail": exc.code, "message": exc.detail} if exc.detail else {"detail": exc.code}
+        return JSONResponse(body, status_code=exc.status)
+
+    return app

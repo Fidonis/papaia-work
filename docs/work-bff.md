@@ -1,0 +1,104 @@
+# work-bff
+
+Back end for the front end of papaia-work, with the conversation engine `work-engine`.
+
+- Sign-in with OpenID Connect (authorization code flow with PKCE); the tokens stay on the server,
+  the browser holds one session cookie and a CSRF token. The access token is refreshed when it
+  runs out; a session the identity provider has ended (refresh refused, or back-channel logout)
+  ends here too.
+- Conversations and messages in `work-db` (PostgreSQL; SQLite for development and tests).
+- Models through LiteLLM's chat completions API with the module's own key; answers are streamed to
+  the browser as server-sent events.
+- The person's mailboxes over IMAP, POP3 and SMTP, and outlook.com through Microsoft Graph; on
+  when `WORK_MAIL_CREDENTIALS_KEY` is set.
+- Tools of MCP servers (concept [mcp-servers.md](mcp-servers.md)): the server directory, the
+  approval in *Verwaltung › Werkzeuge*, connections as the person and the tool loop with
+  confirmation cards.
+
+## Development
+
+The back end is the uv project in `src/work-bff`; its tests are in `tests/work-bff`.
+
+```sh
+cd src/work-bff
+uv sync
+cp .env.example .env          # set WORK_SECRET_KEY, WORK_LITELLM_URL, WORK_LITELLM_API_KEY
+uv run papaia-work-bff        # listens on WORK_LISTEN_PORT
+```
+
+`WORK_AUTH_MODE=dev` signs everybody in as one fixed person without an identity provider. Use it
+for local development only.
+
+## Checks
+
+```sh
+uv run ruff check ../..             # ruff.toml at the root covers src, tests and scripts
+uv run ruff format --check ../..
+uv run mypy
+uv run pytest                       # runs tests/work-bff
+```
+
+## API
+
+| Method and path | Purpose |
+|---|---|
+| `GET /auth/login?next=/path` | start the sign-in |
+| `GET /auth/callback` | end of the sign-in at the identity provider |
+| `POST /auth/logout` | end the session; returns `{"redirect": …}` for the identity provider's sign-out |
+| `POST /auth/backchannel-logout` | called by the identity provider with a `logout_token` (OpenID Connect Back-Channel Logout 1.0); ends the sessions of its `sid`, or of its `sub` without one |
+| `GET /api/v1/me` | the signed-in person and the CSRF token |
+| `GET /api/v1/me/profile` | the person's profile, read from the identity provider's userinfo endpoint (`fresh: false`: the copy from the sign-in or the last refresh), roles without the technical ones, the session's times and the account link |
+| `GET /api/v1/me/dashboard` | the start page: the person's widgets with their places, or the default (`customized: false`) |
+| `PUT /api/v1/me/dashboard` | save the whole start page (`{"widgets": […]}`); kinds, fields and places are checked |
+| `DELETE /api/v1/me/dashboard` | back to the default start page; returns it |
+| `GET /api/v1/models` | models offered in the workplace and the default |
+| `GET /api/v1/conversations` | the person's conversations, newest first |
+| `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |
+| `GET /api/v1/conversations/{id}` | conversation with its messages |
+| `PATCH /api/v1/conversations/{id}` | rename, change the model |
+| `DELETE /api/v1/conversations/{id}` | delete with all messages |
+| `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream` |
+| `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
+| `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
+| `POST /api/v1/mail/accounts` | add an IMAP or POP3 account; signs in to its servers first |
+| `PUT /api/v1/mail/accounts/{id}` | change an account; empty passwords keep the stored ones |
+| `PATCH /api/v1/mail/accounts/{id}` | change label and sender name |
+| `DELETE /api/v1/mail/accounts/{id}`, `DELETE /api/v1/mail/accounts` | remove one or all accounts |
+| `POST /api/v1/mail/oauth/microsoft` | start connecting outlook.com; returns the address to open |
+| `GET /api/v1/mail/oauth/microsoft/callback` | end of the sign-in at Microsoft; back to `/settings?mail=…` |
+| `GET /api/v1/mail/accounts/{id}/folders` | folders with their counts |
+| `GET …/folders/{folder}/messages?page=&unread=&q=` | a page of messages, newest first |
+| `GET …/folders/{folder}/messages/{message}?mark_read=` | one message as text, with attachments |
+| `PATCH …/folders/{folder}/messages/{message}` | mark as read or unread |
+| `GET …/messages/{message}/attachments/{attachment}` | download an attachment |
+| `POST …/messages/{message}/assist` | summary or reply draft from this one mail |
+| `POST /api/v1/mail/accounts/{id}/conversation` | the conversation beside the mailbox, created on first use; its questions send `mail` (open folder and mail) with `POST /api/v1/conversations/{id}/messages` |
+| `POST /api/v1/mail/accounts/{id}/send` | send what the person confirmed; `reply_to` threads an answer |
+| `POST /api/v1/conversations/{id}/actions/{action}` | the person's decision on a write (`{"decision": "confirm" \| "decline"}`); the step goes on as `text/event-stream` |
+| `GET` · `PUT /api/v1/conversations/{id}/servers` | the servers switched on in the conversation (`{"items": [{"server_id", "tools"}]}`; `tools: null` is every approved tool) |
+| `GET /api/v1/mcp/servers?refresh=` | the approved servers the person may use, with state (`connected`, `sign_in`, `unreachable`, `error`, `unavailable`, `request`, `requested`) and tools |
+| `PUT /api/v1/me/mcp-defaults` | the person's own defaults for new conversations (`{"items": {server: true \| false \| null}}`) |
+| `POST /api/v1/mcp/servers/{id}/access-request` | ask for a server "auf Anfrage" |
+| `POST /api/v1/mcp/servers/{id}/connect` | start the sign-in at the server's provider; returns the address to open |
+| `GET /api/v1/mcp/oauth/callback` | end of that sign-in; back to `/verbindung?result=…` |
+| `DELETE /api/v1/mcp/servers/{id}/connection` | disconnect: revoke at the provider where possible, delete |
+| `PUT` · `DELETE /api/v1/mcp/servers/{id}/key` | the person's own key for a server in mode `key` |
+| `GET /api/v1/mcp/connections` | the person's connections, without secrets |
+| `GET /oauth/client-metadata.json` | papaia-work's Client ID Metadata Document (public) |
+| `GET` · `POST /api/v1/admin/mcp/servers` | `work-admin`: all servers; add one (internal host, or external with `WORK_MCP_ALLOW_EXTERNAL`) |
+| `GET` · `PATCH /api/v1/admin/mcp/servers/{id}` | one server with its tools; change the approval fields |
+| `POST …/{id}/probe`, `…/discover`, `…/approve`, `…/pause`, `…/resume` | check health; list the tools as the administrator; approve as listed; kill switch; resume |
+| `POST …/{id}/sign-in/discover`, `…/sign-in/register` | find the authorization server; register papaia-work there (`auto`, `cimd`, `dcr`, `preregistered`) |
+| `PATCH …/{id}/tools` | approve or switch off tools, reading or writing (`{"items": [{"name", "enabled", "access"}]}`) |
+| `PUT …/{id}/key`, `DELETE …/{id}/connections`, `DELETE …/{id}` | the administrator's key; disconnect everyone; remove a server added by hand |
+| `GET /api/v1/admin/mcp/requests`, `POST …/requests/{id}` | requests from people; grant or decline |
+
+Changing requests need the header `X-CSRF-Token`. Events of a step: `turn.started`,
+`conversation.updated`, `reasoning.delta`, `text.delta`, `text.done`, `turn.finished`,
+`turn.failed`; with tools also `tool.started`, `tool.finished`, `confirm.requested` (a write
+waits for the person; carries `action_id`), `confirm.resolved` and `connection.required` (a
+server needs the person to sign in at its provider). Closing the connection stops the step; the partial answer is stored as `stopped`.
+
+Mail errors answer with a code in `detail` (for example `auth_failed`, `host_not_allowed`,
+`tls_certificate`, `reauth_required`) and, where the mail server said something, its words in
+`message`.

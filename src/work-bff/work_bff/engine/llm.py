@@ -1,0 +1,243 @@
+"""Models through LiteLLM's chat completions API, with the module's own key."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+# Modes of LiteLLM's model info that can hold a conversation. Embedding, audio and
+# image routes are not offered.
+_CHAT_MODES = frozenset({"chat", "completion", "responses"})
+
+
+class LLMError(Exception):
+    def __init__(self, code: str, detail: str = "", status: int | None = None) -> None:
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail
+        self.status = status
+
+
+@dataclass(frozen=True, slots=True)
+class Chunk:
+    content: str = ""
+    reasoning: str = ""
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    # Pieces of tool calls as the stream sends them: index, id, name and argument text.
+    tool_calls: tuple[dict[str, Any], ...] = ()
+    finish_reason: str | None = None
+
+
+class LLMClient:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        timeout: float,
+        allowlist: list[str],
+        default_model: str,
+        cache_seconds: int,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._http = httpx.AsyncClient(
+            base_url=base_url,
+            headers=headers,
+            timeout=httpx.Timeout(timeout, connect=10.0),
+            transport=transport,
+        )
+        self._allowlist = allowlist
+        self._default = default_model
+        self._cache_seconds = cache_seconds
+        self._models: list[str] | None = None
+        self._models_at = 0.0
+        # Models LiteLLM marks as not supporting tools; unknown models may use them.
+        self._no_tools: set[str] = set()
+        self._lock = asyncio.Lock()
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    # --- models ---------------------------------------------------------------
+
+    async def models(self) -> list[str]:
+        """Model ids offered in the workplace, in a stable order."""
+        if self._models is not None and time.monotonic() - self._models_at < self._cache_seconds:
+            return self._models
+        async with self._lock:
+            if (
+                self._models is not None
+                and time.monotonic() - self._models_at < self._cache_seconds
+            ):
+                return self._models
+            available = await self._fetch_models()
+            if self._allowlist:
+                allowed = set(available)
+                models = [m for m in self._allowlist if m in allowed]
+            else:
+                models = available
+            self._models = models
+            self._models_at = time.monotonic()
+            return models
+
+    async def supports_tools(self, model: str) -> bool:
+        await self.models()
+        return model not in self._no_tools
+
+    async def no_tools(self) -> list[str]:
+        models = await self.models()
+        return [m for m in models if m in self._no_tools]
+
+    async def default_model(self) -> str | None:
+        models = await self.models()
+        if self._default and self._default in models:
+            return self._default
+        return models[0] if models else None
+
+    async def _fetch_models(self) -> list[str]:
+        # /v1/model/info knows each model's mode; /v1/models only the ids.
+        try:
+            response = await self._http.get("/v1/model/info")
+            if response.status_code == 200:
+                ids: list[str] = []
+                no_tools: set[str] = set()
+                for entry in response.json().get("data", []):
+                    name = entry.get("model_name")
+                    info = entry.get("model_info") or {}
+                    mode = info.get("mode")
+                    if name and (mode is None or mode in _CHAT_MODES) and name not in ids:
+                        ids.append(str(name))
+                        if info.get("supports_function_calling") is False:
+                            no_tools.add(str(name))
+                self._no_tools = no_tools
+                return ids
+            response = await self._http.get("/v1/models")
+            response.raise_for_status()
+            return _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))
+        except httpx.HTTPStatusError as exc:
+            raise LLMError("model_error", "model list refused", exc.response.status_code) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise LLMError("model_unreachable", str(exc)) from exc
+
+    # --- chat -----------------------------------------------------------------
+
+    async def stream_chat(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        user: str,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = None,
+    ) -> AsyncIterator[Chunk]:
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "user": user,
+        }
+        if tools:
+            payload["tools"] = tools
+            if tool_choice:
+                payload["tool_choice"] = tool_choice
+        try:
+            async with self._http.stream("POST", "/v1/chat/completions", json=payload) as response:
+                if response.status_code != 200:
+                    body = (await response.aread()).decode("utf-8", "replace")[:500]
+                    logger.warning("model call refused: %s %s", response.status_code, body)
+                    raise LLMError("model_error", _error_message(body), response.status_code)
+                async for line in response.aiter_lines():
+                    chunk = _parse_line(line)
+                    if chunk is _DONE:
+                        break
+                    if isinstance(chunk, Chunk):
+                        yield chunk
+        except httpx.TimeoutException as exc:
+            raise LLMError("model_timeout", str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise LLMError("model_unreachable", str(exc)) from exc
+
+
+_DONE = object()
+
+
+def _parse_line(line: str) -> Chunk | object | None:
+    if not line.startswith("data:"):
+        return None
+    data = line[5:].strip()
+    if not data:
+        return None
+    if data == "[DONE]":
+        return _DONE
+    try:
+        event = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(event, dict):
+        return None
+    if "error" in event:
+        error = event["error"]
+        message = error.get("message") if isinstance(error, dict) else str(error)
+        raise LLMError("model_error", str(message or "error in stream"))
+    content = reasoning = ""
+    calls: list[dict[str, Any]] = []
+    finish: str | None = None
+    for choice in event.get("choices") or []:
+        delta = choice.get("delta") or {}
+        content += delta.get("content") or ""
+        reasoning += delta.get("reasoning_content") or delta.get("reasoning") or ""
+        for call in delta.get("tool_calls") or []:
+            if not isinstance(call, dict):
+                continue
+            function = call.get("function") or {}
+            calls.append(
+                {
+                    "index": int(call.get("index") or 0),
+                    "id": call.get("id"),
+                    "name": function.get("name"),
+                    "arguments": function.get("arguments") or "",
+                }
+            )
+        finish = choice.get("finish_reason") or finish
+    usage = event.get("usage") or {}
+    if not (content or reasoning or usage or calls or finish):
+        return None
+    return Chunk(
+        content=content,
+        reasoning=reasoning,
+        prompt_tokens=usage.get("prompt_tokens"),
+        completion_tokens=usage.get("completion_tokens"),
+        tool_calls=tuple(calls),
+        finish_reason=finish,
+    )
+
+
+def _error_message(body: str) -> str:
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return body
+    error = data.get("error") if isinstance(data, dict) else None
+    if isinstance(error, dict) and error.get("message"):
+        return str(error["message"])
+    return body
+
+
+def _unique(values: Any) -> list[str]:
+    seen: list[str] = []
+    for value in values:
+        if value not in seen:
+            seen.append(value)
+    return seen

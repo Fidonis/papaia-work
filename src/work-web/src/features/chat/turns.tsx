@@ -1,0 +1,320 @@
+// Running conversation steps, kept outside the pages so that a step keeps streaming while
+// the person moves to another conversation and back.
+
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+
+import { errorFrom, headers, signIn } from "../../api/client";
+import { keys } from "../../api/queries";
+import { readEvents } from "../../api/sse";
+import type { Conversation, ConversationList, Message, ToolLine } from "../../api/types";
+
+export type LiveStatus = "streaming" | "stopped" | "failed" | "complete";
+
+export interface LiveTurn {
+  conversationId: string;
+  regenerate: boolean;
+  content: string | null;
+  model: string | null;
+  userMessage: Message | null;
+  assistantId: string | null;
+  text: string;
+  reasoning: string;
+  status: LiveStatus;
+  error: string | null;
+  /** True once work-bff stored the step (turn.started). */
+  stored: boolean;
+  /** Tool calls of this answer, as they happen. */
+  tools: ToolLine[];
+  /** A server that needs the person to sign in at its provider (connection.required). */
+  connection: { serverId: string; server: string } | null;
+}
+
+export interface StartTurn {
+  conversationId: string;
+  content?: string;
+  model?: string | null;
+  locale: string;
+  /** Further fields of the request, e.g. what the person has open beside the conversation. */
+  extra?: Record<string, unknown>;
+}
+
+export interface Decide {
+  conversationId: string;
+  actionId: string;
+  decision: "confirm" | "decline";
+  locale: string;
+}
+
+type Listener = () => void;
+
+export class TurnStore {
+  private turns = new Map<string, LiveTurn>();
+  private controllers = new Map<string, AbortController>();
+  private listeners = new Set<Listener>();
+  private queryClient: QueryClient;
+
+  constructor(queryClient: QueryClient) {
+    this.queryClient = queryClient;
+  }
+
+  subscribe = (listener: Listener): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  get(conversationId: string | undefined): LiveTurn | undefined {
+    return conversationId ? this.turns.get(conversationId) : undefined;
+  }
+
+  isRunning(conversationId: string | undefined): boolean {
+    return this.get(conversationId)?.status === "streaming";
+  }
+
+  private set(turn: LiveTurn | undefined, conversationId: string): void {
+    if (turn) this.turns.set(conversationId, turn);
+    else this.turns.delete(conversationId);
+    for (const listener of this.listeners) listener();
+  }
+
+  private update(conversationId: string, patch: Partial<LiveTurn>): void {
+    const current = this.turns.get(conversationId);
+    if (current) this.set({ ...current, ...patch }, conversationId);
+  }
+
+  stop(conversationId: string): void {
+    this.controllers.get(conversationId)?.abort();
+  }
+
+  dismiss(conversationId: string): void {
+    if (!this.isRunning(conversationId)) this.set(undefined, conversationId);
+  }
+
+  async start({ conversationId, content, model, locale, extra }: StartTurn): Promise<void> {
+    if (this.isRunning(conversationId)) return;
+    const regenerate = content === undefined;
+    const now = new Date().toISOString();
+    this.set(
+      {
+        conversationId,
+        regenerate,
+        content: content ?? null,
+        model: model ?? null,
+        userMessage: regenerate
+          ? null
+          : {
+              id: `pending-${now}`,
+              role: "user",
+              content: content ?? "",
+              reasoning: null,
+              status: "complete",
+              error: null,
+              model: null,
+              created_at: now,
+            },
+        assistantId: null,
+        text: "",
+        reasoning: "",
+        status: "streaming",
+        error: null,
+        stored: false,
+        tools: [],
+        connection: null,
+      },
+      conversationId,
+    );
+
+    const path = regenerate ? "regenerate" : "messages";
+    const body = regenerate
+      ? { ...extra, model: model ?? null, locale }
+      : { ...extra, content, model: model ?? null, locale };
+    await this.stream(conversationId, path, body);
+  }
+
+  /** The person's decision on a write waiting in the conversation (concept W1 §7.4). */
+  async decide({ conversationId, actionId, decision, locale }: Decide): Promise<void> {
+    if (this.isRunning(conversationId)) return;
+    this.set(
+      {
+        conversationId,
+        regenerate: false,
+        content: null,
+        model: null,
+        userMessage: null,
+        assistantId: null,
+        text: "",
+        reasoning: "",
+        status: "streaming",
+        error: null,
+        stored: false,
+        tools: [],
+        connection: null,
+      },
+      conversationId,
+    );
+    await this.stream(conversationId, `actions/${actionId}`, { decision, locale });
+  }
+
+  private async stream(conversationId: string, path: string, body: unknown): Promise<void> {
+    const controller = new AbortController();
+    this.controllers.set(conversationId, controller);
+    let finished = false;
+    try {
+      const response = await fetch(`/api/v1/conversations/${conversationId}/${path}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { ...headers("POST", true), Accept: "text/event-stream" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (response.status === 401) signIn();
+      if (!response.ok || !response.body) {
+        const error = await errorFrom(response);
+        this.update(conversationId, { status: "failed", error: error.detail });
+        return;
+      }
+      for await (const { event, data } of readEvents(response.body)) {
+        finished = this.apply(conversationId, event, data as Record<string, unknown>) || finished;
+      }
+      if (!finished) this.update(conversationId, { status: "failed", error: "network" });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        this.update(conversationId, { status: "stopped" });
+      } else {
+        console.warn("conversation step failed", error);
+        this.update(conversationId, { status: "failed", error: "network" });
+      }
+    } finally {
+      this.controllers.delete(conversationId);
+      await this.settle(conversationId);
+    }
+  }
+
+  /** Applies one event; returns true when the step ended on the server. */
+  private apply(conversationId: string, event: string, data: Record<string, unknown>): boolean {
+    const turn = this.turns.get(conversationId);
+    if (!turn) return false;
+    switch (event) {
+      case "turn.started":
+        this.update(conversationId, {
+          stored: true,
+          assistantId: String(data.assistant_message_id),
+          userMessage: (data.user_message as Message | null) ?? turn.userMessage,
+          model: (data.model as string) ?? turn.model,
+        });
+        return false;
+      case "conversation.updated":
+        this.renameInCache(conversationId, String(data.title ?? ""));
+        return false;
+      case "reasoning.delta":
+        this.update(conversationId, { reasoning: turn.reasoning + String(data.delta ?? "") });
+        return false;
+      case "text.delta":
+        this.update(conversationId, { text: turn.text + String(data.delta ?? "") });
+        return false;
+      case "text.done":
+        this.update(conversationId, { text: String(data.text ?? turn.text) });
+        return false;
+      case "tool.started":
+      case "confirm.requested":
+        this.update(conversationId, { tools: [...turn.tools, data as unknown as ToolLine] });
+        return false;
+      case "tool.finished":
+      case "confirm.resolved":
+        this.patchTool(conversationId, String(data.id), {
+          status: data.status as ToolLine["status"],
+          ...(data.error !== undefined ? { error: (data.error as string | null) ?? null } : {}),
+          ...(data.data_class ? { data_class: String(data.data_class) } : {}),
+        });
+        return false;
+      case "connection.required":
+        this.update(conversationId, {
+          connection: { serverId: String(data.server_id), server: String(data.server ?? "") },
+        });
+        return false;
+      case "turn.finished":
+        this.update(conversationId, { status: "complete" });
+        return true;
+      case "turn.failed":
+        this.update(conversationId, { status: "failed", error: String(data.code ?? "unknown") });
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** A tool line changed: in the live answer, or in a stored answer (a confirmed write). */
+  private patchTool(conversationId: string, toolId: string, patch: Partial<ToolLine>): void {
+    const turn = this.turns.get(conversationId);
+    if (turn?.tools.some((line) => line.id === toolId)) {
+      this.update(conversationId, {
+        tools: turn.tools.map((line) => (line.id === toolId ? { ...line, ...patch } : line)),
+      });
+      return;
+    }
+    this.queryClient.setQueryData<Conversation>(keys.conversation(conversationId), (old) =>
+      old
+        ? {
+            ...old,
+            messages: old.messages.map((message) => ({
+              ...message,
+              tools: message.tools?.map((line) =>
+                line.id === toolId ? { ...line, ...patch, action_id: null } : line,
+              ),
+            })),
+          }
+        : old,
+    );
+  }
+
+  private renameInCache(conversationId: string, title: string): void {
+    this.queryClient.setQueryData<ConversationList>(keys.conversations, (list) =>
+      list
+        ? { items: list.items.map((c) => (c.id === conversationId ? { ...c, title } : c)) }
+        : list,
+    );
+    this.queryClient.setQueryData<Conversation>(keys.conversation(conversationId), (old) =>
+      old ? { ...old, title } : old,
+    );
+  }
+
+  /** Once the server holds the result, show the stored messages instead of the live copy. */
+  private async settle(conversationId: string): Promise<void> {
+    const turn = this.turns.get(conversationId);
+    if (!turn) return;
+    if (!turn.stored && turn.status === "failed") return; // nothing stored: keep the note
+    if (turn.status === "stopped") {
+      // The server stores the partial answer when it notices the closed connection.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    await Promise.all([
+      this.queryClient.invalidateQueries({ queryKey: keys.conversation(conversationId) }),
+      this.queryClient.invalidateQueries({ queryKey: keys.conversations }),
+    ]);
+    if (!this.isRunning(conversationId)) this.set(undefined, conversationId);
+  }
+}
+
+const TurnContext = createContext<TurnStore | null>(null);
+
+export function TurnProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const store = useMemo(() => new TurnStore(queryClient), [queryClient]);
+  return <TurnContext.Provider value={store}>{children}</TurnContext.Provider>;
+}
+
+export function useTurns(): TurnStore {
+  const store = useContext(TurnContext);
+  if (!store) throw new Error("useTurns outside TurnProvider");
+  return store;
+}
+
+export function useLiveTurn(conversationId: string | undefined): LiveTurn | undefined {
+  const store = useTurns();
+  return useSyncExternalStore(store.subscribe, () => store.get(conversationId));
+}
+
+export function useIsRunning(conversationId: string): boolean {
+  const store = useTurns();
+  return useSyncExternalStore(store.subscribe, () => store.isRunning(conversationId));
+}

@@ -1,0 +1,276 @@
+"""Configuration from environment variables (prefix `WORK_`), see `.env.example`."""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="WORK_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- Server -------------------------------------------------------------
+    listen_host: str = "0.0.0.0"  # noqa: S104 - the container listens on all interfaces
+    listen_port: int = 8000
+    log_level: str = "INFO"
+    forwarded_allow_ips: str = "127.0.0.1"
+    # The address people open in the browser; redirects after sign-in and sign-out
+    # are built from it.
+    public_url: str = "http://localhost:5173"
+
+    # --- Secrets and storage ------------------------------------------------
+    # Encrypts the tokens kept in a session and keys the pseudonym sent to LiteLLM.
+    secret_key: str = Field(min_length=32)
+    database_url: str = "sqlite+aiosqlite:///./work.db"
+
+    # --- Sign-in ------------------------------------------------------------
+    # `dev` signs everybody in as one fixed person without an identity provider.
+    # Local development only.
+    auth_mode: Literal["oidc", "dev"] = "oidc"
+    oidc_issuer: str = ""
+    oidc_client_id: str = "papaia-work"
+    oidc_client_secret: str = ""
+    # CA bundle for an identity provider with a certificate of its own CA.
+    oidc_ca_file: str | None = None
+    oidc_scope: str = "openid profile email"
+    # The person's account page at the identity provider, linked from the profile page. Empty:
+    # Keycloak's account console (<issuer>/account) for an issuer ending in /realms/<name>, no
+    # link for other identity providers.
+    oidc_account_url: str = ""
+    user_role: str = "work-user"
+    # Realm role for *Verwaltung*: the approval of MCP servers and their tools.
+    admin_role: str = "work-admin"
+
+    dev_user_sub: str = "dev-user"
+    dev_user_name: str = "Dev User"
+    dev_user_email: str = "dev@example.org"
+    # Further roles of the dev person, comma-separated (local development only).
+    dev_user_roles: str = "work-admin"
+
+    cookie_secure: bool = True
+    session_max_age: int = 12 * 3600
+    session_idle_timeout: int = 2 * 3600
+
+    # --- Models -------------------------------------------------------------
+    litellm_url: str = "http://litellm:4000"
+    litellm_api_key: str = ""
+    # Comma-separated allowlist of model ids; empty offers every chat model the key may use.
+    models: str = ""
+    default_model: str = ""
+    llm_timeout: float = 600.0
+    models_cache_seconds: int = 60
+
+    # --- Conversation -------------------------------------------------------
+    partner_name: str = "papaia"
+    # Replaces the built-in instructions of the default partner when set.
+    system_prompt: str = ""
+    # Characters of earlier messages sent to the model; older messages are left out.
+    context_char_budget: int = 200_000
+    max_message_chars: int = 100_000
+
+    # --- Analysis -----------------------------------------------------------
+    analysis_max_bytes: int = 10 * 1024 * 1024
+    analysis_max_rows: int = 20_000
+    analysis_max_columns: int = 100
+    # Characters of an analysis (columns, open view, rows) sent with each question.
+    analysis_context_chars: int = 60_000
+
+    # --- Mail ---------------------------------------------------------------
+    # The person's mail accounts are configured in the workplace for now; they move to papaia Me
+    # and the connection registry later (concept D11).
+    # Encrypts the passwords and tokens of mail accounts in work-db. Comma-separated: the first
+    # key encrypts, every key decrypts, so a key can be rotated. Empty switches the mail module
+    # off.
+    mail_credentials_key: str = ""
+    # Mail servers people may enter: comma-separated host names; ".example.org" also allows
+    # every host below example.org. Empty allows any host.
+    mail_hosts: str = ""
+    # Ports people may enter.
+    mail_ports: str = "25,110,143,465,587,993,995"
+    # Mail servers with addresses in private networks. Off by default: people type in the host,
+    # and work-bff must not become a way into the internal network.
+    mail_allow_private_hosts: bool = False
+    # Connections without TLS (internal relays, local tests).
+    mail_allow_plaintext: bool = False
+    # CA bundle for mail servers with a certificate of a private CA.
+    mail_ca_file: str | None = None
+    mail_timeout: float = 20.0
+    mail_max_accounts: int = 10
+    mail_page_size: int = 50
+    # Larger messages show their headers only.
+    mail_max_message_bytes: int = 25 * 1024 * 1024
+    # Characters of a mail sent to the model for a summary or a reply draft.
+    mail_assist_chars: int = 30_000
+    # outlook.com through Microsoft Graph: the app registration's client and the tenant
+    # ("consumers" for outlook.com, hotmail.com and live.com addresses). Its redirect URI is
+    # <WORK_PUBLIC_URL>/api/v1/mail/oauth/microsoft/callback.
+    mail_microsoft_client_id: str = ""
+    mail_microsoft_client_secret: str = ""
+    mail_microsoft_tenant: str = "consumers"
+
+    # --- MCP servers (concept W2) --------------------------------------------
+    # The platform services catalogue rendered by the core (papaia.platform-services/1),
+    # usually <PAPAIA_CONFIG_DIR>/platform/services.json. Empty: no servers of the
+    # installation, only those an administrator adds.
+    mcp_directory_file: str = ""
+    # Hosts where the person's papaia token (forward, exchange) and identity headers may go,
+    # comma-separated; ".example.org" also allows every host below it. Container names without
+    # a dot are always internal.
+    mcp_internal_hosts: str = ""
+    # Allows external servers (added by an administrator, reached over the internet).
+    mcp_allow_external: bool = False
+    # Encrypts provider tokens, personal keys and client secrets. Comma-separated for
+    # rotation. Empty: the modes oauth and key are not available.
+    mcp_credentials_key: str = ""
+    # CA bundle for internal servers with a certificate of a private CA.
+    mcp_ca_file: str | None = None
+    # Hard limit of active tools in a conversation; above the warning the menu says so.
+    mcp_max_tools: int = 80
+    mcp_warn_tools: int = 40
+    # Tool lists and exchanged tokens are dropped after this time without use.
+    mcp_idle_seconds: int = 900
+    # Seconds for listing tools and probing, and for one tool call.
+    mcp_list_timeout: float = 10.0
+    mcp_call_timeout: float = 20.0
+    # Tool calls per step, bytes of one result from a server, characters of a result sent to
+    # the model.
+    mcp_max_calls: int = 8
+    mcp_max_result_bytes: int = 256 * 1024
+    mcp_result_chars: int = 100_000
+    # How often the directory is read again.
+    mcp_reconcile_seconds: int = 300
+
+    # --- Links --------------------------------------------------------------
+    # papaia Me, where settings across the suite live (notifications, deputies, own data).
+    me_url: str = ""
+
+    @field_validator("public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url")
+    @classmethod
+    def _strip_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
+    @field_validator("mail_credentials_key", "mcp_credentials_key")
+    @classmethod
+    def _check_secret_keys(cls, value: str, info: ValidationInfo) -> str:
+        name = f"WORK_{(info.field_name or '').upper()}"
+        for key in (k.strip() for k in value.split(",") if k.strip()):
+            if key.startswith(("GENERATE_", "CHANGE_ME", "REPLACE_")):
+                raise ValueError(f"{name} still holds a placeholder")
+            if len(key) < 32:
+                raise ValueError(f"every key in {name} needs 32 characters")
+        return value
+
+    @field_validator("mail_microsoft_tenant")
+    @classmethod
+    def _check_tenant(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9.-]{1,100}", value):
+            raise ValueError("WORK_MAIL_MICROSOFT_TENANT is not a tenant name or id")
+        return value
+
+    @model_validator(mode="after")
+    def _check_oidc(self) -> Settings:
+        if self.auth_mode == "oidc" and not (self.oidc_issuer and self.oidc_client_secret):
+            raise ValueError(
+                "WORK_OIDC_ISSUER and WORK_OIDC_CLIENT_SECRET are required "
+                "unless WORK_AUTH_MODE=dev"
+            )
+        return self
+
+    @property
+    def model_allowlist(self) -> list[str]:
+        return [m.strip() for m in self.models.split(",") if m.strip()]
+
+    @property
+    def session_cookie_name(self) -> str:
+        # The __Host- prefix needs Secure; plain HTTP during development cannot carry it.
+        return "__Host-work_session" if self.cookie_secure else "work_session"
+
+    @property
+    def login_cookie_name(self) -> str:
+        return "__Host-work_login" if self.cookie_secure else "work_login"
+
+    @property
+    def redirect_uri(self) -> str:
+        return f"{self.public_url}/auth/callback"
+
+    @property
+    def account_url(self) -> str | None:
+        if self.auth_mode != "oidc":
+            return None
+        if self.oidc_account_url:
+            return self.oidc_account_url
+        if re.search(r"/realms/[^/]+$", self.oidc_issuer):
+            return f"{self.oidc_issuer}/account"
+        return None
+
+    # --- Mail ---------------------------------------------------------------
+
+    @property
+    def mail_keys(self) -> list[str]:
+        return [k.strip() for k in self.mail_credentials_key.split(",") if k.strip()]
+
+    @property
+    def mail_enabled(self) -> bool:
+        return bool(self.mail_keys)
+
+    @property
+    def mail_outlook_enabled(self) -> bool:
+        return self.mail_enabled and bool(
+            self.mail_microsoft_client_id and self.mail_microsoft_client_secret
+        )
+
+    @property
+    def mail_port_set(self) -> frozenset[int]:
+        return frozenset(int(p) for p in self.mail_ports.split(",") if p.strip().isdigit())
+
+    @property
+    def mail_host_list(self) -> tuple[str, ...]:
+        return tuple(h.strip().lower() for h in self.mail_hosts.split(",") if h.strip())
+
+    @property
+    def mail_oauth_cookie_name(self) -> str:
+        return "__Host-work_mail_oauth" if self.cookie_secure else "work_mail_oauth"
+
+    @property
+    def microsoft_redirect_uri(self) -> str:
+        return f"{self.public_url}/api/v1/mail/oauth/microsoft/callback"
+
+    # --- MCP servers --------------------------------------------------------
+
+    @property
+    def dev_role_list(self) -> list[str]:
+        return [r.strip() for r in self.dev_user_roles.split(",") if r.strip()]
+
+    @property
+    def mcp_keys(self) -> list[str]:
+        return [k.strip() for k in self.mcp_credentials_key.split(",") if k.strip()]
+
+    @property
+    def mcp_internal_host_list(self) -> tuple[str, ...]:
+        return tuple(h.strip().lower() for h in self.mcp_internal_hosts.split(",") if h.strip())
+
+    @property
+    def mcp_redirect_uri(self) -> str:
+        return f"{self.public_url}/api/v1/mcp/oauth/callback"
+
+    @property
+    def mcp_client_metadata_url(self) -> str:
+        return f"{self.public_url}/oauth/client-metadata.json"
+
+    @property
+    def mcp_oauth_cookie_name(self) -> str:
+        return "__Host-work_mcp_oauth" if self.cookie_secure else "work_mcp_oauth"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]  # values come from the environment

@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from work_bff.config import Settings
+from work_bff.main import create_app
+
+SECRET = "test-secret-key-with-at-least-32-characters"
+
+
+def sse_body(*events: dict[str, Any] | str) -> bytes:
+    lines = []
+    for event in events:
+        data = event if isinstance(event, str) else json.dumps(event)
+        lines.append(f"data: {data}\n\n")
+    return "".join(lines).encode()
+
+
+def delta(content: str = "", reasoning: str = "") -> dict[str, Any]:
+    d: dict[str, Any] = {}
+    if content:
+        d["content"] = content
+    if reasoning:
+        d["reasoning_content"] = reasoning
+    return {"choices": [{"index": 0, "delta": d}]}
+
+
+class FakeLiteLLM:
+    """Stands in for LiteLLM's chat completions API."""
+
+    def __init__(self) -> None:
+        self.model_info: list[dict[str, Any]] = [
+            {"model_name": "chat-large", "model_info": {"mode": "chat"}},
+            {"model_name": "chat-small", "model_info": {"mode": "chat"}},
+            {"model_name": "embed", "model_info": {"mode": "embedding"}},
+        ]
+        self.answer: list[dict[str, Any] | str] = [
+            delta("Hallo"),
+            delta(", wie kann ich helfen?"),
+            {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 7}},
+            "[DONE]",
+        ]
+        self.status = 200
+        self.requests: list[dict[str, Any]] = []
+        # Answers for the next requests, in order; `answer` once the queue is empty.
+        self.queue: list[list[dict[str, Any] | str]] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/model/info":
+            return httpx.Response(200, json={"data": self.model_info})
+        if request.url.path == "/v1/chat/completions":
+            self.requests.append(json.loads(request.content))
+            if self.status != 200:
+                return httpx.Response(self.status, json={"error": {"message": "upstream broke"}})
+            answer = self.queue.pop(0) if self.queue else self.answer
+            return httpx.Response(
+                200,
+                content=sse_body(*answer),
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(404)
+
+
+@pytest.fixture
+def fake_llm() -> FakeLiteLLM:
+    return FakeLiteLLM()
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    return Settings(
+        secret_key=SECRET,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'work.db'}",
+        auth_mode="dev",
+        cookie_secure=False,
+        litellm_url="http://litellm.test",
+        litellm_api_key="sk-test",
+        public_url="http://testserver",
+        # The dev person is an administrator only where a test asks for it.
+        dev_user_roles="",
+    )
+
+
+@pytest.fixture
+def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[..., TestClient]]:
+    clients: list[TestClient] = []
+
+    def factory(
+        oidc_transport: httpx.AsyncBaseTransport | None = None,
+        mail_transport: httpx.AsyncBaseTransport | None = None,
+        mcp_transport: httpx.AsyncBaseTransport | None = None,
+        mcp_resolver: Callable[[str, int], list[str]] | None = None,
+        **overrides: Any,
+    ) -> TestClient:
+        app = create_app(
+            settings.model_copy(update=overrides),
+            llm_transport=httpx.MockTransport(fake_llm.handler),
+            oidc_transport=oidc_transport,
+            mail_transport=mail_transport,
+            mcp_transport=mcp_transport,
+            mcp_resolver=mcp_resolver,
+        )
+        client = TestClient(app)
+        client.__enter__()
+        clients.append(client)
+        return client
+
+    yield factory
+    for client in clients:
+        client.__exit__(None, None, None)
+
+
+@pytest.fixture
+def client(make_client: Callable[..., TestClient]) -> TestClient:
+    return make_client()
+
+
+@pytest.fixture
+def signed_in(client: TestClient) -> TestClient:
+    response = client.get("/auth/login", follow_redirects=False)
+    assert response.status_code == 303
+    me = client.get("/api/v1/me").json()
+    client.headers["X-CSRF-Token"] = me["csrf_token"]
+    return client
+
+
+def read_events(response: httpx.Response) -> list[tuple[str, dict[str, Any]]]:
+    events: list[tuple[str, dict[str, Any]]] = []
+    for block in response.text.split("\n\n"):
+        if not block.strip():
+            continue
+        name = ""
+        data = ""
+        for line in block.splitlines():
+            if line.startswith("event: "):
+                name = line[7:]
+            elif line.startswith("data: "):
+                data = line[6:]
+        events.append((name, json.loads(data)))
+    return events

@@ -1,0 +1,436 @@
+"""Request and response bodies."""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from work_bff.analysis.views import ViewResult, ViewSpec
+from work_bff.api.mcp_schemas import SelectionItem
+from work_bff.dashboard import Widget
+from work_bff.mail.model import Capabilities, Folder
+from work_bff.preferences import PersonalSettings
+
+
+class MailInfo(BaseModel):
+    # The mail module is on (WORK_MAIL_CREDENTIALS_KEY is set).
+    enabled: bool
+    # outlook.com can be connected (an app registration is configured).
+    outlook: bool
+    # Servers without TLS may be entered.
+    plaintext: bool
+
+
+class McpInfo(BaseModel):
+    # Provider sign-in and personal keys are possible (WORK_MCP_CREDENTIALS_KEY is set).
+    credentials: bool
+    max_tools: int
+    warn_tools: int
+
+
+class Me(BaseModel):
+    sub: str
+    name: str
+    email: str
+    roles: list[str]
+    csrf_token: str
+    partner_name: str
+    settings: PersonalSettings
+    # papaia Me, for settings across the suite; null when not configured.
+    me_url: str | None
+    mail: MailInfo
+    # The person may approve MCP servers (*Verwaltung > Werkzeuge*).
+    admin: bool = False
+    mcp: McpInfo | None = None
+
+
+class Profile(BaseModel):
+    """The person as the identity provider knows them, for the profile page."""
+
+    # oidc: from the identity provider; dev: the fixed person of the dev sign-in.
+    source: Literal["oidc", "dev"]
+    # True: read from the userinfo endpoint for this request. False: the copy kept with the
+    # session (from the sign-in or the last refresh), because the identity provider did not
+    # answer.
+    fresh: bool
+    sub: str
+    name: str
+    username: str | None = None
+    given_name: str | None = None
+    family_name: str | None = None
+    email: str | None = None
+    email_verified: bool | None = None
+    locale: str | None = None
+    zoneinfo: str | None = None
+    phone_number: str | None = None
+    phone_number_verified: bool | None = None
+    groups: list[str] = Field(default_factory=list)
+    # Realm and client roles without the identity provider's technical ones.
+    roles: list[str] = Field(default_factory=list)
+    # The role that opens the workplace (WORK_USER_ROLE).
+    work_role: str
+    issuer: str | None = None
+    # The person's account page at the identity provider; null when there is none.
+    account_url: str | None = None
+    # When the person signed in at the identity provider (auth_time).
+    signed_in_at: datetime | None = None
+    # When the profile was last changed at the identity provider (updated_at).
+    updated_at: datetime | None = None
+    session_started_at: datetime
+    session_expires_at: datetime
+
+
+class DashboardOut(BaseModel):
+    widgets: list[Widget]
+    # False: the default start page; the person has not changed it.
+    customized: bool
+
+
+class ModelList(BaseModel):
+    models: list[str]
+    default: str | None
+    # Models that cannot use tools: the tools menu is off for them.
+    no_tools: list[str] = Field(default_factory=list)
+
+
+class MessageToolOut(BaseModel):
+    """A tool call of an answer; a write waiting for the person carries its `action_id`."""
+
+    id: str
+    server_id: str | None
+    server: str
+    tool: str
+    title: str
+    access: str
+    external: bool
+    data_class: str
+    # running | done | failed | pending | confirmed | declined | expired
+    status: str
+    error: str | None = None
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    action_id: str | None = None
+
+
+class MessageOut(BaseModel):
+    id: str
+    role: Literal["user", "assistant"]
+    content: str
+    reasoning: str | None = None
+    status: str
+    error: str | None = None
+    model: str | None = None
+    created_at: datetime
+    tools: list[MessageToolOut] = Field(default_factory=list)
+
+
+class ConversationSummary(BaseModel):
+    id: str
+    title: str
+    model: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConversationDetail(ConversationSummary):
+    messages: list[MessageOut]
+
+
+class ConversationList(BaseModel):
+    items: list[ConversationSummary]
+
+
+class ConversationCreate(BaseModel):
+    title: str = Field(default="", max_length=200)
+    model: str | None = Field(default=None, max_length=200)
+    # The servers chosen before the conversation existed (the start page); null: the defaults.
+    servers: list[SelectionItem] | None = Field(default=None, max_length=100)
+
+
+class ConversationPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    model: str | None = Field(default=None, max_length=200)
+
+
+class MailView(BaseModel):
+    """What the person has open in the *Post* area while asking (opaque ids of the mail API)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    folder_id: str | None = Field(default=None, max_length=2800)
+    # The folder's name as the person sees it ("Posteingang"); a label for the model only.
+    folder_name: str = Field(default="", max_length=200)
+    message_id: str | None = Field(default=None, max_length=2800)
+
+
+class MessageCreate(BaseModel):
+    content: str = Field(min_length=1)
+    model: str | None = Field(default=None, max_length=200)
+    locale: str = Field(default="de", max_length=10)
+    # Only for the conversation beside a mailbox.
+    mail: MailView | None = None
+
+
+class Regenerate(BaseModel):
+    model: str | None = Field(default=None, max_length=200)
+    locale: str = Field(default="de", max_length=10)
+    mail: MailView | None = None
+
+
+class DeletedCount(BaseModel):
+    deleted: int
+
+
+# --- Analyses -------------------------------------------------------------------------------
+
+
+class ColumnInfo(BaseModel):
+    name: str
+    type: Literal["number", "date", "text"]
+    # "percent": fractions shown as percentages (0.25 = 25 %).
+    format: Literal["percent"] | None = None
+    count: int
+    empty: int
+    distinct: int
+    integer: bool = False
+    sum: float | None = None
+    mean: float | None = None
+    min: float | str | None = None
+    max: float | str | None = None
+    # All distinct values (as keys for filters) when there are at most 200.
+    categories: list[str] | None = None
+    top: list[tuple[str, int]] | None = None
+
+
+class AnalysisSummary(BaseModel):
+    id: str
+    title: str
+    conversation_id: str
+    source_kind: str
+    source_name: str
+    source_size: int
+    row_count: int
+    column_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class AnalysisList(BaseModel):
+    items: list[AnalysisSummary]
+
+
+class AnalysisDetail(AnalysisSummary):
+    source_info: dict[str, Any]
+    columns: list[ColumnInfo]
+    view: ViewSpec
+    result: ViewResult
+
+
+class AnalysisPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    view: ViewSpec | None = None
+
+
+class RowsPage(BaseModel):
+    total: int
+    offset: int
+    rows: list[list[float | int | str | None]]
+
+
+class ModelContextOut(BaseModel):
+    text: str
+    rows_sent: int
+    rows_total: int
+    chars: int
+
+
+# --- Mail -----------------------------------------------------------------------------------
+
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_HOST = re.compile(rf"^(?=.{{1,253}}$){_LABEL}(?:\.{_LABEL})*$")
+_ATOM = r'[^@\s<>()\[\],;:"\\]'
+_EMAIL = re.compile(rf"^{_ATOM}{{1,64}}@{_ATOM}{{1,253}}\.{_ATOM}{{2,63}}$")
+
+
+def mail_address(value: str) -> str:
+    value = value.strip()
+    if not _EMAIL.fullmatch(value):
+        raise ValueError("not a mail address")
+    return value
+
+
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _no_line_breaks(value: str) -> str:
+    if any(c in value for c in "\r\n\x00"):
+        raise ValueError("line breaks are not allowed")
+    return value.strip()
+
+
+class MailServerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(ge=1, le=65535)
+    security: Literal["ssl", "starttls", "none"] = "ssl"
+    username: str = Field(default="", max_length=320)
+    # Empty when an account is changed: the stored password stays.
+    password: str = Field(default="", max_length=1024, repr=False)
+
+    @field_validator("host")
+    @classmethod
+    def _host(cls, value: str) -> str:
+        value = value.strip().rstrip(".").lower()
+        if _is_ip(value):
+            return value
+        try:
+            value = value.encode("idna").decode("ascii")
+        except UnicodeError as exc:
+            raise ValueError("not a host name") from exc
+        if not _HOST.fullmatch(value):
+            raise ValueError("not a host name")
+        return value
+
+    @field_validator("username")
+    @classmethod
+    def _username(cls, value: str) -> str:
+        return _no_line_breaks(value)
+
+
+class MailAccountIn(BaseModel):
+    """An IMAP or POP3 account; outlook.com is connected through its sign-in instead."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["imap", "pop3"]
+    label: str = Field(default="", max_length=200)
+    address: str = Field(max_length=320)
+    sender_name: str = Field(default="", max_length=200)
+    incoming: MailServerIn
+    # None: the account only reads.
+    outgoing: MailServerIn | None = None
+    outgoing_same_login: bool = True
+    save_sent: bool = True
+
+    @field_validator("address")
+    @classmethod
+    def _address(cls, value: str) -> str:
+        return mail_address(value)
+
+    @field_validator("label", "sender_name")
+    @classmethod
+    def _plain(cls, value: str) -> str:
+        return _no_line_breaks(value)
+
+
+class MailAccountPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(default=None, max_length=200)
+    sender_name: str | None = Field(default=None, max_length=200)
+
+    @field_validator("label", "sender_name")
+    @classmethod
+    def _plain(cls, value: str | None) -> str | None:
+        return None if value is None else _no_line_breaks(value)
+
+
+class MailServerOut(BaseModel):
+    host: str
+    port: int
+    security: Literal["ssl", "starttls", "none"]
+    username: str
+
+
+class MailAccountOut(BaseModel):
+    id: str
+    kind: Literal["imap", "pop3", "outlook"]
+    label: str
+    address: str
+    sender_name: str
+    capabilities: Capabilities
+    incoming: MailServerOut | None
+    outgoing: MailServerOut | None
+    outgoing_same_login: bool
+    save_sent: bool
+    created_at: datetime
+
+
+class MailAccountList(BaseModel):
+    items: list[MailAccountOut]
+
+
+class MailFolderList(BaseModel):
+    items: list[Folder]
+
+
+class MailFlagsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    unread: bool
+
+
+class MailRef(BaseModel):
+    folder_id: str = Field(min_length=1, max_length=2048)
+    message_id: str = Field(min_length=1, max_length=2048)
+
+
+class MailSendIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    to: list[str] = Field(min_length=1, max_length=100)
+    cc: list[str] = Field(default_factory=list, max_length=100)
+    bcc: list[str] = Field(default_factory=list, max_length=100)
+    subject: str = Field(default="", max_length=998)
+    body: str = Field(default="", max_length=500_000)
+    # The message this one answers: threads it and marks the original as answered.
+    reply_to: MailRef | None = None
+
+    @field_validator("to", "cc", "bcc")
+    @classmethod
+    def _addresses(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(mail_address(v) for v in values))
+
+    @field_validator("subject")
+    @classmethod
+    def _subject(cls, value: str) -> str:
+        return _no_line_breaks(value)
+
+
+class MailSendOut(BaseModel):
+    sent_at: datetime
+    recipients: int
+    # Recipients the server refused while it accepted the others.
+    refused: list[str]
+
+
+class MailAssistIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task: Literal["summary", "reply"]
+    # For a reply: what the answer should say ("zusagen, aber erst ab Montag").
+    hint: str = Field(default="", max_length=2000)
+    locale: str = Field(default="de", max_length=10)
+    model: str | None = Field(default=None, max_length=200)
+
+
+class MailAssistOut(BaseModel):
+    text: str
+    model: str
+
+
+class OAuthStart(BaseModel):
+    url: str
+
+
+class MailConversationOut(BaseModel):
+    conversation_id: str

@@ -1,0 +1,40 @@
+"""Objects shared by all requests, created once at start-up."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from fastapi import Request
+
+from work_bff.auth.keeper import SessionKeeper
+from work_bff.auth.oidc import OIDCClient
+from work_bff.auth.sessions import SessionStore
+from work_bff.config import Settings
+from work_bff.db import Database
+from work_bff.engine.llm import LLMClient
+from work_bff.engine.turns import TurnLocks
+from work_bff.mail.service import MailService
+from work_bff.mcp.service import McpService
+from work_bff.security import Crypto
+
+
+@dataclass(slots=True)
+class AppState:
+    settings: Settings
+    db: Database
+    crypto: Crypto
+    sessions: SessionStore
+    llm: LLMClient
+    oidc: OIDCClient | None
+    turn_locks: TurnLocks
+    # Refreshes sessions with the identity provider; None with the dev sign-in.
+    keeper: SessionKeeper | None = None
+    # None while the mail module is off (no WORK_MAIL_CREDENTIALS_KEY).
+    mail: MailService | None = None
+    # MCP servers of the installation and external servers (concept W2).
+    mcp: McpService | None = None
+
+
+def get_state(request: Request) -> AppState:
+    state: AppState = request.app.state.work
+    return state

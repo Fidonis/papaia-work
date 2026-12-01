@@ -1,0 +1,829 @@
+"""The MCP servers of the workplace as one service (W2 §6).
+
+- **Installation level**: at start-up and then periodically the directory is reconciled and
+  each approved server is probed without a token (§9.4, steps 1 and 2).
+- **Person level**: the first time a person's servers are asked for, and again after
+  `WORK_MCP_IDLE_SECONDS` without use, the tools are listed as the person and checked against
+  the approved fingerprints (step 3).
+- **Calls** run as the person with the identity of the server's mode (§9.1).
+- **OAuth**: sign-in, refresh and disconnect for servers with their own authorization server.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+import weakref
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlsplit
+
+import anyio
+import httpx
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from work_bff.auth.keeper import SessionKeeper
+from work_bff.auth.oidc import OIDCClient, OIDCError
+from work_bff.auth.sessions import Principal, SessionStore
+from work_bff.config import Settings
+from work_bff.db import (
+    ConversationServer,
+    McpAccessGrant,
+    McpAccessRequest,
+    McpOAuthClient,
+    McpPersonDefault,
+    McpServer,
+    McpTool,
+    as_utc,
+    utcnow,
+)
+from work_bff.mcp import directory
+from work_bff.mcp.client import McpSession, probe
+from work_bff.mcp.credentials import CredentialStore, DbCredentialStore
+from work_bff.mcp.model import (
+    INTERNAL_ONLY,
+    McpAuthRequired,
+    McpError,
+    ToolInfo,
+    ToolResult,
+    text_hash,
+)
+from work_bff.mcp.net import ExternalTransport, Resolver, is_internal_url, system_resolver
+from work_bff.mcp.oauth import (
+    Authorization,
+    Discovery,
+    OAuthClient,
+    Registration,
+    TokenRefused,
+    challenge_params,
+)
+from work_bff.security import SecretBox
+
+logger = logging.getLogger(__name__)
+
+PROBE_EVERY = 300.0
+LOOP_EVERY = 60.0
+_REFRESH_BEFORE = 60.0
+
+
+class SignInRequired(McpError):
+    """The person has not connected this server yet, or the provider no longer accepts it."""
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__("sign_in_required", detail, 409)
+
+
+@dataclass(frozen=True, slots=True)
+class Offered:
+    """A tool the person may use, with the approved text."""
+
+    server_id: str
+    server_slug: str
+    server_title: str
+    external: bool
+    max_class: str
+    name: str
+    title: str
+    description: str
+    input_schema: dict[str, Any]
+    access: str
+
+
+@dataclass(slots=True)
+class PersonServer:
+    server: McpServer
+    # connected | sign_in | unreachable | error | unavailable | request | requested
+    state: str
+    detail: str = ""
+    tools: list[Offered] = field(default_factory=list)
+    instructions: str = ""
+    connected_account: str = ""
+
+
+@dataclass(slots=True)
+class _Cached:
+    version: int
+    roles: tuple[str, ...]
+    expires: float
+    state: str
+    detail: str
+    tools: list[Offered]
+    instructions: str
+
+
+def _approved_instructions(server: McpServer) -> str:
+    if server.instructions_mode == "replace":
+        return server.instructions_text
+    if server.instructions_mode == "use":
+        return str((server.config or {}).get("approved_instructions") or "")
+    return ""
+
+
+class McpService:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        sessionmaker: async_sessionmaker[AsyncSession],
+        sessions: SessionStore,
+        keeper: SessionKeeper | None,
+        oidc: OIDCClient | None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        resolver: Resolver | None = None,
+    ) -> None:
+        self.settings = settings
+        self._sessionmaker = sessionmaker
+        self._sessions = sessions
+        self._keeper = keeper
+        self._oidc = oidc
+        self.box = SecretBox(settings.mcp_keys, b"mcp-credentials") if settings.mcp_keys else None
+        self.credentials: CredentialStore | None = (
+            DbCredentialStore(sessionmaker, self.box) if self.box else None
+        )
+        self.internal_http = httpx.AsyncClient(
+            verify=settings.mcp_ca_file or True,
+            transport=transport,
+            follow_redirects=False,
+            timeout=settings.mcp_list_timeout,
+        )
+        inner = transport or httpx.AsyncHTTPTransport()
+        self.external_http = httpx.AsyncClient(
+            transport=ExternalTransport(inner, resolver or system_resolver),
+            follow_redirects=False,
+            timeout=settings.mcp_list_timeout,
+        )
+        # Servers of the installation with an authorization server of their own (MediaWiki)
+        # are reached on the internal network; external ones only at public addresses.
+        self._oauth_internal = OAuthClient(
+            self.internal_http,
+            redirect_uri=settings.mcp_redirect_uri,
+            client_metadata_url=settings.mcp_client_metadata_url,
+        )
+        self._oauth_external = OAuthClient(
+            self.external_http,
+            redirect_uri=settings.mcp_redirect_uri,
+            client_metadata_url=settings.mcp_client_metadata_url,
+        )
+        self.version = 0
+        self._cache: dict[tuple[str, str], _Cached] = {}
+        self._exchanged: dict[tuple[str, str], tuple[str, float]] = {}
+        self._locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
+        self._task: asyncio.Task[None] | None = None
+        self._reconciled_at = 0.0
+
+    # --- lifecycle ----------------------------------------------------------------------------
+
+    async def start(self) -> None:
+        await self.reconcile()
+        self._task = asyncio.create_task(self._loop(), name="mcp-directory")
+
+    async def aclose(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+        await self.internal_http.aclose()
+        await self.external_http.aclose()
+
+    def changed(self) -> None:
+        """An approval or the directory changed: every person's tool list is read again."""
+        self.version += 1
+
+    async def reconcile(self) -> int:
+        settings = self.settings
+        entries = await anyio.to_thread.run_sync(
+            lambda: directory.read_sources(directory_file=settings.mcp_directory_file)
+        )
+        changes = await directory.reconcile(self._sessionmaker, entries)
+        self._reconciled_at = time.monotonic()
+        if changes:
+            self.changed()
+        return changes
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                await self.probe_due()
+            except Exception:
+                logger.exception("probing MCP servers failed")
+            await asyncio.sleep(LOOP_EVERY)
+            if time.monotonic() - self._reconciled_at >= self.settings.mcp_reconcile_seconds:
+                try:
+                    await self.reconcile()
+                except Exception:
+                    logger.exception("reading the MCP directory failed")
+
+    # --- installation level -------------------------------------------------------------------
+
+    def _http(self, server: McpServer) -> httpx.AsyncClient:
+        return self.internal_http if server.internal else self.external_http
+
+    def oauth(self, server: McpServer) -> OAuthClient:
+        return self._oauth_internal if server.internal else self._oauth_external
+
+    def oauth_document(self) -> dict[str, Any]:
+        """The Client ID Metadata Document served at WORK_PUBLIC_URL/oauth/client-metadata.json."""
+        return self._oauth_external.client_metadata()
+
+    async def probe_due(self) -> None:
+        now = utcnow()
+        async with self._sessionmaker() as db:
+            servers = list(await db.scalars(select(McpServer).where(McpServer.state == "approved")))
+        for server in servers:
+            fresh = server.checked_at and (now - as_utc(server.checked_at)).total_seconds() < (
+                PROBE_EVERY if server.health == "reachable" else LOOP_EVERY - 1
+            )
+            if not fresh:
+                await self.probe(server.id)
+
+    async def probe(self, server_id: str) -> McpServer | None:
+        """Asks the server without a token and records its health (§9.4, step 2)."""
+        server = await self.server(server_id)
+        if server is None:
+            return None
+        health, detail = "reachable", ""
+        config = dict(server.config or {})
+        try:
+            status, header = await probe(
+                self._http(server), server.url, seconds=self.settings.mcp_list_timeout
+            )
+            if status == 401:
+                if server.mode == "none":
+                    health, detail = "auth_error", "401"
+                hint = challenge_params(header).get("resource_metadata")
+                if hint and server.mode in INTERNAL_ONLY:
+                    config["prm_issuers"] = await self._issuers(server, hint)
+            elif status != 200:
+                health, detail = "unreachable", str(status)
+        except McpError as exc:
+            health, detail = "unreachable", exc.code
+        async with self._sessionmaker() as db, db.begin():
+            row = await db.get(McpServer, server_id)
+            if row is None:
+                return None
+            if row.health != health:
+                logger.info("MCP server %s: %s %s", row.slug, health, detail)
+            row.health = health
+            row.health_detail = detail[:200]
+            row.checked_at = utcnow()
+            row.config = config
+            return row
+
+    async def _issuers(self, server: McpServer, metadata_url: str) -> list[str]:
+        """The authorization servers an internal server names in its metadata (D18)."""
+        if urlsplit(metadata_url).netloc != urlsplit(server.url).netloc:
+            return ["(metadata on another host)"]
+        try:
+            response = await self.internal_http.get(metadata_url)
+            data = response.json() if response.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            return []
+        values = data.get("authorization_servers") if isinstance(data, dict) else None
+        return [str(v).rstrip("/") for v in values or []]
+
+    # --- reading the catalogue ----------------------------------------------------------------
+
+    async def server(self, server_id: str) -> McpServer | None:
+        async with self._sessionmaker() as db:
+            return await db.get(McpServer, server_id)
+
+    async def granted(self, sub: str) -> tuple[set[str], set[str]]:
+        async with self._sessionmaker() as db:
+            grants = set(
+                await db.scalars(select(McpAccessGrant.server_id).where(McpAccessGrant.sub == sub))
+            )
+            requested = set(
+                await db.scalars(
+                    select(McpAccessRequest.server_id).where(
+                        McpAccessRequest.sub == sub, McpAccessRequest.state == "open"
+                    )
+                )
+            )
+        return grants, requested
+
+    @staticmethod
+    def allowed(server: McpServer, roles: Sequence[str], granted: set[str]) -> bool:
+        if server.access == "all":
+            return True
+        if server.access == "roles":
+            return bool(set(server.roles or []) & set(roles))
+        return server.id in granted
+
+    async def person_servers(
+        self, principal: Principal, *, refresh: bool = False
+    ) -> list[PersonServer]:
+        """The approved servers the person may use or ask for, with their state (§9.4)."""
+        async with self._sessionmaker() as db:
+            servers = list(
+                await db.scalars(
+                    select(McpServer).where(McpServer.state == "approved").order_by(McpServer.title)
+                )
+            )
+        granted, requested = await self.granted(principal.sub)
+        results: list[PersonServer] = []
+        to_warm: list[McpServer] = []
+        for server in servers:
+            if self.allowed(server, principal.roles, granted):
+                to_warm.append(server)
+            elif server.access == "request":
+                state = "requested" if server.id in requested else "request"
+                results.append(PersonServer(server=server, state=state))
+        warmed = await asyncio.gather(
+            *(self._person_state(principal, s, refresh=refresh) for s in to_warm)
+        )
+        results.extend(warmed)
+        order = {s.id: i for i, s in enumerate(servers)}
+        results.sort(key=lambda p: order.get(p.server.id, 0))
+        return results
+
+    async def _person_state(
+        self, principal: Principal, server: McpServer, *, refresh: bool
+    ) -> PersonServer:
+        key = (principal.sub, server.id)
+        cached = self._cache.get(key)
+        now = time.monotonic()
+        if (
+            not refresh
+            and cached is not None
+            and cached.version == self.version
+            and cached.roles == principal.roles
+            and cached.expires > now
+        ):
+            return PersonServer(
+                server, cached.state, cached.detail, cached.tools, cached.instructions
+            )
+        state, detail, tools, instructions = await self._warm(principal, server)
+        # A state that may change soon (no sign-in yet, unreachable) is asked again sooner.
+        lifetime = self.settings.mcp_idle_seconds if state == "connected" else 30.0
+        self._cache[key] = _Cached(
+            self.version, principal.roles, now + lifetime, state, detail, tools, instructions
+        )
+        return PersonServer(server, state, detail, tools, instructions)
+
+    def forget(self, sub: str, server_id: str | None = None) -> None:
+        for key in [
+            k for k in self._cache if k[0] == sub and (server_id is None or k[1] == server_id)
+        ]:
+            self._cache.pop(key, None)
+
+    async def _warm(
+        self, principal: Principal, server: McpServer
+    ) -> tuple[str, str, list[Offered], str]:
+        try:
+            tools, instructions = await self._list_as(principal, server)
+        except SignInRequired:
+            return "sign_in", "", [], ""
+        except McpAuthRequired:
+            return ("sign_in" if server.mode == "oauth" else "error"), "auth_required", [], ""
+        except McpError as exc:
+            state = "unreachable" if exc.code in ("unreachable", "timeout") else "error"
+            if exc.code in ("no_token", "not_internal", "foreign_issuer", "credentials_off"):
+                state = "unavailable"
+            return state, exc.code, [], ""
+        offered = await self._record_seen(server, tools, instructions)
+        if offered is None:  # the instructions changed: the server went back to review
+            return "unavailable", "review", [], ""
+        return "connected", "", offered, _approved_instructions(server)
+
+    async def _list_as(self, principal: Principal, server: McpServer) -> tuple[list[ToolInfo], str]:
+        headers = await self.identity(server, principal)
+        session = McpSession(
+            self._http(server),
+            server.url,
+            headers=headers,
+            timeout=self.settings.mcp_list_timeout,
+            max_bytes=self.settings.mcp_max_result_bytes,
+        )
+        async with session:
+            tools = await session.list_tools()
+            instructions = session.info.instructions if session.info else ""
+        return tools, instructions
+
+    async def _record_seen(
+        self, server: McpServer, tools: list[ToolInfo], instructions: str
+    ) -> list[Offered] | None:
+        """Stores what the server sent and returns the tools that may be offered."""
+        now = utcnow()
+        live = {t.name: t for t in tools}
+        offered: list[Offered] = []
+        suggested = dict((server.config or {}).get("suggested_access") or {})
+        async with self._sessionmaker() as db, db.begin():
+            row = await db.get(McpServer, server.id)
+            if row is None:
+                return []
+            config = dict(row.config or {})
+            seen_hash = text_hash(instructions or "")
+            config["seen_instructions"] = instructions
+            config["seen_instructions_hash"] = seen_hash
+            row.config = config
+            if (
+                row.state == "approved"
+                and row.instructions_mode != "ignore"
+                and row.instructions_hash is not None
+                and row.instructions_hash != seen_hash
+            ):
+                row.state = "review"
+                row.updated_at = now
+                logger.warning("MCP server %s changed its instructions; back to review", row.slug)
+                self.changed()
+                return None
+            existing = {
+                t.name: t
+                for t in await db.scalars(select(McpTool).where(McpTool.server_id == server.id))
+            }
+            for name, info in live.items():
+                tool = existing.get(name)
+                if tool is None:
+                    hint = info.read_only_hint
+                    access = suggested.get(name) or ("read" if hint is True else "write")
+                    tool = McpTool(server_id=server.id, name=name, access=access, enabled=False)
+                    db.add(tool)
+                fp = info.fingerprint
+                if tool.seen_fingerprint != fp:
+                    tool.seen = info.wire()
+                    tool.seen_fingerprint = fp
+                    if tool.fingerprint and tool.fingerprint != fp:
+                        logger.warning("MCP tool %s/%s changed; not offered", row.slug, name)
+                tool.seen_at = now
+                if tool.enabled and tool.fingerprint == fp:
+                    offered.append(
+                        Offered(
+                            server_id=row.id,
+                            server_slug=row.slug,
+                            server_title=row.title,
+                            external=not row.internal,
+                            max_class=row.max_class,
+                            name=name,
+                            title=tool.title or name,
+                            description=tool.description,
+                            input_schema=tool.input_schema or {"type": "object"},
+                            access=tool.access,
+                        )
+                    )
+        return offered
+
+    async def discover(self, principal: Principal, server: McpServer) -> list[ToolInfo]:
+        """Lists the tools as the administrator, for the approval (§8.3)."""
+        tools, instructions = await self._list_as(principal, server)
+        await self._record_seen(server, tools, instructions)
+        async with self._sessionmaker() as db, db.begin():
+            row = await db.get(McpServer, server.id)
+            if row is not None:
+                row.config = {**(row.config or {}), "discovered_at": utcnow().isoformat()}
+        self.changed()
+        return tools
+
+    async def discover_sign_in(self, server: McpServer) -> Discovery:
+        """Finds the server's authorization server and stores what it offers (§11.1)."""
+        status, header = await probe(
+            self._http(server), server.url, seconds=self.settings.mcp_list_timeout
+        )
+        if status != 401:
+            raise McpError("no_sign_in", f"the server answered {status} without a token", 422)
+        discovery = await self.oauth(server).discover(server.url, header)
+        async with self._sessionmaker() as db, db.begin():
+            row = await db.get(McpServer, server.id)
+            if row is not None:
+                config = dict(row.config or {})
+                config["oauth"] = discovery.as_config()
+                row.config = config
+        return discovery
+
+    async def register(
+        self,
+        server: McpServer,
+        *,
+        kind: str,
+        client_id: str = "",
+        client_secret: str = "",
+    ) -> Registration:
+        """papaia-work's client at the server's authorization server (§11.2)."""
+        discovery = Discovery.from_config((server.config or {}).get("oauth") or {})
+        if kind == "preregistered":
+            if not client_id:
+                raise McpError("client_id_missing", "", 422)
+            registration = Registration(
+                kind="preregistered",
+                client_id=client_id,
+                client_secret=client_secret or None,
+                auth_method="client_secret_basic" if client_secret else "none",
+            )
+        else:
+            public = self.settings.public_url.startswith("https://") and not server.internal
+            allow_cimd = kind in ("auto", "cimd") and public
+            if kind == "cimd" and not (discovery.cimd_supported and public):
+                raise McpError("cimd_unavailable", "", 422)
+            if kind == "dcr":
+                allow_cimd = False
+            registration = await self.oauth(server).register(discovery, allow_cimd=allow_cimd)
+        await self.save_registration(discovery.issuer, registration)
+        return registration
+
+    # --- identity -----------------------------------------------------------------------------
+
+    async def identity(self, server: McpServer, principal: Principal) -> dict[str, str]:
+        """The headers that carry the person's identity to this server (§9.1)."""
+        mode = server.mode
+        config = server.config or {}
+        identity_headers = mode == "none" and bool(config.get("identity_headers"))
+        if mode in INTERNAL_ONLY or identity_headers:
+            internal = is_internal_url(server.url, self.settings.mcp_internal_host_list)
+            if not (server.internal and internal):
+                raise McpError("not_internal", server.url, 409)
+        if mode in INTERNAL_ONLY:
+            issuers = config.get("prm_issuers")
+            if issuers and (self._oidc is None or self._oidc.issuer not in issuers):
+                raise McpError("foreign_issuer", ",".join(issuers)[:200], 409)
+        if mode == "forward":
+            return {"Authorization": f"Bearer {await self._session_token(principal)}"}
+        if mode == "exchange":
+            return {"Authorization": f"Bearer {await self._exchanged_token(server, principal)}"}
+        if mode == "oauth":
+            return {"Authorization": f"Bearer {await self._oauth_token(server, principal)}"}
+        if mode == "key":
+            return await self._key_headers(server, principal)
+        if identity_headers:
+            return {"X-User-Id": principal.sub, "X-User-Email": principal.email}
+        return {}
+
+    async def _session_token(self, principal: Principal) -> str:
+        current = await self._sessions.load(principal.session_id_hash)
+        if current is None:
+            raise McpError("session_ended", "", 401)
+        if self._keeper is not None and current.refresh_due(utcnow()):
+            refreshed = await self._keeper.keep_fresh(current)
+            if refreshed is None:
+                raise McpError("session_ended", "", 401)
+        tokens = await self._sessions.tokens(principal.session_id_hash)
+        token = tokens.get("access_token")
+        if not token:
+            # The dev sign-in has no token to pass on.
+            raise McpError("no_token", "the session holds no access token", 409)
+        return str(token)
+
+    async def _exchanged_token(self, server: McpServer, principal: Principal) -> str:
+        if self._oidc is None or not server.audience:
+            raise McpError("no_token", "token exchange needs the identity provider", 409)
+        key = (principal.session_id_hash, server.audience)
+        cached = self._exchanged.get(key)
+        if cached and cached[1] - time.time() > 15:
+            return cached[0]
+        subject = await self._session_token(principal)
+        tokens = await self._sessions.tokens(principal.session_id_hash)
+        subject_expiry = float(tokens.get("access_expires_at") or 0)
+        try:
+            token, expires = await self._oidc.exchange(
+                subject_token=subject,
+                audience=server.audience,
+                scope=str((server.config or {}).get("exchange_scope") or ""),
+            )
+        except OIDCError as exc:
+            raise McpError("exchange_failed", str(exc)[:200], 502) from exc
+        # Never beyond the subject token, whatever lifetime the identity provider gave it.
+        if subject_expiry:
+            expires = min(expires, subject_expiry)
+        self._exchanged[key] = (token, expires)
+        return token
+
+    def _lock(self, key: tuple[str, str]) -> asyncio.Lock:
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[key] = lock
+        return lock
+
+    async def _oauth_token(self, server: McpServer, principal: Principal) -> str:
+        if self.credentials is None:
+            raise McpError("credentials_off", "WORK_MCP_CREDENTIALS_KEY is not set", 409)
+        credential = await self.credentials.get(principal.sub, server.id)
+        if credential is None or credential.kind != "oauth":
+            raise SignInRequired()
+        if float(credential.secrets.get("expires_at") or 0) - time.time() > _REFRESH_BEFORE:
+            return str(credential.secrets["access_token"])
+        async with self._lock((principal.sub, server.id)):
+            credential = await self.credentials.get(principal.sub, server.id)
+            if credential is None:
+                raise SignInRequired()
+            secrets_ = credential.secrets
+            if float(secrets_.get("expires_at") or 0) - time.time() > _REFRESH_BEFORE:
+                return str(secrets_["access_token"])
+            refresh_token = secrets_.get("refresh_token")
+            if not refresh_token:
+                raise SignInRequired("expired")
+            discovery = Discovery.from_config((server.config or {}).get("oauth") or {})
+            registration = await self.registration(discovery.issuer)
+            try:
+                tokens = await self.oauth(server).refresh(
+                    discovery, registration, str(refresh_token)
+                )
+            except TokenRefused as exc:
+                await self.credentials.delete(principal.sub, server.id)
+                if exc.error == "invalid_client":
+                    await self.forget_registration(discovery.issuer)
+                raise SignInRequired(exc.error) from exc
+            await self.credentials.put(
+                principal.sub, server.id, kind="oauth", secrets=tokens.as_secret()
+            )
+            return tokens.access_token
+
+    async def _key_headers(self, server: McpServer, principal: Principal) -> dict[str, str]:
+        config = server.config or {}
+        if config.get("key_scope") == "personal":
+            if self.credentials is None:
+                raise McpError("credentials_off", "WORK_MCP_CREDENTIALS_KEY is not set", 409)
+            credential = await self.credentials.get(principal.sub, server.id)
+            if credential is None or credential.kind != "key":
+                raise SignInRequired("key")
+            key = str(credential.secrets.get("key") or "")
+        else:
+            secrets_ = (
+                self.box.decrypt_json(server.secrets) if self.box and server.secrets else None
+            ) or {}
+            key = str(secrets_.get("key") or "")
+            if not key:
+                raise McpError("key_missing", "", 409)
+        header = str(config.get("key_header") or "Authorization")
+        scheme = str(
+            config.get("key_scheme") or ("bearer" if header.lower() == "authorization" else "plain")
+        )
+        return {header: f"Bearer {key}" if scheme == "bearer" else key}
+
+    # --- OAuth registration and sign-in -------------------------------------------------------
+
+    async def registration(self, issuer: str) -> Registration:
+        async with self._sessionmaker() as db:
+            row = await db.get(McpOAuthClient, issuer)
+        if row is None:
+            raise McpError("not_registered", issuer, 409)
+        secret = None
+        if row.secrets and self.box:
+            secret = (self.box.decrypt_json(row.secrets) or {}).get("client_secret")
+        return Registration(
+            kind=row.kind,
+            client_id=row.client_id,
+            client_secret=secret,
+            auth_method=row.auth_method,
+        )
+
+    async def save_registration(self, issuer: str, registration: Registration) -> None:
+        if registration.client_secret and self.box is None:
+            raise McpError("credentials_off", "WORK_MCP_CREDENTIALS_KEY is not set", 409)
+        sealed = (
+            self.box.encrypt_json({"client_secret": registration.client_secret})
+            if registration.client_secret and self.box
+            else None
+        )
+        async with self._sessionmaker() as db, db.begin():
+            row = await db.get(McpOAuthClient, issuer)
+            if row is None:
+                row = McpOAuthClient(issuer=issuer, kind=registration.kind, client_id="")
+                db.add(row)
+            row.kind = registration.kind
+            row.client_id = registration.client_id
+            row.secrets = sealed
+            row.auth_method = registration.auth_method
+
+    async def forget_registration(self, issuer: str) -> None:
+        async with self._sessionmaker() as db, db.begin():
+            await db.execute(delete(McpOAuthClient).where(McpOAuthClient.issuer == issuer))
+
+    async def start_sign_in(self, principal: Principal, server: McpServer) -> Authorization:
+        if server.mode != "oauth":
+            raise McpError("not_oauth", "", 409)
+        if self.credentials is None:
+            raise McpError("credentials_off", "WORK_MCP_CREDENTIALS_KEY is not set", 409)
+        discovery = Discovery.from_config((server.config or {}).get("oauth") or {})
+        registration = await self.registration(discovery.issuer)
+        scopes = [str(s) for s in (server.config or {}).get("scopes") or []]
+        return self.oauth(server).authorization(discovery, registration, scopes)
+
+    async def finish_sign_in(
+        self, principal: Principal, server: McpServer, *, code: str, verifier: str, iss: str | None
+    ) -> None:
+        discovery = Discovery.from_config((server.config or {}).get("oauth") or {})
+        # RFC 9207: a returned issuer must be the one the sign-in started with.
+        if iss is not None and iss.rstrip("/") != discovery.issuer:
+            raise McpError("issuer_mismatch", iss, 422)
+        if iss is None and discovery.iss_supported:
+            raise McpError("issuer_missing", "", 422)
+        registration = await self.registration(discovery.issuer)
+        tokens = await self.oauth(server).redeem(
+            discovery, registration, code=code, verifier=verifier
+        )
+        if self.credentials is None:
+            raise McpError("credentials_off", "", 409)
+        await self.credentials.put(
+            principal.sub, server.id, kind="oauth", secrets=tokens.as_secret(), scopes=tokens.scope
+        )
+        self.forget(principal.sub, server.id)
+        logger.info("person connected MCP server %s", server.slug)
+
+    async def disconnect(self, sub: str, server: McpServer) -> bool:
+        if self.credentials is None:
+            return False
+        credential = await self.credentials.get(sub, server.id)
+        if credential is None:
+            return False
+        refresh_token = credential.secrets.get("refresh_token")
+        if credential.kind == "oauth" and refresh_token:
+            try:
+                discovery = Discovery.from_config((server.config or {}).get("oauth") or {})
+                registration = await self.registration(discovery.issuer)
+                await self.oauth(server).revoke(discovery, registration, str(refresh_token))
+            except McpError:
+                pass  # deleted here either way
+        await self.credentials.delete(sub, server.id)
+        self.forget(sub, server.id)
+        return True
+
+    # --- calls --------------------------------------------------------------------------------
+
+    async def call(
+        self,
+        principal: Principal,
+        server: McpServer,
+        tool: str,
+        arguments: dict[str, Any],
+        *,
+        may_repeat: bool,
+    ) -> ToolResult:
+        """Runs one tool as the person. A reading call is repeated once after a refused
+        token; a writing call never is (§9.2)."""
+        for attempt in (1, 2):
+            headers = await self.identity(server, principal)
+            session = McpSession(
+                self._http(server),
+                server.url,
+                headers=headers,
+                timeout=self.settings.mcp_list_timeout,
+                max_bytes=self.settings.mcp_max_result_bytes,
+            )
+            try:
+                async with session:
+                    result = await session.call_tool(
+                        tool, arguments, seconds=self.settings.mcp_call_timeout
+                    )
+            except McpAuthRequired:
+                if server.mode == "oauth":
+                    raise SignInRequired("token_rejected") from None
+                if attempt == 1 and may_repeat and server.mode in INTERNAL_ONLY:
+                    self._exchanged.pop((principal.session_id_hash, server.audience or ""), None)
+                    continue
+                raise
+            if self.credentials is not None and server.mode in ("oauth", "key"):
+                await self.credentials.touch(principal.sub, server.id)
+            return result
+        raise McpError("auth_required", "", 401)
+
+    # --- conversation selection ---------------------------------------------------------------
+
+    async def selection(self, conversation_id: str) -> dict[str, list[str] | None]:
+        async with self._sessionmaker() as db:
+            rows = await db.scalars(
+                select(ConversationServer).where(
+                    ConversationServer.conversation_id == conversation_id
+                )
+            )
+            return {r.server_id: r.tools for r in rows}
+
+    async def set_selection(self, conversation_id: str, items: dict[str, list[str] | None]) -> None:
+        async with self._sessionmaker() as db, db.begin():
+            await db.execute(
+                delete(ConversationServer).where(
+                    ConversationServer.conversation_id == conversation_id
+                )
+            )
+            for server_id, tools in items.items():
+                db.add(
+                    ConversationServer(
+                        conversation_id=conversation_id, server_id=server_id, tools=tools
+                    )
+                )
+
+    async def defaults(self, principal: Principal) -> dict[str, bool]:
+        async with self._sessionmaker() as db:
+            rows = await db.scalars(
+                select(McpPersonDefault).where(McpPersonDefault.sub == principal.sub)
+            )
+            return {r.server_id: r.on for r in rows}
+
+    async def apply_defaults(self, conversation_id: str, principal: Principal) -> None:
+        """A new conversation starts with the administrator's defaults, changed by the
+        person's own (§10.2)."""
+        own = await self.defaults(principal)
+        granted, _ = await self.granted(principal.sub)
+        async with self._sessionmaker() as db:
+            servers = list(await db.scalars(select(McpServer).where(McpServer.state == "approved")))
+        chosen: dict[str, list[str] | None] = {
+            s.id: None
+            for s in servers
+            if self.allowed(s, principal.roles, granted) and own.get(s.id, s.default_on)
+        }
+        if chosen:
+            await self.set_selection(conversation_id, chosen)

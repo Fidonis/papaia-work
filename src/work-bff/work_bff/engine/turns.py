@@ -1,0 +1,637 @@
+"""One conversation step: store the message, assemble the context, stream the answer.
+
+Events follow §6.4 of the concept: turn.started, reasoning.delta, text.delta, text.done,
+conversation.updated, turn.finished and turn.failed; with tools (concept W2 §13.3) also
+tool.started, tool.finished, confirm.requested, confirm.resolved and connection.required.
+The answer is stored when the step ends, also when the person stops it (status "stopped") or
+the model fails (status "failed").
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any
+
+import anyio
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from work_bff.db import Conversation, Message, MessageTool, PendingAction, utcnow
+from work_bff.engine.llm import LLMClient, LLMError
+from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
+
+logger = logging.getLogger(__name__)
+
+TITLE_MAX = 60
+
+
+class TurnError(Exception):
+    def __init__(self, code: str, status: int) -> None:
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+
+class TurnLocks:
+    """One running step per conversation in this process.
+
+    A lock older than `max_age` is treated as left behind by a step that never ended.
+    """
+
+    def __init__(self, max_age: float) -> None:
+        self._busy: dict[str, float] = {}
+        self._max_age = max_age
+
+    def try_acquire(self, conversation_id: str) -> bool:
+        now = time.monotonic()
+        since = self._busy.get(conversation_id)
+        if since is not None and now - since < self._max_age:
+            return False
+        self._busy[conversation_id] = now
+        return True
+
+    def release(self, conversation_id: str) -> None:
+        self._busy.pop(conversation_id, None)
+
+
+@dataclass(slots=True)
+class Resume:
+    """A write that waited for the person's decision, carried into the next step."""
+
+    message_tool_id: str
+    call_id: str
+    ref: ToolRef
+    arguments: dict[str, Any]
+    confirmed: bool
+
+
+@dataclass(slots=True)
+class PreparedTurn:
+    conversation_id: str
+    assistant_id: str
+    model: str
+    context: list[dict[str, Any]]
+    user_message: dict[str, Any] | None
+    new_title: str | None
+    owner: str = ""
+    # The tools of the servers switched on in the conversation; None without MCP.
+    toolbox: ToolBox | None = None
+    max_calls: int = 8
+    resume: Resume | None = None
+    started_at: float = field(default_factory=time.monotonic)
+
+
+def sse(event: str, data: dict[str, Any]) -> bytes:
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return f"event: {event}\ndata: {payload}\n\n".encode()
+
+
+def message_dict(message: Message) -> dict[str, Any]:
+    return {
+        "id": message.id,
+        "role": message.role,
+        "content": message.content,
+        "reasoning": message.reasoning,
+        "status": message.status,
+        "error": message.error,
+        "model": message.model,
+        "created_at": message.created_at.isoformat(),
+    }
+
+
+def tool_dict(row: MessageTool, action_id: str | None = None) -> dict[str, Any]:
+    """A tool line as the browser shows it (event payload and stored message alike)."""
+    return {
+        "id": row.id,
+        "server_id": row.server_id,
+        "server": row.server_title,
+        "tool": row.tool,
+        "title": row.tool_title or row.tool,
+        "access": row.access,
+        "external": row.external,
+        "data_class": row.data_class,
+        "status": row.status,
+        "error": row.error,
+        "arguments": row.arguments,
+        "action_id": action_id,
+    }
+
+
+def derive_title(text: str) -> str:
+    flat = re.sub(r"\s+", " ", text).strip()
+    if len(flat) <= TITLE_MAX:
+        return flat
+    cut = flat[:TITLE_MAX].rsplit(" ", 1)[0] or flat[:TITLE_MAX]
+    return cut.rstrip(" ,.;:") + "…"
+
+
+async def prepare_turn(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    *,
+    conversation_id: str,
+    owner: str,
+    model: str,
+    content: str | None,
+    system: str,
+    char_budget: int,
+) -> PreparedTurn:
+    """Store the person's message (or drop the answer to regenerate) and build the context."""
+    async with sessionmaker() as db, db.begin():
+        conversation = await db.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id, Conversation.owner == owner
+            )
+        )
+        if conversation is None:
+            raise TurnError("not_found", 404)
+        messages = list(
+            await db.scalars(
+                select(Message)
+                .where(Message.conversation_id == conversation_id)
+                .order_by(Message.position)
+            )
+        )
+
+        # A write still waiting for a decision expires when the person goes on without one.
+        waiting = list(
+            await db.scalars(
+                select(PendingAction).where(PendingAction.conversation_id == conversation_id)
+            )
+        )
+        for action in waiting:
+            row = await db.get(MessageTool, action.message_tool_id)
+            if row is not None:
+                row.status = "expired"
+            await db.delete(action)
+
+        user_message: Message | None = None
+        if content is not None:
+            user_message = Message(
+                conversation_id=conversation_id,
+                position=(messages[-1].position + 1) if messages else 0,
+                role="user",
+                content=content,
+                status="complete",
+            )
+            db.add(user_message)
+            messages.append(user_message)
+        else:
+            while messages and messages[-1].role == "assistant":
+                await db.delete(messages.pop())
+            if not messages:
+                raise TurnError("nothing_to_regenerate", 409)
+
+        new_title = None
+        if not conversation.title:
+            first_user = next((m for m in messages if m.role == "user"), None)
+            if first_user is not None:
+                new_title = derive_title(first_user.content)
+                conversation.title = new_title
+
+        assistant = Message(
+            conversation_id=conversation_id,
+            position=messages[-1].position + 1,
+            role="assistant",
+            content="",
+            status="streaming",
+            model=model,
+        )
+        db.add(assistant)
+        conversation.model = model
+        conversation.updated_at = utcnow()
+        await db.flush()
+
+        context = _context(messages, char_budget)
+        context.insert(0, {"role": "system", "content": system})
+        return PreparedTurn(
+            conversation_id=conversation_id,
+            assistant_id=assistant.id,
+            model=model,
+            context=context,
+            user_message=message_dict(user_message) if user_message else None,
+            new_title=new_title,
+            owner=owner,
+        )
+
+
+async def prepare_resume(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    *,
+    conversation_id: str,
+    owner: str,
+    action_id: str,
+    confirmed: bool,
+) -> PreparedTurn:
+    """The step after the person's decision on a write: a new answer that runs (or skips) the
+    write and lets the model go on from where it stopped."""
+    async with sessionmaker() as db, db.begin():
+        action = await db.scalar(
+            select(PendingAction).where(
+                PendingAction.id == action_id,
+                PendingAction.conversation_id == conversation_id,
+                PendingAction.owner == owner,
+            )
+        )
+        if action is None:
+            raise TurnError("action_not_found", 404)
+        row = await db.get(MessageTool, action.message_tool_id)
+        conversation = await db.get(Conversation, conversation_id)
+        if row is None or conversation is None:
+            raise TurnError("action_not_found", 404)
+        last = await db.scalar(
+            select(Message.position)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.position.desc())
+            .limit(1)
+        )
+        assistant = Message(
+            conversation_id=conversation_id,
+            position=(last or 0) + 1,
+            role="assistant",
+            content="",
+            status="streaming",
+            model=action.model,
+        )
+        db.add(assistant)
+        conversation.updated_at = utcnow()
+        ref = ToolRef(
+            model_name="",
+            server_id=action.server_id,
+            server_title=row.server_title,
+            tool=action.tool,
+            tool_title=row.tool_title,
+            access="write",
+            external=row.external,
+            max_class=row.data_class,
+        )
+        resume = Resume(
+            message_tool_id=row.id,
+            call_id=action.call_id,
+            ref=ref,
+            arguments=dict(action.arguments or {}),
+            confirmed=confirmed,
+        )
+        context = list(action.context or [])
+        model = action.model
+        # Taken now, so a second click cannot run the write twice.
+        await db.delete(action)
+        await db.flush()
+        return PreparedTurn(
+            conversation_id=conversation_id,
+            assistant_id=assistant.id,
+            model=model,
+            context=context,
+            user_message=None,
+            new_title=None,
+            owner=owner,
+            resume=resume,
+        )
+
+
+def _context(messages: list[Message], char_budget: int) -> list[dict[str, str]]:
+    """The newest messages that fit the budget; the last message is always included."""
+    usable = [
+        m
+        for m in messages
+        if m.content and (m.role == "user" or m.status in ("complete", "stopped"))
+    ]
+    picked: list[dict[str, str]] = []
+    used = 0
+    for message in reversed(usable):
+        used += len(message.content)
+        if picked and used > char_budget:
+            break
+        picked.append({"role": message.role, "content": message.content})
+    picked.reverse()
+    # Some models refuse a conversation that starts with the assistant.
+    while picked and picked[0]["role"] != "user":
+        picked.pop(0)
+    return picked
+
+
+async def stream_turn(
+    turn: PreparedTurn,
+    *,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    llm: LLMClient,
+    pseudonym: str,
+    locks: TurnLocks,
+) -> AsyncIterator[bytes]:
+    """Streams one step. With tools, the model may call them up to `max_calls` times: reading
+    tools run at once as the person; a writing tool stops the step with a confirmation card
+    (W1 §7.4), and `prepare_resume` continues it after the person's decision."""
+    text_parts: list[str] = []
+    current: list[str] = []
+    reasoning: list[str] = []
+    usage: dict[str, int | None] = {}
+    persisted = False
+    running: set[str] = set()
+    positions = iter(range(1_000))
+
+    def answer_text() -> str:
+        return "\n\n".join(p for p in [*text_parts, "".join(current)] if p.strip())
+
+    async def persist(status: str, error: str | None) -> Message | None:
+        async with sessionmaker() as db, db.begin():
+            message = await db.get(Message, turn.assistant_id)
+            if message is None:  # conversation deleted meanwhile
+                return None
+            message.content = answer_text()
+            message.reasoning = "".join(reasoning) or None
+            message.status = status
+            message.error = error
+            message.prompt_tokens = usage.get("prompt_tokens")
+            message.completion_tokens = usage.get("completion_tokens")
+            for row_id in running:
+                row = await db.get(MessageTool, row_id)
+                if row is not None and row.status == "running":
+                    row.status = "failed"
+                    row.error = "stopped"
+            await db.execute(
+                update(Conversation)
+                .where(Conversation.id == turn.conversation_id)
+                .values(updated_at=utcnow())
+            )
+            return message
+
+    async def add_tool(ref: ToolRef, status: str, arguments: dict[str, Any]) -> MessageTool:
+        row = MessageTool(
+            message_id=turn.assistant_id,
+            position=next(positions),
+            server_id=ref.server_id,
+            server_title=ref.server_title,
+            tool=ref.tool,
+            tool_title=ref.tool_title,
+            access=ref.access,
+            external=ref.external,
+            data_class=ref.max_class,
+            status=status,
+            arguments=arguments,
+        )
+        async with sessionmaker() as db, db.begin():
+            db.add(row)
+        return row
+
+    async def finish_tool(row_id: str, outcome: ToolOutcome, status: str | None = None) -> None:
+        async with sessionmaker() as db, db.begin():
+            row = await db.get(MessageTool, row_id)
+            if row is not None:
+                row.status = status or ("failed" if outcome.error else "done")
+                row.error = outcome.error
+                row.data_class = outcome.data_class
+        running.discard(row_id)
+
+    async def run_tool(
+        ref: ToolRef, arguments: dict[str, Any], call_id: str
+    ) -> AsyncIterator[bytes | dict[str, Any]]:
+        """Runs a reading tool; yields events and, last, the tool message for the model."""
+        row = await add_tool(ref, "running", arguments)
+        running.add(row.id)
+        yield sse("tool.started", tool_dict(row))
+        if turn.toolbox is None:  # only called with a toolbox
+            raise RuntimeError("tool call without a toolbox")
+        outcome = await turn.toolbox.run(ref, arguments, may_repeat=True)
+        await finish_tool(row.id, outcome)
+        yield sse(
+            "tool.finished",
+            {
+                "id": row.id,
+                "status": "failed" if outcome.error else "done",
+                "error": outcome.error,
+                "data_class": outcome.data_class,
+            },
+        )
+        if outcome.sign_in:
+            yield sse(
+                "connection.required",
+                {"server_id": ref.server_id, "server": ref.server_title, "reason": "no_token"},
+            )
+        content = outcome.text if outcome.error else frame(ref, outcome.text, outcome.data_class)
+        yield {"role": "tool", "tool_call_id": call_id, "content": content}
+
+    try:
+        yield sse(
+            "turn.started",
+            {
+                "conversation_id": turn.conversation_id,
+                "assistant_message_id": turn.assistant_id,
+                "user_message": turn.user_message,
+                "model": turn.model,
+            },
+        )
+        if turn.new_title:
+            yield sse(
+                "conversation.updated",
+                {"conversation_id": turn.conversation_id, "title": turn.new_title},
+            )
+
+        messages: list[dict[str, Any]] = list(turn.context)
+        toolbox = turn.toolbox
+        specs = toolbox.specs if toolbox is not None else []
+        calls_left = turn.max_calls
+        used_tools = False
+        paused = False
+        error: LLMError | None = None
+
+        resume = turn.resume
+        if resume is not None:
+            used_tools = True
+            if resume.confirmed and toolbox is not None:
+                yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "confirmed"})
+                running.add(resume.message_tool_id)
+                outcome = await toolbox.run(resume.ref, resume.arguments, may_repeat=False)
+                await finish_tool(resume.message_tool_id, outcome)
+                yield sse(
+                    "tool.finished",
+                    {
+                        "id": resume.message_tool_id,
+                        "status": "failed" if outcome.error else "done",
+                        "error": outcome.error,
+                        "data_class": outcome.data_class,
+                    },
+                )
+                if outcome.sign_in:
+                    yield sse(
+                        "connection.required",
+                        {
+                            "server_id": resume.ref.server_id,
+                            "server": resume.ref.server_title,
+                            "reason": "no_token",
+                        },
+                    )
+                content = (
+                    outcome.text
+                    if outcome.error
+                    else frame(resume.ref, outcome.text, outcome.data_class)
+                )
+            else:
+                declined = ToolOutcome("", resume.ref.max_class)
+                await finish_tool(resume.message_tool_id, declined, status="declined")
+                yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "declined"})
+                content = (
+                    "The person declined this action; it was not run. Do not run it again "
+                    "unless the person asks for it."
+                )
+            messages.append({"role": "tool", "tool_call_id": resume.call_id, "content": content})
+
+        for step in range(turn.max_calls + 1):
+            calls: dict[int, dict[str, Any]] = {}
+            current = []
+            offer = bool(specs)
+            try:
+                async for chunk in llm.stream_chat(
+                    model=turn.model,
+                    messages=messages,
+                    user=pseudonym,
+                    tools=specs if offer else None,
+                    tool_choice="none" if offer and calls_left <= 0 else None,
+                ):
+                    if chunk.prompt_tokens is not None:
+                        usage["prompt_tokens"] = chunk.prompt_tokens
+                    if chunk.completion_tokens is not None:
+                        usage["completion_tokens"] = chunk.completion_tokens
+                    if chunk.reasoning:
+                        reasoning.append(chunk.reasoning)
+                        yield sse("reasoning.delta", {"delta": chunk.reasoning})
+                    if chunk.content:
+                        if not current and text_parts:
+                            yield sse("text.delta", {"delta": "\n\n"})
+                        current.append(chunk.content)
+                        yield sse("text.delta", {"delta": chunk.content})
+                    for piece in chunk.tool_calls:
+                        call = calls.setdefault(
+                            piece["index"], {"id": None, "name": "", "arguments": ""}
+                        )
+                        call["id"] = call["id"] or piece.get("id")
+                        call["name"] += piece.get("name") or ""
+                        call["arguments"] += piece.get("arguments") or ""
+            except LLMError as exc:
+                logger.warning("model call failed: %s %s", exc.code, exc.detail)
+                error = exc
+                break
+            step_text = "".join(current)
+            if step_text:
+                text_parts.append(step_text)
+            current = []
+            if not offer or calls_left <= 0 or not calls:
+                break
+
+            used_tools = True
+            tool_calls: list[dict[str, Any]] = [
+                {
+                    "id": str(call["id"] or f"call_{step}_{index}"),
+                    "type": "function",
+                    "function": {"name": call["name"], "arguments": call["arguments"] or "{}"},
+                }
+                for index, call in sorted(calls.items())
+            ]
+            messages.append(
+                {"role": "assistant", "content": step_text or None, "tool_calls": tool_calls}
+            )
+            write: tuple[ToolRef, str, dict[str, Any]] | None = None
+            for call in tool_calls:
+                calls_left -= 1
+                call_id = str(call["id"])
+                name = str(call["function"]["name"])
+                ref = toolbox.lookup(name) if toolbox is not None else None
+                if ref is None:
+                    messages.append(_tool_note(call_id, f"There is no tool named {name!r}."))
+                    continue
+                try:
+                    arguments = json.loads(call["function"]["arguments"] or "{}")
+                    if not isinstance(arguments, dict):
+                        raise ValueError("arguments are not an object")
+                except ValueError:
+                    messages.append(_tool_note(call_id, "The arguments are not a JSON object."))
+                    continue
+                if ref.access == "write":
+                    if write is None:
+                        write = (ref, call_id, arguments)
+                    else:
+                        messages.append(
+                            _tool_note(
+                                call_id,
+                                "Only one writing action per step; it was not run. Propose "
+                                "it again after the person decided on the first one.",
+                            )
+                        )
+                    continue
+                async for item in run_tool(ref, arguments, call_id):
+                    if isinstance(item, bytes):
+                        yield item
+                    else:
+                        messages.append(item)
+
+            if write is not None:
+                ref, call_id, arguments = write
+                row = await add_tool(ref, "pending", arguments)
+                action = PendingAction(
+                    conversation_id=turn.conversation_id,
+                    owner=turn.owner,
+                    message_tool_id=row.id,
+                    server_id=ref.server_id,
+                    tool=ref.tool,
+                    call_id=call_id,
+                    arguments=arguments,
+                    model=turn.model,
+                    context=messages,
+                )
+                async with sessionmaker() as db, db.begin():
+                    db.add(action)
+                yield sse("confirm.requested", tool_dict(row, action.id))
+                paused = True
+                break
+
+        if error is None and not answer_text() and not used_tools:
+            error = LLMError("empty_answer", "the model returned no text")
+
+        message = await persist("failed" if error else "complete", error.code if error else None)
+        persisted = True
+        if error is not None:
+            yield sse(
+                "turn.failed",
+                {
+                    "assistant_message_id": turn.assistant_id,
+                    "code": error.code,
+                    "detail": error.detail[:300],
+                },
+            )
+            return
+        yield sse("text.done", {"assistant_message_id": turn.assistant_id, "text": answer_text()})
+        yield sse(
+            "turn.finished",
+            {
+                "message": message_dict(message) if message else None,
+                "usage": usage,
+                "paused": paused,
+                "duration_ms": int((time.monotonic() - turn.started_at) * 1000),
+            },
+        )
+    finally:
+        if not persisted:
+            # Stopped by the person (connection closed) or ended by an unexpected error.
+            # Shielded: the surrounding task is being cancelled.
+            with anyio.CancelScope(shield=True):
+                try:
+                    await persist("stopped", None)
+                except Exception:
+                    logger.exception("could not store the stopped answer")
+        locks.release(turn.conversation_id)
+
+
+def _tool_note(call_id: str, text: str) -> dict[str, Any]:
+    return {"role": "tool", "tool_call_id": call_id, "content": text}
+
+
+async def recover_interrupted(sessionmaker: async_sessionmaker[AsyncSession]) -> int:
+    """Answers still marked as streaming belong to a process that ended; mark them stopped."""
+    async with sessionmaker() as db, db.begin():
+        result = await db.execute(
+            update(Message).where(Message.status == "streaming").values(status="stopped")
+        )
+    return int(getattr(result, "rowcount", 0) or 0)

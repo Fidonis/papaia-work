@@ -1,0 +1,145 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { ApiError } from "../../../api/client";
+import { useAnalyses, useAnalysis } from "../../../api/queries";
+import type { Analysis, ViewSpec } from "../../../api/types";
+import { useI18n } from "../../../i18n";
+import { KpiTile } from "../../analysis/AnalysisCanvas";
+import { Chart } from "../../analysis/Chart";
+import {
+  categoryLabel,
+  describeView,
+  formatKey,
+  formatNumber,
+  keyKind,
+  measureFormat,
+} from "../../analysis/format";
+import { WidgetBody, WidgetHead, WidgetNote, useWidgetTitle, type WidgetProps } from "../parts";
+
+const TABLE_ROWS = 8;
+
+/**
+ * One analysis pinned to the start page. The widget keeps only the analysis id: figures and
+ * chart are read again as the person whenever the page opens (concept §9.3).
+ */
+export function AnalysisWidget({ widget, titleId, editing, tools, onChange }: WidgetProps<"analysis">) {
+  const { t } = useI18n();
+  const analysis = useAnalysis(widget.analysis_id ?? undefined);
+  const gone = analysis.error instanceof ApiError && analysis.error.status === 404;
+  const title = useWidgetTitle(widget, analysis.data?.title);
+
+  return (
+    <>
+      <WidgetHead
+        widget={widget}
+        titleId={titleId}
+        title={title}
+        tools={tools}
+        action={
+          analysis.data ? (
+            <Link className="btn ghost xs" to={`/analyses/${analysis.data.id}`}>
+              {t("dash.open")}
+            </Link>
+          ) : null
+        }
+      />
+      <WidgetBody editing={editing}>
+        {!widget.analysis_id ? (
+          <AnalysisChooser onChoose={(id) => onChange({ analysis_id: id })} />
+        ) : gone ? (
+          <WidgetNote>{t("dash.unavailable")}</WidgetNote>
+        ) : analysis.isError ? (
+          <WidgetNote>{t("dash.loadFailedPart")}</WidgetNote>
+        ) : analysis.data ? (
+          <Figures analysis={analysis.data} />
+        ) : null}
+      </WidgetBody>
+    </>
+  );
+}
+
+function Figures({ analysis }: { analysis: Analysis }) {
+  const { t, locale } = useI18n();
+  const view: ViewSpec = analysis.view;
+  const result = analysis.result;
+  const xColumn = analysis.columns.find((c) => c.name === view.x) ?? null;
+  const seriesColumn = analysis.columns.find((c) => c.name === view.series) ?? null;
+  const types = { x: keyKind(xColumn), series: keyKind(seriesColumn) };
+  const format = measureFormat(analysis.columns, view);
+
+  if (result.rows === 0) return <WidgetNote>{t("analysis.noData")}</WidgetNote>;
+
+  return (
+    <div className="widget-analysis">
+      <div className="kpis compact">
+        {result.kpis.slice(0, 3).map((kpi, i) => (
+          <KpiTile key={`${kpi.kind}-${i}`} kpi={kpi} view={view} types={types} format={format} />
+        ))}
+      </div>
+      {view.chart !== "table" ? (
+        <Chart
+          result={result}
+          view={view}
+          xType={types.x}
+          seriesType={types.series}
+          format={format}
+          label={describeView(t, view)}
+        />
+      ) : (
+        <table className="widget-table">
+          <caption className="sr-only">{describeView(t, view)}</caption>
+          <tbody>
+            {result.categories.slice(0, TABLE_ROWS).map((category, i) => (
+              <tr key={category || `empty-${i}`}>
+                <th scope="row" className="ellipsis">
+                  {categoryLabel(t, formatKey(locale, category, types.x), Boolean(view.x))}
+                </th>
+                <td>{formatNumber(locale, result.totals[i] ?? null, format)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function AnalysisChooser({ onChoose }: { onChoose: (id: string) => void }) {
+  const { t } = useI18n();
+  const analyses = useAnalyses();
+  const items = analyses.data?.items ?? [];
+  const [chosen, setChosen] = useState("");
+
+  if (analyses.isSuccess && items.length === 0) {
+    return (
+      <WidgetNote>
+        {t("dash.analysis.none")} <Link to="/analyses">{t("start.analyse")}</Link>
+      </WidgetNote>
+    );
+  }
+  return (
+    <form
+      className="widget-choose"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (chosen) onChoose(chosen);
+      }}
+    >
+      <label className="field wide">
+        <span>{t("dash.analysis.choose")}</span>
+        <select value={chosen} onChange={(event) => setChosen(event.target.value)}>
+          <option value="">{t("dash.settings.choose")}</option>
+          {items.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="submit" className="btn xs" disabled={!chosen}>
+        {t("dash.analysis.pin")}
+      </button>
+    </form>
+  );
+}

@@ -1,0 +1,473 @@
+"""Database tables of work-db and the async engine.
+
+PostgreSQL in production, SQLite for development and tests. The schema is
+created at start-up; versioned migrations follow once it settles.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, event
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {datetime: DateTime(timezone=True)}  # noqa: RUF012
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    model: Mapped[str | None] = mapped_column(String(200), default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+
+    messages: Mapped[list[Message]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="Message.position",
+        passive_deletes=True,
+    )
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    role: Mapped[str] = mapped_column(String(16))  # user | assistant
+    content: Mapped[str] = mapped_column(Text, default="")
+    reasoning: Mapped[str | None] = mapped_column(Text, default=None)
+    # complete | streaming | stopped | failed
+    status: Mapped[str] = mapped_column(String(16), default="complete")
+    error: Mapped[str | None] = mapped_column(String(64), default=None)
+    model: Mapped[str | None] = mapped_column(String(200), default=None)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class Analysis(Base):
+    """A dataset the person brought, the view on it and the conversation beside it.
+
+    The conversation belongs to the analysis: deleting the conversation deletes the analysis,
+    and the conversation list leaves such conversations out.
+    """
+
+    __tablename__ = "analyses"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )
+    # upload: a file of the person; later also datasets read as the person (concept §10.2).
+    source_kind: Mapped[str] = mapped_column(String(32), default="upload")
+    source_name: Mapped[str] = mapped_column(String(255), default="")
+    source_size: Mapped[int] = mapped_column(Integer, default=0)
+    source_info: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    columns: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    row_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Loaded only where the rows are needed.
+    rows: Mapped[list[list[Any]]] = mapped_column(JSON, default=list, deferred=True)
+    view: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+
+
+class Preference(Base):
+    """Personal settings of one person, validated by `work_bff.api.settings.PersonalSettings`."""
+
+    __tablename__ = "preferences"
+
+    sub: Mapped[str] = mapped_column(String(255), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class DashboardLayout(Base):
+    """The start page of one person, validated by `work_bff.dashboard.Dashboard`.
+
+    No row: the person keeps the default start page.
+    """
+
+    __tablename__ = "dashboards"
+
+    sub: Mapped[str] = mapped_column(String(255), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class MailAccount(Base):
+    """A mailbox of the person: IMAP, POP3 (both sending through SMTP) or outlook.com.
+
+    Configured in the workplace for now; accounts move to papaia Me and the connection
+    registry later (concept D11). `settings` holds the servers and options, never a secret.
+    """
+
+    __tablename__ = "mail_accounts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # imap | pop3 | outlook
+    label: Mapped[str] = mapped_column(String(200), default="")
+    address: Mapped[str] = mapped_column(String(320))
+    sender_name: Mapped[str] = mapped_column(String(200), default="")
+    settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # SecretBox-encrypted JSON: passwords, or the tokens of Microsoft's identity platform.
+    secrets: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class MailConversation(Base):
+    """The conversation beside one mail account in the *Post* area.
+
+    Like an analysis conversation it is left out of the conversation list. Each question sends
+    the open folder and mail along; work-engine adds them to the instructions.
+    """
+
+    __tablename__ = "mail_conversations"
+
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("mail_accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+
+
+class MailSeen(Base):
+    """Read marks of POP3 messages: POP3 keeps none, so work-bff keeps them per account."""
+
+    __tablename__ = "mail_seen"
+
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("mail_accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    uid: Mapped[str] = mapped_column(String(255), primary_key=True)
+    seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+# --- MCP servers (concept W2) ----------------------------------------------------------------
+# All of them are new tables: the schema is created without migrations, so existing tables are
+# not changed (create_all adds missing tables, never missing columns).
+
+
+class McpServer(Base):
+    """An MCP server in the directory, with its approval (W2 §7, §8).
+
+    `state`: new | approved | paused | review | removed. `mode`: forward | exchange | oauth |
+    key | none. `config` holds the settings of the mode (OAuth endpoints and scopes, the key's
+    header), never a secret; `secrets` holds the administrator's key or a client secret,
+    encrypted with WORK_MCP_CREDENTIALS_KEY.
+    """
+
+    __tablename__ = "mcp_servers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # Short name, the prefix of the tool names the model sees.
+    slug: Mapped[str] = mapped_column(String(40), unique=True)
+    # platform:<addon>/<id>@<version> | manual
+    origin: Mapped[str] = mapped_column(String(200))
+    # The entry in its source that this row follows; None for servers added by hand.
+    source_key: Mapped[str | None] = mapped_column(String(200), index=True, default=None)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    url: Mapped[str] = mapped_column(String(500))
+    # Servers of the installation (from the directory, or added on an internal host).
+    internal: Mapped[bool] = mapped_column(Boolean, default=True)
+    mode: Mapped[str] = mapped_column(String(16), default="forward")
+    # What the source proposed, kept to tell a change of the source from the approval.
+    mode_hint: Mapped[str] = mapped_column(String(16), default="forward")
+    audience: Mapped[str | None] = mapped_column(String(200), default=None)
+    max_class: Mapped[str] = mapped_column(String(32), default="internal")
+    state: Mapped[str] = mapped_column(String(16), default="new", index=True)
+    # unknown | reachable | unreachable | auth_error
+    health: Mapped[str] = mapped_column(String(16), default="unknown")
+    health_detail: Mapped[str] = mapped_column(String(200), default="")
+    checked_at: Mapped[datetime | None] = mapped_column(default=None)
+    default_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    # all | roles | request
+    access: Mapped[str] = mapped_column(String(16), default="all")
+    roles: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # use | ignore | replace
+    instructions_mode: Mapped[str] = mapped_column(String(16), default="use")
+    instructions_text: Mapped[str] = mapped_column(Text, default="")
+    # Hash of the server's own instructions at the approval; a change sends it to review.
+    instructions_hash: Mapped[str | None] = mapped_column(String(64), default=None)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    secrets: Mapped[str | None] = mapped_column(Text, default=None)
+    approved_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    approved_at: Mapped[datetime | None] = mapped_column(default=None)
+    removed_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class McpTool(Base):
+    """A tool of a server: what was seen last and what an administrator approved (W2 §8.3).
+
+    The model gets the approved description and schema, never text fetched later. A tool is
+    offered only while it is enabled and the fingerprint seen matches the approved one.
+    """
+
+    __tablename__ = "mcp_tools"
+
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    output_schema: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    annotations: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # read | write, as confirmed by the administrator.
+    access: Mapped[str] = mapped_column(String(8), default="read")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    fingerprint: Mapped[str | None] = mapped_column(String(64), default=None)
+    approved_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    approved_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The definition as the server sent it last, shown for review.
+    seen: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    seen_fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class McpAccessGrant(Base):
+    """A person allowed to use an "auf Anfrage" server."""
+
+    __tablename__ = "mcp_access_grants"
+
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
+    )
+    sub: Mapped[str] = mapped_column(String(255), primary_key=True)
+    granted_by: Mapped[str] = mapped_column(String(255))
+    granted_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class McpAccessRequest(Base):
+    __tablename__ = "mcp_access_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"), index=True
+    )
+    sub: Mapped[str] = mapped_column(String(255), index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    # open | granted | declined
+    state: Mapped[str] = mapped_column(String(16), default="open")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    decided_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class McpCredential(Base):
+    """A person's provider token or personal key for one server (W2 §11.4)."""
+
+    __tablename__ = "mcp_credentials"
+
+    sub: Mapped[str] = mapped_column(String(255), primary_key=True)
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
+    )
+    # oauth | key
+    kind: Mapped[str] = mapped_column(String(8))
+    # SecretBox-encrypted JSON: tokens and expiry, or the key.
+    secrets: Mapped[str] = mapped_column(Text)
+    account: Mapped[str] = mapped_column(String(255), default="")
+    scopes: Mapped[str] = mapped_column(String(1000), default="")
+    connected_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class McpOAuthClient(Base):
+    """papaia-work's registration at one authorization server, keyed by issuer (W2 §11.2)."""
+
+    __tablename__ = "mcp_oauth_clients"
+
+    issuer: Mapped[str] = mapped_column(String(500), primary_key=True)
+    # preregistered | cimd | dcr
+    kind: Mapped[str] = mapped_column(String(16))
+    client_id: Mapped[str] = mapped_column(String(500))
+    # SecretBox-encrypted JSON with the client secret, if there is one.
+    secrets: Mapped[str | None] = mapped_column(Text, default=None)
+    auth_method: Mapped[str] = mapped_column(String(32), default="none")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ConversationServer(Base):
+    """A server switched on in a conversation (W2 §10)."""
+
+    __tablename__ = "conversation_servers"
+
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Names of the tools switched on, None: every approved tool of the server.
+    tools: Mapped[list[str] | None] = mapped_column(JSON, default=None)
+
+
+class McpPersonDefault(Base):
+    """A person's own default for new conversations: on or off, per server."""
+
+    __tablename__ = "mcp_person_defaults"
+
+    sub: Mapped[str] = mapped_column(String(255), primary_key=True)
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
+    )
+    on: Mapped[bool] = mapped_column(Boolean)
+
+
+class MessageTool(Base):
+    """One tool call of an answer, shown as a line in the conversation and as a
+    confirmation card while a write waits for the person.
+
+    `status`: done | failed | pending | confirmed | declined. Arguments are kept for the
+    person's own view; results are not stored.
+    """
+
+    __tablename__ = "message_tools"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    server_id: Mapped[str | None] = mapped_column(String(36), default=None)
+    server_title: Mapped[str] = mapped_column(String(200), default="")
+    tool: Mapped[str] = mapped_column(String(128))
+    tool_title: Mapped[str] = mapped_column(String(200), default="")
+    access: Mapped[str] = mapped_column(String(8), default="read")
+    external: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_class: Mapped[str] = mapped_column(String(32), default="internal")
+    status: Mapped[str] = mapped_column(String(16))
+    error: Mapped[str | None] = mapped_column(String(64), default=None)
+    arguments: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class PendingAction(Base):
+    """A write tool call waiting for the person's confirmation (W1 §7.4).
+
+    `context` holds the messages of the step up to the call, so the step can go on after the
+    decision exactly where it stopped.
+    """
+
+    __tablename__ = "pending_actions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+    message_tool_id: Mapped[str] = mapped_column(
+        ForeignKey("message_tools.id", ondelete="CASCADE"), unique=True
+    )
+    server_id: Mapped[str] = mapped_column(String(36))
+    tool: Mapped[str] = mapped_column(String(128))
+    call_id: Mapped[str] = mapped_column(String(128))
+    arguments: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    model: Mapped[str] = mapped_column(String(200))
+    context: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class WebSession(Base):
+    """A signed-in browser. The cookie holds a random value; only its hash is stored."""
+
+    # Was "sessions" before the identity provider's session id and the refresh time were added.
+    # Without migrations yet, the new name gives existing databases a fresh table: everybody
+    # signs in once more, and the old table is left unused.
+    __tablename__ = "web_sessions"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sub: Mapped[str] = mapped_column(String(255), index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    roles: Mapped[list[str]] = mapped_column(JSON, default=list)
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    # Fernet-encrypted JSON with the tokens of the identity provider and the person's profile
+    # claims; never sent to the browser.
+    tokens: Mapped[str | None] = mapped_column(Text, default=None)
+    # The identity provider's session id: back-channel logout names it.
+    sid: Mapped[str | None] = mapped_column(String(255), index=True, default=None)
+    # When the access token runs out and the session is checked with the identity provider
+    # again; None for sessions without a refresh token (dev sign-in).
+    refresh_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column()
+
+
+class Database:
+    def __init__(self, url: str) -> None:
+        kwargs: dict[str, Any] = {}
+        if url.startswith("sqlite"):
+            kwargs["connect_args"] = {"check_same_thread": False}
+        else:
+            kwargs["pool_pre_ping"] = True
+        self.engine: AsyncEngine = create_async_engine(url, **kwargs)
+        if url.startswith("sqlite"):
+            _enable_sqlite_foreign_keys(self.engine)
+        self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    async def create_schema(self) -> None:
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    async def dispose(self) -> None:
+        await self.engine.dispose()
+
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        async with self.sessionmaker() as session:
+            yield session
+
+
+def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
+    # SQLite ignores ON DELETE CASCADE unless the pragma is set per connection.
+    @event.listens_for(engine.sync_engine, "connect")
+    def _on_connect(dbapi_connection: Any, _record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
+def as_utc(value: datetime) -> datetime:
+    """SQLite returns naive datetimes; treat them as UTC."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)

@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 624" width="1000" height="624" role="img" aria-labelledby="t d">
+<title id="t">Fig. 3 — Module frame, bridge and checks</title>
+<desc id="d">Add-on modules and MCP Apps run in an iframe on a separate origin without allow-same-origin and without network access. They talk to the shell only through a MessageChannel bridge. The shell forwards requests to work-bff, which checks module grants, role, tool allowlist, data class and limits before it calls a target as the person. Writes become a confirmation card of papaia-work or, where required, a Flow approval.</desc>
+<style>
+  .bg{fill:#ffffff}
+  .work{fill:#eef3f8;stroke:#0a2f4d;stroke-width:1.6}
+  .fr{fill:#ffffff;stroke:#0a2f4d;stroke-width:1.4;stroke-dasharray:6 4}
+  .bff{fill:#eef3f8;stroke:#0a2f4d;stroke-width:1.6}
+  .as{fill:#fbf3e2;stroke:#8a6014;stroke-width:1.4}
+  .inner{fill:#ffffff;stroke:#c9c6ba;stroke-width:1}
+  .band{fill:#f6f5f0;stroke:#8a877b;stroke-width:1.2}
+  .h{font:700 14px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .s{font:600 12.5px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .t{font:12px "Segoe UI",system-ui,sans-serif;fill:#3d3c37}
+  .c{font:11.5px Consolas,"Cascadia Mono",monospace;fill:#0a2f4d}
+  .lbl{font:italic 11.5px "Segoe UI",system-ui,sans-serif;fill:#0a2f4d}
+  .ln{stroke:#0a2f4d;stroke-width:1.6;fill:none}
+  .lng{stroke:#8a6014;stroke-width:1.6;fill:none}
+  .x{stroke:#a63131;stroke-width:2.2}
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0a2f4d"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a6014"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="1000" height="624"/>
+
+<!-- module frame -->
+<rect class="fr" x="20" y="20" width="290" height="300" rx="10"/>
+<text class="h" x="34" y="44">Module frame</text>
+<text class="t" x="34" y="63">proxy on modules.&lt;host&gt;, inner frame opaque</text>
+<text class="c" x="34" y="88">sandbox="allow-scripts"</text>
+<text class="t" x="34" y="106">no allow-same-origin, no popups</text>
+<text class="c" x="34" y="130">CSP default-src 'none';</text>
+<text class="c" x="46" y="147">connect-src 'none';</text>
+<text class="c" x="46" y="164">form-action 'none';</text>
+<text class="c" x="46" y="181">frame-ancestors work.&lt;host&gt;</text>
+<text class="t" x="34" y="206">no cookies, storage, workers</text>
+<text class="t" x="34" y="224">bundle content-addressed (sha-256</text>
+<text class="t" x="34" y="241">pinned in the add-on manifest)</text>
+<text class="t" x="34" y="266">add-on module or MCP App:</text>
+<text class="t" x="34" y="283">same frame, same bridge, same rights</text>
+<!-- blocked network -->
+<path class="ln" d="M165 320 L165 352"/>
+<line class="x" x1="155" y1="330" x2="175" y2="346"/><line class="x" x1="175" y1="330" x2="155" y2="346"/>
+<text class="t" x="34" y="370">no direct network: every read goes</text>
+<text class="t" x="34" y="387">through the bridge and work-bff</text>
+
+<!-- shell -->
+<rect class="work" x="370" y="20" width="270" height="300" rx="10"/>
+<text class="h" x="384" y="44">Shell · work.&lt;host&gt;</text>
+<text class="t" x="384" y="63">session: HttpOnly cookie only,</text>
+<text class="t" x="384" y="80">no token in JavaScript</text>
+<rect class="inner" x="384" y="94" width="242" height="104" rx="6"/>
+<text class="s" x="394" y="113">Bridge</text>
+<text class="t" x="394" y="132">accepts only its own frame,</text>
+<text class="t" x="394" y="149">then a dedicated MessageChannel;</text>
+<text class="t" x="394" y="166">module id, version and content</text>
+<text class="t" x="394" y="183">ref come from the shell's state</text>
+<rect class="inner" x="384" y="208" width="242" height="98" rx="6"/>
+<text class="s" x="394" y="227">Frame bar (not overlayable)</text>
+<text class="t" x="394" y="246">module name, origin (add-on /</text>
+<text class="t" x="394" y="263">MCP App), data class label,</text>
+<text class="t" x="394" y="280">„Als Text anzeigen“</text>
+
+<path class="ln" d="M312 150 L368 150" marker-start="url(#a)" marker-end="url(#a)"/>
+<text class="lbl" x="318" y="142">port</text>
+
+<!-- bff -->
+<rect class="bff" x="700" y="20" width="280" height="300" rx="10"/>
+<text class="h" x="714" y="44">work-bff checks every call</text>
+<text class="t" x="714" y="68">1. session and CSRF</text>
+<text class="t" x="714" y="88">2. module enabled, role allowed</text>
+<text class="t" x="714" y="108">3. method granted in the manifest</text>
+<text class="t" x="714" y="128">4. tool on the module's allowlist,</text>
+<text class="t" x="728" y="145">read-only (readOnlyHint)</text>
+<text class="t" x="714" y="165">5. content ref belongs to this</text>
+<text class="t" x="728" y="182">person and conversation</text>
+<text class="t" x="714" y="202">6. size, rate and time limits</text>
+<text class="t" x="714" y="222">7. token exchange: one audience</text>
+<text class="t" x="714" y="246">then call the target as the person;</text>
+<text class="t" x="714" y="263">label of the actual answer checked</text>
+<text class="t" x="714" y="280">against the person's clearance</text>
+
+<path class="ln" d="M642 150 L698 150" marker-start="url(#a)" marker-end="url(#a)"/>
+<text class="lbl" x="648" y="142">HTTPS</text>
+
+<!-- assist -->
+<rect class="as" x="370" y="350" width="610" height="56" rx="10"/>
+<text class="h" x="384" y="374">Writes: papaia/request-action → confirmation card</text>
+<text class="t" x="384" y="394">The shell shows the card; the person confirms; work-bff calls the write tool as the person (four eyes: Flow).</text>
+<path class="lng" d="M505 320 L505 348" marker-end="url(#ag)"/>
+
+<!-- message band -->
+<rect class="band" x="20" y="426" width="960" height="186" rx="10"/>
+<text class="h" x="34" y="450">Bridge messages (MCP Apps 2026-01-26, plus two papaia extensions)</text>
+<text class="s" x="34" y="474">shell → frame</text>
+<text class="c" x="34" y="494">ui/notifications/tool-input</text><text class="t" x="262" y="494">arguments of the call</text>
+<text class="c" x="34" y="512">ui/notifications/tool-result</text><text class="t" x="262" y="512">content + data class</text>
+<text class="c" x="34" y="530">…/host-context-changed</text><text class="t" x="262" y="530">theme, locale, contrast</text>
+<text class="c" x="34" y="548">ui/resource-teardown</text><text class="t" x="262" y="548">module closed or killed</text>
+<text class="s" x="500" y="474">frame → shell</text>
+<text class="c" x="500" y="494">ui/initialize</text><text class="t" x="690" y="494">handshake, receives host context</text>
+<text class="c" x="500" y="512">tools/call</text><text class="t" x="690" y="512">allowlisted read tools only</text>
+<text class="c" x="500" y="530">ui/message</text><text class="t" x="690" y="530">proposes a prompt; the person sends it</text>
+<text class="c" x="500" y="548">ui/open-link</text><text class="t" x="690" y="548">suite origins from the services list</text>
+<text class="c" x="500" y="566">…/size-changed</text><text class="t" x="690" y="566">height of the inline card</text>
+<text class="s" x="34" y="590">papaia extensions, frame → shell</text><text class="c" x="260" y="590">papaia/request-action</text><text class="t" x="440" y="590">write → confirmation card</text><text class="c" x="620" y="590">papaia/download</text><text class="t" x="750" y="590">export, checked as egress</text>
+</svg>

@@ -1,0 +1,18 @@
+# Running papaia-work beside a local papaia stack: work-bff joins the stack network (LiteLLM,
+# the MCP servers, Keycloak's back-channel logout to http://papaia-work-bff:8000) and trusts the
+# stack's local CA. Set PAPAIA_CONFIG_DIR and WORK_PLATFORM_DIR=<PAPAIA_CONFIG_DIR>/platform in
+# docker/.env, then from the repository root:
+#   docker compose --env-file docker/.env -f docker/docker-compose.yml \
+#     -f docker/docker-compose.papaia.yml up -d
+services:
+  work-bff:
+    volumes:
+      - ${PAPAIA_CONFIG_DIR:?set PAPAIA_CONFIG_DIR in docker/.env}/certs/local-ca.crt:/certs/local-ca.crt:ro
+    networks:
+      default: {}
+      papaia-net:
+        aliases: [papaia-work-bff]
+
+networks:
+  papaia-net:
+    external: true

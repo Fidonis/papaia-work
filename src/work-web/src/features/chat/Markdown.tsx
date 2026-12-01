@@ -1,0 +1,130 @@
+// Markdown of the chat module. Raw HTML from the model is never rendered (concept N4), and
+// images are shown as links: an image would be fetched automatically and could carry data
+// out of the conversation (concept §7.3, "links and hosts are not fetched automatically").
+
+import "katex/dist/katex.min.css";
+
+import { IconCheck, IconCopy } from "@tabler/icons-react";
+import { createContext, memo, useContext, useState, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeKatex from "rehype-katex";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+
+import { useI18n } from "../../i18n";
+import { copyText } from "../../lib/clipboard";
+
+function CodeBlock({ language, children }: { language: string; children: ReactNode }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const text = String(children).replace(/\n$/, "");
+  return (
+    <div className="code">
+      <div className="code-bar">
+        <span>{language || "text"}</span>
+        <button
+          type="button"
+          className="btn ghost xs"
+          onClick={async () => {
+            if (await copyText(text)) {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }
+          }}
+        >
+          {copied ? <IconCheck size={14} aria-hidden /> : <IconCopy size={14} aria-hidden />}
+          {copied ? t("chat.copied") : t("chat.codeCopy")}
+        </button>
+      </div>
+      <pre>
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
+
+/**
+ * Renderers for fenced blocks of a given language, provided by the view around the
+ * conversation (e.g. the analysis renders `papaia-view` blocks as a suggestion card).
+ * A renderer returns null to fall back to the plain code block.
+ */
+export type CodeRenderers = Record<string, (text: string) => ReactNode | null>;
+
+const CodeRenderersContext = createContext<CodeRenderers>({});
+export const CodeRenderersProvider = CodeRenderersContext.Provider;
+
+function useComponents(): Components {
+  const { t } = useI18n();
+  const renderers = useContext(CodeRenderersContext);
+  return {
+    code({ className, children }) {
+      const match = /language-([\w+#.-]+)/.exec(className ?? "");
+      const text = String(children);
+      if (!match && !text.includes("\n")) return <code className="inline">{children}</code>;
+      const language = match?.[1] ?? "";
+      const custom = renderers[language]?.(text.replace(/\n$/, ""));
+      if (custom) return <>{custom}</>;
+      return <CodeBlock language={language}>{children}</CodeBlock>;
+    },
+    pre({ children }) {
+      return <>{children}</>;
+    },
+    a({ href, children }) {
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+          {children}
+        </a>
+      );
+    },
+    img({ src, alt }) {
+      const label = t("chat.link", { alt: alt || String(src ?? "") });
+      return typeof src === "string" ? (
+        <a href={src} target="_blank" rel="noopener noreferrer nofollow">
+          {label}
+        </a>
+      ) : (
+        <span>{label}</span>
+      );
+    },
+    table({ children }) {
+      return (
+        <div className="table-wrap">
+          <table>{children}</table>
+        </div>
+      );
+    },
+  };
+}
+
+/**
+ * Many models write LaTeX with \( … \) and \[ … \]; remark-math knows only dollar signs.
+ * Code spans and fenced blocks are left alone.
+ */
+export function normalizeMath(text: string): string {
+  return text
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part
+            .replace(/\\\[([\s\S]+?)\\\]/g, (_, body: string) => `\n$$\n${body.trim()}\n$$\n`)
+            .replace(/\\\(([\s\S]+?)\\\)/g, (_, body: string) => `$${body.trim()}$`),
+    )
+    .join("");
+}
+
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const components = useComponents();
+  return (
+    <div className="md">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: true }]]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
+        components={components}
+        skipHtml
+      >
+        {normalizeMath(text)}
+      </ReactMarkdown>
+    </div>
+  );
+});

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 380" width="1000" height="380" role="img" aria-labelledby="t d">
+<title id="t">Fig. 5 — From an installed add-on to a tool call</title>
+<desc id="d">Five steps. A server enters the directory as new and is offered to nobody. A work-admin approves it, with tools listed as the administrator and fingerprints pinned. At the start of work-bff the approved servers are probed without a token. At a person's sign-in a background warm-up lists the tools as the person. In a conversation the person switches servers on, and the model sees only the approved tools of the selected servers. New or changed tools, paused servers and removed add-ons take effect without a restart.</desc>
+<style>
+  .bg{fill:#ffffff}
+  .box{fill:#f6f5f0;stroke:#8a877b;stroke-width:1.2}
+  .work{fill:#eef3f8;stroke:#0a2f4d;stroke-width:1.6}
+  .h{font:700 15px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .s{font:600 12.5px "Segoe UI",system-ui,sans-serif;fill:#07070a}
+  .t{font:12px "Segoe UI",system-ui,sans-serif;fill:#3d3c37}
+  .ln{stroke:#0a2f4d;stroke-width:1.6;fill:none}
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0a2f4d"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="1000" height="380"/>
+<text class="h" x="12" y="30">From an installed add-on to a tool call</text>
+
+<rect class="box" x="12" y="50" width="176" height="200" rx="10"/>
+<text class="s" x="24" y="76">1 · In the directory</text>
+<text class="t" x="24" y="102">An add-on is installed,</text>
+<text class="t" x="24" y="120">a core profile switched</text>
+<text class="t" x="24" y="138">on, or an administrator</text>
+<text class="t" x="24" y="156">adds a server.</text>
+<text class="t" x="24" y="184">State „neu“: offered</text>
+<text class="t" x="24" y="202">to nobody, nothing</text>
+<text class="t" x="24" y="220">connects.</text>
+
+<path class="ln" d="M188 150 H210" marker-end="url(#a)"/>
+
+<rect class="work" x="212" y="50" width="176" height="200" rx="10"/>
+<text class="s" x="224" y="76">2 · Approval</text>
+<text class="t" x="224" y="102">A work-admin decides</text>
+<text class="t" x="224" y="120">who, default, identity</text>
+<text class="t" x="224" y="138">mode and max class.</text>
+<text class="t" x="224" y="156">Tools are listed as the</text>
+<text class="t" x="224" y="174">administrator, and their</text>
+<text class="t" x="224" y="192">fingerprints pinned.</text>
+<text class="t" x="224" y="210">Write tools always need</text>
+<text class="t" x="224" y="228">a confirmation card.</text>
+
+<path class="ln" d="M388 150 H410" marker-end="url(#a)"/>
+
+<rect class="work" x="412" y="50" width="176" height="200" rx="10"/>
+<text class="s" x="424" y="76">3 · Start of work-bff</text>
+<text class="t" x="424" y="102">Directory reconciled,</text>
+<text class="t" x="424" y="120">approved servers</text>
+<text class="t" x="424" y="138">probed without a token:</text>
+<text class="t" x="424" y="156">401 means „erreichbar“.</text>
+<text class="t" x="424" y="184">No person's token and</text>
+<text class="t" x="424" y="202">no OAuth discovery.</text>
+
+<path class="ln" d="M588 150 H610" marker-end="url(#a)"/>
+
+<rect class="work" x="612" y="50" width="176" height="200" rx="10"/>
+<text class="s" x="624" y="76">4 · Sign-in of a person</text>
+<text class="t" x="624" y="102">Warm-up in the</text>
+<text class="t" x="624" y="120">background: tools listed</text>
+<text class="t" x="624" y="138">as the person, checked</text>
+<text class="t" x="624" y="156">against the fingerprints.</text>
+<text class="t" x="624" y="184">OAuth servers: stored</text>
+<text class="t" x="624" y="202">token refreshed, or</text>
+<text class="t" x="624" y="220">„Anmeldung nötig“.</text>
+
+<path class="ln" d="M788 150 H810" marker-end="url(#a)"/>
+
+<rect class="work" x="812" y="50" width="176" height="200" rx="10"/>
+<text class="s" x="824" y="76">5 · Conversation</text>
+<text class="t" x="824" y="102">„Werkzeuge“: servers</text>
+<text class="t" x="824" y="120">switched on for this</text>
+<text class="t" x="824" y="138">conversation.</text>
+<text class="t" x="824" y="166">The model sees the</text>
+<text class="t" x="824" y="184">approved tools of the</text>
+<text class="t" x="824" y="202">selected servers; each</text>
+<text class="t" x="824" y="220">call runs as the person.</text>
+
+<rect class="box" x="12" y="272" width="976" height="92" rx="10"/>
+<text class="s" x="28" y="296">Changes after approval take effect without a restart</text>
+<text class="t" x="28" y="320">New or changed tool: „geändert, neu prüfen“,</text>
+<text class="t" x="28" y="339">not offered until approved again</text>
+<text class="t" x="360" y="320">Server paused by an administrator: gone from</text>
+<text class="t" x="360" y="339">every menu with the next turn</text>
+<text class="t" x="690" y="320">Add-on removed: „entfernt“; the approval</text>
+<text class="t" x="690" y="339">is kept for 30 days for a reinstall</text>
+</svg>
