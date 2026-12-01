@@ -40,3 +40,11 @@ The first version of the workplace, on its own conversation engine. See the
   administration leave an audit row (`papaia.audit/1`) in the outbox of work-db, delivered to
   papaia-audit with a client certificate; while the platform is halted, messages, sending,
   deletions and those changes are refused (`PK-HALT-001`).
+- **Error envelope**: every error answer is the kit's envelope (`application/problem+json`)
+  with a `PK-*` or `WORK-*` code, its class and the request's correlation id; internal codes
+  and the words of mail servers and the model service stay in the log. Stream events, stored
+  answers, tool lines and the returns from a sign-in carry the same codes. work-web rebuilds
+  the texts from code and class in the person's language and adds the reference ("Kennung").
+  A token refused by an integration answers 403, so it no longer ends the session in the
+  browser; a too long message or file and a stale page answer 422 and 409, the mail account
+  limit 429.
