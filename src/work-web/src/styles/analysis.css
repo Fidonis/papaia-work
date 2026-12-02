@@ -7,29 +7,6 @@
   min-height: 0;
 }
 
-.analysis .chat-head h2 {
-  flex: 0 1 auto;
-}
-
-.analysis .chat-head .pk-badge {
-  min-width: 0;
-  max-width: 16rem;
-}
-
-.title-edit {
-  flex: 1;
-}
-
-.title-edit input {
-  width: 100%;
-  min-height: var(--control-sm);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-primary-text);
-  border-radius: var(--radius);
-  background: var(--color-surface-raised);
-  font-weight: 700;
-}
-
 .analysis-split {
   flex: 1;
   display: flex;
@@ -112,46 +89,6 @@
   color: var(--color-text-muted);
 }
 
-/* Menus (export) ------------------------------------------------------------ */
-.menu {
-  position: relative;
-}
-
-.menu > summary {
-  list-style: none;
-}
-
-.menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.menu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--space-1));
-  z-index: var(--z-popover);
-  min-width: 13rem;
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-1);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-popover);
-}
-
-.menu-list a {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  text-decoration: none;
-  font-size: var(--text-sm);
-}
-
-.menu-list a:hover {
-  background: var(--color-surface-hover);
-}
-
 /* View controls and filters ---------------------------------------------------- */
 .view-controls {
   display: flex;
@@ -162,12 +99,19 @@
 
 /* Fields in the row of the view and in the filter: the gap spaces them. */
 .view-controls > .pk-field,
-.filter-pop > .pk-field {
+.filter-pop .pk-field {
   margin-block-end: 0;
 }
 
-.chart-kind {
+/* The kind of chart: the kit's radio group, its choices in a row. */
+.pk-field.chart-kind {
+  flex-direction: row;
   flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .chart-kind label {
@@ -175,6 +119,10 @@
   align-items: center;
   gap: var(--space-1);
   min-height: var(--control-sm);
+}
+
+.pk-field.chart-kind > label:has(> input[type="radio"]) + label:has(> input[type="radio"]) {
+  margin-block-start: 0;
 }
 
 .filter-row {
@@ -202,7 +150,13 @@
   border-radius: var(--radius-full);
 }
 
+.fchip > .pk-menu {
+  min-width: 0;
+}
+
 .fchip-main {
+  display: block;
+  cursor: pointer;
   padding: 2px var(--space-1) 2px var(--space-3);
   min-width: 0;
   overflow: hidden;
@@ -220,20 +174,13 @@
   color: var(--color-text);
 }
 
-.filter-anchor {
-  position: relative;
-}
-
-.filter-pop {
-  left: 0;
-  right: auto;
+/* The filter in the kit's menu (details.pk-menu): the panel opens at the start of its button. */
+.pk-menu-panel.filter-pop {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
   width: 18rem;
-  gap: var(--space-2);
-}
-
-.filter-tools {
-  display: flex;
-  gap: var(--space-1);
+  max-width: calc(100vw - 2rem);
+  padding: var(--space-3);
 }
 
 .filter-values {
@@ -439,67 +386,6 @@
 }
 
 /* Tables ----------------------------------------------------------------------- */
-.table-scroll {
-  overflow: auto;
-  max-height: 26rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-}
-
-table.data {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
-table.data th,
-table.data td {
-  padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-  text-align: left;
-  white-space: nowrap;
-}
-
-table.data thead th {
-  position: sticky;
-  top: 0;
-  background: var(--color-surface);
-  font-weight: 600;
-  z-index: 1;
-}
-
-table.data tfoot th,
-table.data tfoot td {
-  font-weight: 700;
-  border-bottom: 0;
-  border-top: 1px solid var(--color-border-strong);
-}
-
-table.data .n {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-table.data tbody tr:hover {
-  background: var(--color-surface-hover);
-}
-
-table.rows td {
-  max-width: 22rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sort {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  font-weight: 600;
-  cursor: pointer;
-}
 
 /* The head of the folding card of the rows, in the weight of a card title. */
 .rows-card > summary {
@@ -522,14 +408,6 @@ table.rows td {
 
 .rows-card[open] .chev {
   transform: none;
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
 }
 
 /* Query and origin --------------------------------------------------------------- */

@@ -45,12 +45,6 @@
   color: var(--color-text-muted);
 }
 
-.dash-empty {
-  padding: var(--space-6);
-  text-align: center;
-  color: var(--color-text-muted);
-}
-
 /* Grid ------------------------------------------------------------------------ */
 /* Rows of 64px with gaps of 16px (DashboardGrid.tsx: ROW, GAP); the number of rows, --dash-rows,
  * comes from DashboardGrid.tsx through the CSSOM. */
@@ -210,83 +204,6 @@
   cursor: pointer;
 }
 
-.catalog-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: var(--radius);
-  background: var(--color-primary-subtle);
-  color: var(--color-primary-text);
-}
-
-/* Lists --------------------------------------------------------------------------- */
-.widget-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.widget-list li + li {
-  border-top: 1px solid var(--color-border);
-}
-
-.widget-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-2) 0;
-  color: var(--color-text);
-  font-size: var(--text-sm);
-  text-decoration: none;
-}
-
-.widget-row:hover {
-  color: var(--color-primary-text);
-}
-
-.widget-row > .ellipsis {
-  flex: 1;
-  min-width: 0;
-}
-
-.widget-row time {
-  flex: none;
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.widget-row-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.widget-row-text small {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.unread-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.widget-row.unread .unread-dot {
-  background: var(--color-primary-text);
-}
-
-.widget-row.unread .widget-row-text > span {
-  font-weight: 600;
-}
-
 /* Pinned analysis ------------------------------------------------------------------ */
 .widget-analysis {
   display: flex;
@@ -357,118 +274,15 @@
   line-height: var(--leading-normal);
 }
 
-.note-input {
+/* The note being written: the kit's field, as tall as the widget. */
+.note-field {
   flex: 1;
-  width: 100%;
+  margin-block-end: 0;
+}
+
+.note-field textarea {
+  flex: 1;
   min-height: 5rem;
-  padding: var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  font: inherit;
-  line-height: 1.5;
   resize: none;
 }
 
-.note-empty {
-  flex: 1;
-  padding: var(--space-3);
-  border: 1px dashed var(--color-border-strong);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: text;
-}
-
-/* Dialogs ---------------------------------------------------------------------------- */
-.modal-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  background: rgb(var(--pk-color-neutral-rgb) / 35%);
-}
-
-.modal {
-  display: flex;
-  flex-direction: column;
-  width: min(36rem, 100%);
-  max-height: calc(100vh - 2rem);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popover);
-}
-
-.modal:focus {
-  outline: none;
-}
-
-.modal-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
-}
-
-.modal-head h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font: 700 var(--text-md) var(--font-heading);
-}
-
-.modal-body {
-  overflow: auto;
-  padding: var(--space-1) var(--space-4) var(--space-4);
-}
-
-.modal-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--color-border);
-}
-
-.catalog {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.catalog li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-}
-
-.catalog-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.catalog-text small {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-/* Analysis page: the note after pinning. */
-.pin-note {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}

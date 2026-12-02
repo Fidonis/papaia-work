@@ -1,11 +1,3 @@
-/* Shared pieces --------------------------------------------------------------- */
-.nav-bottom {
-  margin-top: var(--space-2);
-  border-top: 1px solid var(--color-border);
-  border-radius: 0 0 var(--radius) var(--radius);
-  padding-top: 2px;
-}
-
 /* Pages ------------------------------------------------------------------------ */
 .page {
   flex: 1;
@@ -29,16 +21,6 @@
 
 .page-inner > .pk-card + .pk-card {
   margin-block-start: var(--space-4);
-}
-
-.page-title {
-  font-size: var(--text-2xl);
-  font-weight: 800;
-}
-
-.section-title {
-  font-size: var(--text-md);
-  margin: var(--space-6) 0 var(--space-3);
 }
 
 /* Analyses list ------------------------------------------------------------------ */
@@ -92,52 +74,6 @@
 .privacy svg {
   flex: none;
   margin-top: 3px;
-}
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: var(--space-3);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.analysis-card {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.analysis-card:hover {
-  border-color: var(--color-border-strong);
-}
-
-.analysis-link {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.analysis-link > svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--color-primary-text);
-}
-
-.analysis-meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.analysis-meta small {
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
 }
 
 /* Settings ------------------------------------------------------------------------ */
@@ -206,16 +142,6 @@
 
 .profile-sub {
   font-size: var(--text-base);
-}
-
-/* The roles and groups of the profile: badges in a wrapping row. */
-.tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 @media (max-width: 767px) {

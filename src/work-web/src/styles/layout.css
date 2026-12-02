@@ -5,67 +5,6 @@
   flex: 1;
 }
 
-/* Popovers of the pages (filter of an analysis, tools menu) -------------------- */
-.popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--space-2));
-  z-index: var(--z-popover);
-  width: 17rem;
-  padding: var(--space-3);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popover);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.segmented {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.segmented legend {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  margin-bottom: var(--space-1);
-  padding: 0;
-}
-
-.segmented label {
-  flex: 1;
-  text-align: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.segmented label.on {
-  background: var(--color-primary-subtle);
-  border-color: var(--color-primary-text);
-  color: var(--color-primary-text);
-  font-weight: 600;
-}
-
-.segmented label:has(input:focus-visible) {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
-.segmented input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* Rows of a list of places (the folders of a mailbox) ------------------------- */
 .nav-item {
   display: flex;
