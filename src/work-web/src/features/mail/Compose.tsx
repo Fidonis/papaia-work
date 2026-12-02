@@ -1,12 +1,12 @@
 // Writing a mail. "Senden …" first shows a confirmation card (concept §7.4): sending is a write
 // with an effect outside the workplace, so the person sees recipients and effect once more.
 
-import { IconSend, IconShieldCheck, IconSparkles, IconTrash, IconX } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 
 import { api } from "../../api/client";
 import { mailPath, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAssistResult, MailSendInput, MailSendResult } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
 import { domainOf, isExternal, parseAddresses } from "./mailText";
@@ -124,7 +124,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
         <p className="alert error" role="alert">
           <span>{t("mail.compose.readOnly")}</span>
           <button type="button" className="icon-btn sm" aria-label={t("mail.compose.discard")} onClick={onClose}>
-            <IconX size={16} aria-hidden />
+            <Icon name="close" size="sm" />
           </button>
         </p>
       </div>
@@ -153,7 +153,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
       <section className="mail-compose">
         <div className="mail-confirm" role="group" aria-labelledby="mail-confirm-title">
           <h2 id="mail-confirm-title">
-            <IconShieldCheck size={18} aria-hidden />
+            <Icon name="shield-check" />
             {t("mail.confirm.title")}
           </h2>
           <dl>
@@ -187,7 +187,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
           ) : null}
           <div className="action-row">
             <button type="button" className="btn primary" disabled={sending} onClick={() => void send()}>
-              <IconSend size={16} aria-hidden />
+              <Icon name="send" size="sm" />
               {sending ? t("mail.sending") : t("mail.confirm.send")}
             </button>
             <button type="button" className="btn" disabled={sending} onClick={() => setConfirming(null)}>
@@ -210,7 +210,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
         assistOpen ? (
           <div className="mail-assist">
             <h3>
-              <IconSparkles size={16} aria-hidden />
+              <Icon name="sparkles" size="sm" />
               {t("mail.assist.title", { partner })}
               <small className="muted"> · {t("mail.assist.only")}</small>
             </h3>
@@ -232,7 +232,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
             </label>
             <div className="action-row">
               <button type="button" className="btn" disabled={drafting} onClick={() => void createDraft()}>
-                <IconSparkles size={16} aria-hidden />
+                <Icon name="sparkles" size="sm" />
                 {drafting
                   ? t("mail.assist.working", { partner })
                   : values.body.trim() !== (values.quote ?? "").trim()
@@ -244,7 +244,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
           </div>
         ) : (
           <button type="button" className="btn ghost" onClick={() => setAssistOpen(true)}>
-            <IconSparkles size={16} aria-hidden />
+            <Icon name="sparkles" size="sm" />
             {t("mail.draftReply")}
           </button>
         )
@@ -306,11 +306,11 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
       ) : null}
       <div className="action-row">
         <button type="submit" className="btn primary">
-          <IconSend size={16} aria-hidden />
+          <Icon name="send" size="sm" />
           {t("mail.compose.send")}
         </button>
         <button type="button" className="btn ghost" onClick={discard}>
-          <IconTrash size={16} aria-hidden />
+          <Icon name="trash-2" size="sm" />
           {t("mail.compose.discard")}
         </button>
       </div>

@@ -57,8 +57,6 @@ file with a fresh rendering.
 |---|---|---|---|---|---|---|
 | @papaia/kit | 0.2.0 | MIT | permissive | runtime | JavaScript | package-lock |
 | @remix-run/route-pattern | 0.22.1 | MIT | permissive | runtime | JavaScript | package-lock |
-| @tabler/icons | 3.52.0 | MIT | permissive | runtime | JavaScript | package-lock |
-| @tabler/icons-react | 3.52.0 | MIT | permissive | runtime | JavaScript | package-lock |
 | @tanstack/query-core | 5.108.2 | MIT | permissive | runtime | JavaScript | package-lock |
 | @tanstack/react-query | 5.108.2 | MIT | permissive | runtime | JavaScript | package-lock |
 | @types/debug | 4.1.13 | MIT | permissive | runtime | JavaScript | package-lock |

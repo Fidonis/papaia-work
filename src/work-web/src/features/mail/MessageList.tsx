@@ -1,20 +1,10 @@
-import {
-  IconArrowBackUp,
-  IconChevronLeft,
-  IconChevronRight,
-  IconFlag,
-  IconPaperclip,
-  IconPencilPlus,
-  IconRefresh,
-  IconSearch,
-  IconX,
-} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { NavLink, useNavigate } from "react-router";
 
 import { keys, useMailMessages, type MailFilter } from "../../api/queries";
 import type { MailAccount, MailFolder } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
 import { displayName, folderName, formatListDate } from "./mailText";
@@ -68,7 +58,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
             title={t("mail.refresh")}
             onClick={refresh}
           >
-            <IconRefresh size={16} aria-hidden />
+            <Icon name="refresh-cw" size="sm" />
           </button>
           <button
             type="button"
@@ -78,7 +68,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
             disabled={!account.capabilities.send}
             onClick={onCompose}
           >
-            <IconPencilPlus size={16} aria-hidden />
+            <Icon name="square-pen" size="sm" />
           </button>
         </div>
         {folders.length > 1 ? (
@@ -107,7 +97,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
               <label className="sr-only" htmlFor="mail-search">
                 {t("mail.search")}
               </label>
-              <IconSearch size={16} aria-hidden />
+              <Icon name="search" size="sm" />
               <input
                 id="mail-search"
                 type="search"
@@ -126,7 +116,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
                     onFilter({ ...filter, q: "", page: 0 });
                   }}
                 >
-                  <IconX size={14} aria-hidden />
+                  <Icon name="close" size="sm" />
                 </button>
               ) : null}
             </form>
@@ -176,9 +166,9 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
                 <span className="mail-item-row">
                   <span className="ellipsis mail-item-subject">{item.subject || t("mail.noSubject")}</span>
                   <span className="mail-item-icons">
-                    {item.answered ? <IconArrowBackUp size={14} aria-label={t("mail.answered")} /> : null}
-                    {item.flagged ? <IconFlag size={14} aria-label={t("mail.flagged")} /> : null}
-                    {item.has_attachments ? <IconPaperclip size={14} aria-label={t("mail.attachment")} /> : null}
+                    {item.answered ? <Icon name="undo-2" size="sm" label={t("mail.answered")} /> : null}
+                    {item.flagged ? <Icon name="flag" size="sm" label={t("mail.flagged")} /> : null}
+                    {item.has_attachments ? <Icon name="paperclip" size="sm" label={t("mail.attachment")} /> : null}
                   </span>
                 </span>
                 {item.preview ? <span className="ellipsis mail-item-preview">{item.preview}</span> : null}
@@ -204,7 +194,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
             disabled={page.page === 0}
             onClick={() => onFilter({ ...filter, page: Math.max(0, filter.page - 1) })}
           >
-            <IconChevronLeft size={16} aria-hidden />
+            <Icon name="chevron-left" size="sm" />
           </button>
           <button
             type="button"
@@ -214,7 +204,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
             disabled={!page.has_more}
             onClick={() => onFilter({ ...filter, page: filter.page + 1 })}
           >
-            <IconChevronRight size={16} aria-hidden />
+            <Icon name="chevron-right" size="sm" />
           </button>
         </footer>
       ) : null}

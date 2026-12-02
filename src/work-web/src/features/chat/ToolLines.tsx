@@ -3,19 +3,11 @@
 // needs the person to sign in at its provider (W2 §10.4).
 
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  IconAlertTriangle,
-  IconCheck,
-  IconChevronDown,
-  IconCircleX,
-  IconLoader2,
-  IconPlug,
-  IconShieldCheck,
-} from "@tabler/icons-react";
 import { useState } from "react";
 
 import { keys } from "../../api/queries";
 import type { ToolLine } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, failureParts, storedFailure } from "../../lib/errors";
 import { connectServer } from "../tools/connect";
@@ -32,12 +24,12 @@ const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
 };
 
 function StatusIcon({ status }: { status: ToolLine["status"] }) {
-  if (status === "running") return <IconLoader2 size={14} className="spin" aria-hidden />;
-  if (status === "failed") return <IconAlertTriangle size={14} aria-hidden />;
+  if (status === "running") return <Icon name="loader" size="sm" spin />;
+  if (status === "failed") return <Icon name="warning" size="sm" />;
   if (status === "declined" || status === "expired" || status === "stopped") {
-    return <IconCircleX size={14} aria-hidden />;
+    return <Icon name="circle-x" size="sm" />;
   }
-  return <IconCheck size={14} aria-hidden />;
+  return <Icon name="check" size="sm" />;
 }
 
 function Arguments({ values }: { values: Record<string, unknown> }) {
@@ -69,7 +61,7 @@ export function ConfirmCard({
   return (
     <div className="tool-confirm" role="group" aria-labelledby={id}>
       <h3 id={id}>
-        <IconShieldCheck size={16} aria-hidden />
+        <Icon name="shield-check" size="sm" />
         {t("toolLine.confirmTitle")}
       </h3>
       <p>{t("toolLine.confirmText", { server: line.server, tool: line.title })}</p>
@@ -135,7 +127,7 @@ export function ToolLines({
                 {line.external ? <span className="tag warn">{t("tools.external")}</span> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
                 {failed ? <span className="tool-error-short">{failureParts(failed, locale, t)[0]}</span> : null}
-                <IconChevronDown size={14} aria-hidden />
+                <Icon name="chevron-down" size="sm" />
               </summary>
               {failed ? (
                 <p className="muted">
@@ -175,7 +167,7 @@ export function ConnectionCard({
   };
   return (
     <div className="alert info tool-connect" role="status">
-      <IconPlug size={16} aria-hidden />
+      <Icon name="plug" size="sm" />
       <span>
         {state === "connected"
           ? t("toolLine.connected", { server })

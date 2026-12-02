@@ -132,6 +132,7 @@ export const en: Record<MessageKey, string> = {
   "analysis.measure": "Measure",
   "analysis.agg": "Calculation",
   "analysis.series": "Split by",
+  "analysis.series.other": "Other",
   "analysis.none": "none",
   "analysis.countRows": "Number of rows",
   "analysis.agg.sum": "Sum",

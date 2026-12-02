@@ -1,15 +1,8 @@
-import {
-  IconChartBar,
-  IconExternalLink,
-  IconMail,
-  IconMessagePlus,
-  IconSettings,
-  IconUserCircle,
-} from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { useMe } from "../../../api/queries";
+import { Icon } from "../../../frame/Icon";
 import { useI18n } from "../../../i18n";
 import { WidgetBody, WidgetHead, useStartPage, useWidgetTitle, type WidgetProps } from "../parts";
 
@@ -44,7 +37,7 @@ export function ServicesWidget({ widget, titleId, editing, tools }: WidgetProps<
           <li>
             <button type="button" className="tile" onClick={start.focusComposer}>
               <Tile
-                icon={<IconMessagePlus size={18} aria-hidden />}
+                icon={<Icon name="message-square-plus" />}
                 title={t("svc.chat")}
                 text={t("svc.chat.desc", { partner })}
               />
@@ -52,26 +45,26 @@ export function ServicesWidget({ widget, titleId, editing, tools }: WidgetProps<
           </li>
           <li>
             <Link className="tile" to="/analyses">
-              <Tile icon={<IconChartBar size={18} aria-hidden />} title={t("svc.analyses")} text={t("svc.analyses.desc")} />
+              <Tile icon={<Icon name="chart-column" />} title={t("svc.analyses")} text={t("svc.analyses.desc")} />
             </Link>
           </li>
           {me.data?.mail.enabled ? (
             <li>
               <Link className="tile" to="/mail">
-                <Tile icon={<IconMail size={18} aria-hidden />} title={t("svc.mail")} text={t("svc.mail.desc")} />
+                <Tile icon={<Icon name="mail" />} title={t("svc.mail")} text={t("svc.mail.desc")} />
               </Link>
             </li>
           ) : null}
           <li>
             <Link className="tile" to="/settings">
-              <Tile icon={<IconSettings size={18} aria-hidden />} title={t("svc.settings")} text={t("svc.settings.desc")} />
+              <Tile icon={<Icon name="settings" />} title={t("svc.settings")} text={t("svc.settings.desc")} />
             </Link>
           </li>
           {me.data?.me_url ? (
             <li>
               <a className="tile" href={me.data.me_url} target="_blank" rel="noopener noreferrer">
-                <Tile icon={<IconUserCircle size={18} aria-hidden />} title={t("svc.me")} text={t("svc.me.desc")} />
-                <IconExternalLink size={14} aria-hidden className="tile-out" />
+                <Tile icon={<Icon name="me" />} title={t("svc.me")} text={t("svc.me.desc")} />
+                <Icon name="external-link" size="sm" className="tile-out" />
               </a>
             </li>
           ) : null}

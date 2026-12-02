@@ -1,6 +1,6 @@
-import { IconPlayerStopFilled, IconSend } from "@tabler/icons-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 
 interface Props {
@@ -102,12 +102,12 @@ export function Composer({
       />
       {busy ? (
         <button type="button" className="btn stop" onClick={onStop}>
-          <IconPlayerStopFilled size={16} aria-hidden />
+          <Icon name="square" size="sm" />
           {t("chat.stop")}
         </button>
       ) : (
         <button type="submit" className="btn primary" disabled={!text.trim()}>
-          <IconSend size={16} aria-hidden />
+          <Icon name="send" size="sm" />
           {t("chat.send")}
         </button>
       )}

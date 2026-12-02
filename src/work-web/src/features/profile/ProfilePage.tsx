@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { IconCircleCheck, IconExternalLink, IconRefresh } from "@tabler/icons-react";
 import { useEffect, type ReactNode } from "react";
 
 import { keys, useMe, useProfile } from "../../api/queries";
 import type { Profile } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { SignOutForm } from "../../frame/parts";
 import { useI18n } from "../../i18n";
 import { initials, issuerHost, languageName } from "../../lib/person";
@@ -35,7 +35,7 @@ function Verified({ value }: { value: boolean | null }) {
   if (value === null) return null;
   return value ? (
     <span className="tag verified">
-      <IconCircleCheck size={12} aria-hidden />
+      <Icon name="circle-check" size="sm" />
       {t("profile.verified")}
     </span>
   ) : (
@@ -144,7 +144,7 @@ function ProfileView({ profile }: { profile: Profile }) {
         <div className="action-row">
           {profile.account_url ? (
             <a className="btn" href={profile.account_url} target="_blank" rel="noopener noreferrer">
-              <IconExternalLink size={16} aria-hidden />
+              <Icon name="external-link" size="sm" />
               {t("profile.manage")}
             </a>
           ) : null}
@@ -161,7 +161,6 @@ export function ProfilePage() {
   const me = useMe();
   const profile = useProfile();
   const queryClient = useQueryClient();
-
 
   // A name or address changed at the identity provider: the menu and the greeting follow.
   const fresh = profile.data?.fresh ? profile.data : null;
@@ -183,7 +182,7 @@ export function ProfilePage() {
               {t("profile.error")}
             </p>
             <button type="button" className="btn" onClick={() => void profile.refetch()}>
-              <IconRefresh size={16} aria-hidden />
+              <Icon name="refresh-cw" size="sm" />
               {t("app.retry")}
             </button>
           </div>

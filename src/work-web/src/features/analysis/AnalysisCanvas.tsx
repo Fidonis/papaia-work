@@ -1,17 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  IconArrowDownRight,
-  IconArrowUpRight,
-  IconChartBar,
-  IconChartLine,
-  IconChevronDown,
-  IconChevronUp,
-  IconDatabase,
-  IconFilter,
-  IconPlus,
-  IconTable,
-  IconX,
-} from "@tabler/icons-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { api } from "../../api/client";
@@ -27,6 +14,7 @@ import type {
   RowsPage,
   ViewSpec,
 } from "../../api/types";
+import { Icon, type SymbolName } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Chart, MAX_COLUMNS, MAX_ROWS } from "./Chart";
 import {
@@ -128,10 +116,10 @@ function ViewControls({ columns, view, onView }: ViewProps) {
     (c) => c.name !== view.x && c.categories !== null && c.distinct <= SPLIT_MAX,
   );
   const aggs: Agg[] = ["sum", "avg", "min", "max"];
-  const charts: [ChartKind, typeof IconChartBar][] = [
-    ["bar", IconChartBar],
-    ["line", IconChartLine],
-    ["table", IconTable],
+  const charts: [ChartKind, SymbolName][] = [
+    ["bar", "chart-column"],
+    ["line", "chart-line"],
+    ["table", "table"],
   ];
   const set = (patch: Partial<ViewSpec>) => onView({ ...view, ...patch });
 
@@ -204,7 +192,7 @@ function ViewControls({ columns, view, onView }: ViewProps) {
       </label>
       <fieldset className="segmented chart-kind">
         <legend>{t("analysis.chartLabel")}</legend>
-        {charts.map(([kind, Icon]) => (
+        {charts.map(([kind, symbol]) => (
           <label key={kind} className={view.chart === kind ? "on" : undefined}>
             <input
               type="radio"
@@ -213,7 +201,7 @@ function ViewControls({ columns, view, onView }: ViewProps) {
               checked={view.chart === kind}
               onChange={() => set({ chart: kind })}
             />
-            <Icon size={15} aria-hidden />
+            <Icon name={symbol} size="sm" />
             {t(`analysis.chart.${kind}` as MessageKey)}
           </label>
         ))}
@@ -246,7 +234,7 @@ function FilterRow({ columns, view, onView }: ViewProps) {
 
   return (
     <div className="filter-row">
-      <IconFilter size={15} aria-hidden className="muted" />
+      <Icon name="funnel" size="sm" className="muted" />
       {view.filters.map((f) => (
         <span key={f.column} className="fchip">
           <button
@@ -268,14 +256,14 @@ function FilterRow({ columns, view, onView }: ViewProps) {
             aria-label={t("analysis.filter.remove", { column: f.column })}
             onClick={() => apply(null, f.column)}
           >
-            <IconX size={12} aria-hidden />
+            <Icon name="close" size="sm" />
           </button>
         </span>
       ))}
       {filterable.length ? (
         <div className="filter-anchor">
           <button type="button" className="btn ghost xs" onClick={() => setEditing("new")}>
-            <IconPlus size={14} aria-hidden />
+            <Icon name="plus" size="sm" />
             {t("analysis.filter.add")}
           </button>
           {editing !== null ? (
@@ -414,10 +402,9 @@ function FilterEditor({
 function Delta({ change, base }: { change: number | null; base: string | null }) {
   const { t, locale } = useI18n();
   if (change === null) return <span className="kpi-sub">–</span>;
-  const Icon = change >= 0 ? IconArrowUpRight : IconArrowDownRight;
   return (
     <span className="kpi-sub">
-      <Icon size={14} aria-hidden />
+      <Icon name={change >= 0 ? "arrow-up-right" : "arrow-down-right"} size="sm" />
       {t("kpi.vs", { change: formatChange(locale, change), base: base ?? "" })}
     </span>
   );
@@ -604,7 +591,7 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
   return (
     <details className="card rows-card" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="card-title">
-        <IconChevronDown size={14} aria-hidden className="chev" />
+        <Icon name="chevron-down" size="sm" className="chev" />
         {t("analysis.rows")}
         <span className="muted"> · {formatNumber(locale, total)}</span>
       </summary>
@@ -633,7 +620,7 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
                         >
                           {c.name}
                           {current ? (
-                            current.desc ? <IconChevronDown size={12} aria-hidden /> : <IconChevronUp size={12} aria-hidden />
+                            current.desc ? <Icon name="chevron-down" size="sm" /> : <Icon name="chevron-up" size="sm" />
                           ) : null}
                         </button>
                       </th>
@@ -709,11 +696,11 @@ function Provenance({ analysis, view, onClose }: { analysis: Analysis; view: Vie
   return (
     <section className="card prov" aria-labelledby="prov-title">
       <div className="card-head">
-        <IconDatabase size={16} aria-hidden />
+        <Icon name="database" size="sm" />
         <h3 id="prov-title">{t("prov.title")}</h3>
         <span className="spacer" />
         <button type="button" className="icon-btn sm" aria-label={t("analysis.hideQuery")} onClick={onClose}>
-          <IconX size={16} aria-hidden />
+          <Icon name="close" size="sm" />
         </button>
       </div>
       <dl>

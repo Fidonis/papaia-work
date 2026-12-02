@@ -109,6 +109,13 @@ The first version of the workplace, on its own conversation engine. See the
   `conversation`, `analysis`, `mail` and `admin` is kept for the core's profile
   (`UI_ENTRY`, see docs/development.md). `GET /api/v1/frame` carries the catalogue's user
   interface entries (`catalog`).
+- **Symbols, tokens and styles on the kit**: every symbol comes from the kit's sprite under
+  `/_kit/<version>/`, through one component with the kit's markup; `@tabler/icons-react` is
+  gone. Colours, fonts and radii come only from the kit's tokens, which a test checks in every
+  source of the front end; chart series take the kit's seven chart colours, and the eighth and
+  every later series is drawn as "Andere" / "Other". The front end writes no style attribute
+  any more, so the Content Security Policy allows styles from the own origin only
+  (`style-src 'self'`); the conversation beside a view resizes in steps of 2rem.
 - **"Kein Zugang" in the frame**: a session whose person lacks the workplace's role gets the
   kit's state in the frame (403) with the person's name, the account menu to sign out and no
   navigation of the workplace or panel, instead of a page of its own; still no session is

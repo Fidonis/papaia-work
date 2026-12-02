@@ -1,22 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  IconChartBar,
-  IconCode,
-  IconDownload,
-  IconFileSpreadsheet,
-  IconPencil,
-  IconPin,
-} from "@tabler/icons-react";
-import { useCallback, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 
 import { ApiError, api } from "../../api/client";
 import { keys, useAnalysis, useMe } from "../../api/queries";
 import type { Analysis, AnalysisList, ViewSpec } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import {
   ChatLauncher,
   ChatPanelHead,
+  chatRem,
   ChatResizeHandle,
   mediaMatches,
   useChatPanel,
@@ -118,7 +112,7 @@ export function AnalysisPage() {
     const notFound = analysis.error instanceof ApiError && analysis.error.status === 404;
     return (
       <section className="chat empty-state">
-        <IconChartBar size={32} aria-hidden />
+        <Icon name="chart-column" size="lg" />
         <p>{notFound ? t("analysis.notFound") : t("analysis.loadFailed")}</p>
         <Link className="btn" to="/analyses">
           {t("analysis.back")}
@@ -145,7 +139,7 @@ export function AnalysisPage() {
   return (
     <section className="analysis" aria-labelledby="analysis-title">
       <header className="chat-head">
-        <IconChartBar size={18} aria-hidden className="muted" />
+        <Icon name="chart-column" className="muted" />
         {editing ? (
           <form className="title-edit" onSubmit={(event) => void rename(event)}>
             <label className="sr-only" htmlFor="analysis-rename">
@@ -178,19 +172,19 @@ export function AnalysisPage() {
                 setEditing(true);
               }}
             >
-              <IconPencil size={15} aria-hidden />
+              <Icon name="pencil" size="sm" />
             </button>
           </>
         )}
         <span className="tag subtle hide-narrow" title={data.source_name}>
-          <IconFileSpreadsheet size={12} aria-hidden />
+          <Icon name="file-spreadsheet" size="sm" />
           <span className="ellipsis">{data.source_name}</span>
         </span>
       </header>
       <div className="analysis-split" data-conv={talking ? "open" : "closed"}>
         <section className="canvas" aria-label={t("analysis.paneView")}>
           <div className="canvas-bar">
-            <IconChartBar size={16} aria-hidden />
+            <Icon name="chart-column" size="sm" />
             <b>{t("analysis.module")}</b>
             <span className="tag subtle">{t("analysis.ownFile")}</span>
             <span className="spacer" />
@@ -200,7 +194,7 @@ export function AnalysisPage() {
               aria-pressed={showQuery}
               onClick={() => setShowQuery((value) => !value)}
             >
-              <IconCode size={14} aria-hidden />
+              <Icon name="code" size="sm" />
               {showQuery ? t("analysis.hideQuery") : t("analysis.showQuery")}
             </button>
             <button
@@ -214,7 +208,7 @@ export function AnalysisPage() {
                 );
               }}
             >
-              <IconPin size={14} aria-hidden />
+              <Icon name="pin" size="sm" />
               {t("analysis.pin")}
             </button>
             {pinned ? (
@@ -232,7 +226,7 @@ export function AnalysisPage() {
             ) : null}
             <details className="menu">
               <summary className="btn ghost xs">
-                <IconDownload size={14} aria-hidden />
+                <Icon name="download" size="sm" />
                 {t("analysis.export")}
               </summary>
               <div className="menu-list">
@@ -259,7 +253,7 @@ export function AnalysisPage() {
             className="analysis-conv"
             id="analysis-conv"
             aria-labelledby="analysis-conv-title"
-            style={{ "--chat-w": `${chatWidth.width}px` } as CSSProperties}
+            data-chat-w={chatRem(chatWidth)}
           >
             <ChatResizeHandle size={chatWidth} />
             <ChatPanelHead id="analysis-conv-title" onClose={() => setTalking(false)} />

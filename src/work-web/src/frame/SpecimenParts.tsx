@@ -11,8 +11,9 @@ import { createPortal } from "react-dom";
 
 import { useI18n } from "../i18n";
 import { frameCsrfToken } from "./bridge";
+import { SPRITE } from "./Icon";
 import { useWrittenChildren } from "./own";
-import { ActionsMenu, DestructiveDialog, SPRITE } from "./parts";
+import { ActionsMenu, DestructiveDialog } from "./parts";
 
 export const SPECIMEN_PATH = "/_kit/specimen";
 

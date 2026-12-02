@@ -3,12 +3,12 @@
 // keys.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconKey, IconPlug, IconTrash } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 
 import { api } from "../../api/client";
 import { keys, useConnections, useMcpServers } from "../../api/queries";
 import type { McpServer } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { connectServer } from "../tools/connect";
 import { STATE_KEYS } from "../tools/ToolsMenu";
@@ -42,7 +42,7 @@ function KeyForm({ server, onSaved }: { server: McpServer; onSaved: () => void }
         />
       </label>
       <button type="submit" className="btn sm" disabled={busy || !value.trim()}>
-        <IconKey size={14} aria-hidden />
+        <Icon name="key" size="sm" />
         {t("toolSettings.saveKey")}
       </button>
     </form>
@@ -108,7 +108,7 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
                 {t(STATE_KEYS[server.state])}
                 {server.state === "sign_in" && server.mode === "oauth" && credentials ? (
                   <button type="button" className="btn xs" onClick={() => void connect(server)}>
-                    <IconPlug size={12} aria-hidden />
+                    <Icon name="plug" size="sm" />
                     {t("tools.connect")}
                   </button>
                 ) : null}
@@ -158,7 +158,7 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
                       void (connection.kind === "key" ? deleteKey(connection.server_id) : disconnect(connection.server_id))
                     }
                   >
-                    <IconTrash size={14} aria-hidden />
+                    <Icon name="trash-2" size="sm" />
                     {connection.kind === "key" ? t("toolSettings.deleteKey") : t("toolSettings.disconnect")}
                   </button>
                 </li>

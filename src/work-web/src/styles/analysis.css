@@ -336,12 +336,47 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--series);
 }
 
 .key.line {
   width: 14px;
   height: 3px;
+}
+
+/* Series colours: the kit's seven chart colours, then --pk-chart-other for the eighth and every
+ * later series (Chart.tsx: seriesClass). Bars, lines, markers and keys read --series. */
+.series-0 {
+  --series: var(--pk-chart-0);
+}
+
+.series-1 {
+  --series: var(--pk-chart-1);
+}
+
+.series-2 {
+  --series: var(--pk-chart-2);
+}
+
+.series-3 {
+  --series: var(--pk-chart-3);
+}
+
+.series-4 {
+  --series: var(--pk-chart-4);
+}
+
+.series-5 {
+  --series: var(--pk-chart-5);
+}
+
+.series-6 {
+  --series: var(--pk-chart-6);
+}
+
+.series-other {
+  --series: var(--pk-chart-other);
 }
 
 .chart-plot {
@@ -372,8 +407,11 @@
   font-weight: 600;
 }
 
+/* Placed at the pointer: --tip-x and --tip-y come from Chart.tsx through the CSSOM. */
 .tooltip {
   position: absolute;
+  top: var(--tip-y);
+  left: var(--tip-x);
   z-index: var(--z-popover);
   pointer-events: none;
   min-width: 8rem;
@@ -387,6 +425,10 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-popover);
   font-size: var(--text-sm);
+}
+
+.tooltip.centered {
+  transform: translateY(-50%);
 }
 
 .tooltip-title {

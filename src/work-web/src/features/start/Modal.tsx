@@ -1,6 +1,6 @@
-import { IconX } from "@tabler/icons-react";
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 
 const FOCUSABLE =
@@ -69,7 +69,7 @@ export function Modal({
         <header className="modal-head">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="icon-btn sm" aria-label={t("dash.close")} onClick={onClose}>
-            <IconX size={16} aria-hidden />
+            <Icon name="close" size="sm" />
           </button>
         </header>
         <div className="modal-body">{children}</div>

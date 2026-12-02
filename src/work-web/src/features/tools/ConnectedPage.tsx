@@ -2,11 +2,11 @@
 // window of the workplace, it reports the result to it and closes; opened on its own, it says
 // what happened.
 
-import { IconCircleCheck, IconPlugOff } from "@tabler/icons-react";
 import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { useFrameTitle } from "../../frame/FrameBridge";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { ErrorText, redirectFailure } from "../../lib/errors";
 import { CONNECT_MESSAGE } from "./connect";
@@ -29,7 +29,7 @@ export function ConnectedPage() {
 
   return (
     <div className="splash">
-      {connected ? <IconCircleCheck size={28} aria-hidden /> : <IconPlugOff size={28} aria-hidden />}
+      {connected ? <Icon name="circle-check" size="lg" /> : <Icon name="unplug" size="lg" />}
 
       <p>{connected ? t("connected.text") : <ErrorText failure={redirectFailure(result, ref)} />}</p>
       <Link className="btn" to="/connections#tools">

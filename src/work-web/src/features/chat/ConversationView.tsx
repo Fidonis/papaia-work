@@ -1,7 +1,7 @@
-import { IconAlertTriangle, IconX } from "@tabler/icons-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useConversation, useMe, useSettings } from "../../api/queries";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
@@ -155,7 +155,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
           ) : null}
           {unstoredFailure ? (
             <div className="alert error" role="alert">
-              <IconAlertTriangle size={16} aria-hidden />
+              <Icon name="warning" size="sm" />
               <ErrorText failure={unstoredFailure.error ?? { code: NETWORK }} />
               {unstoredFailure.content ? (
                 <button
@@ -172,7 +172,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
                 aria-label={t("nav.close")}
                 onClick={() => turns.dismiss(conversationId)}
               >
-                <IconX size={14} aria-hidden />
+                <Icon name="close" size="sm" />
               </button>
             </div>
           ) : null}

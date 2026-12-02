@@ -31,7 +31,8 @@ every other route wins:
 - `?from=<module>:<target>:<key>` on a page: "Zurück zu <module>" in the breadcrumb when the
   kit resolves it against the catalogue (`frame/shell.py: return_fields`).
 
-No inline script and no inline style, so the Content Security Policy keeps `script-src 'self'`.
+No inline script and no inline style, so the Content Security Policy keeps `script-src 'self'`
+and `style-src 'self'`.
 The security headers (Content Security Policy, `Referrer-Policy`) of the documents come from
 nginx in work-web; work-bff marks them `no-store`, as each belongs to one person.
 """

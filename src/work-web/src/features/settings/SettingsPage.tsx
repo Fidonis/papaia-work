@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { IconDownload, IconExternalLink, IconTrash, IconUserCircle } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { ApiError, api } from "../../api/client";
 import { keys, useMe, useModels, useSaveSettings } from "../../api/queries";
 import type { PersonalSettings } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { SignOutForm } from "../../frame/parts";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
@@ -102,7 +102,6 @@ export function SettingsPage() {
           {status?.text ?? ""}
         </p>
 
-
         <Section id="s-conversation" title={t("settings.conversation")}>
           {list.length >= 2 ? (
             <label className="field wide">
@@ -187,7 +186,7 @@ export function SettingsPage() {
         <Section id="s-data" title={t("settings.data")} lead={t("settings.data.lead")}>
           <div className="action-row">
             <a className="btn" href="/api/v1/me/export" download>
-              <IconDownload size={16} aria-hidden />
+              <Icon name="download" size="sm" />
               {t("settings.export")}
             </a>
             <small className="muted">{t("settings.export.help")}</small>
@@ -198,7 +197,7 @@ export function SettingsPage() {
               className="btn danger"
               onClick={() => void removeAll("/api/v1/conversations", "settings.deleteConversations.confirm")}
             >
-              <IconTrash size={16} aria-hidden />
+              <Icon name="trash-2" size="sm" />
               {t("settings.deleteConversations")}
             </button>
             <button
@@ -206,7 +205,7 @@ export function SettingsPage() {
               className="btn danger"
               onClick={() => void removeAll("/api/v1/analyses", "settings.deleteAnalyses.confirm")}
             >
-              <IconTrash size={16} aria-hidden />
+              <Icon name="trash-2" size="sm" />
               {t("settings.deleteAnalyses")}
             </button>
             {person.mail.enabled ? (
@@ -215,7 +214,7 @@ export function SettingsPage() {
                 className="btn danger"
                 onClick={() => void removeAll("/api/v1/mail/accounts", "settings.deleteMail.confirm")}
               >
-                <IconTrash size={16} aria-hidden />
+                <Icon name="trash-2" size="sm" />
                 {t("settings.deleteMail")}
               </button>
             ) : null}
@@ -235,12 +234,12 @@ export function SettingsPage() {
           </dl>
           <div className="action-row">
             <Link className="btn" to="/profile">
-              <IconUserCircle size={16} aria-hidden />
+              <Icon name="me" size="sm" />
               {t("settings.profile")}
             </Link>
             {person.me_url ? (
               <a className="btn" href={person.me_url} target="_blank" rel="noopener noreferrer">
-                <IconExternalLink size={16} aria-hidden />
+                <Icon name="external-link" size="sm" />
                 {t("settings.me")}
               </a>
             ) : null}

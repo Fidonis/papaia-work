@@ -2,12 +2,12 @@
 // once its responsibilities are settled (concept §6.2, D11).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconCloud, IconMail, IconPencil, IconPlugConnected, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 
 import { api } from "../../api/client";
 import { keys, useMailAccounts } from "../../api/queries";
 import type { MailAccount, MailAccountInput, MailInfo, MailSecurity, MailServerInput } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
 import { domainOf } from "../mail/mailText";
@@ -422,7 +422,7 @@ export function MailAccounts({
         <ul className="mail-account-list">
           {list.map((account) => (
             <li key={account.id}>
-              {account.kind === "outlook" ? <IconCloud size={18} aria-hidden /> : <IconMail size={18} aria-hidden />}
+              {account.kind === "outlook" ? <Icon name="cloud" /> : <Icon name="mail" />}
               <span className="mail-account-name">
                 <b className="ellipsis">{account.label || account.address}</b>
                 <small className="muted ellipsis">
@@ -434,7 +434,7 @@ export function MailAccounts({
               {!account.capabilities.send ? <span className="tag subtle">{t("settings.mail.readOnly")}</span> : null}
               {account.kind === "outlook" ? (
                 <button type="button" className="btn ghost xs" disabled={connecting} onClick={() => void connectOutlook()}>
-                  <IconPlugConnected size={14} aria-hidden />
+                  <Icon name="plug-zap" size="sm" />
                   {t("settings.mail.reconnect")}
                 </button>
               ) : (
@@ -446,7 +446,7 @@ export function MailAccounts({
                     setEditing({ form: formOf(account), id: account.id });
                   }}
                 >
-                  <IconPencil size={14} aria-hidden />
+                  <Icon name="pencil" size="sm" />
                   {t("settings.mail.edit")}
                 </button>
               )}
@@ -457,7 +457,7 @@ export function MailAccounts({
                 title={t("settings.mail.remove")}
                 onClick={() => void remove(account)}
               >
-                <IconTrash size={14} aria-hidden />
+                <Icon name="trash-2" size="sm" />
               </button>
             </li>
           ))}
@@ -487,7 +487,7 @@ export function MailAccounts({
               setEditing({ form: emptyForm("imap", personName), id: null });
             }}
           >
-            <IconPlus size={16} aria-hidden />
+            <Icon name="plus" size="sm" />
             {t("settings.mail.addImap")}
           </button>
           <button
@@ -498,12 +498,12 @@ export function MailAccounts({
               setEditing({ form: emptyForm("pop3", personName), id: null });
             }}
           >
-            <IconPlus size={16} aria-hidden />
+            <Icon name="plus" size="sm" />
             {t("settings.mail.addPop3")}
           </button>
           {mail.outlook ? (
             <button type="button" className="btn" disabled={connecting} onClick={() => void connectOutlook()}>
-              <IconCloud size={16} aria-hidden />
+              <Icon name="cloud" size="sm" />
               {t("settings.mail.connectOutlook")}
             </button>
           ) : null}

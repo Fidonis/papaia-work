@@ -1,7 +1,7 @@
-import { IconFileSpreadsheet } from "@tabler/icons-react";
 import { Link } from "react-router";
 
 import { useAnalyses } from "../../../api/queries";
+import { Icon } from "../../../frame/Icon";
 import { useI18n } from "../../../i18n";
 import { formatListDate } from "../../mail/mailText";
 import { WidgetBody, WidgetHead, WidgetNote, useWidgetTitle, type WidgetProps } from "../parts";
@@ -37,7 +37,7 @@ export function AnalysesWidget({ widget, titleId, editing, tools }: WidgetProps<
           {items.map((a) => (
             <li key={a.id}>
               <Link to={`/analyses/${a.id}`} className="widget-row two-line">
-                <IconFileSpreadsheet size={15} aria-hidden className="muted" />
+                <Icon name="file-spreadsheet" size="sm" className="muted" />
                 <span className="widget-row-text">
                   <span className="ellipsis">{a.title}</span>
                   <small className="ellipsis">

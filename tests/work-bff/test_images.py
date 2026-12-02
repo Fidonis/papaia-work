@@ -262,7 +262,7 @@ def test_the_policy_allows_the_identity_provider_as_form_action() -> None:
     assert directives == {
         "default-src": "'self'",
         "script-src": "'self'",
-        "style-src": "'self' 'unsafe-inline'",
+        "style-src": "'self'",
         "img-src": "'self' data:",
         "font-src": "'self'",
         "connect-src": "'self'",

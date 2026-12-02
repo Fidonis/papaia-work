@@ -3,20 +3,8 @@
 // the open folder and mail with every question (like the conversation of an analysis).
 // Narrower screens move the folders into a select and show fewer panes at a time.
 
-import {
-  IconAlertOctagon,
-  IconArchive,
-  IconFileText,
-  IconFolder,
-  IconInbox,
-  IconMail,
-  IconPencilPlus,
-  IconSend,
-  IconSettings,
-  IconTrash,
-} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
 import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router";
 
 import {
@@ -30,11 +18,13 @@ import {
   type MailFilter,
 } from "../../api/queries";
 import type { FolderRole, MailAccount, MailFolder, MailMessage, MailSendResult } from "../../api/types";
+import { Icon, type SymbolName } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
 import {
   ChatLauncher,
   ChatPanelHead,
+  chatRem,
   ChatResizeHandle,
   mediaMatches,
   useChatPanel,
@@ -61,20 +51,20 @@ import { Reader } from "./Reader";
 const WIDE = "(min-width: 1440px)";
 const TWO_PANES = "(min-width: 1100px)";
 
-const ROLE_ICONS: Record<FolderRole, typeof IconInbox> = {
-  inbox: IconInbox,
-  drafts: IconFileText,
-  sent: IconSend,
-  archive: IconArchive,
-  junk: IconAlertOctagon,
-  trash: IconTrash,
+const ROLE_ICONS: Record<FolderRole, SymbolName> = {
+  inbox: "inbox",
+  drafts: "file-text",
+  sent: "send",
+  archive: "archive",
+  junk: "octagon-alert",
+  trash: "trash-2",
 };
 
 function Centered({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
   return (
     <section className="page" aria-labelledby="mail-title">
       <div className="page-inner narrow mail-empty">
-        <IconMail size={32} aria-hidden />
+        <Icon name="mail" size="lg" />
         <h2 id="mail-title" className="page-title">
           {title}
         </h2>
@@ -100,11 +90,11 @@ function FolderList({
   return (
     <ul className="mail-folder-list">
       {folders.map((folder) => {
-        const Icon = folder.role ? ROLE_ICONS[folder.role] : IconFolder;
+        const symbol = folder.role ? ROLE_ICONS[folder.role] : "folder";
         const name = folderName(t, folder);
         const content = (
           <>
-            <Icon size={16} aria-hidden />
+            <Icon name={symbol} size="sm" />
             <span className="ellipsis">{name}</span>
             {folder.unread ? (
               <span className="count" title={t("mail.folder.unread", { n: String(folder.unread) })}>
@@ -115,7 +105,7 @@ function FolderList({
           </>
         );
         return (
-          <li key={folder.id} style={{ paddingLeft: `${Math.min(folder.depth, 6) * 0.75}rem` }}>
+          <li key={folder.id} data-depth={Math.min(folder.depth, 6) || undefined}>
             {folder.selectable ? (
               <NavLink
                 to={`/mail/${account.id}/${folder.id}`}
@@ -161,7 +151,6 @@ export function MailPage() {
   const openMessage = useMailMessage(account?.id, folderId, messageId);
   const partner = me.data?.partner_name ?? "papaia";
 
-
   // A different folder starts with a fresh filter.
   const filter: MailFilter =
     filterState.folder === folderId ? filterState : { page: 0, unread: false, q: "" };
@@ -184,7 +173,7 @@ export function MailPage() {
     return (
       <Centered title={t("mail.empty.title")} text={t("mail.empty.text")}>
         <Link className="btn primary" to="/connections#s-mail">
-          <IconSettings size={16} aria-hidden />
+          <Icon name="settings" size="sm" />
           {t("mail.empty.action")}
         </Link>
       </Centered>
@@ -255,7 +244,7 @@ export function MailPage() {
           title={account.capabilities.send ? undefined : t("mail.compose.readOnly")}
           onClick={() => openCompose({ mode: "new", to: "", cc: "", bcc: "", subject: "", body: "", replyTo: null })}
         >
-          <IconPencilPlus size={16} aria-hidden />
+          <Icon name="square-pen" size="sm" />
           {t("mail.new")}
         </button>
         {items.length > 1 ? (
@@ -328,7 +317,7 @@ export function MailPage() {
           />
         ) : (
           <div className="mail-placeholder">
-            <IconMail size={28} aria-hidden />
+            <Icon name="mail" size="lg" />
             <p className="muted">{t("mail.reader.empty")}</p>
           </div>
         )}
@@ -431,7 +420,7 @@ function MailLayout({
       data-view={showReader ? "reader" : "list"}
       data-conv={talking ? "open" : "closed"}
       aria-label={t("mail.title")}
-      style={{ "--chat-w": `${chatWidth.width}px` } as CSSProperties}
+      data-chat-w={chatRem(chatWidth)}
     >
       {children}
       {canTalk && !talking ? (

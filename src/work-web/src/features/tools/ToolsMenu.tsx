@@ -7,12 +7,12 @@
 // the selection is sent along when it is created.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconAlertTriangle, IconChevronDown, IconPlug, IconX } from "@tabler/icons-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { keys, useMcpServers, useMe, useModels, useSelection } from "../../api/queries";
 import type { McpServer, Selection, SelectionItem } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { connectServer } from "./connect";
 
@@ -116,7 +116,7 @@ export function ToolChips({ selection }: { selection: ToolSelection }) {
     <ul className="tool-chips" aria-label={t("tools.active")}>
       {active.map((server) => (
         <li key={server.id} className={server.state === "connected" ? "tag subtle" : "tag warn"}>
-          <IconPlug size={12} aria-hidden />
+          <Icon name="plug" size="sm" />
           {server.title}
           {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
           <button
@@ -125,7 +125,7 @@ export function ToolChips({ selection }: { selection: ToolSelection }) {
             aria-label={t("tools.remove", { server: server.title })}
             onClick={() => void save(items.filter((i) => i.server_id !== server.id))}
           >
-            <IconX size={12} aria-hidden />
+            <Icon name="close" size="sm" />
           </button>
         </li>
       ))}
@@ -238,10 +238,10 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
         title={noTools ? t("tools.noTools") : t("tools.title")}
         onClick={() => setOpen((value) => !value)}
       >
-        <IconPlug size={16} aria-hidden />
+        <Icon name="plug" size="sm" />
         <span className="tools-label">{t("tools.button")}</span>
         {count ? <span className="tools-count">{count}</span> : null}
-        <IconChevronDown size={14} aria-hidden />
+        <Icon name="chevron-down" size="sm" />
       </button>
       {open ? (
         <div
@@ -307,7 +307,7 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
           </ul>
           {count > list.warn_tools ? (
             <p className="alert error">
-              <IconAlertTriangle size={14} aria-hidden />
+              <Icon name="warning" size="sm" />
               <span>{t("tools.tooMany", { count: String(count) })}</span>
             </p>
           ) : null}

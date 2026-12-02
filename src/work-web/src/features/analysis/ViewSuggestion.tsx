@@ -1,6 +1,5 @@
-import { IconCheck, IconSparkles } from "@tabler/icons-react";
-
 import type { ViewSpec } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { describeView, sameView } from "./format";
 
@@ -16,14 +15,14 @@ export function ViewSuggestion({ view, current, onApply }: Props) {
   const shown = sameView(view, current);
   return (
     <div className="suggestion">
-      <IconSparkles size={16} aria-hidden />
+      <Icon name="sparkles" size="sm" />
       <div>
         <small>{t("suggestion.title")}</small>
         <span>{describeView(t, view)}</span>
       </div>
       {shown ? (
         <span className="tag subtle">
-          <IconCheck size={12} aria-hidden />
+          <Icon name="check" size="sm" />
           {t("suggestion.applied")}
         </span>
       ) : (

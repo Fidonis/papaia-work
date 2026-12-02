@@ -20,9 +20,10 @@ map "${WORK_OIDC_ISSUER}" $work_idp_origin {
 }
 
 # work-bff sets its own policy where a page needs another one (the page after signing out, the
-# logo); every other answer gets this one.
+# logo); every other answer gets this one. Neither scripts nor styles inline: the documents carry
+# none, and the front end sets what changes continuously through the CSSOM.
 map $upstream_http_content_security_policy $work_csp {
-    "" "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' $work_idp_origin; object-src 'none'";
+    "" "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' $work_idp_origin; object-src 'none'";
     default "";
 }
 

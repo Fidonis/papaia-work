@@ -1,6 +1,6 @@
-import { IconPencil } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 
+import { Icon } from "../../../frame/Icon";
 import { useI18n } from "../../../i18n";
 import { WidgetBody, WidgetHead, useWidgetTitle, type WidgetProps } from "../parts";
 
@@ -42,7 +42,7 @@ export function NoteWidget({ widget, titleId, editing, tools, onChange }: Widget
               title={t("dash.note.edit")}
               onClick={() => open(widget.text)}
             >
-              <IconPencil size={14} aria-hidden />
+              <Icon name="pencil" size="sm" />
             </button>
           ) : null
         }

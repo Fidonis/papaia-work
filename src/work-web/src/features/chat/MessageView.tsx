@@ -1,7 +1,7 @@
-import { IconAlertTriangle, IconCheck, IconChevronDown, IconCopy, IconRefresh } from "@tabler/icons-react";
 import { useState } from "react";
 
 import type { MessageStatus, ToolLine } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
@@ -74,7 +74,7 @@ export function MessageView({
         {message.reasoning ? (
           <details className="reasoning" open={waiting || showReasoning}>
             <summary>
-              <IconChevronDown size={14} aria-hidden />
+              <Icon name="chevron-down" size="sm" />
               {t("chat.reasoning")}
             </summary>
             <div className="reasoning-text">{message.reasoning}</div>
@@ -98,7 +98,7 @@ export function MessageView({
         {message.status === "stopped" ? <p className="note">{t("chat.stopped")}</p> : null}
         {message.status === "failed" ? (
           <p className="alert error" role="alert">
-            <IconAlertTriangle size={16} aria-hidden />
+            <Icon name="warning" size="sm" />
             <span>
               {t("chat.failed")}{" "}
               <ErrorText failure={storedFailure(message.error, message.error_class, message.correlation_id)} />
@@ -120,7 +120,7 @@ export function MessageView({
                   }
                 }}
               >
-                {copied ? <IconCheck size={16} aria-hidden /> : <IconCopy size={16} aria-hidden />}
+                {copied ? <Icon name="check" size="sm" /> : <Icon name="copy" size="sm" />}
               </button>
             ) : null}
             {isLast && onRegenerate ? (
@@ -132,7 +132,7 @@ export function MessageView({
                 disabled={busy}
                 onClick={onRegenerate}
               >
-                <IconRefresh size={16} aria-hidden />
+                <Icon name="refresh-cw" size="sm" />
               </button>
             ) : null}
           </div>

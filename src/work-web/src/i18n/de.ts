@@ -131,6 +131,7 @@ export const de = {
   "analysis.measure": "Kennzahl",
   "analysis.agg": "Berechnung",
   "analysis.series": "Aufteilen nach",
+  "analysis.series.other": "Andere",
   "analysis.none": "keine",
   "analysis.countRows": "Anzahl Zeilen",
   "analysis.agg.sum": "Summe",

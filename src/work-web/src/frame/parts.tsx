@@ -3,14 +3,11 @@
 // actions menu "Weitere Aktionen", the dialog of a deletion (pattern 5) and the sign-out form of
 // the account menu. Their markup is the kit's (components of contract/patterns/).
 
-import { KIT_VERSION } from "@papaia/kit";
-import { IconLogout } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 
 import { useFrame, useMe } from "../api/queries";
 import { useI18n } from "../i18n";
-
-export const SPRITE = `/_kit/${KIT_VERSION}/icons/sprite.svg`;
+import { Icon, SPRITE } from "./Icon";
 
 /** Pattern 7: the turning symbol next to "Wird geladen …". */
 export function Loading() {
@@ -156,7 +153,7 @@ export function SignOutForm() {
     <form method="post" action="/auth/logout" className="sign-out">
       <input type="hidden" name="pk_csrf" value={me.data?.csrf_token ?? ""} />
       <button type="submit" className="btn ghost">
-        <IconLogout size={16} aria-hidden />
+        <Icon name="sign-out" size="sm" />
         {t("menu.logout")}
       </button>
     </form>

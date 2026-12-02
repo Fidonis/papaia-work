@@ -1,13 +1,14 @@
-// Panels whose width the person sets by dragging their edge (the navigation, the conversation
-// beside a view). The width is remembered per panel on this device.
+// Panels whose width the person sets by dragging their edge (the conversation beside a view).
+// The width is remembered per panel on this device. With a step the width snaps to its
+// multiples, so that a stylesheet can hold a rule for each width instead of a style attribute.
 
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 const STEP = 16;
 const BIG_STEP = 64;
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.round(Math.min(max, Math.max(min, value)));
+function clamp(value: number, min: number, max: number, step = 1): number {
+  return Math.min(max, Math.max(min, Math.round(value / step) * step));
 }
 
 function rememberedWidth(key: string): number | null {
@@ -23,6 +24,8 @@ export interface StoredWidth {
   width: number;
   min: number;
   max: number;
+  /** The width moves in multiples of this (1: any pixel). */
+  step: number;
   /** While dragging: changes the width without storing it. */
   resize: (width: number) => void;
   /** Stores the width the person ended with. */
@@ -30,8 +33,8 @@ export interface StoredWidth {
   reset: () => void;
 }
 
-export function useStoredWidth(key: string, fallback: number, min: number, max: number): StoredWidth {
-  const [width, setWidth] = useState(() => clamp(rememberedWidth(key) ?? fallback, min, max));
+export function useStoredWidth(key: string, fallback: number, min: number, max: number, step = 1): StoredWidth {
+  const [width, setWidth] = useState(() => clamp(rememberedWidth(key) ?? fallback, min, max, step));
   const latest = useRef(width);
 
   const store = useCallback(
@@ -48,19 +51,19 @@ export function useStoredWidth(key: string, fallback: number, min: number, max: 
 
   const resize = useCallback(
     (value: number) => {
-      latest.current = clamp(value, min, max);
+      latest.current = clamp(value, min, max, step);
       setWidth(latest.current);
     },
-    [min, max],
+    [min, max, step],
   );
   const commit = useCallback(() => store(latest.current), [store]);
   const reset = useCallback(() => {
-    latest.current = clamp(fallback, min, max);
+    latest.current = clamp(fallback, min, max, step);
     setWidth(latest.current);
     store(null);
-  }, [fallback, min, max, store]);
+  }, [fallback, min, max, step, store]);
 
-  return { width, min, max, resize, commit, reset };
+  return { width, min, max, step, resize, commit, reset };
 }
 
 interface Props {
@@ -97,7 +100,7 @@ export function ResizeHandle({ edge, size, label, hint }: Props) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? BIG_STEP : STEP;
+    const step = event.shiftKey ? Math.max(BIG_STEP, 4 * size.step) : Math.max(STEP, size.step);
     let next: number | null = null;
     if (event.key === "ArrowRight") next = size.width + grow * step;
     else if (event.key === "ArrowLeft") next = size.width - grow * step;

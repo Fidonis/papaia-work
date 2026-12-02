@@ -1,18 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  IconAlertTriangle,
-  IconChartBar,
-  IconFileSpreadsheet,
-  IconLock,
-  IconTrash,
-  IconUpload,
-} from "@tabler/icons-react";
 import { useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api, uploadFile } from "../../api/client";
 import { keys, useAnalyses, useMe } from "../../api/queries";
 import type { Analysis, AnalysisList, AnalysisSummary } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { formatDateTime, formatNumber } from "./format";
@@ -31,7 +24,6 @@ export function AnalysesPage() {
   const [error, setError] = useState<Failure | null>(null);
 
   const partner = me.data?.partner_name ?? "papaia";
-
 
   const upload = async (file: File | undefined) => {
     if (!file || busy) return;
@@ -80,18 +72,18 @@ export function AnalysesPage() {
             disabled={busy}
             onChange={(event) => void upload(event.target.files?.[0])}
           />
-          <IconUpload size={22} aria-hidden />
+          <Icon name="upload" size="lg" />
           <b>{busy ? t("analyses.reading") : t("analyses.drop")}</b>
           <small>{t("analyses.formats")}</small>
         </label>
         {error ? (
           <p className="alert error" role="alert">
-            <IconAlertTriangle size={16} aria-hidden />
+            <Icon name="warning" size="sm" />
             <ErrorText failure={error} />
           </p>
         ) : null}
         <p className="privacy">
-          <IconLock size={14} aria-hidden />
+          <Icon name="lock" size="sm" />
           <span>{t("analyses.privacy")}</span>
         </p>
 
@@ -123,11 +115,11 @@ function AnalysisCard({ item }: { item: AnalysisSummary }) {
   return (
     <li className="card analysis-card">
       <Link to={`/analyses/${item.id}`} className="analysis-link">
-        <IconChartBar size={18} aria-hidden />
+        <Icon name="chart-column" />
         <span className="analysis-meta">
           <b className="ellipsis">{item.title}</b>
           <small className="ellipsis">
-            <IconFileSpreadsheet size={12} aria-hidden /> {item.source_name}
+            <Icon name="file-spreadsheet" size="sm" /> {item.source_name}
           </small>
           <small>
             {t("analyses.size", {
@@ -146,7 +138,7 @@ function AnalysisCard({ item }: { item: AnalysisSummary }) {
         title={t("analyses.delete")}
         onClick={() => void remove()}
       >
-        <IconTrash size={16} aria-hidden />
+        <Icon name="trash-2" size="sm" />
       </button>
     </li>
   );

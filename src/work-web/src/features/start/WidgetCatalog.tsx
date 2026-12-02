@@ -1,6 +1,5 @@
-import { IconPlus } from "@tabler/icons-react";
-
 import type { WidgetType } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { MAX_WIDGETS } from "./grid";
 import { KIND_ORDER, KINDS } from "./kinds";
@@ -32,11 +31,10 @@ export function WidgetCatalog({
       <ul className="catalog">
         {types.map((type) => {
           const kind = KINDS[type];
-          const Icon = kind.icon;
           return (
             <li key={type}>
               <span className="catalog-icon">
-                <Icon size={20} aria-hidden />
+                <Icon name={kind.icon} />
               </span>
               <span className="catalog-text">
                 <b>{t(kind.title)}</b>
@@ -49,7 +47,7 @@ export function WidgetCatalog({
                 aria-label={`${t("dash.catalog.add")}: ${t(kind.title)}`}
                 onClick={() => onAdd(type)}
               >
-                <IconPlus size={14} aria-hidden />
+                <Icon name="plus" size="sm" />
                 {t("dash.catalog.add")}
               </button>
             </li>

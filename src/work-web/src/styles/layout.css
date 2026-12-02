@@ -168,6 +168,87 @@ body.resizing .resize-handle::after {
   outline: none;
 }
 
+/* Widths of the conversation beside a view, in steps of 2rem (ChatPanel.tsx: useChatWidth). */
+[data-chat-w="18"] {
+  --chat-w: 18rem;
+}
+
+[data-chat-w="20"] {
+  --chat-w: 20rem;
+}
+
+[data-chat-w="22"] {
+  --chat-w: 22rem;
+}
+
+[data-chat-w="24"] {
+  --chat-w: 24rem;
+}
+
+[data-chat-w="26"] {
+  --chat-w: 26rem;
+}
+
+[data-chat-w="28"] {
+  --chat-w: 28rem;
+}
+
+[data-chat-w="30"] {
+  --chat-w: 30rem;
+}
+
+[data-chat-w="32"] {
+  --chat-w: 32rem;
+}
+
+[data-chat-w="34"] {
+  --chat-w: 34rem;
+}
+
+[data-chat-w="36"] {
+  --chat-w: 36rem;
+}
+
+[data-chat-w="38"] {
+  --chat-w: 38rem;
+}
+
+[data-chat-w="40"] {
+  --chat-w: 40rem;
+}
+
+[data-chat-w="42"] {
+  --chat-w: 42rem;
+}
+
+[data-chat-w="44"] {
+  --chat-w: 44rem;
+}
+
+[data-chat-w="46"] {
+  --chat-w: 46rem;
+}
+
+[data-chat-w="48"] {
+  --chat-w: 48rem;
+}
+
+[data-chat-w="50"] {
+  --chat-w: 50rem;
+}
+
+[data-chat-w="52"] {
+  --chat-w: 52rem;
+}
+
+[data-chat-w="54"] {
+  --chat-w: 54rem;
+}
+
+[data-chat-w="56"] {
+  --chat-w: 56rem;
+}
+
 body.resizing {
   cursor: col-resize;
   user-select: none;

@@ -3,6 +3,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 
 import type { Widget, WidgetOf, WidgetType } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { kindOf } from "./kinds";
 
@@ -40,10 +41,9 @@ export function WidgetHead({
   action?: ReactNode;
   tools: ReactNode;
 }) {
-  const Icon = kindOf(widget).icon;
   return (
     <header className="widget-head">
-      <Icon size={16} aria-hidden className="widget-icon" />
+      <Icon name={kindOf(widget).icon} size="sm" className="widget-icon" />
       <h2 id={titleId} className="ellipsis" title={title}>
         {title}
       </h2>

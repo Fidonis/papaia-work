@@ -2,7 +2,6 @@
 // sign-in at an external provider, and the tools as the server last listed them.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconArrowLeft, IconChevronDown } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -10,6 +9,7 @@ import { api } from "../../api/client";
 import { keys, useAdminServer, useMe } from "../../api/queries";
 import type { AdminServer, AdminTool, McpMode } from "../../api/types";
 import { useFrameTitle } from "../../frame/FrameBridge";
+import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, redirectFailure, useErrorText } from "../../lib/errors";
 import { connectServer, type ConnectResult } from "../tools/connect";
@@ -325,7 +325,7 @@ function ToolRow({ tool, onPatch }: { tool: AdminTool; onPatch: (patch: Partial<
         <details>
           <summary>
             <code>{tool.name}</code> {tool.title && tool.title !== tool.name ? `· ${tool.title}` : ""}
-            <IconChevronDown size={12} aria-hidden />
+            <Icon name="chevron-down" size="sm" />
           </summary>
           <p>{tool.description}</p>
           <pre className="mono">{JSON.stringify(tool.input_schema, null, 2)}</pre>
@@ -412,7 +412,7 @@ export function ServerAdminPage() {
     <section className="page">
       <div className="page-inner">
         <Link to="/admin/integrations" className="btn ghost sm">
-          <IconArrowLeft size={14} aria-hidden />
+          <Icon name="arrow-left" size="sm" />
           {t("admin.title")}
         </Link>
         <p className="admin-head">

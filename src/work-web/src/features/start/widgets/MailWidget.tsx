@@ -1,7 +1,7 @@
-import { IconPaperclip } from "@tabler/icons-react";
 import { Link } from "react-router";
 
 import { useMailAccounts, useMailFolders, useMailMessages, useMe } from "../../../api/queries";
+import { Icon } from "../../../frame/Icon";
 import { useI18n } from "../../../i18n";
 import { useErrorText } from "../../../lib/errors";
 import { accountName, displayName, folderName, formatListDate } from "../../mail/mailText";
@@ -77,7 +77,7 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
                 </span>
                 <small className="ellipsis">{m.subject || t("mail.noSubject")}</small>
               </span>
-              {m.has_attachments ? <IconPaperclip size={13} aria-hidden className="muted" /> : null}
+              {m.has_attachments ? <Icon name="paperclip" size="sm" className="muted" /> : null}
               <time dateTime={m.date ?? undefined}>{formatListDate(locale, m.date)}</time>
             </Link>
           </li>

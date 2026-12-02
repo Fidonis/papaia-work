@@ -1,9 +1,9 @@
-import { IconMessages } from "@tabler/icons-react";
 import { Link, useParams } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { useConversation, useFrame } from "../../api/queries";
 import { useFrameTitle } from "../../frame/FrameBridge";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { ConversationView } from "./ConversationView";
 
@@ -24,7 +24,7 @@ export function ChatPage() {
     const notFound = conversation.error instanceof ApiError && conversation.error.status === 404;
     return (
       <section className="chat empty-state">
-        <IconMessages size={32} aria-hidden />
+        <Icon name="messages-square" size="lg" />
         <p>{notFound ? t("chat.notFound") : t("chat.loadFailed")}</p>
         <Link className="btn" to="/">
           {t("chat.backToStart")}

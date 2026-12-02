@@ -284,6 +284,11 @@ stays. `style-src 'unsafe-inline'` can go once the remaining inline `style` attr
 version 0.1 (sizes of resized panels, `--sidebar-w`) are replaced by classes; the panel and the
 sidebar have fixed widths in the kit.
 
+Done in phase 5: the width of the conversation beside a view moves in steps of 2rem, each a rule
+of the stylesheet; folder depths and series colours are classes; what changes continuously (a
+widget's place while it is dragged, a chart's tooltip) is a custom property set through the
+CSSOM. nginx sends `style-src 'self'`.
+
 ## 7. Kit proposal: the module panel
 
 ### 7.1 Why

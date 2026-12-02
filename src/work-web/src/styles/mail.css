@@ -81,6 +81,31 @@
   padding: 0;
 }
 
+/* Folders inside folders, indented by their depth (at most 6). */
+.mail-folder-list li[data-depth="1"] {
+  padding-left: calc(1 * var(--pk-space-3));
+}
+
+.mail-folder-list li[data-depth="2"] {
+  padding-left: calc(2 * var(--pk-space-3));
+}
+
+.mail-folder-list li[data-depth="3"] {
+  padding-left: calc(3 * var(--pk-space-3));
+}
+
+.mail-folder-list li[data-depth="4"] {
+  padding-left: calc(4 * var(--pk-space-3));
+}
+
+.mail-folder-list li[data-depth="5"] {
+  padding-left: calc(5 * var(--pk-space-3));
+}
+
+.mail-folder-list li[data-depth="6"] {
+  padding-left: calc(6 * var(--pk-space-3));
+}
+
 .mail-folder-list .nav-item {
   min-height: var(--control-sm);
   font-size: var(--text-sm);

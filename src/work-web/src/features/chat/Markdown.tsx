@@ -1,16 +1,20 @@
 // Markdown of the chat module. Raw HTML from the model is never rendered (concept N4), and
 // images are shown as links: an image would be fetched automatically and could carry data
 // out of the conversation (concept §7.3, "links and hosts are not fetched automatically").
+//
+// KaTeX lays formulas out with style properties (heights, vertical alignment), and GFM tables
+// align their cells with one; react-markdown hands them to React, which sets them through the
+// CSSOM, so they need no 'unsafe-inline' in the Content Security Policy.
 
 import "katex/dist/katex.min.css";
 
-import { IconCheck, IconCopy } from "@tabler/icons-react";
 import { createContext, memo, useContext, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 
@@ -32,7 +36,7 @@ function CodeBlock({ language, children }: { language: string; children: ReactNo
             }
           }}
         >
-          {copied ? <IconCheck size={14} aria-hidden /> : <IconCopy size={14} aria-hidden />}
+          {copied ? <Icon name="check" size="sm" /> : <Icon name="copy" size="sm" />}
           {copied ? t("chat.copied") : t("chat.codeCopy")}
         </button>
       </div>

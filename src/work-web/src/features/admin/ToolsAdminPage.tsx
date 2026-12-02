@@ -2,13 +2,13 @@
 // by hand, their approval state and health, adding an external server, requests from people.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconPlus, IconServer2 } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api } from "../../api/client";
 import { keys, useAccessRequests, useAdminServers, useMe } from "../../api/queries";
 import type { AdminServer } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
 
@@ -70,7 +70,7 @@ function AddServer({ external }: { external: boolean }) {
           <input className="input" required value={title} onChange={(event) => setTitle(event.target.value)} />
         </label>
         <button type="submit" className="btn primary" disabled={!url.trim() || !title.trim()}>
-          <IconPlus size={16} aria-hidden />
+          <Icon name="plus" size="sm" />
           {t("admin.add.submit")}
         </button>
       </div>
@@ -123,7 +123,6 @@ export function ToolsAdminPage() {
   const me = useMe();
   const servers = useAdminServers();
 
-
   if (!me.data?.admin) {
     return (
       <section className="page">
@@ -160,7 +159,7 @@ export function ToolsAdminPage() {
                   <tr key={server.id}>
                     <th scope="row">
                       <Link to={`/admin/integrations/${server.id}`}>
-                        <IconServer2 size={14} aria-hidden /> {server.title}
+                        <Icon name="server" size="sm" /> {server.title}
                       </Link>
                       {!server.internal ? <span className="tag warn">{t("tools.external")}</span> : null}
                       <small className="mono">{server.url}</small>

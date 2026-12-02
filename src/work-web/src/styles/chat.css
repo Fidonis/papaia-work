@@ -136,7 +136,7 @@
 .msg.me .bubble {
   max-width: min(85%, 38rem);
   background: var(--color-primary-subtle);
-  border-radius: 12px 12px 2px 12px;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);
   padding: var(--space-2) var(--space-3);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -26,7 +26,7 @@
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+  box-shadow: var(--pk-shadow-md);
 }
 
 .dash-bar-text {
@@ -52,10 +52,15 @@
 }
 
 /* Grid ------------------------------------------------------------------------ */
+/* Rows of 64px with gaps of 16px (DashboardGrid.tsx: ROW, GAP); the number of rows, --dash-rows,
+ * comes from DashboardGrid.tsx through the CSSOM. */
 .dash {
+  --dash-row: var(--pk-space-16);
+  --dash-gap: var(--pk-space-4);
   position: relative;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--dash-rows, 1), var(--dash-row));
   grid-auto-rows: var(--dash-row);
   gap: var(--dash-gap);
 }
@@ -75,13 +80,18 @@
   user-select: none;
 }
 
+/* Places on the grid: --col, --row, --w and --h come from DashboardGrid.tsx through the CSSOM. */
 .dash-cell {
+  grid-column: var(--col);
+  grid-row: var(--row);
   border: 1px dashed var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
 }
 
 .widget-placeholder {
+  grid-column: var(--col) / span var(--w);
+  grid-row: var(--row) / span var(--h);
   z-index: 1;
   border: 2px dashed var(--color-primary-text);
   border-radius: var(--radius-lg);
@@ -90,6 +100,8 @@
 
 /* Widget frame ------------------------------------------------------------------ */
 .widget {
+  grid-column: var(--col) / span var(--w);
+  grid-row: var(--row) / span var(--h);
   position: relative;
   z-index: 2;
   display: flex;
@@ -109,10 +121,12 @@
 .dash.editing .widget {
   cursor: grab;
   touch-action: none;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  box-shadow: var(--pk-shadow-sm);
 }
 
+/* Follows the pointer: --dx and --dy come from DashboardGrid.tsx through the CSSOM. */
 .widget.moving {
+  transform: translate(var(--dx), var(--dy));
   z-index: 4;
   cursor: grabbing;
   opacity: 0.94;
@@ -437,7 +451,7 @@
   display: grid;
   place-items: center;
   padding: var(--space-4);
-  background: rgb(0 0 0 / 0.35);
+  background: rgb(var(--pk-color-neutral-rgb) / 35%);
 }
 
 .modal {

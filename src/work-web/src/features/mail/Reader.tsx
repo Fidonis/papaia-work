@@ -1,22 +1,10 @@
-import {
-  IconArrowBackUp,
-  IconArrowBackUpDouble,
-  IconArrowLeft,
-  IconDownload,
-  IconInfoCircle,
-  IconListDetails,
-  IconMail,
-  IconMailOpened,
-  IconMessages,
-  IconPaperclip,
-  IconSparkles,
-} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { keys, mailPath, useMailMessage, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAddress, MailAssistResult, MailMessage, MailPage } from "../../api/types";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
 import { Markdown } from "../chat/Markdown";
@@ -119,7 +107,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
     return (
       <div className="mail-read">
         <button type="button" className="btn ghost mail-back" onClick={onBack}>
-          <IconArrowLeft size={16} aria-hidden />
+          <Icon name="arrow-left" size="sm" />
           {t("mail.reader.back")}
         </button>
         <p className="alert error" role="alert">
@@ -201,7 +189,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
   return (
     <article className="mail-read" aria-labelledby="mail-subject">
       <button type="button" className="btn ghost mail-back" onClick={onBack}>
-        <IconArrowLeft size={16} aria-hidden />
+        <Icon name="arrow-left" size="sm" />
         {t("mail.reader.back")}
       </button>
       <h2 id="mail-subject" className="mail-subject">
@@ -234,16 +222,16 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         {account.capabilities.send ? (
           <>
             <button type="button" className="btn" onClick={() => reply(false)}>
-              <IconArrowBackUp size={16} aria-hidden />
+              <Icon name="undo-2" size="sm" />
               {t("mail.reply")}
             </button>
             <button type="button" className="btn" onClick={() => reply(true)}>
-              <IconArrowBackUpDouble size={16} aria-hidden />
+              <Icon name="reply-all" size="sm" />
               {t("mail.replyAll")}
             </button>
             {canAssist && !mail.too_large ? (
               <button type="button" className="btn" disabled={busy} onClick={() => void draftReply()}>
-                <IconSparkles size={16} aria-hidden />
+                <Icon name="sparkles" size="sm" />
                 {t("mail.draftReply")}
               </button>
             ) : null}
@@ -251,18 +239,18 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         ) : null}
         {canAssist && !mail.too_large ? (
           <button type="button" className="btn ghost" disabled={busy} onClick={() => void summarize()}>
-            <IconListDetails size={16} aria-hidden />
+            <Icon name="list" size="sm" />
             {t("mail.summarize")}
           </button>
         ) : null}
         {canAssist ? (
           <button type="button" className="btn ghost" onClick={onTalk}>
-            <IconMessages size={16} aria-hidden />
+            <Icon name="messages-square" size="sm" />
             {t("mail.conv.talk", { partner })}
           </button>
         ) : null}
         <button type="button" className="btn ghost" onClick={() => void toggleUnread()}>
-          {mail.unread ? <IconMailOpened size={16} aria-hidden /> : <IconMail size={16} aria-hidden />}
+          {mail.unread ? <Icon name="mail-open" size="sm" /> : <Icon name="mail" size="sm" />}
           {mail.unread ? t("mail.markRead") : t("mail.markUnread")}
         </button>
       </div>
@@ -280,7 +268,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       {summary ? (
         <section className="mail-assist" aria-label={t("mail.summary.title", { partner })}>
           <h3>
-            <IconSparkles size={16} aria-hidden />
+            <Icon name="sparkles" size="sm" />
             {t("mail.summary.title", { partner })}
             <small className="muted"> · {t("mail.assist.only")}</small>
           </h3>
@@ -290,7 +278,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
 
       {mail.too_large ? (
         <p className="alert info">
-          <IconInfoCircle size={16} aria-hidden />
+          <Icon name="info" size="sm" />
           <span>{t("mail.body.tooLarge")}</span>
         </p>
       ) : mail.body ? (
@@ -304,7 +292,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       {mail.attachments.length ? (
         <section className="mail-attachments" aria-labelledby="mail-attachments">
           <h3 id="mail-attachments">
-            <IconPaperclip size={16} aria-hidden />
+            <Icon name="paperclip" size="sm" />
             {t("mail.attachments")}
           </h3>
           <ul>
@@ -316,7 +304,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
                   download={file.name}
                   aria-label={t("mail.download", { name: file.name })}
                 >
-                  <IconDownload size={16} aria-hidden />
+                  <Icon name="download" size="sm" />
                   <span className="ellipsis">{file.name}</span>
                   <small className="muted">{formatSize(locale, file.size)}</small>
                 </a>

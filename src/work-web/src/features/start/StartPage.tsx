@@ -1,13 +1,4 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  IconAlertTriangle,
-  IconArrowAutofitUp,
-  IconChartBar,
-  IconCheck,
-  IconLayoutDashboard,
-  IconPlus,
-  IconRestore,
-} from "@tabler/icons-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -15,6 +6,7 @@ import { api } from "../../api/client";
 import { keys, useDashboard, useMe, useSettings, withConversation } from "../../api/queries";
 import type { Conversation, ConversationList, ConversationSummary, Widget, WidgetType } from "../../api/types";
 import { announced } from "../../frame/bridge";
+import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
@@ -55,7 +47,6 @@ export function StartPage() {
 
   const partner = me.data?.partner_name ?? "papaia";
   const firstName = (me.data?.name ?? "").split(" ")[0] ?? "";
-
 
   const send = async (text: string) => {
     setCreating(true);
@@ -113,7 +104,7 @@ export function StartPage() {
           />
           {error ? (
             <p className="alert error" role="alert">
-              <IconAlertTriangle size={16} aria-hidden />
+              <Icon name="warning" size="sm" />
               <ErrorText failure={error} />
             </p>
           ) : null}
@@ -130,7 +121,7 @@ export function StartPage() {
                 </button>
               ))}
               <Link to="/analyses" className="chip chip-link">
-                <IconChartBar size={14} aria-hidden />
+                <Icon name="chart-column" size="sm" />
                 {t("start.analyse")}
               </Link>
             </div>
@@ -224,7 +215,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   if (dashboard.isError && !editing) {
     return (
       <p className="alert error" role="alert">
-        <IconAlertTriangle size={16} aria-hidden />
+        <Icon name="warning" size="sm" />
         <span>{t("dash.loadFailed")}</span>
         <button type="button" className="btn xs" onClick={() => void dashboard.refetch()}>
           {t("app.retry")}
@@ -243,15 +234,15 @@ function Dashboard({ mail }: { mail: boolean }) {
               <small>{t("dash.editHint")}</small>
             </span>
             <button type="button" className="btn xs" onClick={() => setCatalog(true)}>
-              <IconPlus size={14} aria-hidden />
+              <Icon name="plus" size="sm" />
               {t("dash.add")}
             </button>
             <button type="button" className="btn ghost xs" onClick={() => setDraft(compact(widgets))}>
-              <IconArrowAutofitUp size={14} aria-hidden />
+              <Icon name="arrow-up-to-line" size="sm" />
               {t("dash.compact")}
             </button>
             <button type="button" className="btn ghost xs" disabled={saving} onClick={() => void restore()}>
-              <IconRestore size={14} aria-hidden />
+              <Icon name="rotate-ccw" size="sm" />
               {t("dash.reset")}
             </button>
             <span className="spacer" />
@@ -267,7 +258,7 @@ function Dashboard({ mail }: { mail: boolean }) {
               {t("dash.cancel")}
             </button>
             <button type="button" className="btn primary xs" disabled={saving} onClick={() => void finish()}>
-              <IconCheck size={14} aria-hidden />
+              <Icon name="check" size="sm" />
               {saving ? t("dash.saving") : t("dash.done")}
             </button>
           </>
@@ -286,7 +277,7 @@ function Dashboard({ mail }: { mail: boolean }) {
                   setDraft(widgets);
                 }}
               >
-                <IconLayoutDashboard size={14} aria-hidden />
+                <Icon name="layout-dashboard" size="sm" />
                 {t("dash.customize")}
               </button>
             )}
@@ -295,7 +286,7 @@ function Dashboard({ mail }: { mail: boolean }) {
       </div>
       {failed ? (
         <p className="alert error" role="alert">
-          <IconAlertTriangle size={16} aria-hidden />
+          <Icon name="warning" size="sm" />
           <span>{t("dash.saveFailed")}</span>
         </p>
       ) : null}
