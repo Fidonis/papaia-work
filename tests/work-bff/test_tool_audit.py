@@ -17,8 +17,23 @@ from papaia_kit.authz import Effect
 from papaia_kit.correlation import CORRELATION_HEADER
 
 from conftest import FakeLiteLLM, audit_rows, delta, read_events
-from mcpfakes import FakeMcpServer, Router, public_resolver, tool, tool_call
-from test_mcp import CATALOGUE, KEY, _conversation_with_qdrant, admin_servers, sign_in
+from mcpfakes import (
+    FakeIssuer,
+    FakeMcpServer,
+    Router,
+    exchanged_for,
+    public_resolver,
+    tool,
+    tool_call,
+)
+from test_mcp import (
+    CATALOGUE,
+    KEY,
+    _conversation_with_qdrant,
+    admin_servers,
+    exchange_settings,
+    sign_in,
+)
 from work_bff.audit import kit_principal, kit_request, operation_event
 from work_bff.auth.sessions import Principal
 from work_bff.db import McpServer
@@ -31,7 +46,8 @@ KIT_OPERATION = re.compile(r"[a-z][a-z0-9_]{0,63}")
 @pytest.fixture
 def qdrant() -> FakeMcpServer:
     return FakeMcpServer(
-        [tool("search"), tool("delete_collection", read_only=False)], token="person-token"
+        [tool("search"), tool("delete_collection", read_only=False)],
+        check=exchanged_for("mcp-qdrant"),
     )
 
 
@@ -49,8 +65,8 @@ def make_mcp(
             mcp_transport=router.transport(),
             mcp_resolver=public_resolver,
             mcp_directory_file=str(config),
-            dev_user_roles="work-admin",
             mcp_credentials_key=KEY,
+            **exchange_settings(FakeIssuer()),
         )
         sign_in(client)
         return client
@@ -270,6 +286,7 @@ def test_halt_refuses_the_model_call_after_a_tool(
     ("source_key", "expected"),
     [
         ("platform:core/qdrant", "qdrant"),
+        ("platform:core:rag/qdrant.collections", "qdrant.collections"),
         ("platform:paperless/paperless.documents", "paperless.documents"),
         # Added by an administrator: no catalogue entry, the workplace's own.
         (None, "work"),

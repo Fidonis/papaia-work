@@ -111,8 +111,26 @@ The first version of the workplace, on its own conversation engine. See the
   cached per person and audience no longer than the token lives and dropped when a session of the
   person ends (sign-out, back-channel logout). A session token the identity provider no longer
   accepts answers `PK-IDENTITY-001`.
+- **MCP servers from the platform catalogue as the kit defines it**: the server directory reads
+  `platform/services.json` with papaia-kit's catalogue reader (the reader of the frame), so an
+  invalid file keeps the last valid version and new entries appear within a minute. Every entry
+  of `kind: mcp` is reached by token exchange with its `audience` at its `address`; title and
+  description come from the entry, its operations are the proposal for the tool review (tools
+  are still approved one by one) and their highest data class the proposed maximum class. An
+  entry whose `azp` does not list the workplace's client, whose `identity` lacks `person` or
+  whose module is stopped is shown to administrators with that reason and offered to nobody,
+  without a token exchange (`WORK-MCP-003`, or `WORK-MCP-101` for a stopped module). An approval
+  binds to the entry's hash without its run state and without `azp`: a changed entry goes back to
+  review, a stopped and started module or a changed client pairing does not. A tool the entry does not declare is never offered. The origin of
+  a catalogue server is now `platform:<provider>/<id>@<version>`. `forward` and the other modes
+  stay for servers an administrator adds; for catalogue servers the administration refuses
+  another mode or audience.
 
 ### Removed
+
+- The reading of the earlier draft of the catalogue format (`url`, `auth`, `token_exchange`,
+  `consumable`, `reason`, `suggested_tools`, `addon`, `max_class`): a catalogue in that form is
+  refused by the kit's reader and its servers stay as they were.
 
 - The field "Scope für den Tausch" of a server in mode `exchange`: the scope is always
   `aud-<audience>`.
@@ -125,6 +143,8 @@ The first version of the workplace, on its own conversation engine. See the
 
 ### Fixed
 
+- **MCP directory**: reconciling no longer fails while a server removed from the catalogue is
+  kept for its 30 days (stored times without a zone were compared with the current time).
 - **Images**: work-web runs on nginx 1.31.7 (`nginxinc/nginx-unprivileged`, Alpine 3.24, slim)
   instead of 1.29.3 and takes busybox, ssl_client, OpenSSL, musl and zlib in their fixed
   versions from the Alpine repositories (CVE-2026-140044, CVE-2026-107494, CVE-2026-124709,

@@ -53,6 +53,8 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
   const set = <K extends keyof Patch>(key: K, next: Patch[K]) => setForm((old) => ({ ...old, [key]: next }));
   const mode = value("mode");
   const internalOnly = !(server.internal && server.internal_host);
+  // A catalogue entry is always reached by exchange with its own audience.
+  const fromCatalogue = server.catalogue !== null;
   const scopes = value("scopes");
 
   const submit = async (event: FormEvent) => {
@@ -75,14 +77,14 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
         </label>
         <label className="field">
           <span>{t("admin.f.mode")}</span>
-          <select value={mode} onChange={(e) => set("mode", e.target.value as McpMode)}>
+          <select value={mode} disabled={fromCatalogue} onChange={(e) => set("mode", e.target.value as McpMode)}>
             {MODES.map((name) => (
               <option key={name} value={name} disabled={internalOnly && (name === "forward" || name === "exchange")}>
                 {t(`admin.mode.${name}` as MessageKey)}
               </option>
             ))}
           </select>
-          <small>{t(`admin.modeHelp.${mode}` as MessageKey)}</small>
+          <small>{t(fromCatalogue ? "admin.modeHelp.catalogue" : (`admin.modeHelp.${mode}` as MessageKey))}</small>
         </label>
         <label className="field">
           <span>{t("admin.f.maxClass")}</span>
@@ -98,7 +100,12 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
         {mode === "exchange" ? (
           <label className="field">
             <span>{t("admin.f.audience")}</span>
-            <input className="input" value={value("audience")} onChange={(e) => set("audience", e.target.value)} />
+            <input
+              className="input"
+              value={value("audience")}
+              readOnly={fromCatalogue}
+              onChange={(e) => set("audience", e.target.value)}
+            />
           </label>
         ) : null}
         {mode === "none" && !internalOnly ? (
@@ -346,7 +353,8 @@ function ToolRow({ tool, onPatch }: { tool: AdminTool; onPatch: (patch: Partial<
             type="checkbox"
             role="switch"
             aria-label={t("admin.tool.enabled", { tool: tool.name })}
-            checked={tool.enabled && tool.state !== "changed"}
+            checked={tool.enabled && tool.state !== "changed" && tool.state !== "undeclared"}
+            disabled={tool.state === "undeclared"}
             onChange={(e) => onPatch({ enabled: e.target.checked })}
           />
           <i className="switch" aria-hidden />
@@ -421,6 +429,11 @@ export function ServerAdminPage() {
         ) : null}
         {data.instructions_changed ? <p className="alert error">{t("admin.instructionsChanged")}</p> : null}
         {data.state === "review" ? <p className="alert error">{t("admin.reviewNote")}</p> : null}
+        {data.catalogue?.blocked ? (
+          <p className="alert error">
+            {t("admin.blockedNote", { reason: t(`admin.blocked.${data.catalogue.blocked}` as MessageKey) })}
+          </p>
+        ) : null}
         {error ? <p className="alert error" role="alert">{error}</p> : null}
 
         <div className="admin-actions">

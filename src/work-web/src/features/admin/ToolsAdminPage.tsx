@@ -169,6 +169,9 @@ export function ToolsAdminPage() {
                     <td>{t(`admin.mode.${server.mode}` as MessageKey)}</td>
                     <td>
                       <span className={`tag state-${server.state}`}>{t(SERVER_STATE_KEYS[server.state])}</span>
+                      {server.catalogue?.blocked ? (
+                        <span className="tag warn">{t(`admin.blocked.${server.catalogue.blocked}` as MessageKey)}</span>
+                      ) : null}
                     </td>
                     <td>{t(HEALTH_KEYS[server.health])}</td>
                   </tr>

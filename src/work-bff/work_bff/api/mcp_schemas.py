@@ -112,7 +112,8 @@ class AdminTool(BaseModel):
     annotations: dict[str, Any]
     access: Literal["read", "write"]
     enabled: bool
-    # offered | new | changed | off | gone
+    # offered | new | changed | off | gone | undeclared (the server's catalogue entry does not
+    # declare it: never offered)
     state: str
     seen_at: datetime
 
@@ -126,6 +127,22 @@ class AdminOAuth(BaseModel):
     dcr_supported: bool
     iss_supported: bool
     scopes_supported: list[str]
+
+
+# Why a catalogue entry cannot be used now: not_approved (its `azp` does not name the
+# workplace's client), no_person (its `identity` does not contain `person`), stopped.
+CatalogueBlock = Literal["not_approved", "no_person", "stopped"]
+
+
+class AdminCatalogue(BaseModel):
+    """The platform catalogue entry a server follows (W2 §7.1)."""
+
+    entry: str
+    provider: str
+    version: str
+    content_hash: str
+    # null: usable.
+    blocked: CatalogueBlock | None = None
 
 
 class AdminServer(BaseModel):
@@ -161,6 +178,8 @@ class AdminServer(BaseModel):
     scopes: list[str]
     discovered: bool
     oauth: AdminOAuth | None = None
+    # Servers of the platform catalogue; null for servers an administrator added.
+    catalogue: AdminCatalogue | None = None
     connected: int = 0
     approved_by: str | None
     approved_at: datetime | None

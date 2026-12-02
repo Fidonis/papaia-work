@@ -249,7 +249,10 @@ class FailingService:
         self.error = error
 
     async def server(self, server_id: str) -> Any:
-        return SimpleNamespace(id=server_id, state="approved", slug="jira", mode="oauth")
+        # A server added by hand: no catalogue entry that could block it.
+        return SimpleNamespace(
+            id=server_id, state="approved", slug="jira", mode="oauth", source_key=None, config={}
+        )
 
     async def call(self, *args: Any, **kwargs: Any) -> Any:
         raise self.error

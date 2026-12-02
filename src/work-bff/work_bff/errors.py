@@ -179,6 +179,12 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.MCP, "not_internal", _A): _MCP_SETUP,
     (Source.MCP, "https_required", _A): _MCP_SETUP,
     (Source.MCP, "not_discovered", _A): _MCP_SETUP,
+    # The catalogue entry is not approved for the workplace's client (`azp`), or does not
+    # accept persons: nothing to fix in the workplace.
+    (Source.MCP, "not_approved", _A): _MCP_SETUP,
+    (Source.MCP, "no_person", _A): _MCP_SETUP,
+    # The module providing the catalogue entry is stopped.
+    (Source.MCP, "stopped", _A): Target("WORK-MCP-101", 503),
     (Source.MCP, "not_oauth", _A): _CONFLICT,
     # The workplace's own session ended: the only 401 of an integration.
     (Source.MCP, "session_ended", _A): _AUTH,

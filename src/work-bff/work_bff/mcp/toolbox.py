@@ -115,7 +115,7 @@ class McpToolBox:
         *,
         may_repeat: bool,
     ) -> ToolOutcome:
-        if server is None or server.state != "approved":
+        if server is None or not McpService.offered(server):
             return _failed("The server is no longer available.", ref.max_class, "unavailable")
         try:
             result = await self._service.call(

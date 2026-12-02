@@ -28,15 +28,30 @@ from mcpfakes import (
     public_resolver,
     tool,
 )
-from test_mcp import CATALOGUE, KEY, admin_servers, approve, service, sign_in
+from test_mcp import (
+    KEY,
+    SECRET,
+    admin_servers,
+    approve,
+    catalogue,
+    entry,
+    exchange_settings,
+    operation,
+    sign_in,
+)
 from work_bff.auth.exchange import TokenExchange
 from work_bff.auth.oidc import OIDCClient
 
-SECRET = "client-secret"
-EXCHANGE_CATALOGUE: dict[str, Any] = {
-    **CATALOGUE,
-    "services": [service("paperless", "http://paperless-mcp:8000/mcp", token_exchange=True)],
-}
+# An add-on's entry in the platform catalogue: reached by exchange with its audience.
+EXCHANGE_CATALOGUE: dict[str, Any] = catalogue(
+    entry(
+        "paperless",
+        "http://paperless-mcp:8000/mcp",
+        provider="paperless",
+        version="0.2.0",
+        operations=[operation("search_documents"), operation("add_note", "write")],
+    )
+)
 
 
 @pytest.fixture
@@ -63,18 +78,12 @@ def exchange_client(
     config.write_text(json.dumps(EXCHANGE_CATALOGUE), encoding="utf-8")
     router = Router()
     router.add("paperless-mcp", paperless.handler)
-    idp = httpx.MockTransport(issuer.handler)
     client = make_client(
-        oidc_transport=idp,
-        exchange_transport=idp,
         mcp_transport=router.transport(),
         mcp_resolver=public_resolver,
         mcp_directory_file=str(config),
-        dev_user_roles="work-admin",
         mcp_credentials_key=KEY,
-        auth_mode="oidc",
-        oidc_issuer=ISSUER,
-        oidc_client_secret=SECRET,
+        **exchange_settings(issuer),
     )
     sign_in(client, token=issuer.person_token())
     return client

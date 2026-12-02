@@ -109,6 +109,10 @@ def create_app(
             idle_timeout=settings.session_idle_timeout,
         )
         keeper = SessionKeeper(sessions, oidc) if oidc is not None else None
+        # One reader of the platform catalogue for the MCP directory and the frame.
+        catalog = (
+            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
+        )
         mcp_service = McpService(
             settings=settings,
             sessionmaker=db.sessionmaker,
@@ -118,6 +122,7 @@ def create_app(
             transport=mcp_transport,
             resolver=mcp_resolver,
             exchange_transport=exchange_transport,
+            catalog=catalog,
         )
         # A person's exchanged tokens and tool lists go with each session that ends.
         sessions.on_end(mcp_service.signed_out)
@@ -136,9 +141,7 @@ def create_app(
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
-            catalog=ServicesReader(settings.mcp_directory_file)
-            if settings.mcp_directory_file
-            else None,
+            catalog=catalog,
         )
         try:
             yield

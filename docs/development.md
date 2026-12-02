@@ -135,27 +135,50 @@ Each account has a conversation beside its mailbox (`mail_conversations`, create
 ### MCP servers
 
 The concept is `docs/mcp-servers.md` (W2). `McpService` (`mcp/service.py`) is created at start-up:
-it reconciles the server directory (`directory.py`: the platform services catalogue
-`platform/services.json` rendered by the core; papaia-work never reads LibreChat's
-configuration; servers an administrator adds live only in work-db) and then
-probes the approved servers without a token every minute, and reads the directory again every
-`WORK_MCP_RECONCILE_SECONDS`.
+it reconciles the server directory (`directory.py`; papaia-work never reads LibreChat's
+configuration; servers an administrator adds live only in work-db) and then probes the approved
+servers without a token every minute. It reconciles again within a minute of a new catalogue
+version and every `WORK_MCP_RECONCILE_SECONDS`.
 
+- **Directory.** The source is the platform services catalogue `platform/services.json`
+  (`WORK_MCP_DIRECTORY_FILE`), read only through the kit's `ServicesReader`, the one reader in
+  `AppState.catalog` that the frame uses too. The reader checks schema, size and every entry's
+  `content_hash` and keeps the last valid version while the file is invalid; with no valid
+  version since the start the directory is left as it is, and a file missing since the start
+  marks the catalogue's servers as removed. `read_catalogue` takes the entries of `kind: mcp`: `address`
+  is the URL, the mode is always `exchange` with the entry's `audience` (the administration
+  refuses another mode or audience for them with `PK-ACCESS-001`), title and description German
+  first, the origin `platform:<provider>/<id>@<version>`, the operations with `via: tools` as
+  the proposal for the tool review (`read` and `check` reading, the other effects writing) and
+  their highest `data_class_max` as the proposed maximum class. The entry is kept in
+  `McpServer.config["catalogue"]`.
+- **Entries that cannot be used** (`config["catalogue"]["blocked"]`): `not_approved` when `azp`
+  is present without `WORK_OIDC_CLIENT_ID`, `no_person` when `identity` lacks `person`, `stopped`
+  for `state: stopped`. The administration shows the reason; `McpService.offered` leaves such a
+  server out for people (menu, defaults, selection, tool calls), and `identity` refuses before any
+  exchange (`WORK-MCP-003`, or `WORK-MCP-101` with 503 for a stopped module). Without `azp` the
+  exchange is tried.
 - **Approval.** A server is offered to nobody until a `work-admin` lists its tools as themselves
   (`POST …/discover`, which stores what the server sent) and approves it; each tool is approved
-  on its own. `McpTool.fingerprint` is the approved definition, `seen_fingerprint` what the server
-  sent last; a tool is offered only while both match, and the model gets the approved text. The
-  server's instructions are pinned at approval (`instructions_hash`); a change sends the server
-  back to review.
+  on its own, also when the catalogue proposes it. `McpTool.fingerprint` is the approved
+  definition, `seen_fingerprint` what the server sent last; a tool is offered only while both
+  match, and the model gets the approved text. A tool of a catalogue server that its entry does
+  not declare is shown as `undeclared` and never offered. The server's instructions are pinned at
+  approval (`instructions_hash`); a change sends the server back to review. So does a changed
+  catalogue entry: the approval binds to `approval_hash`, the kit's `content_hash` of the entry
+  without `state` and `azp`, so that stopping and starting a module or a changed client pairing
+  does not suspend it (a pairing without the workplace's client still blocks the server). The
+  value is computed in `work_bff/mcp/directory.py` until papaia-kit 0.3.0 brings it as
+  `papaia_kit.catalog.approval_hash`.
 - **People.** `person_servers` lists the approved servers a person may use, with the tools listed
   as the person and cached per person and catalogue version for `WORK_MCP_IDLE_SECONDS`.
 - **Identity** (`McpService.identity`): `forward` sends the session's access token (refreshed
-  through `SessionKeeper` when due), `exchange` a token for the server's audience alone (see
-  "Token exchange" below), `oauth` the person's provider token from the credential store
-  (refreshed under a lock per person and server), `key` the administrator's or the person's key,
-  `none` nothing or identity headers. `forward`, `exchange` and identity headers only go to
-  internal hosts (`net.is_internal_url`) and never to a server whose Protected Resource Metadata
-  names another issuer.
+  through `SessionKeeper` when due; only for servers added by hand), `exchange` a token for the
+  server's audience alone (see "Token exchange" below), `oauth` the person's provider token from
+  the credential store (refreshed under a lock per person and server), `key` the administrator's
+  or the person's key, `none` nothing or identity headers. `forward`, `exchange` and identity
+  headers only go to internal hosts (`net.is_internal_url`) and never to a server whose Protected
+  Resource Metadata names another issuer.
 - **Token exchange** (`auth/exchange.py`, the kit's `papaia_kit.exchange`): the kit builds every
   request, RFC 8693 with exactly one audience per token (`audience=<server audience>`,
   `scope=aud-<audience>`; there is no scope of the administrator's choosing any more), and checks

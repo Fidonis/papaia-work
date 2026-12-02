@@ -61,7 +61,7 @@ async def usable_server(state: AppState, principal: Principal, server_id: str) -
     if is_admin(state, principal):
         return server
     granted, _ = await mcp.granted(principal.sub)
-    if server.state != "approved" or not mcp.allowed(server, principal.roles, granted):
+    if not mcp.offered(server) or not mcp.allowed(server, principal.roles, granted):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return server
 
@@ -117,7 +117,7 @@ async def request_access(
 ) -> Response:
     mcp = service(state)
     server = await mcp.server(server_id)
-    if server is None or server.state != "approved" or server.access != "request":
+    if server is None or not mcp.offered(server) or server.access != "request":
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     async with state.db.sessionmaker() as db, db.begin():
         open_request = await db.scalar(

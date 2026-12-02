@@ -2,53 +2,112 @@
 
 The source is the platform services catalogue `papaia.platform-services/1`, which the core
 renders into `<PAPAIA_CONFIG_DIR>/platform/services.json` from the `exposes` declarations of its
-modules and add-ons, mounted read-only. Its entries of kind `mcp` are read; papaia-work does not
-depend on LibreChat or its configuration.
+modules and add-ons, mounted read-only. It is read with the kit's catalogue reader
+(`papaia_kit.catalog.ServicesReader`, the reader the frame uses through `AppState.catalog`),
+which checks size, schema and entry hashes and keeps the last valid version while the file is
+invalid. Its entries of kind `mcp` are taken; papaia-work does not depend on LibreChat or its
+configuration.
+
+Every catalogue entry names an `audience` and is reached in identity mode `exchange` with it: a
+token for that audience alone, exchanged for the person's own (§9.3). A server with an
+authorization server of its own has no audience and so no catalogue entry; an administrator
+adds it by hand (mode `oauth`).
+
+An entry that exists but cannot be used keeps the reason in `blocked`. It is shown to
+administrators, offered to nobody, and no token is exchanged for it:
+- `not_approved`: the entry's `azp` lists the clients approved for its audience, and the
+  workplace's client (`WORK_OIDC_CLIENT_ID`) is not among them. Without `azp` the exchange is
+  tried, and the identity provider decides;
+- `no_person`: its `identity` does not contain `person`;
+- `stopped`: its module is stopped (`state: stopped`).
 
 Servers an administrator adds live only in the database. `reconcile` brings the database in
-line with the sources: new servers start as "neu", a changed address or authentication sends an
-approved server back to review, a server gone from its source is "entfernt" and keeps its
+line with the catalogue: new servers start as "neu", a changed address, audience or entry sends
+an approved server back to review, a server gone from the catalogue is "entfernt" and keeps its
 approval for 30 days.
+
+**Changed entries.** An approval binds to the entry's hash: the kit's RFC 8785 `content_hash`
+of the entry without its run state and without `azp` (`approval_hash`). Any other change
+(address, audience, `identity`, operations, title, version) sends an approved or paused server
+back to "neu prüfen", as changed server instructions do; the administrator approves it again,
+and its tools keep their own approvals and fingerprints. Starting or stopping the module and a
+changed `azp` change `blocked` only: a stopped server is usable as before once it runs again,
+and a server whose `azp` leaves out the workplace's client reaches nobody until it names it
+again. The binding is local until papaia-kit 0.3.0, which brings the same value as
+`papaia_kit.catalog.approval_hash`; that function then replaces `approval_hash` here.
+
+**Operations.** The entry's operations with `via: tools` are the proposal for the tool review:
+`read` and `check` as reading, `write`, `send` and `delete` as writing. Each tool is still
+approved on its own after an administrator listed the tools. A tool the server reports but the
+entry does not declare is never offered (kit contract: highest data class, not writable). The
+highest `data_class_max` of the operations is the proposed maximum data class.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 
+from papaia_kit.catalog import Catalog, Entry, State, content_hash
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.db import McpServer, as_utc, utcnow
-from work_bff.mcp.model import DATA_CLASSES
+from work_bff.mcp.model import DATA_CLASSES, class_rank
 
 logger = logging.getLogger(__name__)
 
 REMOVED_KEPT = timedelta(days=30)
+# The identity mode of every catalogue entry.
+CATALOGUE_MODE = "exchange"
+# Why a catalogue entry cannot be used, in the order they are reported.
+NOT_APPROVED = "not_approved"
+NO_PERSON = "no_person"
+STOPPED = "stopped"
+# Effects of declared operations proposed as reading; `check` returns no content.
+_READING = frozenset({"read", "check"})
+# Column sizes of `mcp_servers` an entry has to fit into.
+_KEY_MAX = 200
+_URL_MAX = 500
 
 
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry:
+    """One MCP entry of the catalogue, as the directory keeps it."""
+
     source_key: str
     origin: str
     name: str
     title: str
     description: str
     url: str
-    mode_hint: str
-    audience: str | None = None
+    audience: str
+    entry_id: str
+    provider: str
+    version: str
+    content_hash: str
+    # The hash approvals bind to: the entry without its run state (see the module).
+    approval_hash: str
     max_class: str | None = None
-    # mode "none": send the person's address and subject (attribution only, internal hosts).
-    identity_headers: bool = False
-    # mode "key": the header the key goes into.
-    key_header: str | None = None
-    # platform catalogue: tools the source marks as reading or writing.
+    # Declared tools as (name, "read" | "write"), the proposal for the tool review.
     suggested_access: tuple[tuple[str, str], ...] = ()
+    # not_approved | no_person | stopped; None: usable.
+    blocked: str | None = None
+
+    def catalogue(self) -> dict[str, Any]:
+        """What `McpServer.config["catalogue"]` keeps of the entry."""
+        return {
+            "entry": self.entry_id,
+            "provider": self.provider,
+            "version": self.version,
+            "content_hash": self.content_hash,
+            "approval_hash": self.approval_hash,
+            "blocked": self.blocked,
+        }
 
 
 def slugify(name: str) -> str:
@@ -56,69 +115,102 @@ def slugify(name: str) -> str:
     return (slug or "server")[:30]
 
 
-# --- sources --------------------------------------------------------------------------------
+# --- the catalogue --------------------------------------------------------------------------
 
 
-def read_platform_services(path: str) -> list[DirectoryEntry]:
-    """MCP entries of `papaia.platform-services/1`.
+def _text(value: Any) -> str:
+    """German first, English as the fallback."""
+    if not isinstance(value, Mapping):
+        return ""
+    return str(value.get("de") or value.get("en") or "")
 
-    An entry marked `consumable: false` is left out, except one with `auth: own_oauth`: the
-    catalogue never marks those consumable, because no platform token reaches them, and that is
-    exactly the case of a server with a sign-in of its own (mode `oauth`)."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.warning("platform services catalogue not readable: %s", exc)
-        return []
-    if not isinstance(data, dict) or data.get("format") != "papaia.platform-services/1":
-        logger.warning("platform services catalogue has an unknown format")
+
+def _blocked(entry: Entry, client_id: str) -> str | None:
+    azp = entry.data.get("azp")
+    if azp is not None and client_id not in azp:
+        return NOT_APPROVED
+    if "person" not in entry.data["identity"]:
+        return NO_PERSON
+    if entry.state is State.STOPPED:
+        return STOPPED
+    return None
+
+
+# Fields an approval does not bind to: the run state (stopping or starting a module) and `azp`
+# (the clients the core pairs with the audience; whether the workplace's client is among them
+# decides `blocked`). papaia-kit 0.3.0 brings this value as `papaia_kit.catalog.approval_hash`.
+APPROVAL_FREE_FIELDS = ("state", "azp")
+
+
+def approval_hash(data: Mapping[str, Any]) -> str:
+    """The hash an approval binds to: the kit's RFC 8785 `content_hash` of the entry without
+    `state` and `azp`. Interim until papaia-kit 0.3.0 brings `approval_hash`."""
+    return content_hash({k: v for k, v in data.items() if k not in APPROVAL_FREE_FIELDS})
+
+
+def _directory_entry(entry: Entry, client_id: str) -> DirectoryEntry | None:
+    data = entry.data
+    source_key = f"platform:{entry.provider}/{entry.id}"
+    url = str(data["address"])
+    if len(source_key) > _KEY_MAX or len(url) > _URL_MAX:
+        logger.warning("MCP entry %.60s left out: id or address too long", entry.id)
+        return None
+    tools = [op for op in data.get("operations", ()) if op.get("via") == "tools"]
+    suggested = tuple(
+        (str(op["name"]), "read" if op["effect"] in _READING else "write") for op in tools
+    )
+    classes = [str(op["data_class_max"]) for op in tools if op["data_class_max"] in DATA_CLASSES]
+    return DirectoryEntry(
+        source_key=source_key,
+        origin=f"{source_key}@{entry.version}"[:_KEY_MAX],
+        name=entry.id,
+        title=_text(data.get("title")) or entry.id,
+        description=_text(data.get("description")),
+        url=url,
+        audience=str(data["audience"]),
+        entry_id=entry.id,
+        provider=entry.provider,
+        version=entry.version,
+        content_hash=entry.content_hash,
+        approval_hash=approval_hash(data),
+        max_class=max(classes, key=class_rank) if classes else None,
+        suggested_access=suggested,
+        blocked=_blocked(entry, client_id),
+    )
+
+
+def read_catalogue(catalog: Catalog | None, *, client_id: str) -> list[DirectoryEntry]:
+    """The MCP entries of a catalogue the kit's reader accepted; none without one."""
+    if catalog is None:
         return []
     entries: list[DirectoryEntry] = []
-    for raw in data.get("services") or []:
-        if not isinstance(raw, dict) or raw.get("kind") != "mcp" or not raw.get("url"):
+    for entry in catalog.entries.values():
+        if entry.kind != "mcp":
             continue
-        auth = raw.get("auth")
-        if raw.get("consumable") is False and auth != "own_oauth":
-            logger.info("MCP server %s not consumable: %s", raw.get("id"), raw.get("reason"))
-            continue
-        if auth == "oidc_bearer":
-            mode = "exchange" if raw.get("token_exchange") else "forward"
-        elif auth == "own_oauth":
-            mode = "oauth"
-        else:
-            mode = "none"
-        addon = str(raw.get("addon") or "core")
-        service_id = str(raw.get("id") or "")
-        title = raw.get("title") if isinstance(raw.get("title"), dict) else {}
-        description = raw.get("description") if isinstance(raw.get("description"), dict) else {}
-        max_class = raw.get("max_class")
-        suggested = tuple(
-            (str(t.get("name")), "write" if t.get("access") == "write" else "read")
-            for t in raw.get("suggested_tools") or []
-            if isinstance(t, dict) and t.get("name")
-        )
-        entries.append(
-            DirectoryEntry(
-                source_key=f"platform:{addon}/{service_id}",
-                origin=f"platform:{addon}/{service_id}@{raw.get('version') or ''}",
-                name=service_id,
-                title=str((title or {}).get("de") or (title or {}).get("en") or service_id),
-                description=str(
-                    (description or {}).get("de") or (description or {}).get("en") or ""
-                ),
-                url=str(raw["url"]),
-                mode_hint=mode,
-                audience=str(raw["audience"]) if raw.get("audience") else None,
-                max_class=max_class if max_class in DATA_CLASSES else None,
-                suggested_access=suggested,
-            )
-        )
+        found = _directory_entry(entry, client_id)
+        if found is not None:
+            entries.append(found)
     return entries
 
 
-def read_sources(*, directory_file: str) -> list[DirectoryEntry]:
-    """The entries of the platform services catalogue; none while it is not configured."""
-    return read_platform_services(directory_file) if directory_file else []
+def catalogue_of(server: McpServer) -> Mapping[str, Any] | None:
+    """The catalogue entry a server follows, as the last reconciliation saw it."""
+    value = (server.config or {}).get("catalogue") if server.source_key else None
+    return value if isinstance(value, Mapping) else None
+
+
+def blocked(server: McpServer) -> str | None:
+    """Why the server's catalogue entry cannot be used now; None for a usable server."""
+    entry = catalogue_of(server)
+    reason = entry.get("blocked") if entry is not None else None
+    return str(reason) if reason else None
+
+
+def declared(server: McpServer) -> frozenset[str] | None:
+    """The tools the server's catalogue entry declares; None for a server added by hand."""
+    if catalogue_of(server) is None:
+        return None
+    return frozenset((server.config or {}).get("suggested_access") or {})
 
 
 # --- reconciliation -------------------------------------------------------------------------
@@ -134,20 +226,39 @@ async def _unique_slug(db: AsyncSession, name: str, taken: set[str]) -> str:
     return slug
 
 
+def _match(rows: list[McpServer], entries: list[DirectoryEntry]) -> dict[str, McpServer]:
+    """The row each entry follows: by its source key, else an unclaimed row at its address
+    (an entry whose provider or id changed keeps its approval state)."""
+    by_key = {r.source_key: r for r in rows if r.source_key}
+    by_url = {r.url: r for r in rows if r.source_key}
+    matched: dict[str, McpServer] = {}
+    claimed: set[str] = set()
+    for entry in entries:
+        row = by_key.get(entry.source_key)
+        if row is not None and row.id not in claimed:
+            matched[entry.source_key] = row
+            claimed.add(row.id)
+    for entry in entries:
+        row = by_url.get(entry.url)
+        if entry.source_key not in matched and row is not None and row.id not in claimed:
+            matched[entry.source_key] = row
+            claimed.add(row.id)
+    return matched
+
+
 async def reconcile(
     sessionmaker: async_sessionmaker[AsyncSession], entries: list[DirectoryEntry]
 ) -> int:
-    """Brings `mcp_servers` in line with the sources; returns how many rows changed."""
+    """Brings `mcp_servers` in line with the catalogue; returns how many rows changed."""
     now = utcnow()
     changes = 0
     async with sessionmaker() as db, db.begin():
         rows = list(await db.scalars(select(McpServer)))
         taken = {r.slug for r in rows}
-        by_key = {r.source_key: r for r in rows if r.source_key}
-        by_url = {r.url: r for r in rows if r.source_key}
+        matched = _match(rows, entries)
         seen: set[str] = set()
         for entry in entries:
-            row = by_key.get(entry.source_key) or by_url.get(entry.url)
+            row = matched.get(entry.source_key)
             if row is None:
                 row = McpServer(
                     slug=await _unique_slug(db, entry.name, taken),
@@ -157,8 +268,8 @@ async def reconcile(
                     description=entry.description,
                     url=entry.url,
                     internal=True,
-                    mode=entry.mode_hint,
-                    mode_hint=entry.mode_hint,
+                    mode=CATALOGUE_MODE,
+                    mode_hint=CATALOGUE_MODE,
                     audience=entry.audience,
                     max_class=entry.max_class or "internal",
                     state="new",
@@ -171,12 +282,24 @@ async def reconcile(
                 seen.add(row.id)
                 continue
             seen.add(row.id)
-            changed = row.url != entry.url or row.mode_hint != entry.mode_hint
-            before = (row.state, row.origin, row.source_key, row.audience)
+            config = dict(row.config or {})
+            bound = (config.get("catalogue") or {}).get("approval_hash")
+            # A row from before the kit's catalogue has no hash yet: address, mode and audience
+            # alone tell whether it changed.
+            changed = (
+                row.url != entry.url
+                or row.mode_hint != CATALOGUE_MODE
+                or row.audience != entry.audience
+                or (bound is not None and bound != entry.approval_hash)
+            )
+            before = (row.state, row.origin, row.audience, row.mode, config.get("catalogue"))
             row.origin = entry.origin
             row.source_key = entry.source_key
-            row.audience = entry.audience or row.audience
-            row.config = _config(entry, row.config or {})
+            row.audience = entry.audience
+            # The mode of a catalogue entry is not the administrator's choice.
+            row.mode = CATALOGUE_MODE
+            row.mode_hint = CATALOGUE_MODE
+            row.config = _config(entry, config)
             if row.state == "removed":
                 row.removed_at = None
                 row.state = (
@@ -186,18 +309,18 @@ async def reconcile(
                 )
             elif changed and row.state in ("approved", "paused"):
                 row.state = "review"
-                logger.warning("MCP server %s changed in its source; approval suspended", row.slug)
+                logger.warning(
+                    "MCP server %s changed in the catalogue; approval suspended", row.slug
+                )
             if changed:
                 row.url = entry.url
-                row.mode_hint = entry.mode_hint
-                if row.state in ("new", "review"):
-                    row.mode = entry.mode_hint
             if row.state == "new":
                 row.title = entry.title
                 row.description = entry.description
                 if entry.max_class:
                     row.max_class = entry.max_class
-            if changed or before != (row.state, row.origin, row.source_key, row.audience):
+            after = (row.state, row.origin, row.audience, row.mode, entry.catalogue())
+            if changed or before != after:
                 row.updated_at = now
                 changes += 1
         for row in rows:
@@ -206,11 +329,12 @@ async def reconcile(
                 row.removed_at = now
                 row.updated_at = now
                 changes += 1
-                logger.info("MCP server gone from its source: %s", row.slug)
+                logger.info("MCP server gone from the catalogue: %s", row.slug)
+        # Not evaluated against the loaded rows: their stored times come back without a zone.
         await db.execute(
-            delete(McpServer).where(
-                McpServer.state == "removed", McpServer.removed_at < now - REMOVED_KEPT
-            )
+            delete(McpServer)
+            .where(McpServer.state == "removed", McpServer.removed_at < now - REMOVED_KEPT)
+            .execution_options(synchronize_session=False)
         )
     return changes
 
@@ -218,12 +342,8 @@ async def reconcile(
 def _config(entry: DirectoryEntry, current: dict[str, Any]) -> dict[str, Any]:
     config = dict(current)
     config["source_title"] = entry.title
-    if entry.identity_headers:
-        config.setdefault("identity_headers", True)
-    if entry.key_header:
-        config.setdefault("key_header", entry.key_header)
-    if entry.suggested_access:
-        config["suggested_access"] = dict(entry.suggested_access)
+    config["suggested_access"] = dict(entry.suggested_access)
+    config["catalogue"] = entry.catalogue()
     return config
 
 

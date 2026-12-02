@@ -134,9 +134,10 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   *Verwaltung › Werkzeuge* (navigation); the model gets the approved text, a changed tool or
   changed server instructions are not offered until approved again, and pausing a server takes
   effect with the next turn;
-- servers of the installation receive the person's token as in LibreChat (`forward`), or one
-  exchanged token per server (`exchange`); the person's papaia token never goes to a host
-  outside `WORK_MCP_INTERNAL_HOSTS` or to a server that names another authorization server;
+- servers of the catalogue receive one exchanged token per server, for the audience of their
+  entry (`exchange`); servers an administrator adds can also receive the person's token as in
+  LibreChat (`forward`); the person's papaia token never goes to a host outside
+  `WORK_MCP_INTERNAL_HOSTS` or to a server that names another authorization server;
 - external servers with their own sign-in: discovery through Protected Resource Metadata,
   registration as a pre-registered client, through a Client ID Metadata Document or Dynamic Client
   Registration, code flow with PKCE, `resource` and the `iss` check; each person signs in once,
@@ -280,10 +281,11 @@ reached, sessions go on and the refresh is tried again a minute later.
   only: `WORK_MCP_DIRECTORY_FILE` points at it (inside the papaia stack
   `<PAPAIA_CONFIG_DIR>/platform/services.json`, rendered by `papaia-ctl` since add-on API 7). An
   add-on appears once it declares `exposes:`. work-bff must reach the servers' networks.
-- `forward` needs the servers' audiences in the access token of the client `papaia-work`: the
-  same audience mappers the client `librechat` has (`mcp-qdrant`, `mcp-qdrant-ingest`,
-  `mcp-knowledge-map`, and the add-ons' mappers). `exchange` needs Keycloak's standard token
-  exchange on `papaia-work` and an audience per server. The dev sign-in has no token to pass on.
+- The catalogue's servers are reached with `exchange`: it needs Keycloak's standard token
+  exchange on `papaia-work` and the entry's audience per server; an entry whose `azp` does not
+  list `papaia-work` is offered to nobody. `forward`, for servers an administrator adds, needs
+  the servers' audiences in the access token of the client `papaia-work`: the same audience
+  mappers the client `librechat` has. The dev sign-in has no token to pass on.
 - `WORK_MCP_INTERNAL_HOSTS` lists the hosts besides container names where the person's papaia
   token may go (for example `host.docker.internal`).
 - External servers need `WORK_MCP_ALLOW_EXTERNAL=true`, outgoing HTTPS from work-bff and

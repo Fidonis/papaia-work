@@ -516,8 +516,18 @@ export interface AdminTool {
   annotations: Record<string, unknown>;
   access: "read" | "write";
   enabled: boolean;
-  state: "offered" | "new" | "changed" | "off" | "gone";
+  // undeclared: the server's catalogue entry does not declare the tool; it is never offered.
+  state: "offered" | "new" | "changed" | "off" | "gone" | "undeclared";
   seen_at: string;
+}
+
+// The platform catalogue entry a server follows; blocked: why it cannot be used now.
+export interface AdminCatalogue {
+  entry: string;
+  provider: string;
+  version: string;
+  content_hash: string;
+  blocked: "not_approved" | "no_person" | "stopped" | null;
 }
 
 export interface AdminOAuth {
@@ -563,6 +573,7 @@ export interface AdminServer {
   scopes: string[];
   discovered: boolean;
   oauth: AdminOAuth | null;
+  catalogue: AdminCatalogue | null;
   connected: number;
   approved_by: string | null;
   approved_at: string | null;

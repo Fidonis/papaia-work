@@ -7,12 +7,15 @@ import functools
 import json
 import time
 from collections.abc import Callable
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from papaia_kit.catalog import content_hash
 
 from conftest import (
     FakeLiteLLM,
@@ -23,61 +26,124 @@ from conftest import (
     read_events,
 )
 from mcpfakes import (
+    ISSUER,
     FakeAuthServer,
+    FakeIssuer,
     FakeMcpServer,
     Router,
+    exchanged_for,
     public_resolver,
     tool,
     tool_call,
 )
+from work_bff.mcp import directory
 
 KEY = "mcp-credentials-key-with-32-characters!!"
+SECRET = "client-secret"
+KIT_EXAMPLE = "_data/contract/examples/platform-services.example.json"
+# `sign_in`: a new access token of the identity provider.
+NEW_TOKEN = "new"
 
 
-def service(service_id: str, url: str, **fields: Any) -> dict[str, Any]:
-    entry: dict[str, Any] = {
-        "id": service_id,
-        "addon": "core",
+def operation(name: str, effect: str = "read", data_class: str = "internal") -> dict[str, Any]:
+    """An operation of a catalogue entry (`platform-services.v1`, `$defs/Operation`)."""
+    op: dict[str, Any] = {
+        "name": name,
+        "version": 1,
+        "title": {"de": name, "en": name},
+        "via": "tools",
+        "effect": effect,
+        "retry": "safe" if effect in ("read", "check") else "idempotent",
+        "input_schema": {"type": "object"},
+        "output_schema": {"type": "object"},
+        "data_class_max": data_class,
+        "rights_check": "server",
+    }
+    if effect in ("write", "delete", "check"):
+        op["resource"] = {"type": "collection", "id_field": "q"}
+    return op
+
+
+def entry(
+    entry_id: str, address: str, *, operations: list[dict[str, Any]] | None = None, **fields: Any
+) -> dict[str, Any]:
+    """An MCP entry of the platform catalogue with its RFC 8785 `content_hash`, computed with the
+    kit's helper; a field given as None is left out."""
+    data: dict[str, Any] = {
+        "id": entry_id,
+        "provider": "core:rag",
         "version": "1.10.0",
         "kind": "mcp",
-        "title": {"de": service_id.capitalize()},
-        "url": url,
-        "auth": "oidc_bearer",
-        "audience": f"mcp-{service_id}",
-        "consumable": True,
+        "state": "running",
+        "trust": "platform",
+        "title": {"de": entry_id.capitalize(), "en": entry_id.capitalize()},
+        "address": address,
+        "audience": f"mcp-{entry_id}",
+        "identity": ["person"],
+        "operations": [operation("search")] if operations is None else operations,
     }
-    entry.update(fields)
-    return {k: v for k, v in entry.items() if v is not None}
+    data.update(fields)
+    data = {k: v for k, v in data.items() if v is not None}
+    data["content_hash"] = content_hash(data)
+    return data
+
+
+def catalogue(*entries: dict[str, Any]) -> dict[str, Any]:
+    """A catalogue the kit's reader accepts: the kit's reference example with these entries."""
+    example = json.loads((files("papaia_kit") / KIT_EXAMPLE).read_text(encoding="utf-8"))
+    return {**example, "services": list(entries)}
+
+
+def qdrant_entry(**fields: Any) -> dict[str, Any]:
+    return entry(
+        "qdrant",
+        "http://qdrant-mcp:8000/mcp",
+        title={"de": "Vektorsuche", "en": "Vector search"},
+        description={"de": "Sammlungen durchsuchen", "en": "Search collections"},
+        operations=[
+            operation("search", data_class="confidential"),
+            operation("delete_collection", "delete"),
+        ],
+        **fields,
+    )
 
 
 # The platform services catalogue as the core renders it (papaia.platform-services/1).
-CATALOGUE: dict[str, Any] = {
-    "format": "papaia.platform-services/1",
-    "generated_at": "2026-11-22T18:00:00Z",
-    "addon_api": 7,
-    "services": [
-        service(
-            "qdrant",
-            "http://qdrant-mcp:8000/mcp",
-            title={"de": "Vektorsuche"},
-            profile="rag",
-            max_class="confidential",
-        ),
-        service("outside", "https://mcp.example.org/mcp"),
-        service("crawler", "http://mcp-firecrawl:3000/mcp", auth="none", audience=None),
-        # Not consumable for a reason other than its own sign-in: left out.
-        service("hidden", "http://hidden:8000/mcp", consumable=False, reason="internal only"),
-        # Not an MCP server.
-        service("ledger", "http://ledger:8000/api", kind="rest"),
-    ],
-}
+CATALOGUE: dict[str, Any] = catalogue(
+    qdrant_entry(),
+    entry("outside", "https://mcp.example.org/mcp"),
+    # Not an MCP server.
+    entry("ledger", "http://ledger:8000/api", kind="rest", operations=[]),
+)
+
+
+def write_catalogue(path: Path, document: dict[str, Any] | str) -> None:
+    text = document if isinstance(document, str) else json.dumps(document)
+    path.write_text(text, encoding="utf-8")
+
+
+def exchange_settings(issuer: FakeIssuer) -> dict[str, Any]:
+    """`make_client` arguments for the identity provider and its token exchange."""
+    idp = httpx.MockTransport(issuer.handler)
+    return {
+        "oidc_transport": idp,
+        "exchange_transport": idp,
+        "auth_mode": "oidc",
+        "oidc_issuer": ISSUER,
+        "oidc_client_secret": SECRET,
+    }
+
+
+@pytest.fixture
+def issuer() -> FakeIssuer:
+    return FakeIssuer()
 
 
 @pytest.fixture
 def qdrant() -> FakeMcpServer:
     return FakeMcpServer(
         [tool("search"), tool("delete_collection", read_only=False)],
-        token="person-token",
+        check=exchanged_for("mcp-qdrant"),
         instructions="Use search for questions about documents.",
     )
 
@@ -86,23 +152,29 @@ def qdrant() -> FakeMcpServer:
 def router(qdrant: FakeMcpServer) -> Router:
     router = Router()
     router.add("qdrant-mcp", qdrant.handler)
-    router.add("mcp-firecrawl", FakeMcpServer([tool("crawl")]).handler)
-    router.add("mcp.example.org", FakeMcpServer([tool("outside")], token="person-token").handler)
+    router.add(
+        "mcp.example.org",
+        FakeMcpServer([tool("outside")], check=exchanged_for("mcp-outside")).handler,
+    )
     return router
 
 
 @pytest.fixture
-def mcp_client(
-    make_client: Callable[..., TestClient], router: Router, tmp_path: Path
-) -> Callable[..., TestClient]:
-    config = tmp_path / "services.json"
-    config.write_text(json.dumps(CATALOGUE), encoding="utf-8")
+def services_file(tmp_path: Path) -> Path:
+    path = tmp_path / "services.json"
+    write_catalogue(path, CATALOGUE)
+    return path
 
+
+@pytest.fixture
+def mcp_client(
+    make_client: Callable[..., TestClient], router: Router, issuer: FakeIssuer, services_file: Path
+) -> Callable[..., TestClient]:
     def factory(**overrides: Any) -> TestClient:
         values: dict[str, Any] = {
-            "mcp_directory_file": str(config),
-            "dev_user_roles": "work-admin",
+            "mcp_directory_file": str(services_file),
             "mcp_credentials_key": KEY,
+            **exchange_settings(issuer),
         }
         values.update(overrides)
         return make_client(mcp_transport=router.transport(), mcp_resolver=public_resolver, **values)
@@ -110,8 +182,15 @@ def mcp_client(
     return factory
 
 
-def sign_in(client: TestClient, *, token: str | None = "person-token", admin: bool = True) -> None:
-    """A session holding an access token, as after a real sign-in."""
+def reconcile(client: TestClient) -> None:
+    client.portal.call(client.app.state.work.mcp.reconcile)  # type: ignore[attr-defined,union-attr]
+
+
+def sign_in(client: TestClient, *, token: str | None = NEW_TOKEN, admin: bool = True) -> None:
+    """A session holding an access token, as after a real sign-in; `NEW_TOKEN`: a new token of
+    the identity provider, None: no token (the dev sign-in)."""
+    if token == NEW_TOKEN:
+        token = FakeIssuer().person_token()
     state = client.app.state.work  # type: ignore[attr-defined]
     roles = ["work-user", "work-admin"] if admin else ["work-user"]
     tokens = {"access_token": token, "access_expires_at": time.time() + 300} if token else None
@@ -155,57 +234,100 @@ def test_directory_reads_the_catalogue_and_offers_nothing_before_approval(mcp_cl
     client = mcp_client()
     sign_in(client)
     servers = admin_servers(client)
-    # REST services and entries that may not be consumed are not offered.
-    assert set(servers) == {"qdrant", "outside", "crawler"}
-    assert servers["qdrant"]["mode"] == "forward"
-    assert servers["qdrant"]["state"] == "new"
-    assert servers["qdrant"]["max_class"] == "confidential"
-    assert servers["qdrant"]["origin"] == "platform:core/qdrant@1.10.0"
-    assert servers["crawler"]["mode"] == "none"
-    assert client.get("/api/v1/mcp/servers").json()["items"] == []
-
-
-def test_catalogue_maps_exchange_and_own_sign_in(  # type: ignore[no-untyped-def]
-    mcp_client, tmp_path: Path
-) -> None:
-    catalogue = {
-        **CATALOGUE,
-        "services": [
-            service("exchanged", "http://exchanged:8000/mcp", token_exchange=True),
-            service(
-                "wiki",
-                "https://wiki.example.org/mcp",
-                auth="own_oauth",
-                audience=None,
-                consumable=False,
-                reason="signs people in itself",
-            ),
-        ],
+    # Only entries of kind `mcp`.
+    assert set(servers) == {"qdrant", "outside"}
+    qdrant = servers["qdrant"]
+    # Every catalogue entry is reached by exchange with its own audience.
+    assert (qdrant["mode"], qdrant["mode_hint"], qdrant["audience"]) == (
+        "exchange",
+        "exchange",
+        "mcp-qdrant",
+    )
+    assert qdrant["state"] == "new"
+    # German title and description; the highest data class of the operations.
+    assert (qdrant["title"], qdrant["description"]) == ("Vektorsuche", "Sammlungen durchsuchen")
+    assert qdrant["max_class"] == "confidential"
+    assert qdrant["origin"] == "platform:core:rag/qdrant@1.10.0"
+    assert qdrant["catalogue"] == {
+        "entry": "qdrant",
+        "provider": "core:rag",
+        "version": "1.10.0",
+        "content_hash": qdrant_entry()["content_hash"],
+        "blocked": None,
     }
-    path = tmp_path / "other.json"
-    path.write_text(json.dumps(catalogue), encoding="utf-8")
-    client = mcp_client(mcp_directory_file=str(path))
-    sign_in(client)
-    servers = admin_servers(client)
-    assert servers["exchanged"]["mode"] == "exchange"
-    assert servers["wiki"]["mode"] == "oauth"
+    assert client.get("/api/v1/mcp/servers").json()["items"] == []
 
 
 def test_a_server_gone_from_the_catalogue_is_removed(  # type: ignore[no-untyped-def]
-    mcp_client, tmp_path: Path
+    mcp_client, services_file: Path
 ) -> None:
-    path = tmp_path / "services.json"
     client = mcp_client()
     sign_in(client)
     approve(client, "qdrant", ["search"])
-    path.write_text(json.dumps({**CATALOGUE, "services": []}), encoding="utf-8")
-    client.portal.call(client.app.state.work.mcp.reconcile)  # type: ignore[attr-defined,union-attr]
+    write_catalogue(services_file, catalogue())
+    reconcile(client)
     assert admin_servers(client)["qdrant"]["state"] == "removed"
     assert client.get("/api/v1/mcp/servers").json()["items"] == []
-    path.write_text(json.dumps(CATALOGUE), encoding="utf-8")
-    client.portal.call(client.app.state.work.mcp.reconcile)  # type: ignore[attr-defined,union-attr]
-    # Back in the catalogue with the same address: the approval carries over.
+    write_catalogue(services_file, CATALOGUE)
+    reconcile(client)
+    # Back in the catalogue unchanged: the approval carries over.
     assert admin_servers(client)["qdrant"]["state"] == "approved"
+
+
+def test_a_changed_entry_goes_back_to_review(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"])
+    changed = qdrant_entry(version="1.11.0")
+    write_catalogue(services_file, catalogue(changed))
+    reconcile(client)
+    server = admin_servers(client)["qdrant"]
+    # A new content_hash suspends the approval, as changed server instructions do.
+    assert server["state"] == "review"
+    assert server["catalogue"]["content_hash"] == changed["content_hash"]
+    assert server["origin"] == "platform:core:rag/qdrant@1.11.0"
+    assert client.get("/api/v1/mcp/servers").json()["items"] == []
+    assert client.post(f"/api/v1/admin/mcp/servers/{server['id']}/approve").status_code == 200
+    # Approved again: the tools keep their own approvals.
+    [person] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert (person["state"], [t["name"] for t in person["tools"]]) == ("connected", ["search"])
+    reconcile(client)
+    assert admin_servers(client)["qdrant"]["state"] == "approved"
+
+
+def test_an_invalid_catalogue_keeps_the_last_valid_state(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"])
+    # An entry whose content_hash no longer matches it, then a file that is not JSON.
+    tampered = {**qdrant_entry(), "audience": "mcp-elsewhere"}
+    for invalid in (catalogue(tampered), "{not json"):
+        write_catalogue(services_file, invalid)
+        reconcile(client)
+        server = admin_servers(client)["qdrant"]
+        assert (server["state"], server["audience"]) == ("approved", "mcp-qdrant")
+        [person] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+        assert person["state"] == "connected"
+    # A restart with the invalid file has no valid version at all: the directory stays as it is.
+    restarted = mcp_client()
+    sign_in(restarted)
+    assert admin_servers(restarted)["qdrant"]["state"] == "approved"
+
+
+def test_without_a_catalogue_file_the_catalogue_servers_go(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    services_file.unlink()
+    # A file missing since the start means an installation without a catalogue.
+    restarted = mcp_client()
+    sign_in(restarted)
+    assert {s["state"] for s in admin_servers(restarted).values()} == {"removed"}
 
 
 def test_admin_routes_need_the_admin_role(mcp_client) -> None:  # type: ignore[no-untyped-def]
@@ -217,20 +339,239 @@ def test_admin_routes_need_the_admin_role(mcp_client) -> None:  # type: ignore[n
 # --- approval and connections as the person --------------------------------------------------
 
 
-def test_forward_passes_the_person_token_after_approval(  # type: ignore[no-untyped-def]
-    mcp_client, qdrant: FakeMcpServer
+def test_exchange_with_the_entry_audience_after_approval(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, issuer: FakeIssuer
+) -> None:
+    client = mcp_client()
+    session_token = issuer.person_token()
+    sign_in(client, token=session_token)
+    approve(client, "qdrant", ["search"])
+    items = client.get("/api/v1/mcp/servers").json()["items"]
+    assert [(s["title"], s["state"], s["mode"]) for s in items] == [
+        ("Vektorsuche", "connected", "exchange")
+    ]
+    assert [t["name"] for t in items[0]["tools"]] == ["search"]
+    assert {form["audience"][0] for form in issuer.exchanges} == {"mcp-qdrant"}
+    # The server gets a token for its audience alone, never the session's own.
+    assert f"Bearer {session_token}" not in qdrant.authorizations
+
+
+def test_azp_with_the_workplace_client_is_offered(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path, issuer: FakeIssuer
+) -> None:
+    write_catalogue(services_file, catalogue(qdrant_entry(azp=["flow-engine", "papaia-work"])))
+    client = mcp_client()
+    sign_in(client)
+    assert admin_servers(client)["qdrant"]["catalogue"]["blocked"] is None
+    approve(client, "qdrant", ["search"])
+    [server] = client.get("/api/v1/mcp/servers").json()["items"]
+    assert server["state"] == "connected"
+    assert issuer.exchanges
+
+
+def test_azp_without_the_workplace_client_is_not_approved(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path, issuer: FakeIssuer, qdrant: FakeMcpServer
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"], default_on=True)
+    # The catalogue's pairings name other clients for the audience only.
+    write_catalogue(services_file, catalogue(qdrant_entry(azp=["flow-engine"])))
+    reconcile(client)
+    server = admin_servers(client)["qdrant"]
+    # `azp` is not part of the approval: it stays, and the pairing alone blocks the server.
+    assert (server["state"], server["catalogue"]["blocked"]) == ("approved", "not_approved")
+
+    def tokens_sent() -> tuple[int, int]:
+        return len(issuer.exchanges), len([a for a in qdrant.authorizations if a])
+
+    before = tokens_sent()
+    # Approved, it still reaches nobody, and no token is exchanged for it.
+    response = client.post(f"/api/v1/admin/mcp/servers/{server['id']}/discover")
+    assert_envelope(response, "WORK-MCP-003", 403)
+    assert client.get("/api/v1/mcp/servers?refresh=true").json()["items"] == []
+    conversation = client.post("/api/v1/conversations", json={}).json()["id"]
+    assert client.get(f"/api/v1/conversations/{conversation}/servers").json()["items"] == []
+    assert tokens_sent() == before
+
+
+def test_a_pairing_with_the_workplace_client_again_needs_no_new_approval(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path
 ) -> None:
     client = mcp_client()
     sign_in(client)
     approve(client, "qdrant", ["search"])
-    items = client.get("/api/v1/mcp/servers").json()["items"]
-    assert [(s["title"], s["state"]) for s in items] == [("Vektorsuche", "connected")]
-    assert [t["name"] for t in items[0]["tools"]] == ["search"]
-    assert "Bearer person-token" in qdrant.authorizations
+    write_catalogue(services_file, catalogue(qdrant_entry(azp=["flow-engine"])))
+    reconcile(client)
+    assert client.get("/api/v1/mcp/servers?refresh=true").json()["items"] == []
+    write_catalogue(services_file, catalogue(qdrant_entry(azp=["flow-engine", "papaia-work"])))
+    reconcile(client)
+    server = admin_servers(client)["qdrant"]
+    assert (server["state"], server["catalogue"]["blocked"]) == ("approved", None)
+    [person] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert person["state"] == "connected"
 
 
-def test_forward_is_refused_for_hosts_outside_the_installation(  # type: ignore[no-untyped-def]
-    mcp_client, router: Router
+def test_without_azp_the_identity_provider_decides(  # type: ignore[no-untyped-def]
+    mcp_client, issuer: FakeIssuer
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    issuer.refuse = "unauthorized_client"
+    server_id = admin_servers(client)["qdrant"]["id"]
+    response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
+    # The exchange was tried; the refusal keeps its envelope code.
+    assert_envelope(response, "WORK-AUTH-101", 502)
+    assert [form["audience"] for form in issuer.exchanges] == [["mcp-qdrant"]]
+
+
+def test_an_entry_without_person_identity_is_not_offered(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path, issuer: FakeIssuer
+) -> None:
+    write_catalogue(services_file, catalogue(qdrant_entry(identity=["service"])))
+    client = mcp_client()
+    sign_in(client)
+    server = admin_servers(client)["qdrant"]
+    assert server["catalogue"]["blocked"] == "no_person"
+    response = client.post(f"/api/v1/admin/mcp/servers/{server['id']}/discover")
+    assert_envelope(response, "WORK-MCP-003", 403)
+    assert issuer.exchanges == []
+
+
+def test_a_stopped_server_is_shown_as_stopped_and_not_used(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path, issuer: FakeIssuer
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"])
+    write_catalogue(services_file, catalogue(qdrant_entry(state="stopped")))
+    reconcile(client)
+    server = admin_servers(client)["qdrant"]
+    # Stopping the module is no change of the entry: the approval stays, nobody gets it.
+    assert (server["state"], server["catalogue"]["blocked"]) == ("approved", "stopped")
+    assert client.get("/api/v1/mcp/servers?refresh=true").json()["items"] == []
+    exchanges = len(issuer.exchanges)
+    response = client.post(f"/api/v1/admin/mcp/servers/{server['id']}/discover")
+    assert_envelope(response, "WORK-MCP-101", 503)
+    assert len(issuer.exchanges) == exchanges
+    write_catalogue(services_file, CATALOGUE)
+    reconcile(client)
+    [person] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert person["state"] == "connected"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"state": "stopped"},
+        {"azp": ["papaia-work"]},
+        {"azp": ["flow-engine", "papaia-work"]},
+        {"state": "stopped", "azp": ["papaia-work"]},
+    ],
+    ids=["stopped", "azp", "azp-two-clients", "stopped-and-azp"],
+)
+def test_run_state_and_azp_keep_the_approval(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path, fields: dict[str, Any]
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"])
+    changed = qdrant_entry(**fields)
+    assert changed["content_hash"] != qdrant_entry()["content_hash"]
+    write_catalogue(services_file, catalogue(changed))
+    reconcile(client)
+    assert admin_servers(client)["qdrant"]["state"] == "approved"
+    # Back to the entry as approved: usable without a new approval.
+    write_catalogue(services_file, CATALOGUE)
+    reconcile(client)
+    assert admin_servers(client)["qdrant"]["state"] == "approved"
+    [person] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert person["state"] == "connected"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"address": "http://qdrant-mcp:8001/mcp"},
+        {"audience": "mcp-vectors"},
+        {"operations": [operation("search", data_class="confidential")]},
+        {"identity": ["person", "service"]},
+    ],
+    ids=["address", "audience", "operations", "identity"],
+)
+def test_other_changes_suspend_the_approval(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path, fields: dict[str, Any]
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"])
+    changed = {k: v for k, v in qdrant_entry().items() if k != "content_hash"} | fields
+    changed["content_hash"] = content_hash(changed)
+    write_catalogue(services_file, catalogue(changed))
+    reconcile(client)
+    assert admin_servers(client)["qdrant"]["state"] == "review"
+    assert client.get("/api/v1/mcp/servers?refresh=true").json()["items"] == []
+
+
+def test_the_approval_hash_is_the_kit_hash_without_state_and_azp() -> None:
+    entry_data = qdrant_entry(state="stopped", azp=["papaia-work"])
+    expected = content_hash({k: v for k, v in entry_data.items() if k not in ("state", "azp")})
+    assert directory.approval_hash(entry_data) == expected
+    assert directory.approval_hash(entry_data) == directory.approval_hash(qdrant_entry())
+    assert directory.approval_hash(entry_data) != directory.approval_hash(
+        qdrant_entry(version="1.11.0")
+    )
+
+
+def test_operations_are_the_proposal_for_the_review(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer
+) -> None:
+    # The server also reports a tool its catalogue entry does not declare.
+    qdrant.tools.append(tool("export_all", read_only=True))
+    client = mcp_client()
+    sign_in(client)
+    server_id = admin_servers(client)["qdrant"]["id"]
+    client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
+    tools = {
+        t["name"]: (t["access"], t["state"], t["enabled"])
+        for t in client.get(f"/api/v1/admin/mcp/servers/{server_id}").json()["tools"]
+    }
+    # Nothing is approved by the proposal; `delete` is writing, an undeclared tool never offered.
+    assert tools == {
+        "search": ("read", "new", False),
+        "delete_collection": ("write", "new", False),
+        "export_all": ("write", "undeclared", False),
+    }
+    approve(client, "qdrant", ["search", "export_all"])
+    [person] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert [t["name"] for t in person["tools"]] == ["search"]
+
+
+def test_forward_stays_for_servers_added_by_hand(  # type: ignore[no-untyped-def]
+    mcp_client, router: Router, issuer: FakeIssuer
+) -> None:
+    session_token = issuer.person_token()
+    wiki = FakeMcpServer([tool("find_page")], token=session_token)
+    router.add("wiki-mcp", wiki.handler)
+    client = mcp_client()
+    sign_in(client, token=session_token)
+    created = client.post(
+        "/api/v1/admin/mcp/servers", json={"url": "http://wiki-mcp:8000/mcp", "title": "Wiki"}
+    ).json()
+    patched = client.patch(f"/api/v1/admin/mcp/servers/{created['id']}", json={"mode": "forward"})
+    assert (patched.json()["mode"], patched.json()["catalogue"]) == ("forward", None)
+    assert client.post(f"/api/v1/admin/mcp/servers/{created['id']}/discover").status_code == 200
+    assert f"Bearer {session_token}" in wiki.authorizations
+    # A catalogue entry keeps its mode and audience.
+    qdrant_id = admin_servers(client)["qdrant"]["id"]
+    for patch in ({"mode": "forward"}, {"audience": "mcp-other"}):
+        response = client.patch(f"/api/v1/admin/mcp/servers/{qdrant_id}", json=patch)
+        assert_envelope(response, "PK-ACCESS-001", 403)
+    assert admin_servers(client)["qdrant"]["mode"] == "exchange"
+
+
+def test_exchange_is_refused_for_hosts_outside_the_installation(  # type: ignore[no-untyped-def]
+    mcp_client, router: Router, issuer: FakeIssuer
 ) -> None:
     client = mcp_client()
     sign_in(client)
@@ -243,11 +584,12 @@ def test_forward_is_refused_for_hosts_outside_the_installation(  # type: ignore[
         for r in router.requests
         if r.headers["host"].startswith("mcp.example")
     ]
-    assert "Bearer person-token" not in sent
+    assert not any(sent)
+    assert issuer.exchanges == []
 
 
-def test_forward_is_refused_when_the_server_names_another_issuer(  # type: ignore[no-untyped-def]
-    mcp_client, qdrant: FakeMcpServer
+def test_exchange_is_refused_when_the_server_names_another_issuer(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, issuer: FakeIssuer
 ) -> None:
     qdrant.resource_metadata = "http://qdrant-mcp:8000/.well-known/oauth-protected-resource/mcp"
     qdrant.prm = {
@@ -260,9 +602,10 @@ def test_forward_is_refused_when_the_server_names_another_issuer(  # type: ignor
     client.post(f"/api/v1/admin/mcp/servers/{server_id}/probe")
     response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
     assert_envelope(response, "WORK-MCP-003", 403)
+    assert issuer.exchanges == []
 
 
-def test_dev_sign_in_has_no_token_to_forward(mcp_client) -> None:  # type: ignore[no-untyped-def]
+def test_a_session_without_token_has_none_to_exchange(mcp_client) -> None:  # type: ignore[no-untyped-def]
     client = mcp_client()
     sign_in(client)
     approve(client, "qdrant", ["search"])
@@ -681,9 +1024,12 @@ def test_a_refused_change_leaves_no_row(mcp_client) -> None:  # type: ignore[no-
 # --- error envelope ---------------------------------------------------------------------------
 
 
-def test_a_token_the_server_refuses_is_never_a_401(mcp_client) -> None:  # type: ignore[no-untyped-def]
+def test_a_token_the_server_refuses_is_never_a_401(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer
+) -> None:
+    qdrant.check = exchanged_for("mcp-another")
     client = mcp_client()
-    sign_in(client, token="another-token")
+    sign_in(client)
     server_id = admin_servers(client)["qdrant"]["id"]
     response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
     # The integration answered 401: for work-web a 401 means its own session ended and starts a

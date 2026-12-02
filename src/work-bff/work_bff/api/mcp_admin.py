@@ -4,7 +4,7 @@ for administrators with WORK_ADMIN_ROLE."""
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -15,10 +15,12 @@ from work_bff.api.mcp import mcp_error, service
 from work_bff.api.mcp_schemas import (
     AccessRequestList,
     AccessRequestOut,
+    AdminCatalogue,
     AdminOAuth,
     AdminServer,
     AdminServerList,
     AdminTool,
+    CatalogueBlock,
     KeyIn,
     RegisterIn,
     RequestDecision,
@@ -38,7 +40,7 @@ from work_bff.db import (
     utcnow,
 )
 from work_bff.guard import audited
-from work_bff.mcp.directory import slugify
+from work_bff.mcp.directory import CATALOGUE_MODE, blocked, catalogue_of, declared, slugify
 from work_bff.mcp.model import INTERNAL_ONLY, McpError, ToolInfo, text_hash
 from work_bff.mcp.net import is_internal_url
 from work_bff.state import AppState, get_state
@@ -55,12 +57,16 @@ async def current_admin(principal: CurrentPrincipal, state: State) -> Principal:
 
 
 Admin = Annotated[Principal, Depends(current_admin)]
+_BLOCKS: dict[str, CatalogueBlock] = {name: name for name in get_args(CatalogueBlock)}
 
 
 # --- views ----------------------------------------------------------------------------------
 
 
-def _tool_state(tool: McpTool) -> str:
+def _tool_state(tool: McpTool, declared: frozenset[str] | None = None) -> str:
+    """`declared`: the tools of the server's catalogue entry; None for a server added by hand."""
+    if declared is not None and tool.name not in declared:
+        return "undeclared"
     if not tool.enabled:
         return "new" if tool.fingerprint is None else "off"
     if tool.fingerprint != tool.seen_fingerprint:
@@ -68,11 +74,12 @@ def _tool_state(tool: McpTool) -> str:
     return "offered"
 
 
-def _tool_out(tool: McpTool) -> AdminTool:
+def _tool_out(tool: McpTool, declared: frozenset[str] | None = None) -> AdminTool:
     # The approved text while the tool is approved and unchanged; otherwise what the server
     # sent last, for the review.
+    state = _tool_state(tool, declared)
     seen = ToolInfo.from_wire(tool.seen) if tool.seen else None
-    use_seen = seen is not None and _tool_state(tool) != "offered"
+    use_seen = seen is not None and state != "offered"
     source = seen if use_seen and seen else None
     return AdminTool(
         name=tool.name,
@@ -83,8 +90,21 @@ def _tool_out(tool: McpTool) -> AdminTool:
         annotations=source.annotations if source else tool.annotations,
         access=tool.access,  # type: ignore[arg-type]  # stored values are read|write
         enabled=tool.enabled,
-        state=_tool_state(tool),
+        state=state,
         seen_at=as_utc(tool.seen_at),
+    )
+
+
+def _catalogue_out(server: McpServer) -> AdminCatalogue | None:
+    entry = catalogue_of(server)
+    if entry is None:
+        return None
+    return AdminCatalogue(
+        entry=str(entry.get("entry") or ""),
+        provider=str(entry.get("provider") or ""),
+        version=str(entry.get("version") or ""),
+        content_hash=str(entry.get("content_hash") or ""),
+        blocked=_BLOCKS.get(blocked(server) or ""),
     )
 
 
@@ -108,11 +128,12 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
         )
     tools: list[AdminTool] = []
     if with_tools:
+        names = declared(server)
         async with state.db.sessionmaker() as db:
             rows = await db.scalars(
                 select(McpTool).where(McpTool.server_id == server.id).order_by(McpTool.name)
             )
-            tools = [_tool_out(t) for t in rows]
+            tools = [_tool_out(t, names) for t in rows]
     seen_instructions = str(config.get("seen_instructions") or "")
     approved_hash = server.instructions_hash
     return AdminServer(
@@ -147,6 +168,7 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
         scopes=[str(s) for s in config.get("scopes") or []],
         discovered=bool(config.get("discovered_at")),
         oauth=oauth,
+        catalogue=_catalogue_out(server),
         connected=await mcp.credentials.count(server.id) if mcp.credentials else 0,
         approved_by=server.approved_by,
         approved_at=as_utc(server.approved_at) if server.approved_at else None,
@@ -248,6 +270,13 @@ async def patch_server(
 ) -> AdminServer:
     mcp = service(state)
     current = await _get(state, server_id)
+    if current.source_key and (
+        body.mode not in (None, CATALOGUE_MODE)
+        or (body.audience is not None and body.audience.strip() != current.audience)
+    ):
+        # A catalogue entry is reached with its own audience by token exchange; `forward` and
+        # the other modes stay for servers added by hand.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="from_directory")
     mode = body.mode or current.mode
     internal_host = is_internal_url(current.url, state.settings.mcp_internal_host_list)
     if mode in INTERNAL_ONLY and not (current.internal and internal_host):
