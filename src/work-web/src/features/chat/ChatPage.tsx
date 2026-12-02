@@ -1,26 +1,22 @@
 import { IconMessages } from "@tabler/icons-react";
-import { useEffect } from "react";
 import { Link, useParams } from "react-router";
 
 import { ApiError } from "../../api/client";
-import { useConversation, useMe } from "../../api/queries";
+import { useConversation, useFrame } from "../../api/queries";
+import { useFrameTitle } from "../../frame/FrameBridge";
 import { useI18n } from "../../i18n";
 import { ConversationView } from "./ConversationView";
-import { ConversationModelSelect } from "./ModelSelect";
-import { useIsRunning } from "./turns";
 
+/** One conversation. Its title stands in the frame's page header; the choice of the
+ * conversation partner (the model) in the composer. */
 export function ChatPage() {
   const { id } = useParams<{ id: string }>();
   const { t } = useI18n();
-  const me = useMe();
+  const frame = useFrame();
   const conversation = useConversation(id);
-  const busy = useIsRunning(id ?? "");
 
-  const partner = me.data?.partner_name ?? "papaia";
-  const title = conversation.data?.title || t("nav.untitled");
-  useEffect(() => {
-    document.title = `${title} · ${t("app.name")} ${t("app.area")}`;
-  }, [title, t]);
+  const data = conversation.data;
+  useFrameTitle(data ? data.title || frame.data?.untitled : undefined);
 
   if (!id) return null;
 
@@ -38,14 +34,7 @@ export function ChatPage() {
   }
 
   return (
-    <section className="chat" aria-labelledby="chat-title">
-      <header className="chat-head">
-        <h1 id="chat-title" className="ellipsis">
-          {conversation.isPending ? "…" : title}
-        </h1>
-        <span className="tag subtle hide-narrow">{t("chat.partnerNote", { partner })}</span>
-        <ConversationModelSelect conversationId={id} disabled={busy} />
-      </header>
+    <section className="chat">
       <ConversationView conversationId={id} tools />
     </section>
   );

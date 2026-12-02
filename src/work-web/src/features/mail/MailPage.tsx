@@ -16,7 +16,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router";
 
 import {
@@ -42,7 +42,7 @@ import {
 } from "../chat/ChatPanel";
 import { ConversationView } from "../chat/ConversationView";
 import { CodeRenderersProvider, type CodeRenderers } from "../chat/Markdown";
-import { ConversationModelSelect } from "../chat/ModelSelect";
+
 import { useIsRunning } from "../chat/turns";
 import { Compose, type ComposeDraft } from "./Compose";
 import { MailDraftCard } from "./MailDraftCard";
@@ -75,9 +75,9 @@ function Centered({ title, text, children }: { title: string; text: string; chil
     <section className="page" aria-labelledby="mail-title">
       <div className="page-inner narrow mail-empty">
         <IconMail size={32} aria-hidden />
-        <h1 id="mail-title" className="page-title">
+        <h2 id="mail-title" className="page-title">
           {title}
-        </h1>
+        </h2>
         <p className="lead">{text}</p>
         {children}
       </div>
@@ -161,9 +161,6 @@ export function MailPage() {
   const openMessage = useMailMessage(account?.id, folderId, messageId);
   const partner = me.data?.partner_name ?? "papaia";
 
-  useEffect(() => {
-    document.title = `${t("mail.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
 
   // A different folder starts with a fresh filter.
   const filter: MailFilter =
@@ -249,9 +246,7 @@ export function MailPage() {
       openMessage={openMessage.data}
       canTalk={canTalk}
     >
-      <h1 id="mail-title" className="sr-only">
-        {t("mail.title")}
-      </h1>
+
       <aside className="mail-folders" aria-label={t("mail.folders")}>
         <button
           type="button"
@@ -435,7 +430,7 @@ function MailLayout({
       className="mail"
       data-view={showReader ? "reader" : "list"}
       data-conv={talking ? "open" : "closed"}
-      aria-labelledby="mail-title"
+      aria-label={t("mail.title")}
       style={{ "--chat-w": `${chatWidth.width}px` } as CSSProperties}
     >
       {children}
@@ -445,11 +440,7 @@ function MailLayout({
       {talking ? (
         <section className="mail-conv" id="mail-conv" aria-labelledby="mail-conv-title">
           <ChatResizeHandle size={chatWidth} />
-          <ChatPanelHead id="mail-conv-title" onClose={() => onTalk(false)}>
-            {conversationId ? (
-              <ConversationModelSelect conversationId={conversationId} disabled={conversationBusy} />
-            ) : null}
-          </ChatPanelHead>
+          <ChatPanelHead id="mail-conv-title" onClose={() => onTalk(false)} />
           <p className="chat-panel-note muted">
             {messageId ? t("mail.conv.seesMessage", { partner }) : t("mail.conv.seesFolder", { partner })}
           </p>

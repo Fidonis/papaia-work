@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from work_bff.auth.deps import current_principal, is_form_post, read_form_post
+from work_bff.auth.deps import read_form_post
 from work_bff.auth.keeper import refresh_time, stored_tokens
 from work_bff.auth.oidc import OIDCError
 from work_bff.auth.sessions import Principal
@@ -155,36 +155,31 @@ async def callback(
 async def logout(request: Request, state: State) -> Response:
     """End the session here and at the identity provider.
 
-    The account menu of the kit's frame posts a form with `pk_csrf` and gets `303` to the
-    identity provider's sign-out, which returns to `/_kit/signed-out` (the identity provider's
-    client has to allow that address as post-logout redirect); without an identity provider
-    `303` goes there directly. work-web's menu posts without a body, with `X-CSRF-Token`, and
-    gets the address as JSON.
+    The account menu of the kit's frame (and the profile and settings pages) post a form with
+    `pk_csrf` and get `303` to the identity provider's sign-out, which returns to
+    `/_kit/signed-out` (the identity provider's client has to allow that address as
+    post-logout redirect); without an identity provider `303` goes there directly.
     """
-    if is_form_post(request):
-        post = await read_form_post(request, state, frozenset())
-        target = await _end_session(state, post.principal, back=SIGNED_OUT_PATH)
-        response: Response = RedirectResponse(target, status_code=303)
-    else:
-        principal = await current_principal(request, state)
-        response = JSONResponse({"redirect": await _end_session(state, principal, back="/")})
+    post = await read_form_post(request, state, frozenset())
+    target = await _end_session(state, post.principal)
+    response = RedirectResponse(target, status_code=303)
     response.delete_cookie(state.settings.session_cookie_name, path="/")
     return response
 
 
-async def _end_session(state: AppState, principal: Principal, *, back: str) -> str:
-    """Delete the session; the identity provider's sign-out returning to the path `back`, or
-    `back` itself without one."""
+async def _end_session(state: AppState, principal: Principal) -> str:
+    """Delete the session; the identity provider's sign-out returning to the page after
+    signing out, or that page itself without one."""
     tokens = await state.sessions.tokens(principal.session_id_hash)
     await state.sessions.destroy(principal.session_id_hash)
     if state.oidc is None:
-        return back
+        return SIGNED_OUT_PATH
     id_token = tokens.get("id_token")
     url = await state.oidc.logout_url(
         id_token=str(id_token) if id_token else None,
-        post_logout_redirect_uri=state.settings.public_url + back,
+        post_logout_redirect_uri=state.settings.public_url + SIGNED_OUT_PATH,
     )
-    return url or back
+    return url or SIGNED_OUT_PATH
 
 
 @router.post("/backchannel-logout", include_in_schema=False)

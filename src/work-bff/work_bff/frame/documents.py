@@ -1,4 +1,4 @@
-"""Every document of the workplace comes from work-bff.
+"""Every document of the workplace comes from work-bff, in the kit's frame.
 
 `GET` and `HEAD` of every path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/`, and of
 the route table's pages below `_kit/`, answer here; the router is included after all others, so
@@ -9,10 +9,17 @@ every other route wins:
 - A session without the workplace's role: the state "Kein Zugang" (403) with the kit's texts and
   a button to sign out. Nothing is stored for it; the sign-in still refuses people without the
   role, so such a session only exists when the role was taken away during it.
-- Otherwise the front end's document: the markup of the single-page application, the tags of
-  the build (`frame/assets.py`), the person's language and appearance. No inline script and no
-  inline style, so the Content Security Policy keeps `script-src 'self'`.
+- A page of the route table (`frame/pages.py`): the kit's frame (`render_shell`) with the page's
+  title, navigation row and header actions, the person's conversations in the panel, language
+  and appearance from the person's settings, the sidebar from the cookie `pk_sidebar` and the
+  session's CSRF token in every form. `#pk-main` holds `#work-root`, where the front end
+  mounts, with the kit's loading state until it does; the build's files go into the frame's
+  head (`frame/assets.py`).
+- Any other path, a page of the administration without its role and a page of mail while the
+  module is off: the state "Nicht gefunden oder nicht erlaubt" in the frame (404), without the
+  front end.
 
+No inline script and no inline style, so the Content Security Policy keeps `script-src 'self'`.
 The security headers (Content Security Policy, `Referrer-Policy`) of the documents come from
 nginx in work-web; work-bff marks them `no-store`, as each belongs to one person.
 """
@@ -21,25 +28,34 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from datetime import datetime
+from functools import cache
 from html import escape
-from typing import Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from markupsafe import Markup
+from papaia_kit.ui.macros import extend_environment
 from papaia_kit.ui.messages import no_access_texts
-from papaia_kit.ui.shell import ASSET_ROOT, shell_texts
+from papaia_kit.ui.shell import ASSET_ROOT, shell_environment, shell_texts
 from starlette.convertors import Convertor, register_url_convertor
 
 from work_bff.auth.deps import CSRF_FIELD, session_principal
 from work_bff.auth.routes import safe_next
 from work_bff.auth.sessions import Principal
-from work_bff.frame.assets import WebAssets
-from work_bff.frame.pages import PAGES
-from work_bff.frame.preferences import FramePreferences, Preferences
-from work_bff.frame.routes import catalog_branding
+from work_bff.correlation import request_correlation_id
+from work_bff.frame.pages import PAGES, match
+from work_bff.frame.panel import panel, recent_rows
+from work_bff.frame.preferences import Preferences
+from work_bff.frame.routes import SIDEBAR_COOKIE, SIDEBARS, catalog_branding
+from work_bff.frame.shell import label, not_found_input, page_input, plain, render, shell_input
 from work_bff.frame.texts import Lang, frame_texts
 from work_bff.state import AppState, get_state
+
+if TYPE_CHECKING:
+    from jinja2 import Template
 
 router = APIRouter(include_in_schema=False)
 State = Annotated[AppState, Depends(get_state)]
@@ -51,7 +67,17 @@ LOGIN_PATH: Final = "/auth/login"
 # A longer `next` falls back to the start page, so the redirect stays within header limits.
 MAX_NEXT: Final = 2048
 NO_STORE: Final = {"Cache-Control": "no-store"}
+# Where the front end mounts (src/work-web/src/main.tsx).
+MOUNT_ID: Final = "work-root"
 _PRINTABLE = re.compile(r"[\x21-\x7e]*")
+# A path the frame can link as it is (`OwnPath` of the kit's shell input): the raw path keeps
+# encoded characters encoded, so a page parameter never carries a slash or a space.
+_OWN_PATH = re.compile(r"/(?![/\\])[A-Za-z0-9._~%!$&'()*+,;=:@/-]*")
+_CONTENT: Final = (
+    '{% import "pk/components.html" as pk with context %}'
+    "{% if reference %}{{ pk.state_page('not_found', reference, heading=false) }}"
+    '{% else %}<div id="' + MOUNT_ID + '">{{ pk.loading() }}</div>{% endif %}'
+)
 
 
 class _DocumentPath(Convertor[str]):
@@ -74,6 +100,12 @@ def is_reserved(path: str) -> bool:
     return path.lstrip("/").split("/", 1)[0] in RESERVED
 
 
+def raw_path(request: Request) -> str:
+    """The request's path exactly as sent, without the query; encoded characters stay so."""
+    raw: bytes = request.scope.get("raw_path") or request.url.path.encode()
+    return raw.split(b"?", 1)[0].decode("latin-1")
+
+
 # --- without a session ------------------------------------------------------------------------
 
 
@@ -83,8 +115,7 @@ def login_location(request: Request) -> str:
     The raw path keeps encoded slashes and the like encoded. Anything but a short, printable,
     local path (`auth.routes.safe_next`) returns to the start page instead.
     """
-    raw: bytes = request.scope.get("raw_path") or request.url.path.encode()
-    target = raw.split(b"?", 1)[0].decode("latin-1")
+    target = raw_path(request)
     query: bytes = request.scope.get("query_string", b"")
     if query:
         target += "?" + query.decode("latin-1")
@@ -141,27 +172,22 @@ def no_access_document(lang: Lang, *, contact: str | None, csrf_token: str) -> s
 """
 
 
-def app_document(assets: WebAssets, preferences: FramePreferences) -> str:
-    """The single-page application's document with the build's tags (until the kit's frame)."""
-    theme = preferences.theme
-    data_theme = f' data-theme="{theme}"' if theme in ("light", "dark") else ""
-    tags = "\n".join(f"    {tag}" for tag in assets.head_tags())
-    return f"""<!doctype html>
-<html lang="{preferences.lang}"{data_theme}>
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light dark">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <title>papaia Arbeitsplatz</title>
-    <script src="/theme-init.js"></script>
-{tags}
-  </head>
-  <body>
-    <div id="root"></div>
-  </body>
-</html>
-"""
+@cache
+def _content_template() -> Template:
+    env = shell_environment()
+    extend_environment(env)
+    return env.from_string(_CONTENT)
+
+
+def main_content(lang: Lang, *, reference: str | None = None) -> Markup:
+    """What `#pk-main` holds: the mount point with the kit's loading state, or with a
+    `reference` (the request's correlation id) the state "Nicht gefunden oder nicht erlaubt"."""
+    return Markup(_content_template().render(pk_lang=lang, reference=reference))  # noqa: S704
+
+
+def _catalog(state: AppState) -> dict[str, Any] | None:
+    found = state.catalog.get() if state.catalog is not None else None
+    return plain(found.data) if found is not None else None
 
 
 async def document(request: Request, state: State, preferences: Preferences) -> Response:
@@ -180,7 +206,55 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
             csrf_token=principal.csrf_token,
         )
         return HTMLResponse(page, status_code=status.HTTP_403_FORBIDDEN, headers=NO_STORE)
-    return HTMLResponse(app_document(state.web, current), headers=NO_STORE)
+
+    lang = current.lang
+    path = raw_path(request)
+    own = _OWN_PATH.fullmatch(path) is not None
+    admin = state.settings.admin_role in principal.roles
+    mail = state.mail is not None
+    found = match(path) if own else None
+    if found is not None and not found.allowed(admin=admin, mail=mail):
+        found = None
+    rows = await recent_rows(state.db.sessionmaker, principal.sub)
+    if found is None:
+        page_fields = not_found_input(lang)
+        nav_current = path if own else "/"
+        panel_current = None
+        content = main_content(lang, reference=request_correlation_id(request))
+        assets: dict[str, Any] = {"theme_sync": True}
+        code = status.HTTP_404_NOT_FOUND
+    else:
+        page_fields = page_input(found, lang)
+        # A page without its own row (a conversation, the profile) marks no row.
+        nav_current = found.page.nav or path
+        panel_current = found.panel_current
+        content = main_content(lang)
+        assets = state.web.shell_assets(theme_sync=True)
+        code = status.HTTP_200_OK
+    sidebar = request.cookies.get(SIDEBAR_COOKIE)
+    data = shell_input(
+        page_fields,
+        nav_current=nav_current,
+        lang=lang,
+        language_setting=current.language_setting,
+        theme=current.theme,
+        sidebar=sidebar if sidebar in SIDEBARS else "pinned",
+        csrf_token=principal.csrf_token,
+        display_name=label(principal.name, label(principal.email or principal.sub, "-")),
+        roles=principal.roles,
+        admin=admin,
+        catalog=_catalog(state),
+        installation_name=state.settings.installation_name,
+        mail=mail,
+        panel=panel(
+            rows,
+            current=panel_current,
+            now=datetime.now(current.time_zone),
+            texts=frame_texts(lang),
+        ),
+        assets=assets,
+    )
+    return HTMLResponse(render(data, content), status_code=code, headers=NO_STORE)
 
 
 # The route table's pages below a reserved prefix (the specimen page) are documents too.

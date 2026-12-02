@@ -1,0 +1,74 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+import { matchRoutes } from "react-router";
+
+import { appRoutes } from "@/App";
+import { NotFound } from "@/frame/parts";
+
+// Vitest runs in the workspace src/work-web.
+const ROOT = resolve(process.cwd(), "../..");
+const SRC = join(ROOT, "src/work-web/src");
+
+/** The paths of ui/pages.yaml, the page list work-bff's route table is checked against. */
+function listedPaths(): string[] {
+  const text = readFileSync(join(ROOT, "ui/pages.yaml"), "utf-8");
+  return [...text.matchAll(/\bpath: "?([^",]+)"?/g)].map((m) => m[1]!.trim()).filter((p) => p.startsWith("/"));
+}
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? sources(path) : /\.tsx?$/.test(name) ? [path] : [];
+  });
+}
+
+describe("the pages of the front end", () => {
+  const routes = appRoutes({ admin: true, mail: true });
+
+  it("are the pages of ui/pages.yaml", () => {
+    const listed = listedPaths();
+    expect(listed.length).toBeGreaterThan(15);
+    for (const path of listed) {
+      const concrete = path.replace(/\{[a-z_]+\}/g, "x");
+      const found = matchRoutes(routes, concrete);
+      expect(found?.at(-1)?.route.path, path).not.toBe("*");
+    }
+    // And every route of the front end is a page of the list.
+    const patterns = listed.map((path) => new RegExp(`^${path.replace(/\{[a-z_]+\}/g, "[^/]+")}$`));
+    for (const route of routes) {
+      if (route.path === "*") continue;
+      const concrete = route.index ? "/" : `/${(route.path ?? "").replace(/\/:[A-Za-z]+\?/g, "").replace(/:[A-Za-z]+/g, "x")}`;
+      expect(
+        patterns.some((pattern) => pattern.test(concrete)),
+        concrete,
+      ).toBe(true);
+    }
+  });
+
+  it("are not found without their right, as work-bff answers them", () => {
+    const limited = appRoutes({ admin: false, mail: false });
+    for (const path of ["/verwaltung/werkzeuge", "/verwaltung/werkzeuge/x", "/mail/a/b"]) {
+      const element = matchRoutes(limited, path)?.at(-1)?.route.element as { type?: unknown } | undefined;
+      expect(element?.type, path).toBe(NotFound);
+    }
+  });
+});
+
+describe("the frame replaces the own layout", () => {
+  const files = sources(SRC);
+  const text = (path: string) => readFileSync(path, "utf-8");
+
+  it("keeps only the resize handle of the old layout", () => {
+    expect(readdirSync(join(SRC, "layout"))).toEqual(["ResizeHandle.tsx"]);
+  });
+
+  it("references no removed part", () => {
+    const removed = /layout\/(Shell|Sidebar|UserMenu)|lib\/theme|theme-init|signOut\(|work\.(theme|locale|nav\.collapsed|size\.nav)\b|getElementById\("root"\)/;
+    expect(files.filter((path) => removed.test(text(path))).map((path) => path.slice(SRC.length))).toEqual([]);
+  });
+
+  it("leaves the one h1 to the frame's page header", () => {
+    expect(files.filter((path) => /<h1[\s>]/.test(text(path))).map((path) => path.slice(SRC.length))).toEqual([]);
+  });
+});

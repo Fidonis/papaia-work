@@ -1,49 +1,69 @@
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+/*
+ * The document, the frame and its forms belong to the kit (papaia-kit.css, in cascade layers).
+ * These styles are not layered, so any of them would win over the kit's: rules on elements stay
+ * inside the mount point (`:where(#work-root)`, which adds no specificity), and the class names
+ * here are none the kit uses (its own all start with `pk-`).
+ */
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
-
-body {
-  /* The shell scrolls its own regions; the document itself never scrolls. */
-  overflow: hidden;
-  background: var(--color-bg);
+/* The pages of version 0.1 fill the room below the frame's page header and scroll inside it
+   (shell.js keeps --pk-page-header-height up to date; 3rem is the padding of the main region). */
+#work-root {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--pk-page-header-height, 5rem) - 3rem);
+  min-height: 24rem;
   color: var(--color-text);
   font: var(--text-base) / var(--leading-normal) var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-h1,
-h2,
-h3 {
+:where(#work-root) *,
+:where(#work-root) *::before,
+:where(#work-root) *::after {
+  box-sizing: border-box;
+}
+
+:where(#work-root) :is(h1, h2, h3) {
   font-family: var(--font-heading);
   margin: 0;
   letter-spacing: -0.015em;
 }
 
-a {
+:where(#work-root) a {
   color: var(--color-primary-text);
 }
 
-button,
-input,
-select,
-textarea {
+:where(#work-root) :is(button, input, select, textarea) {
   font: inherit;
   color: inherit;
 }
 
-:focus-visible {
+:where(#work-root) :focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+
+/* Pattern 7: the loading state shows only after 0.3 s; a quick start shows nothing. */
+:where(#work-root) > .pk-loading {
+  animation: work-loading-delay 0.3s steps(1, end) backwards;
+}
+
+@keyframes work-loading-delay {
+  from,
+  to {
+    visibility: hidden;
+  }
+}
+
+/* The header actions the front end renders into the frame's .pk-actions (FrameBridge.tsx). */
+.work-actions {
+  display: contents;
+}
+
+/* Sign-out buttons outside the account menu post the frame's form. */
+.sign-out {
+  display: contents;
 }
 
 .sr-only {
@@ -56,21 +76,6 @@ textarea {
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
-}
-
-.skip {
-  position: absolute;
-  left: var(--space-2);
-  top: -3rem;
-  z-index: var(--z-skip);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
-  padding: var(--space-2) var(--space-3);
-}
-
-.skip:focus {
-  top: var(--space-2);
 }
 
 .ellipsis {
@@ -250,9 +255,9 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :where(#work-root) *,
+  :where(#work-root) *::before,
+  :where(#work-root) *::after {
     animation: none !important;
     transition: none !important;
   }

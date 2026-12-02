@@ -6,6 +6,7 @@ import { IconCircleCheck, IconPlugOff } from "@tabler/icons-react";
 import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 
+import { useFrameTitle } from "../../frame/FrameBridge";
 import { useI18n } from "../../i18n";
 import { ErrorText, redirectFailure } from "../../lib/errors";
 import { CONNECT_MESSAGE } from "./connect";
@@ -17,6 +18,7 @@ export function ConnectedPage() {
   const server = params.get("server") ?? "";
   const ref = params.get("ref") ?? "";
   const connected = result === "connected";
+  useFrameTitle(connected ? t("connected.title") : t("connected.failedTitle"));
 
   useEffect(() => {
     const opener = window.opener as Window | null;
@@ -28,7 +30,7 @@ export function ConnectedPage() {
   return (
     <div className="splash">
       {connected ? <IconCircleCheck size={28} aria-hidden /> : <IconPlugOff size={28} aria-hidden />}
-      <h1>{connected ? t("connected.title") : t("connected.failedTitle")}</h1>
+
       <p>{connected ? t("connected.text") : <ErrorText failure={redirectFailure(result, ref)} />}</p>
       <Link className="btn" to="/settings#tools">
         {t("connected.toSettings")}

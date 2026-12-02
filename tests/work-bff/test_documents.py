@@ -1,5 +1,6 @@
-"""work-bff writes every document: the tags from the Vite manifest, the 303 to the sign-in, the
-state "Kein Zugang", the prefixes that are never documents, and the tags of Vite's dev server."""
+"""work-bff writes every document: the kit's frame with the build's files from the Vite manifest
+(or Vite's dev server), the person's panel, navigation and header actions; the 303 to the
+sign-in, the states "Kein Zugang" and "Nicht gefunden", the prefixes that are never documents."""
 
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ from work_bff.frame.assets import (
 )
 from work_bff.frame.documents import MAX_NEXT, is_reserved, login_location
 from work_bff.frame.pages import PAGES
+from work_bff.frame.texts import frame_texts
 from work_bff.state import AppState
 
 KIT_EXAMPLE = "_data/contract/examples/platform-services.example.json"
@@ -288,15 +290,25 @@ def test_head_answers_like_get(client: TestClient) -> None:
     assert response.content == b""
 
 
-# --- the document ----------------------------------------------------------------------------
+# --- the document in the kit's frame ---------------------------------------------------------
+
+MAIL_KEY = "a-mail-credentials-key-that-is-long-enough"
+KIT_CSS = "/_kit/0.2.0/css/papaia-kit.css"
+KIT_SCRIPTS = ["/_kit/0.2.0/js/shell.js", "/_kit/0.2.0/js/theme-sync.js"]
+ZONES = ["brand", "switcher", "nav", "panel", "footer", "page-header"]
+FOCUSABLE = ("a", "button", "summary", "input", "select", "textarea")
 
 
 class _Tags(HTMLParser):
+    """Every start tag in order, inline script or style, and the text of each `h1`."""
+
     def __init__(self) -> None:
         super().__init__()
         self.tags: list[tuple[str, dict[str, str | None]]] = []
         self.inline: list[str] = []
+        self.h1: list[str] = []
         self._open: str | None = None
+        self._in_h1 = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         found = dict(attrs)
@@ -306,16 +318,29 @@ class _Tags(HTMLParser):
             self.inline.append(f"attribute on {tag}")
         if tag == "style" or (tag == "script" and not found.get("src")):
             self.inline.append(tag)
+        if tag == "h1":
+            self._in_h1 = True
+            self.h1.append("")
 
     def handle_data(self, data: str) -> None:
         if self._open in ("script", "style") and data.strip():
             self.inline.append(f"content of {self._open}")
+        if self._in_h1:
+            self.h1[-1] += data
 
     def handle_endtag(self, tag: str) -> None:
         self._open = None
+        if tag == "h1":
+            self._in_h1 = False
 
     def of(self, tag: str) -> list[dict[str, str | None]]:
         return [attrs for name, attrs in self.tags if name == tag]
+
+    def zones(self) -> list[str | None]:
+        return [attrs["data-pk-zone"] for _, attrs in self.tags if "data-pk-zone" in attrs]
+
+    def with_class(self, name: str) -> list[dict[str, str | None]]:
+        return [a for _, a in self.tags if name in (a.get("class") or "").split()]
 
 
 def _parse(page: str) -> _Tags:
@@ -324,52 +349,302 @@ def _parse(page: str) -> _Tags:
     return parser
 
 
-def test_the_document_links_the_build(signed_in: TestClient) -> None:
-    response = signed_in.get("/c/12")
+def _head(page: str) -> _Tags:
+    return _parse(page.split("</head>", 1)[0])
+
+
+def _conversation(client: TestClient, title: str = "") -> str:
+    cid: str = client.post("/api/v1/conversations", json={}).json()["id"]
+    if title:
+        client.patch(f"/api/v1/conversations/{cid}", json={"title": title})
+    return cid
+
+
+def _panel_rows(tags: _Tags) -> list[dict[str, str | None]]:
+    rows: list[dict[str, str | None]] = []
+    seen_row = False
+    for name, attrs in tags.tags:
+        if name == "li":
+            seen_row = "pk-panel-row" in (attrs.get("class") or "")
+        elif name == "a" and seen_row:
+            rows.append(attrs)
+            seen_row = False
+    return rows
+
+
+def test_the_document_is_the_kits_frame(signed_in: TestClient) -> None:
+    cid = _conversation(signed_in, "Quartalszahlen")
+    response = signed_in.get(f"/c/{cid}")
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/html; charset=utf-8"
     assert response.headers["cache-control"] == "no-store"
     tags = _parse(response.text)
     assert tags.inline == []
-    assert [a["href"] for a in tags.of("link") if a["rel"] == "stylesheet"] == list(BUILT.styles)
-    assert [a["href"] for a in tags.of("link") if a["rel"] == "modulepreload"] == list(
-        BUILT.preloads
-    )
-    scripts = [(a.get("type"), a["src"]) for a in tags.of("script")]
-    assert scripts == [(None, "/theme-init.js"), ("module", "/assets/main-AbC123.js")]
-    assert {"id": "root"} in tags.of("div")
+    assert {"name": "papaia-kit", "content": "0.2.0"} in tags.of("meta")
+    assert tags.zones() == ZONES
+    assert len(tags.of("main")) == 1
+    assert tags.of("main")[0]["id"] == "pk-main"
+    assert tags.h1 == ["Gespräch"]  # the conversation's title follows from the front end
+    focusable = [(name, a) for name, a in tags.tags if name in FOCUSABLE]
+    assert focusable[0] == ("a", {"class": "pk-skip", "href": "#pk-main"})
     assert tags.of("html") == [{"lang": "de"}]
+    dash = "\N{EN DASH}"
+    assert f"<title>Gespräch {dash} Arbeitsplatz {dash} papaia</title>" in response.text
 
 
-def test_every_page_of_the_route_table_is_a_document(signed_in: TestClient) -> None:
+def test_the_head_links_the_build_after_the_kits_files(signed_in: TestClient) -> None:
+    head = _head(signed_in.get("/").text)
+    styles = [a["href"] for a in head.of("link") if a["rel"] == "stylesheet"]
+    assert styles == [KIT_CSS, *BUILT.styles]
+    scripts = [(a.get("type"), a["src"]) for a in head.of("script")]
+    assert scripts == [(None, src) for src in KIT_SCRIPTS] + [("module", BUILT.scripts[0])]
+    # The kit's head has no place for preloads; the entry imports its chunks itself.
+    assert [a for a in head.of("link") if a["rel"] == "modulepreload"] == []
+
+
+def test_main_holds_the_mount_point_with_the_loading_state(signed_in: TestClient) -> None:
+    page = signed_in.get("/analyses").text
+    main = page.split('<main id="pk-main" tabindex="-1">', 1)[1].split("</main>", 1)[0]
+    tags = _parse(main)
+    assert tags.tags[0] == ("div", {"id": "work-root"})
+    loading = tags.with_class("pk-loading")
+    assert loading == [{"class": "pk-loading", "data-pk-state": "loading", "aria-busy": "true"}]
+    assert "Wird geladen …" in main
+    assert "/_kit/0.2.0/icons/sprite.svg#pk-icon-loader" in main
+
+
+def test_every_form_carries_the_token_of_the_session(signed_in: TestClient) -> None:
+    token = signed_in.get("/api/v1/me").json()["csrf_token"]
+    tags = _parse(signed_in.get("/").text)
+    forms = tags.of("form")
+    actions = {f["action"] for f in forms}
+    assert {"/_kit/sidebar", "/_kit/appearance", "/_kit/language", "/auth/logout"} <= actions
+    assert all(f["method"] == "post" for f in forms)
+    fields = [a for a in tags.of("input") if a.get("name") == "pk_csrf"]
+    assert len(fields) == len(forms)
+    assert {a["value"] for a in fields} == {token}
+
+
+def test_the_panel_holds_the_persons_conversations(signed_in: TestClient) -> None:
+    first = _conversation(signed_in, "Erste Frage")
+    second = _conversation(signed_in)
+    tags = _parse(signed_in.get(f"/c/{first}").text)
+    rows = _panel_rows(tags)
+    assert [row["href"] for row in rows] == [f"/c/{second}", f"/c/{first}"]
+    assert [row.get("aria-current") for row in rows] == [None, "page"]
+    page = signed_in.get(f"/c/{first}").text
+    assert "Unbenanntes Gespräch" in page and "Erste Frage" in page
+    assert f'href="/c/{first}/rename"' in page and f'href="/c/{first}/delete"' in page
+    # Without a conversation in the path no row is current.
+    assert all(
+        row.get("aria-current") is None for row in _panel_rows(_parse(signed_in.get("/").text))
+    )
+
+
+def test_the_panel_leaves_out_other_people_and_analyses(
+    make_client: Callable[..., TestClient],
+) -> None:
+    other = make_client(dev_user_sub="someone-else")
+    other.get("/auth/login", follow_redirects=False)
+    other.headers["X-CSRF-Token"] = other.get("/api/v1/me").json()["csrf_token"]
+    foreign = _conversation(other, "Fremd")
+    client = make_client()
+    client.get("/auth/login", follow_redirects=False)
+    client.headers["X-CSRF-Token"] = client.get("/api/v1/me").json()["csrf_token"]
+    own = _conversation(client, "Eigen")
+    analysis = client.post(
+        "/api/v1/analyses?filename=zahlen.csv",
+        content=b"a,b\n1,2\n",
+        headers={"Content-Type": "text/csv"},
+    )
+    assert analysis.status_code == 201, analysis.text
+    hrefs = [row["href"] for row in _panel_rows(_parse(client.get("/").text))]
+    assert hrefs == [f"/c/{own}"]
+    assert f"/c/{foreign}" not in hrefs
+    # The conversation of someone else is not a page of this person.
+    assert client.get(f"/c/{foreign}").status_code == 200  # the front end reports it missing
+
+
+def test_a_conversation_page_has_its_header_actions(signed_in: TestClient) -> None:
+    cid = _conversation(signed_in)
+    tags = _parse(signed_in.get(f"/c/{cid}").text)
+    primary = [a for a in tags.of("a") if a.get("data-pk-variant") == "primary"]
+    assert [a["href"] for a in primary] == ["/"]
+    items = [a["href"] for a in tags.with_class("pk-menu-item")]
+    expected = [f"/c/{cid}/rename", f"/api/v1/conversations/{cid}/export", f"/c/{cid}/delete"]
+    assert items[-3:] == expected  # after the menus of the panel rows
+    # The start page has neither.
+    start = _parse(signed_in.get("/").text)
+    assert [a for a in start.of("a") if a.get("data-pk-variant") == "primary"] == []
+
+
+def _nav_rows(tags: _Tags) -> list[str | None]:
+    page = tags
+    inside = False
+    rows: list[str | None] = []
+    for name, attrs in page.tags:
+        if attrs.get("data-pk-zone") is not None:
+            inside = attrs["data-pk-zone"] == "nav"
+        elif inside and name == "a":
+            rows.append(attrs["href"])
+    return rows
+
+
+def test_the_navigation_follows_role_and_mail(make_client: Callable[..., TestClient]) -> None:
+    plain_client = make_client()
+    plain_client.get("/auth/login", follow_redirects=False)
+    assert _nav_rows(_parse(plain_client.get("/").text)) == ["/", "/analyses", "/settings"]
+    full = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
+    full.get("/auth/login", follow_redirects=False)
+    assert _nav_rows(_parse(full.get("/").text)) == [
+        "/",
+        "/analyses",
+        "/mail",
+        "/settings",
+        "/verwaltung/werkzeuge",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "current"),
+    [
+        ("/", "/"),
+        ("/analyses/7", "/analyses"),
+        ("/verwaltung/werkzeuge/x", "/verwaltung/werkzeuge"),
+    ],
+)
+def test_the_current_navigation_row(
+    make_client: Callable[..., TestClient], path: str, current: str
+) -> None:
+    client = make_client(dev_user_roles="work-admin")
+    client.get("/auth/login", follow_redirects=False)
+    tags = _parse(client.get(path).text)
+    marked = [a["href"] for a in tags.of("a") if a.get("aria-current") == "page"]
+    assert marked == [current]
+
+
+def test_a_page_without_a_row_marks_none(signed_in: TestClient) -> None:
+    tags = _parse(signed_in.get("/profile").text)
+    assert [a for a in tags.of("a") if a.get("aria-current") == "page"] == []
+
+
+def test_every_page_of_the_route_table_is_a_document(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
+    client.get("/auth/login", follow_redirects=False)
+    texts = frame_texts("de")
     for page in PAGES:
         path = page.path.replace("{", "").replace("}", "")
-        response = signed_in.get(path)
+        response = client.get(path)
         assert response.status_code == 200, path
-        assert '<div id="root"></div>' in response.text
+        tags = _parse(response.text)
+        assert tags.h1 == [texts[page.title_key]], path
+        assert {"id": "work-root"} in tags.of("div"), path
+        assert tags.zones() == ZONES, path
+
+
+@pytest.mark.parametrize("path", ["/somewhere/else", "/c/1/other", "/analyses/1/2"])
+def test_any_other_path_is_not_found_in_the_frame(signed_in: TestClient, path: str) -> None:
+    response = signed_in.get(path)
+    assert response.status_code == 404
+    assert response.headers["cache-control"] == "no-store"
+    tags = _parse(response.text)
+    assert tags.inline == []
+    assert tags.h1 == ["Nicht gefunden oder nicht erlaubt"]
+    assert tags.zones() == ZONES
+    assert tags.with_class("pk-state-page")
+    reference = response.headers["X-Papaia-Correlation-Id"]
+    assert f"<code>{reference}</code>" in response.text
+    # The state needs no front end: no mount point, no module script.
+    assert {"id": "work-root"} not in tags.of("div")
+    assert [a for a in tags.of("script") if a.get("type") == "module"] == []
+
+
+def test_pages_of_the_administration_and_mail_need_their_right(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client = make_client()
+    client.get("/auth/login", follow_redirects=False)
+    for path in ("/verwaltung/werkzeuge", "/verwaltung/werkzeuge/x", "/mail", "/mail/a/b/c"):
+        assert client.get(path).status_code == 404, path
+    admin = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
+    admin.get("/auth/login", follow_redirects=False)
+    for path in ("/verwaltung/werkzeuge", "/mail/a/INBOX%2FSent"):
+        assert admin.get(path).status_code == 200, path
 
 
 def test_the_document_carries_language_and_appearance(signed_in: TestClient) -> None:
     patched = signed_in.patch("/api/v1/me/settings", json={"locale": "en", "theme": "dark"})
     assert patched.status_code == 200
-    assert _parse(signed_in.get("/").text).of("html") == [{"lang": "en", "data-theme": "dark"}]
+    page = signed_in.get("/").text
+    tags = _parse(page)
+    assert tags.of("html") == [{"lang": "en", "data-theme": "dark"}]
+    assert tags.h1 == ["Overview"]
+    current = [a for a in tags.of("button") if a.get("aria-current") == "true"]
+    assert [(a["name"], a["value"]) for a in current] == [("language", "en")]
     signed_in.patch("/api/v1/me/settings", json={"locale": "auto", "theme": "system"})
     page = signed_in.get("/", headers={"Accept-Language": "en-GB,en;q=0.8"}).text
-    assert _parse(page).of("html") == [{"lang": "en"}]
+    tags = _parse(page)
+    assert tags.of("html") == [{"lang": "en"}]
+    current = [a for a in tags.of("button") if a.get("aria-current") == "true"]
+    assert [(a["name"], a["value"]) for a in current] == [("language", "browser")]
+
+
+@pytest.mark.parametrize(("cookie", "shown"), [("collapsed", "collapsed"), ("x", "pinned")])
+def test_the_sidebar_follows_its_cookie(signed_in: TestClient, cookie: str, shown: str) -> None:
+    signed_in.cookies.set("pk_sidebar", cookie)
+    tags = _parse(signed_in.get("/").text)
+    assert [a.get("data-pk-sidebar") for a in tags.with_class("pk-shell")] == [shown]
+
+
+def test_names_from_the_identity_provider_fit_the_frame(client: TestClient) -> None:
+    state: AppState = client.app.state.work  # type: ignore[attr-defined]
+    create = partial(
+        state.sessions.create,
+        sub="anna",
+        name="Anna\x07 Beispiel " + "x" * 300,
+        email="",
+        roles=["work-user", "", "a" * 200, "work-user"],
+        tokens=None,
+    )
+    client.cookies.set("work_session", client.portal.call(create))  # type: ignore[union-attr]
+    response = client.get("/")
+    assert response.status_code == 200
+    summary = [
+        a for a in _parse(response.text).of("summary") if "Anna" in (a.get("aria-label") or "")
+    ]
+    assert len(summary) == 1
+    assert "\x07" not in response.text
+    assert "x" * 200 not in response.text
+
+
+def test_the_catalogue_brings_the_switcher(
+    make_client: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    client = make_client(mcp_directory_file=str(_catalogue(tmp_path)))
+    client.get("/auth/login", follow_redirects=False)
+    tags = _parse(client.get("/").text)
+    assert [a.get("class") for a in tags.of("details") if a.get("data-pk-zone")] == ["pk-switcher"]
+    # Without a catalogue only the module's name stands there.
+    plain_client = make_client()
+    plain_client.get("/auth/login", follow_redirects=False)
+    tags = _parse(plain_client.get("/").text)
+    assert [a for a in tags.of("details") if a.get("data-pk-zone")] == []
 
 
 def test_vite_serves_the_modules_in_development(make_client: Callable[..., TestClient]) -> None:
     client = make_client(web_manifest="", web_dev_url="http://testserver")
     client.get("/auth/login", follow_redirects=False)
-    tags = _parse(client.get("/").text)
-    assert tags.inline == []
-    assert [a["src"] for a in tags.of("script")] == [
-        "/theme-init.js",
+    head = _head(client.get("/").text)
+    assert head.inline == []
+    assert [a["src"] for a in head.of("script")] == [
+        *KIT_SCRIPTS,
         "/@vite/client",
         "/src/dev-preamble.ts",
         "/src/main.tsx",
     ]
-    assert [a for a in tags.of("link") if a["rel"] in ("stylesheet", "modulepreload")] == []
+    assert [a["href"] for a in head.of("link") if a["rel"] == "stylesheet"] == [KIT_CSS]
 
 
 @pytest.mark.parametrize(
@@ -386,7 +661,7 @@ def test_vite_serves_the_modules_in_development(make_client: Callable[..., TestC
 def test_the_other_routes_still_answer(signed_in: TestClient, path: str, status: int) -> None:
     response = signed_in.get(path, follow_redirects=False)
     assert response.status_code == status
-    assert '<div id="root">' not in response.text
+    assert 'id="work-root"' not in response.text
 
 
 @pytest.mark.parametrize(
@@ -500,3 +775,63 @@ def test_a_document_is_html_whatever_the_client_accepts(signed_in: TestClient) -
     response = signed_in.get("/c/12", headers={"Accept": "application/json"})
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/html; charset=utf-8"
+
+
+# --- the route table for the front end -------------------------------------------------------
+
+
+def test_the_front_end_gets_the_route_table_of_the_frame(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client = make_client()
+    client.get("/auth/login", follow_redirects=False)
+    body = client.get("/api/v1/frame").json()
+    assert body["lang"] == "de"
+    assert body["sprite"] == "/_kit/0.2.0/icons/sprite.svg"
+    assert body["more_label"] == "Weitere Aktionen"
+    assert body["not_found"]["title"] == "Nicht gefunden oder nicht erlaubt"
+    assert body["untitled"] == "Unbenanntes Gespräch"
+    paths = [page["path"] for page in body["pages"]]
+    # Pages of the administration and of mail are not offered without their right.
+    assert paths == [p.path for p in PAGES if not p.admin and not p.mail]
+    conversation = next(page for page in body["pages"] if page["path"] == "/c/{id}")
+    assert conversation == {
+        "path": "/c/{id}",
+        "title": "Gespräch",
+        "nav": None,
+        "panel_param": "id",
+        "primary_action": {
+            "label": "Neues Gespräch",
+            "href": "/",
+            "post": False,
+            "destructive": False,
+        },
+        "more_actions": [
+            {"label": "Umbenennen", "href": "/c/{id}/rename", "post": False, "destructive": False},
+            {
+                "label": "Als Text exportieren",
+                "href": "/api/v1/conversations/{id}/export",
+                "post": False,
+                "destructive": False,
+            },
+            {"label": "Löschen", "href": "/c/{id}/delete", "post": False, "destructive": True},
+        ],
+    }
+
+
+def test_the_route_table_has_every_page_and_the_language_of_the_page(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
+    client.get("/auth/login", follow_redirects=False)
+    body = client.get("/api/v1/frame", headers={"Accept-Language": "en"}).json()
+    assert body["lang"] == "en"
+    texts = frame_texts("en")
+    assert [(p["path"], p["title"]) for p in body["pages"]] == [
+        (p.path, texts[p.title_key]) for p in PAGES
+    ]
+    assert body["not_found"]["title"] == "Not found or not permitted"
+
+
+def test_the_route_table_needs_a_session(client: TestClient) -> None:
+    assert_envelope(client.get("/api/v1/frame"), "PK-AUTH-001", 401)

@@ -13,7 +13,6 @@ export default tseslint.config(
       "**/.venv",
       "**/coverage",
       ".pk",
-      "src/work-web/public/theme-init.js",
     ],
   },
   js.configs.recommended,

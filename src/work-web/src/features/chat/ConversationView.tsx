@@ -7,6 +7,7 @@ import { Composer } from "./Composer";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
 import { ErrorText, NETWORK } from "../../lib/errors";
 import { MessageView, type ViewMessage } from "./MessageView";
+import { ConversationModelSelect } from "./ModelSelect";
 import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 
@@ -193,6 +194,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
             ) : undefined
           }
           above={toolsOn ? <ToolChips selection={toolSelection} /> : undefined}
+          partner={<ConversationModelSelect conversationId={conversationId} disabled={busy} />}
         />
         <p className="disclaimer">{t("chat.disclaimer", { partner })}</p>
       </div>

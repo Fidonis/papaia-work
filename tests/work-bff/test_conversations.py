@@ -207,6 +207,40 @@ def test_too_long_message(make_client) -> None:  # type: ignore[no-untyped-def]
 
 
 def test_logout_ends_the_session(signed_in: TestClient) -> None:
-    response = signed_in.post("/auth/logout")
-    assert response.json() == {"redirect": "/"}
+    token = signed_in.headers["X-CSRF-Token"]
+    response = signed_in.post("/auth/logout", data={"pk_csrf": token}, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "/_kit/signed-out")
     assert signed_in.get("/api/v1/me").status_code == 401
+
+
+def test_a_conversation_as_text(signed_in: TestClient) -> None:
+    cid = signed_in.post("/api/v1/conversations", json={}).json()["id"]
+    signed_in.patch(f"/api/v1/conversations/{cid}", json={"title": "Fragen zum Bericht"})
+    sent = signed_in.post(f"/api/v1/conversations/{cid}/messages", json={"content": "Hallo?"})
+    assert sent.status_code == 200
+    response = signed_in.get(f"/api/v1/conversations/{cid}/export")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-disposition"] == (
+        "attachment; filename=\"conversation.txt\"; filename*=UTF-8''Fragen%20zum%20Bericht.txt"
+    )
+    assert response.text == (
+        "Fragen zum Bericht\n\nSie:\nHallo?\n\npapaia:\nHallo, wie kann ich helfen?\n"
+    )
+    english = signed_in.get(
+        f"/api/v1/conversations/{cid}/export", headers={"Accept-Language": "en"}
+    )
+    assert "\nYou:\nHallo?\n" in english.text
+
+
+def test_only_the_owner_exports_a_conversation(make_client) -> None:  # type: ignore[no-untyped-def]
+    owner = make_client()
+    owner.get("/auth/login")
+    owner.headers["X-CSRF-Token"] = owner.get("/api/v1/me").json()["csrf_token"]
+    cid = owner.post("/api/v1/conversations", json={}).json()["id"]
+    other = make_client(dev_user_sub="someone-else")
+    other.get("/auth/login")
+    assert_envelope(other.get(f"/api/v1/conversations/{cid}/export"), "PK-ACCESS-001", 404)
+    untitled = owner.get(f"/api/v1/conversations/{cid}/export")
+    assert untitled.text == "Unbenanntes Gespräch\n"

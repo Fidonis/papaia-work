@@ -3,12 +3,13 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { IconArrowLeft, IconChevronDown } from "@tabler/icons-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api } from "../../api/client";
 import { keys, useAdminServer, useMe } from "../../api/queries";
 import type { AdminServer, AdminTool, McpMode } from "../../api/types";
+import { useFrameTitle } from "../../frame/FrameBridge";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, redirectFailure, useErrorText } from "../../lib/errors";
 import { connectServer, type ConnectResult } from "../tools/connect";
@@ -377,9 +378,7 @@ export function ServerAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState("");
 
-  useEffect(() => {
-    if (server.data) document.title = `${server.data.title} · ${t("admin.title")}`;
-  }, [server.data, t]);
+  useFrameTitle(server.data?.title);
 
   if (!me.data?.admin || !id) return null;
   if (!server.data) return <section className="page"><p className="muted">{t("app.loading")}</p></section>;
@@ -413,15 +412,12 @@ export function ServerAdminPage() {
   const readable = data.tools.filter((tool) => tool.access === "read" && tool.state !== "offered");
 
   return (
-    <section className="page" aria-labelledby="server-title">
+    <section className="page">
       <div className="page-inner">
         <Link to="/verwaltung/werkzeuge" className="btn ghost sm">
           <IconArrowLeft size={14} aria-hidden />
           {t("admin.title")}
         </Link>
-        <h1 id="server-title" className="page-title">
-          {data.title}
-        </h1>
         <p className="admin-head">
           <span className={`tag state-${data.state}`}>{t(SERVER_STATE_KEYS[data.state])}</span>
           <span className="tag subtle">{t(HEALTH_KEYS[data.health])}</span>

@@ -7,7 +7,7 @@ import {
   IconPencil,
   IconPin,
 } from "@tabler/icons-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 
 import { ApiError, api } from "../../api/client";
@@ -24,7 +24,7 @@ import {
 } from "../chat/ChatPanel";
 import { ConversationView } from "../chat/ConversationView";
 import { CodeRenderersProvider, type CodeRenderers } from "../chat/Markdown";
-import { ConversationModelSelect } from "../chat/ModelSelect";
+import { useFrameTitle } from "../../frame/FrameBridge";
 import { useIsRunning } from "../chat/turns";
 import { usePinAnalysis, type PinResult } from "../start/store";
 import { AnalysisCanvas } from "./AnalysisCanvas";
@@ -56,11 +56,7 @@ export function AnalysisPage() {
   const partner = me.data?.partner_name ?? "papaia";
   const view = draft ?? analysis.data?.view;
   const pinned = pinState && pinState.id === id ? pinState.result : null;
-  const heading = analysis.data?.title ?? "";
-
-  useEffect(() => {
-    if (heading) document.title = `${heading} · ${t("app.name")} ${t("app.area")}`;
-  }, [heading, t]);
+  useFrameTitle(analysis.data?.title);
 
   const store = useCallback(
     (updated: Analysis) => {
@@ -169,9 +165,9 @@ export function AnalysisPage() {
           </form>
         ) : (
           <>
-            <h1 id="analysis-title" className="ellipsis">
+            <h2 id="analysis-title" className="ellipsis">
               {data.title}
-            </h1>
+            </h2>
             <button
               type="button"
               className="icon-btn sm"
@@ -266,9 +262,7 @@ export function AnalysisPage() {
             style={{ "--chat-w": `${chatWidth.width}px` } as CSSProperties}
           >
             <ChatResizeHandle size={chatWidth} />
-            <ChatPanelHead id="analysis-conv-title" onClose={() => setTalking(false)}>
-              <ConversationModelSelect conversationId={conversationId} disabled={busy} />
-            </ChatPanelHead>
+            <ChatPanelHead id="analysis-conv-title" onClose={() => setTalking(false)} />
             <CodeRenderersProvider value={renderers}>
               <ConversationView
                 conversationId={conversationId}

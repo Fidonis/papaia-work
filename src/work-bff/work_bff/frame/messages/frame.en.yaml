@@ -19,6 +19,7 @@ page.profile: Profile
 page.integrations: Approve integrations
 page.integration: Integration
 page.help: Help
+page.connected: Connection
 page.specimen: Specimen
 page.no_access: No access
 panel.label: Conversations
@@ -28,3 +29,4 @@ action.rename: Rename
 action.export_text: Export as text
 action.delete: Delete
 conversation.untitled: Untitled conversation
+export.user: You

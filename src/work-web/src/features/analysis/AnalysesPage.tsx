@@ -7,7 +7,7 @@ import {
   IconTrash,
   IconUpload,
 } from "@tabler/icons-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api, uploadFile } from "../../api/client";
@@ -32,9 +32,6 @@ export function AnalysesPage() {
 
   const partner = me.data?.partner_name ?? "papaia";
 
-  useEffect(() => {
-    document.title = `${t("analyses.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
 
   const upload = async (file: File | undefined) => {
     if (!file || busy) return;
@@ -61,11 +58,8 @@ export function AnalysesPage() {
   };
 
   return (
-    <section className="page" aria-labelledby="analyses-title">
+    <section className="page">
       <div className="page-inner">
-        <h1 id="analyses-title" className="page-title">
-          {t("analyses.title")}
-        </h1>
         <p className="lead">{t("analyses.lead", { partner })}</p>
 
         <label

@@ -78,8 +78,7 @@ def test_work_web_serves_the_build_without_the_manifest() -> None:
     copies = re.findall(r"^COPY --from=web (.+)$", final, re.M)
     assert copies == [
         "/build/src/work-web/dist/assets/ /usr/share/nginx/html/assets/",
-        "/build/src/work-web/dist/favicon.svg /build/src/work-web/dist/theme-init.js "
-        "/usr/share/nginx/html/",
+        "/build/src/work-web/dist/favicon.svg /usr/share/nginx/html/",
     ]
     assert not any(".vite" in line for line in re.findall(r"^COPY .+$", final, re.M))
 
@@ -217,7 +216,7 @@ SERVED = [
     f"{ASSET_ROOT}/fonts/x.woff2",
     f"{ASSET_ROOT}/icons/sprite.svg",
     "/favicon.svg",
-    "/theme-init.js",
+    "/favicon.ico",
 ]
 
 
@@ -231,7 +230,9 @@ def test_nginx_forwards_documents_and_routes_to_work_bff(uri: str) -> None:
 @pytest.mark.parametrize("uri", SERVED)
 def test_nginx_serves_the_built_files_itself(uri: str) -> None:
     location = _pick(_locations(_render()), uri)
-    assert location.body.strip() == "try_files $uri =404;"
+    # The browser's own request for a symbol gets the workplace's.
+    expected = "/favicon.svg" if uri == "/favicon.ico" else "$uri"
+    assert location.body.strip() == f"try_files {expected} =404;"
 
 
 def test_the_api_keeps_its_stream_settings() -> None:
@@ -303,7 +304,8 @@ def test_the_form_action_is_the_issuers_origin(issuer: str, origin: str) -> None
         ("/assets/main-AbC123.js", "public, max-age=31536000, immutable"),
         (f"{ASSET_ROOT}/css/papaia-kit.css", "public, max-age=31536000, immutable"),
         ("/favicon.svg", "no-cache"),
-        ("/theme-init.js", "no-cache"),
+        ("/favicon.ico", "no-cache"),
+        ("/theme-init.js", ""),
         ("/c/1", ""),  # work-bff decides: documents are no-store
         ("/_kit/brand/logo", ""),
     ],

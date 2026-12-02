@@ -1,18 +1,20 @@
 /*
- * Design tokens of papaia-work.
+ * Design tokens of papaia-work's pages.
  *
- * Scale tokens and semantic colour roles, named like the Studio console's tokens so that the
- * shared UI package (concept WORK-P11) can replace this file. Colours follow the mock-up:
- * warm paper surfaces, navy as the action colour, gold as the accent.
+ * The pages of version 0.1 keep their variable names; where the kit has a token for the same
+ * role, the variable is that token (papaia-kit.css, --pk-*), so fonts, surfaces, text, borders,
+ * the action and accent colours and the first chart series follow the kit in both appearances.
+ * The rest keeps its own light and dark values until the pages move to the kit's patterns.
  *
- * Theme: no `data-theme` on <html> follows `prefers-color-scheme`; `data-theme="light"` or
- * `"dark"` is the person's choice (set before first paint by /theme-init.js).
+ * Appearance: no `data-theme` on <html> follows `prefers-color-scheme`; `data-theme="light"` or
+ * `"dark"` is the person's choice, written by work-bff into the document and switched by the
+ * frame's appearance button (theme-sync.js).
  */
 
 :root {
-  --font-sans: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-heading: "Manrope Variable", "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-sans: var(--pk-font-body, "IBM Plex Sans", system-ui, sans-serif);
+  --font-heading: var(--pk-font-brand, "Manrope", system-ui, sans-serif);
+  --font-mono: var(--pk-font-mono, "IBM Plex Mono", ui-monospace, monospace);
 
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
@@ -38,51 +40,47 @@
 
   --control-sm: 1.75rem;
   --control-md: 2.125rem;
-  --sidebar-width: 16.5rem;
-  --topbar-height: 3.5rem;
   --content-max: 48rem;
 
   --duration: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
-  --z-sidebar: 30;
   --z-popover: 40;
-  --z-skip: 100;
 
-  color-scheme: light;
-  --color-bg: #ffffff;
-  --color-surface: #f6f5f0;
-  --color-surface-strong: #efeee7;
-  --color-surface-raised: #ffffff;
-  --color-surface-hover: #f1efe8;
-  --color-text: #07070a;
-  --color-text-muted: #5f5f6b;
-  --color-border: #e4e2d8;
+  /* The roles the kit has a token for. */
+  --color-bg: var(--pk-color-surface-page);
+  --color-surface: var(--pk-color-surface-sunken);
+  --color-surface-strong: var(--pk-color-surface-hover);
+  --color-surface-raised: var(--pk-color-surface-raised);
+  --color-surface-hover: var(--pk-color-surface-hover);
+  --color-text: var(--pk-color-text);
+  --color-text-muted: var(--pk-color-text-muted);
+  --color-border: var(--pk-color-border);
+  --color-primary: var(--pk-color-primary);
+  --color-primary-hover: var(--pk-color-primary-hover);
+  --color-on-primary: var(--pk-color-on-primary);
+  --color-primary-text: var(--pk-color-secondary);
+  --color-accent: var(--pk-color-accent);
+  --color-on-accent: var(--pk-color-on-accent);
+  --color-danger: var(--pk-color-error);
+  --color-danger-subtle: var(--pk-color-error-subtle);
+  --color-warning-subtle: var(--pk-color-warning-subtle);
+  --color-focus: var(--pk-color-secondary);
+  --series-1: var(--pk-chart-0);
+  --series-2: var(--pk-chart-1);
+  --series-3: var(--pk-chart-2);
+  --series-4: var(--pk-chart-3);
+  --series-5: var(--pk-chart-4);
+  --series-6: var(--pk-chart-5);
+  --series-7: var(--pk-chart-6);
+
+  /* Roles of the pages without a token of the kit (yet). */
   --color-border-strong: #8a877b;
-  --color-primary: #0a2f4d;
-  --color-primary-hover: #123f66;
-  --color-on-primary: #ffffff;
   --color-primary-subtle: #e2ecf4;
-  --color-primary-text: #1b5e8c;
-  --color-accent: #c8972a;
   --color-accent-subtle: #f5e9cc;
   --color-accent-text: #89621a;
-  --color-on-accent: #07070a;
-  --color-danger: #c53c3c;
-  --color-danger-subtle: #fcefef;
-  --color-warning-subtle: #fbf3e2;
-  --color-focus: #1b5e8c;
   --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.16);
-
-  /* Charts: categorical slots in fixed order (validated for colour-vision deficiencies on the
-     surfaces below), recessive grid and axis. Text never takes a series colour. */
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --series-3: #1baf7a;
-  --series-4: #eda100;
-  --series-5: #e87ba4;
-  --series-6: #008300;
-  --series-7: #6250d6;
+  /* Charts: the eighth series, recessive grid and axis. Text never takes a series colour. */
   --series-8: #e34948;
   --color-grid: #e9e7df;
   --color-axis: #c3c2b7;
@@ -98,37 +96,11 @@
 /* The two dark blocks must stay identical. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --color-bg: #101214;
-    --color-surface: #17191c;
-    --color-surface-strong: #0b0c0e;
-    --color-surface-raised: #1d2024;
-    --color-surface-hover: #24282d;
-    --color-text: #eef1f4;
-    --color-text-muted: #a9b2bc;
-    --color-border: #2b3138;
     --color-border-strong: #6b7581;
-    --color-primary: #2b6fa8;
-    --color-primary-hover: #3a80bb;
-    --color-on-primary: #ffffff;
     --color-primary-subtle: #15293a;
-    --color-primary-text: #6cb6e6;
-    --color-accent: #d1a33c;
     --color-accent-subtle: #2c2414;
     --color-accent-text: #e0b65a;
-    --color-on-accent: #07070a;
-    --color-danger: #ef6a6a;
-    --color-danger-subtle: #301818;
-    --color-warning-subtle: #2c2414;
-    --color-focus: #6cb6e6;
     --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.5);
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --series-4: #c98500;
-    --series-5: #d55181;
-    --series-6: #0ca30c;
-    --series-7: #9085e9;
     --series-8: #e66767;
     --color-grid: #2b3138;
     --color-axis: #4a525c;
@@ -136,37 +108,11 @@
 }
 
 :root[data-theme="dark"] {
-  color-scheme: dark;
-  --color-bg: #101214;
-  --color-surface: #17191c;
-  --color-surface-strong: #0b0c0e;
-  --color-surface-raised: #1d2024;
-  --color-surface-hover: #24282d;
-  --color-text: #eef1f4;
-  --color-text-muted: #a9b2bc;
-  --color-border: #2b3138;
   --color-border-strong: #6b7581;
-  --color-primary: #2b6fa8;
-  --color-primary-hover: #3a80bb;
-  --color-on-primary: #ffffff;
   --color-primary-subtle: #15293a;
-  --color-primary-text: #6cb6e6;
-  --color-accent: #d1a33c;
   --color-accent-subtle: #2c2414;
   --color-accent-text: #e0b65a;
-  --color-on-accent: #07070a;
-  --color-danger: #ef6a6a;
-  --color-danger-subtle: #301818;
-  --color-warning-subtle: #2c2414;
-  --color-focus: #6cb6e6;
   --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.5);
-  --series-1: #3987e5;
-  --series-2: #d95926;
-  --series-3: #199e70;
-  --series-4: #c98500;
-  --series-5: #d55181;
-  --series-6: #0ca30c;
-  --series-7: #9085e9;
   --series-8: #e66767;
   --color-grid: #2b3138;
   --color-axis: #4a525c;

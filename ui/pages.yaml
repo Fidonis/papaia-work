@@ -27,6 +27,7 @@ pages:
   - {module: work, path: /verwaltung/werkzeuge, target: admin, title_key: page.integrations, nav_group: nav.admin, kinds: [tabelle], needs_neighbours: true, person: anna}
   - {module: work, path: "/verwaltung/werkzeuge/{id}", title_key: page.integration, nav_group: nav.admin, kinds: [formular, zerstörend], needs_neighbours: true, person: anna}
   - {module: work, path: /help, title_key: page.help, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, path: /verbindung, title_key: page.connected, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /_kit/specimen, title_key: page.specimen, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, state: no_access, title_key: pk.states.no_access.title, kinds: [zustand], needs_neighbours: false, person: carla}
 leitweg:

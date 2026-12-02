@@ -50,7 +50,7 @@ LABEL org.opencontainers.image.title="papaia-work-web" \
 COPY docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 # Only the files nginx serves: no manifest (.vite/), which work-bff carries.
 COPY --from=web /build/src/work-web/dist/assets/ /usr/share/nginx/html/assets/
-COPY --from=web /build/src/work-web/dist/favicon.svg /build/src/work-web/dist/theme-init.js /usr/share/nginx/html/
+COPY --from=web /build/src/work-web/dist/favicon.svg /usr/share/nginx/html/
 COPY --from=kit /kit/html/_kit/ /usr/share/nginx/html/_kit/
 ENV WORK_BFF_UPSTREAM=http://work-bff:8000 \
     WORK_OIDC_ISSUER=""

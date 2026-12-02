@@ -16,11 +16,33 @@ The first version runs on papaia-work's own conversation engine and contains:
   which carries changed roles and names into the session, and a session that has ended there
   (signed out, expired, ended by an administrator, account disabled) ends in the workplace too;
   back-channel logout ends it at once;
-- *Profil* (person menu and settings): name, user name, address with its confirmation, language,
+- *Profil* (linked from the settings): name, user name, address with its confirmation, language,
   roles and groups, read from the identity provider's userinfo endpoint each time the page
   opens, the time of the sign-in and the session, and a link to the account at the identity
   provider (Keycloak's account console) to change them;
 - signing out ends the session at the identity provider too.
+
+**The frame of the platform** (papaia-kit 0.2.0; after 0.1)
+
+- every page stands in the same frame as the other modules of the platform: the installation's
+  name and logo at the top of the sidebar, the module switcher ("Arbeitsplatz" next to "Chat"
+  and the other modules the person may use), the navigation (*Übersicht*, *Analysen*, *Post*
+  where mail is on, *Einstellungen* where papaia Me is missing, *Verwaltung* for
+  administrators), and a page header with the page's title and its actions;
+- *Gespräche* in the sidebar: the person's latest 50 conversations by day (*Heute*, *Gestern*,
+  *Letzte 7 Tage*, *Älter*), the open one marked, each with "Weitere Aktionen" to rename or
+  delete it, and "Alle" for the list of every conversation;
+- a conversation's page header carries its title, "Neues Gespräch" and "Weitere Aktionen"
+  (*Umbenennen*, *Als Text exportieren*, *Löschen*); the conversation partner and the choice of
+  its model sit below the prompt box;
+- at the foot of the sidebar: collapse it to a rail of symbols (remembered in this browser), the
+  switch between light and dark, and the account menu with *Sprache* (automatic, Deutsch,
+  English), *Mein Bereich*, *Hilfe* and *Abmelden*; below 1024 px of width the sidebar opens as
+  a drawer from the "Menü" button;
+- changing pages inside the workplace loads no new page: the title, the marked navigation row
+  and the marked conversation follow, and the focus moves to the title;
+- a page that does not exist, or that the person may not see, says so in the frame ("Nicht
+  gefunden oder nicht erlaubt", with the reference).
 
 **Start page** (concept §8.2; after 0.1)
 
@@ -45,12 +67,13 @@ page when those sources exist.
 
 - sign-in through the identity provider (OIDC code flow with PKCE); the tokens stay on the
   server, the browser holds one session cookie and a CSRF token (D9);
-- conversations of the person: new, list grouped by day, rename, delete;
+- conversations of the person: new, grouped by day in the frame's panel, the list of all of
+  them, rename, delete, export as text;
 - answers streamed as server-sent events (§6.4), with the model's reasoning collapsible;
 - stop an answer (the partial text is kept as "stopped"), regenerate the last answer;
 - Markdown with tables, code blocks and formulas; no HTML from the model, images shown as links
   and never loaded;
-- model choice where more than one model is offered;
+- model choice where more than one model is offered, below the prompt box;
 - German and English, light and dark, phone width.
 
 **Analysis module** (concept §10.2, with the person's own files as the first source)
@@ -103,7 +126,7 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   configuration. Servers an administrator adds, including external ones such as Atlassian's Rovo
   MCP server;
 - nothing is offered before a `work-admin` approves the server and each tool under
-  *Verwaltung › Werkzeuge* (person menu); the model gets the approved text, a changed tool or
+  *Verwaltung › Werkzeuge* (navigation); the model gets the approved text, a changed tool or
   changed server instructions are not offered until approved again, and pausing a server takes
   effect with the next turn;
 - servers of the installation receive the person's token as in LibreChat (`forward`), or one
@@ -124,7 +147,8 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 
 **Personal settings** (stored per person, on all devices)
 
-- language and colour scheme, default model, Enter or Ctrl+Enter to send, reasoning expanded;
+- default model, Enter or Ctrl+Enter to send, reasoning expanded (language and appearance are
+  set in the frame);
 - personal notes ("what papaia should know about you", "how papaia should answer"), sent with
   every message while switched on;
 - download all data as JSON (including the start page), delete all conversations or all analyses;

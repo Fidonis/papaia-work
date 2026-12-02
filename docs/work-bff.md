@@ -47,10 +47,10 @@ uv run pytest                       # runs tests/work-bff
 
 | Method and path | Purpose |
 |---|---|
-| `GET` · `HEAD /<page>` | every document: each path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and `/_kit/specimen`). Without a session `303 /auth/login?next=<path and query>`; with a session without `WORK_USER_ROLE` the state "Kein Zugang" (403); otherwise the front end's document with the build's tags (`Cache-Control: no-store`) |
+| `GET` · `HEAD /<page>` | every document: each path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and `/_kit/specimen`). Without a session `303 /auth/login?next=<path and query>`; with a session without `WORK_USER_ROLE` the state "Kein Zugang" (403); a page of the route table: the kit's frame with the person's panel and `#work-root` for the front end, the build's files in its head; any other path, an administration page without `WORK_ADMIN_ROLE` or a mail page while mail is off: "Nicht gefunden oder nicht erlaubt" in the frame (404). Always `Cache-Control: no-store` |
 | `GET /auth/login?next=/path` | start the sign-in; `next` only as a local path, otherwise `/` |
 | `GET /auth/callback` | end of the sign-in at the identity provider |
-| `POST /auth/logout` | end the session. As a form with `pk_csrf`: `303` to the identity provider's sign-out, which returns to `/_kit/signed-out` (without identity provider: `303 /_kit/signed-out`); without a body and with `X-CSRF-Token`: `{"redirect": …}` for the identity provider's sign-out |
+| `POST /auth/logout` | end the session: a form with `pk_csrf` (the frame's account menu); `303` to the identity provider's sign-out, which returns to `/_kit/signed-out` (without identity provider: `303 /_kit/signed-out`). Anything but that form answers `PK-INPUT-001` and ends nothing |
 | `POST /auth/backchannel-logout` | called by the identity provider with a `logout_token` (OpenID Connect Back-Channel Logout 1.0); ends the sessions of its `sid`, or of its `sub` without one |
 | `POST /_kit/sidebar` | form of the kit's frame (`pk_csrf`, `sidebar=pinned\|collapsed`): cookie `pk_sidebar`; `303` back to the page of the workplace it came from, else `/` |
 | `POST /_kit/appearance` | form (`pk_csrf`, `appearance=light\|dark`): stores the person's appearance; `303` back |
@@ -60,6 +60,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` | the kit's stylesheets, scripts, fonts and symbols from the installed wheel (development and browser checks) |
 | `GET /me` | `303` to papaia Me (`WORK_ME_URL`), else to `/settings` |
 | `GET /api/v1/me` | the signed-in person and the CSRF token |
+| `GET /api/v1/frame` | the route table of the kit's frame for the front end, in the person's language: per page the pattern (`{name}` is one segment), title, navigation row, the path parameter of the conversation in the panel, primary action and "Weitere Aktionen" (only the pages the person may open); with the kit's texts for the state "not found", the menu name and an untitled conversation |
 | `GET /api/v1/me/profile` | the person's profile, read from the identity provider's userinfo endpoint (`fresh: false`: the copy from the sign-in or the last refresh), roles without the technical ones, the session's times and the account link |
 | `GET /api/v1/me/dashboard` | the start page: the person's widgets with their places, or the default (`customized: false`) |
 | `PUT /api/v1/me/dashboard` | save the whole start page (`{"widgets": […]}`); kinds, fields and places are checked |
@@ -68,6 +69,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/conversations` | the person's conversations, newest first |
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
+| `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
 | `DELETE /api/v1/conversations/{id}` | delete with all messages |
 | `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream` |

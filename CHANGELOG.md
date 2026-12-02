@@ -66,3 +66,20 @@ The first version of the workplace, on its own conversation engine. See the
   identity provider's origin as `form-action`. Both images build the front end in one identical
   stage. New settings: `WORK_WEB_MANIFEST` (required; set in the image), `WORK_WEB_DEV_URL`
   (development with Vite), and `WORK_OIDC_ISSUER` for work-web.
+- **The kit's frame around every page**: work-bff renders each page in the frame of papaia-kit
+  (module switcher, navigation by role and module, the person's conversations by day in the
+  panel, footer with the sidebar, appearance and account menu, page header with the page's title
+  and actions); work-web renders only the content, mounted into `#work-root`, and keeps the
+  frame in step on every change of route (`pkShell.update`, the frame's links opened by the
+  router, the header actions of the open page). New: `GET /api/v1/frame`, the pages `/c` (all
+  conversations), `/c/{id}/rename`, `/c/{id}/delete` and `/help`, the text export
+  `GET /api/v1/conversations/{id}/export`, and "Nicht gefunden oder nicht erlaubt" in the frame
+  for unknown paths and pages without their right. The conversation partner and the model
+  choice moved into the composer.
+
+### Removed
+
+- work-web's own top bar, sidebar and person menu, the language and appearance controls of the
+  settings page (now the frame's), `theme-init.js` and the `localStorage` keys `work.theme`,
+  `work.locale`, `work.nav.collapsed` and `work.size.nav`; the JSON variant of
+  `POST /auth/logout` (signing out is the frame's form).

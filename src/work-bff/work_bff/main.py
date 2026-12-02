@@ -13,7 +13,7 @@ from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 
 from work_bff import __version__
-from work_bff.api import analyses, conversations, mail, mcp, mcp_admin, me, meta
+from work_bff.api import analyses, conversations, frame, mail, mcp, mcp_admin, me, meta
 from work_bff.audit import WorkAudit
 from work_bff.auth import routes as auth_routes
 from work_bff.auth.keeper import SessionKeeper
@@ -167,6 +167,7 @@ def create_app(
     app.include_router(mail.router)
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
+    app.include_router(frame.router)
     app.include_router(frame_routes.router)
     # Last: every GET of a path no other route takes is a document.
     app.include_router(documents.router)

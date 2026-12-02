@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
-import { applyTheme } from "../lib/theme";
+import { useI18n } from "../i18n";
 import { api, setCsrfToken } from "./client";
 import type {
   Analysis,
@@ -12,6 +12,7 @@ import type {
   AdminServer,
   AdminServerList,
   Dashboard,
+  Frame,
   McpConnection,
   McpServerList,
   Selection,
@@ -27,6 +28,7 @@ import type {
 
 export const keys = {
   me: ["me"] as const,
+  frame: (locale: string) => ["frame", locale] as const,
   profile: ["profile"] as const,
   models: ["models"] as const,
   conversations: ["conversations"] as const,
@@ -68,11 +70,20 @@ export function useMe() {
     queryFn: async () => {
       const me = await api<Me>("/api/v1/me");
       setCsrfToken(me.csrf_token);
-      applyTheme(me.settings.theme);
       return me;
     },
     staleTime: 5 * 60_000,
     retry: false,
+  });
+}
+
+/** The route table of the kit's frame in the page's language (GET /api/v1/frame). */
+export function useFrame() {
+  const { locale } = useI18n();
+  return useQuery({
+    queryKey: keys.frame(locale),
+    queryFn: () => api<Frame>("/api/v1/frame"),
+    staleTime: Infinity,
   });
 }
 

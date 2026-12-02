@@ -13,7 +13,7 @@ const entry = "src/main.tsx";
 // the documents, /api, /auth and the kit's routes under /_kit. The session cookie stays on one
 // origin exactly as behind the production proxy.
 const bff = process.env.WORK_BFF_URL ?? "http://localhost:8400";
-const vitePaths = String.raw`^/(?!@|src/|node_modules/|favicon\.svg$|theme-init\.js$)`;
+const vitePaths = String.raw`^/(?!@|src/|node_modules/|favicon\.svg$)`;
 
 // The tests live outside the project, in tests/work-web at the repository root, and import the
 // front end's modules as "@/…".

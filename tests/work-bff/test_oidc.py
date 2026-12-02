@@ -214,8 +214,10 @@ def test_sign_in_round_trip(oidc_client: TestClient, idp: FakeIdP) -> None:
     assert "token" not in json.dumps({k: v for k, v in me.items() if k != "csrf_token"})
     assert all("eyJ" not in str(v) for v in oidc_client.cookies.values())
 
-    oidc_client.headers["X-CSRF-Token"] = me["csrf_token"]
-    redirect = oidc_client.post("/auth/logout").json()["redirect"]
+    signed_out = oidc_client.post(
+        "/auth/logout", data={"pk_csrf": me["csrf_token"]}, follow_redirects=False
+    )
+    redirect = signed_out.headers["location"]
     assert redirect.startswith(f"{ISSUER}/protocol/openid-connect/logout?")
     assert "id_token_hint=" in redirect
 

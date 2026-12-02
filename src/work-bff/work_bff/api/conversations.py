@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from papaia_kit.authz import Effect
 from sqlalchemy import delete, select
@@ -36,11 +37,11 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import (
     Analysis,
     Conversation,
-    MailConversation,
     Message,
     MessageTool,
     PendingAction,
     as_utc,
+    listed_conversations,
     utcnow,
 )
 from work_bff.engine.llm import LLMError
@@ -54,6 +55,8 @@ from work_bff.engine.turns import (
     tool_dict,
 )
 from work_bff.errors import Path, Source, WorkError
+from work_bff.frame.preferences import Preferences
+from work_bff.frame.texts import frame_texts
 from work_bff.guard import require_effect, require_model
 from work_bff.mcp.model import class_rank
 from work_bff.mcp.service import Offered
@@ -121,18 +124,46 @@ async def list_conversations(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> ConversationList:
     async with state.db.sessionmaker() as db:
-        rows = await db.scalars(
-            select(Conversation)
-            .where(
-                Conversation.owner == principal.sub,
-                # Conversations of an analysis or a mailbox are reached through those.
-                Conversation.id.not_in(select(Analysis.conversation_id)),
-                Conversation.id.not_in(select(MailConversation.conversation_id)),
-            )
-            .order_by(Conversation.updated_at.desc())
-            .limit(limit)
-        )
+        rows = await db.scalars(listed_conversations(principal.sub).limit(limit))
         return ConversationList(items=[_summary(c) for c in rows])
+
+
+@router.get("/{conversation_id}/export")
+async def export_conversation(
+    conversation_id: str,
+    request: Request,
+    principal: CurrentPrincipal,
+    state: State,
+    preferences: Preferences,
+) -> Response:
+    """The conversation as plain text, as a download (header action "Als Text exportieren")."""
+    async with state.db.sessionmaker() as db:
+        conversation = await db.scalar(
+            select(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.owner == principal.sub)
+            .options(selectinload(Conversation.messages))
+        )
+    if conversation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    current = await preferences.current(
+        principal, accept_language=request.headers.get("accept-language")
+    )
+    texts = frame_texts(current.lang)
+    title = conversation.title.strip() or texts["conversation.untitled"]
+    lines = [title, ""]
+    for message in conversation.messages:
+        if not message.content.strip():
+            continue
+        who = texts["export.user"] if message.role == "user" else state.settings.partner_name
+        lines += [f"{who}:", message.content.strip(), ""]
+    # The name of the file: the title in UTF-8 (RFC 6266), a fixed ASCII name before it.
+    name = quote(f"{title[:80]}.txt", safe="")
+    disposition = f"attachment; filename=\"conversation.txt\"; filename*=UTF-8''{name}"
+    return Response(
+        "\n".join(lines),
+        media_type="text/plain",
+        headers={"Content-Disposition": disposition, "Cache-Control": "no-store"},
+    )
 
 
 @router.delete("", response_model=DeletedCount)

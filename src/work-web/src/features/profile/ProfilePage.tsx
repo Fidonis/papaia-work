@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { IconCircleCheck, IconExternalLink, IconLogout, IconRefresh } from "@tabler/icons-react";
+import { IconCircleCheck, IconExternalLink, IconRefresh } from "@tabler/icons-react";
 import { useEffect, type ReactNode } from "react";
 
-import { signOut } from "../../api/client";
 import { keys, useMe, useProfile } from "../../api/queries";
 import type { Profile } from "../../api/types";
+import { SignOutForm } from "../../frame/parts";
 import { useI18n } from "../../i18n";
 import { initials, issuerHost, languageName } from "../../lib/person";
 import { formatDateTime } from "../analysis/format";
@@ -148,10 +148,7 @@ function ProfileView({ profile }: { profile: Profile }) {
               {t("profile.manage")}
             </a>
           ) : null}
-          <button type="button" className="btn ghost" onClick={() => void signOut()}>
-            <IconLogout size={16} aria-hidden />
-            {t("menu.logout")}
-          </button>
+          <SignOutForm />
         </div>
         {profile.account_url ? <small className="muted">{t("profile.manage.help", { idp })}</small> : null}
       </Section>
@@ -165,9 +162,6 @@ export function ProfilePage() {
   const profile = useProfile();
   const queryClient = useQueryClient();
 
-  useEffect(() => {
-    document.title = `${t("profile.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
 
   // A name or address changed at the identity provider: the menu and the greeting follow.
   const fresh = profile.data?.fresh ? profile.data : null;
@@ -180,11 +174,8 @@ export function ProfilePage() {
   }, [fresh, known, queryClient]);
 
   return (
-    <section className="page" aria-labelledby="profile-title">
+    <section className="page">
       <div className="page-inner narrow">
-        <h1 id="profile-title" className="page-title">
-          {t("profile.title")}
-        </h1>
         {profile.isPending ? <p className="muted">{t("app.loading")}</p> : null}
         {profile.isError ? (
           <div className="action-row">

@@ -1,6 +1,3 @@
-import "@fontsource-variable/ibm-plex-sans";
-import "@fontsource-variable/manrope";
-import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/layout.css";
@@ -29,17 +26,21 @@ const queryClient = new QueryClient({
   },
 });
 
-const root = document.getElementById("root");
-if (!root) throw new Error("#root missing");
+// work-bff writes the kit's frame around every page and puts the mount point into its main
+// region (src/work-bff/work_bff/frame/documents.py). The state "not found" has none.
+const MOUNT_ID = "work-root";
 
-createRoot(root).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <I18nProvider>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </I18nProvider>
-    </QueryClientProvider>
-  </StrictMode>,
-);
+const root = document.getElementById(MOUNT_ID);
+if (root) {
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </I18nProvider>
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}

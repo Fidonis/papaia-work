@@ -11,7 +11,18 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, event
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Select,
+    String,
+    Text,
+    event,
+    select,
+)
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -472,3 +483,19 @@ def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
 def as_utc(value: datetime) -> datetime:
     """SQLite returns naive datetimes; treat them as UTC."""
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def listed_conversations(owner: str) -> Select[Conversation]:
+    """The person's conversations as the list and the frame's panel show them, newest first.
+
+    Conversations of an analysis or a mailbox are reached through those and left out.
+    """
+    return (
+        select(Conversation)
+        .where(
+            Conversation.owner == owner,
+            Conversation.id.not_in(select(Analysis.conversation_id)),
+            Conversation.id.not_in(select(MailConversation.conversation_id)),
+        )
+        .order_by(Conversation.updated_at.desc())
+    )

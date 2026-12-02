@@ -97,6 +97,23 @@
   max-width: 44rem;
 }
 
+/* Renaming and deleting a conversation; the help page. */
+.conversation-form,
+.help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.help h2 {
+  font-size: var(--text-md);
+  margin-bottom: var(--space-1);
+}
+
+.help p {
+  margin: 0;
+}
+
 .page-title {
   font-size: var(--text-2xl);
   font-weight: 800;

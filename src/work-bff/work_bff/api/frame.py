@@ -1,0 +1,70 @@
+"""The route table of the kit's frame for the front end.
+
+work-bff writes the frame of the page that loads; after that the front end changes the route
+itself and updates the frame through `pkShell.update`. So that both say the same, the front end
+asks here for every page the person may open, in the person's language: title, navigation row,
+the path parameter of the conversation in the panel and the header actions, with the texts the
+kit's frame uses beside them.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request
+from papaia_kit.ui import messages
+from papaia_kit.ui.shell import ASSET_ROOT
+
+from work_bff.api.schemas import FrameAction, FrameOut, FramePage, FrameState
+from work_bff.auth.deps import CurrentPrincipal
+from work_bff.frame.pages import PAGES, Action
+from work_bff.frame.preferences import Preferences
+from work_bff.frame.texts import frame_texts
+from work_bff.state import AppState, get_state
+
+router = APIRouter(prefix="/api/v1/frame", tags=["frame"])
+State = Annotated[AppState, Depends(get_state)]
+
+
+def _action(action: Action, texts: dict[str, str]) -> FrameAction:
+    return FrameAction(
+        label=texts[action.label_key],
+        href=action.href,
+        post=action.post,
+        destructive=action.destructive,
+    )
+
+
+@router.get("", response_model=FrameOut)
+async def frame(
+    request: Request, principal: CurrentPrincipal, state: State, preferences: Preferences
+) -> FrameOut:
+    current = await preferences.current(
+        principal, accept_language=request.headers.get("accept-language")
+    )
+    texts = frame_texts(current.lang)
+    admin = state.settings.admin_role in principal.roles
+    mail = state.mail is not None
+    return FrameOut(
+        lang=current.lang,
+        sprite=f"{ASSET_ROOT}/icons/sprite.svg",
+        more_label=messages.text("patterns", current.lang, "row_actions"),
+        not_found=FrameState(
+            title=messages.text("states", current.lang, "not_found.title"),
+            text=messages.text("states", current.lang, "not_found.text"),
+            todo=messages.text("states", current.lang, "not_found.todo"),
+        ),
+        untitled=texts["conversation.untitled"],
+        pages=[
+            FramePage(
+                path=page.path,
+                title=texts[page.title_key],
+                nav=page.nav,
+                panel_param=page.panel_param,
+                primary_action=_action(page.primary, texts) if page.primary else None,
+                more_actions=[_action(action, texts) for action in page.more],
+            )
+            for page in PAGES
+            if page.allowed(admin=admin, mail=mail)
+        ],
+    )

@@ -37,7 +37,7 @@ map $upstream_http_referrer_policy $work_referrer_policy {
 map $uri $work_cache_control {
     "~^/assets/" "public, max-age=31536000, immutable";
     "~^/_kit/[0-9]+\.[0-9]+\.[0-9]+/" "public, max-age=31536000, immutable";
-    "~^/(?:favicon\.svg|theme-init\.js)$" "no-cache";
+    "~^/favicon\.(?:svg|ico)$" "no-cache";
     default "";
 }
 
@@ -75,8 +75,9 @@ server {
         try_files $uri =404;
     }
 
-    location = /theme-init.js {
-        try_files $uri =404;
+    # The kit's frame links no symbol of its own; browsers ask for this address by themselves.
+    location = /favicon.ico {
+        try_files /favicon.svg =404;
     }
 
     location /api/ {

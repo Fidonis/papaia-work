@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { IconDownload, IconExternalLink, IconLogout, IconTrash, IconUserCircle } from "@tabler/icons-react";
+import { IconDownload, IconExternalLink, IconTrash, IconUserCircle } from "@tabler/icons-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { ApiError, api, signOut } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import { keys, useMe, useModels, useSaveSettings } from "../../api/queries";
-import type { LocaleChoice, PersonalSettings, ThemeChoice } from "../../api/types";
+import type { PersonalSettings } from "../../api/types";
+import { SignOutForm } from "../../frame/parts";
 import { useI18n, type Locale, type MessageKey } from "../../i18n";
 import { failureParts, redirectFailure, useErrorText } from "../../lib/errors";
 import { MailAccounts } from "./MailAccounts";
@@ -46,38 +47,6 @@ function Switch({
   );
 }
 
-function Choice<T extends string>({
-  legend,
-  name,
-  value,
-  options,
-  onChange,
-}: {
-  legend: string;
-  name: string;
-  value: T;
-  options: [T, string][];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <fieldset className="segmented settings-choice">
-      <legend>{legend}</legend>
-      {options.map(([option, label]) => (
-        <label key={option} className={value === option ? "on" : undefined}>
-          <input
-            type="radio"
-            name={name}
-            value={option}
-            checked={value === option}
-            onChange={() => onChange(option)}
-          />
-          {label}
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
 /** Back from the sign-in at Microsoft: `connected`, or the envelope code and its reference. */
 function oauthStatus(
   t: (key: MessageKey) => string,
@@ -108,9 +77,6 @@ export function SettingsPage() {
   const [about, setAbout] = useState(settings?.about_me ?? "");
   const [style, setStyle] = useState(settings?.answer_style ?? "");
 
-  useEffect(() => {
-    document.title = `${t("settings.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
 
   useEffect(() => {
     if (!mailResult) return;
@@ -158,40 +124,13 @@ export function SettingsPage() {
   const notesDirty = about !== settings.about_me || style !== settings.answer_style;
 
   return (
-    <section className="page" aria-labelledby="settings-title">
+    <section className="page">
       <div className="page-inner narrow">
-        <h1 id="settings-title" className="page-title">
-          {t("settings.title")}
-        </h1>
         <p className="lead">{t("settings.lead")}</p>
         <p className={status?.ok === false ? "status error" : "status"} role="status" aria-live="polite">
           {status?.text ?? ""}
         </p>
 
-        <Section id="s-display" title={t("settings.display")}>
-          <Choice<LocaleChoice>
-            legend={t("settings.language")}
-            name="locale"
-            value={settings.locale}
-            options={[
-              ["auto", t("settings.language.auto")],
-              ["de", "Deutsch"],
-              ["en", "English"],
-            ]}
-            onChange={(locale) => void change({ locale })}
-          />
-          <Choice<ThemeChoice>
-            legend={t("settings.theme")}
-            name="theme"
-            value={settings.theme}
-            options={[
-              ["system", t("menu.theme.system")],
-              ["light", t("menu.theme.light")],
-              ["dark", t("menu.theme.dark")],
-            ]}
-            onChange={(theme) => void change({ theme })}
-          />
-        </Section>
 
         <Section id="s-conversation" title={t("settings.conversation")}>
           {list.length >= 2 ? (
@@ -334,10 +273,7 @@ export function SettingsPage() {
                 {t("settings.me")}
               </a>
             ) : null}
-            <button type="button" className="btn ghost" onClick={() => void signOut()}>
-              <IconLogout size={16} aria-hidden />
-              {t("menu.logout")}
-            </button>
+            <SignOutForm />
           </div>
           {person.me_url ? <small className="muted">{t("settings.me.help")}</small> : null}
         </Section>

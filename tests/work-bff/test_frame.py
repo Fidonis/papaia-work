@@ -13,7 +13,16 @@ from papaia_kit.ui.pages import load_part
 
 from work_bff.frame import pages
 from work_bff.frame.panel import Row, panel
-from work_bff.frame.shell import main, render, shell_input
+from work_bff.frame.shell import (
+    label,
+    main,
+    not_found_input,
+    page_input,
+    plain,
+    render,
+    shell_input,
+    shown_roles,
+)
 from work_bff.frame.texts import frame_texts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,7 +75,7 @@ def _rows(now: datetime, count: int) -> list[Row]:
 
 def test_the_panel_groups_by_day_and_keeps_fifty_rows() -> None:
     now = datetime(2026, 12, 1, 0, 30, tzinfo=BERLIN)
-    result = panel(_rows(now, 60), current="c1", now=now, texts=frame_texts("de"))
+    result = panel(_rows(now, 60), current="/c/c1", now=now, texts=frame_texts("de"))
     items = [item for group in result["groups"] for item in group["items"]]
     assert len(items) == 50
     # 00:30 is today; 23:30 is already yesterday in Berlin, though not in UTC.
@@ -82,24 +91,53 @@ def test_an_untitled_conversation_gets_the_fixed_label() -> None:
     assert result["groups"][0]["items"][0]["label"] == "Unbenanntes Gespräch"
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Bericht", "Bericht"),
+        ("  Zeile\neins\tund\x07zwei  ", "Zeile eins und zwei"),
+        ("\x00\x1f\x7f", "Ersatz"),
+        ("ä" * 250, "ä" * 200),
+    ],
+)
+def test_labels_fit_the_shell(text: str, expected: str) -> None:
+    assert label(text, "Ersatz") == expected
+
+
+def test_roles_the_shell_cannot_show_are_left_out() -> None:
+    roles = ["work-user", "work-user", "", "x" * 129, "bad\nrole", *[f"r{i}" for i in range(300)]]
+    shown = shown_roles(roles)
+    assert shown[:2] == ["work-user", "r0"]
+    assert len(shown) == 256
+
+
+def test_the_catalogue_becomes_plain_json() -> None:
+    from types import MappingProxyType
+
+    data = MappingProxyType({"ui": (MappingProxyType({"id": "me"}),), "n": 1})
+    assert plain(data) == {"ui": [{"id": "me"}], "n": 1}
+
+
 def _input(path: str, **overrides: object) -> dict[str, object]:
     found = pages.match(path)
     assert found is not None
     now = datetime(2026, 12, 1, 12, 0, tzinfo=BERLIN)
     values: dict[str, object] = {
+        "nav_current": found.page.nav or path,
         "lang": "de",
         "theme": "light",
         "sidebar": "pinned",
         "csrf_token": "csrf-token-0000000001",
         "display_name": "Anna Beispiel",
         "roles": ["work-user"],
+        "admin": False,
         "catalog": None,
         "installation_name": "papaia",
         "mail": True,
-        "panel": panel(_rows(now, 3), current="c0", now=now, texts=frame_texts("de")),
+        "panel": panel(_rows(now, 3), current="/c/c0", now=now, texts=frame_texts("de")),
     }
     values.update(overrides)
-    return shell_input(found, **values)  # type: ignore[arg-type]
+    return shell_input(page_input(found, "de"), **values)  # type: ignore[arg-type]
 
 
 def test_a_conversation_page_renders_frame_panel_and_actions() -> None:
@@ -115,7 +153,52 @@ def test_a_conversation_page_renders_frame_panel_and_actions() -> None:
 def test_the_administration_group_needs_the_role() -> None:
     labels = lambda data: [g["label"] for g in data["nav"]["groups"]]  # noqa: E731
     assert labels(_input("/")) == ["Arbeiten"]
-    assert labels(_input("/", roles=["work-user", "work-admin"])) == ["Arbeiten", "Verwaltung"]
+    assert labels(_input("/", admin=True)) == ["Arbeiten", "Verwaltung"]
+
+
+def test_a_catalogue_the_kit_refuses_is_left_out(caplog: pytest.LogCaptureFixture) -> None:
+    data = _input("/", catalog={"format": "not-a-catalogue"})
+    assert data["catalog"] is None
+    assert data["branding"] == {"name": "papaia"}
+    assert "frame without the platform catalogue" in caplog.text
+
+
+def test_the_build_goes_into_the_head() -> None:
+    assets = {"styles": ["/assets/main.css"], "scripts": ["/assets/main.js"], "theme_sync": True}
+    head = render(_input("/", assets=assets)).split("</head>", 1)[0]
+    assert head.index("/_kit/0.2.0/css/papaia-kit.css") < head.index("/assets/main.css")
+    assert '<script src="/_kit/0.2.0/js/theme-sync.js" defer></script>' in head
+    assert '<script type="module" src="/assets/main.js"></script>' in head
+
+
+def test_the_state_not_found_has_the_kits_title() -> None:
+    found = pages.match("/")
+    assert found is not None
+    assert not_found_input("en") == {"title": "Not found or not permitted"}
+    assert not_found_input("de") == {"title": "Nicht gefunden oder nicht erlaubt"}
+
+
+@pytest.mark.parametrize(
+    ("path", "admin", "mail", "allowed"),
+    [
+        ("/verwaltung/werkzeuge", False, True, False),
+        ("/verwaltung/werkzeuge/x", True, False, True),
+        ("/mail/a", True, False, False),
+        ("/mail/a", False, True, True),
+        ("/c/x", False, False, True),
+    ],
+)
+def test_pages_need_their_right(path: str, admin: bool, mail: bool, allowed: bool) -> None:
+    found = pages.match(path)
+    assert found is not None
+    assert found.allowed(admin=admin, mail=mail) is allowed
+
+
+def test_the_panel_row_of_a_conversation_page() -> None:
+    for path, current in (("/c/k3", "/c/k3"), ("/c/k3/rename", "/c/k3"), ("/analyses", None)):
+        found = pages.match(path)
+        assert found is not None
+        assert found.panel_current == current
 
 
 def test_without_mail_and_with_me_the_rows_go() -> None:

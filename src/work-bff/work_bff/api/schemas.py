@@ -131,6 +131,45 @@ class MessageOut(BaseModel):
     tools: list[MessageToolOut] = Field(default_factory=list)
 
 
+class FrameAction(BaseModel):
+    label: str
+    # May hold `{name}` of a path parameter of the page.
+    href: str
+    post: bool = False
+    destructive: bool = False
+
+
+class FramePage(BaseModel):
+    # Pattern of the route table: `{name}` stands for one path segment.
+    path: str
+    title: str
+    # Href of the page's navigation row; null: the page has none and marks no row.
+    nav: str | None
+    # The path parameter that is the conversation shown, the current row of the panel.
+    panel_param: str | None
+    primary_action: FrameAction | None
+    more_actions: list[FrameAction]
+
+
+class FrameState(BaseModel):
+    title: str
+    text: str
+    todo: str
+
+
+class FrameOut(BaseModel):
+    lang: Literal["de", "en"]
+    # The kit's symbols, for header actions the front end renders.
+    sprite: str
+    # The name of the menu "Weitere Aktionen" in the page header.
+    more_label: str
+    # The kit's state "Nicht gefunden oder nicht erlaubt".
+    not_found: FrameState
+    # The label of a conversation without a title, as the panel shows it.
+    untitled: str
+    pages: list[FramePage]
+
+
 class ConversationSummary(BaseModel):
     id: str
     title: str

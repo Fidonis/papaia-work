@@ -18,6 +18,8 @@ interface Props {
   toolbar?: ReactNode;
   /** A row above the input, e.g. the chips of the servers switched on. */
   above?: ReactNode;
+  /** The choice of the conversation partner (the model), in a row below the input. */
+  partner?: ReactNode;
 }
 
 const MAX_HEIGHT = 280;
@@ -33,6 +35,7 @@ export function Composer({
   sendOnEnter = true,
   toolbar,
   above,
+  partner,
 }: Props) {
   const { t } = useI18n();
   const [text, setText] = useState("");
@@ -111,6 +114,10 @@ export function Composer({
       <p id="composer-hint" className="sr-only">
         {sendOnEnter ? t("chat.hint") : t("chat.hintCtrl")}
       </p>
+      <div className="composer-partner">
+        <span className="composer-partner-name">{t("chat.partnerNote", { partner: partnerName })}</span>
+        {partner}
+      </div>
     </form>
   );
 }

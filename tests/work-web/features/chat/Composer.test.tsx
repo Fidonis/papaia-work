@@ -15,6 +15,33 @@ function setup(sendOnEnter: boolean) {
 }
 
 describe("Composer", () => {
+  it("offers the choice of the conversation partner below the input", () => {
+    render(
+      <I18nProvider locale="de">
+        <Composer
+          partnerName="papaia"
+          busy={false}
+          onSend={() => undefined}
+          onStop={() => undefined}
+          partner={
+            <label>
+              Modell
+              <select defaultValue="chat-small">
+                <option>chat-large</option>
+                <option>chat-small</option>
+              </select>
+            </label>
+          }
+        />
+      </I18nProvider>,
+    );
+    const form = screen.getByRole("textbox").closest("form");
+    const choice = screen.getByRole("combobox", { name: "Modell" });
+    expect(choice.closest("form")).toBe(form);
+    expect(choice).toHaveValue("chat-small");
+    expect(screen.getByText("papaia · arbeitet mit Ihnen im Gespräch")).toBeInTheDocument();
+  });
+
   it("sends with Enter by default", async () => {
     const { onSend, box } = setup(true);
     await userEvent.type(box, "Hallo{Enter}");

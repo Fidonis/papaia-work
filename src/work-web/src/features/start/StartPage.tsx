@@ -55,9 +55,6 @@ export function StartPage() {
   const partner = me.data?.partner_name ?? "papaia";
   const firstName = (me.data?.name ?? "").split(" ")[0] ?? "";
 
-  useEffect(() => {
-    document.title = `${t("app.name")} ${t("app.area")}`;
-  }, [t]);
 
   const send = async (text: string) => {
     setCreating(true);
@@ -94,9 +91,9 @@ export function StartPage() {
       <div className="start-inner wide">
         <div className="start-hero" ref={hero}>
           <p className="eyebrow">{new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(new Date())}</p>
-          <h1 id="start-title" className="hello">
+          <h2 id="start-title" className="hello">
             {t(greetingKey(new Date().getHours()), { name: firstName })}
-          </h1>
+          </h2>
           <p className="lead">{t("start.lead", { partner })}</p>
           <Composer
             partnerName={partner}
@@ -109,6 +106,7 @@ export function StartPage() {
             sendOnEnter={settings.send_on_enter}
             toolbar={toolsOn ? <ToolsMenu selection={tools} model={model} /> : undefined}
             above={toolsOn ? <ToolChips selection={tools} /> : undefined}
+            partner={<ModelSelect value={model} onChange={setModel} />}
           />
           {error ? (
             <p className="alert error" role="alert">
@@ -133,7 +131,6 @@ export function StartPage() {
                 {t("start.analyse")}
               </Link>
             </div>
-            <ModelSelect value={model} onChange={setModel} />
           </div>
         </div>
         <StartProvider value={{ focusComposer }}>

@@ -608,10 +608,10 @@ def test_the_sign_out_form_needs_the_token(signed_in: TestClient) -> None:
     assert signed_in.get("/api/v1/me").status_code == 200
 
 
-def test_the_json_sign_out_of_work_web_stays(signed_in: TestClient) -> None:
-    response = signed_in.post("/auth/logout")
-    assert response.json() == {"redirect": "/"}
-    assert_envelope(signed_in.get("/api/v1/me"), "PK-AUTH-001", 401)
+def test_signing_out_is_a_form_only(signed_in: TestClient) -> None:
+    # The front end signs out through the frame's form too; a post without it ends nothing.
+    assert_envelope(signed_in.post("/auth/logout"), "PK-INPUT-001", 400)
+    assert signed_in.get("/api/v1/me").status_code == 200
 
 
 class IdPWithoutEndSession(FakeIdP):
@@ -660,12 +660,6 @@ def test_the_sign_out_form_goes_to_the_identity_provider(oidc_client: TestClient
     assert query["client_id"] == ["papaia-work"]
     assert query["id_token_hint"][0].count(".") == 2
     assert_envelope(oidc_client.get("/api/v1/me"), "PK-AUTH-001", 401)
-
-
-def test_the_json_sign_out_returns_to_the_start_page(oidc_client: TestClient) -> None:
-    oidc_client.headers["X-CSRF-Token"] = _csrf(oidc_client)
-    redirect = urlparse(oidc_client.post("/auth/logout").json()["redirect"])
-    assert parse_qs(redirect.query)["post_logout_redirect_uri"] == ["http://testserver/"]
 
 
 def test_the_sign_out_form_without_an_end_session_endpoint(

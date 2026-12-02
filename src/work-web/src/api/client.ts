@@ -94,11 +94,6 @@ export function signIn(): never {
   throw new ApiError(401, localEnvelope("PK-AUTH-001", newCorrelationId(), 401));
 }
 
-/** Ends the session here and, where the identity provider allows it, there too. */
-export async function signOut(): Promise<void> {
-  const { redirect } = await api<{ redirect: string }>("/auth/logout", { method: "POST" });
-  window.location.assign(redirect);
-}
 
 export function headers(method: string, json: boolean, correlationId: string): Record<string, string> {
   const result: Record<string, string> = {

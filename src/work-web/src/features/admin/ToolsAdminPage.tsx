@@ -3,7 +3,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { IconPlus, IconServer2 } from "@tabler/icons-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api } from "../../api/client";
@@ -123,9 +123,6 @@ export function ToolsAdminPage() {
   const me = useMe();
   const servers = useAdminServers();
 
-  useEffect(() => {
-    document.title = `${t("admin.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
 
   if (!me.data?.admin) {
     return (
@@ -139,11 +136,8 @@ export function ToolsAdminPage() {
 
   const items = servers.data?.items ?? [];
   return (
-    <section className="page" aria-labelledby="admin-title">
+    <section className="page">
       <div className="page-inner">
-        <h1 id="admin-title" className="page-title">
-          {t("admin.title")}
-        </h1>
         <p className="lead">{t("admin.lead")}</p>
         {servers.data && !servers.data.credentials ? (
           <p className="alert info">{t("admin.noCredentials")}</p>

@@ -38,6 +38,37 @@ export interface Me {
   mcp?: McpInfo | null;
 }
 
+/** A header action of the kit's frame; `href` may hold `{name}` of a path parameter. */
+export interface FrameAction {
+  label: string;
+  href: string;
+  post: boolean;
+  destructive: boolean;
+}
+
+/** A page of work-bff's route table, in the person's language (GET /api/v1/frame). */
+export interface FramePage {
+  /** `{name}` stands for one path segment. */
+  path: string;
+  title: string;
+  /** The href of the page's navigation row; null: none. */
+  nav: string | null;
+  /** The path parameter that is the conversation shown: the current row of the panel. */
+  panel_param: string | null;
+  primary_action: FrameAction | null;
+  more_actions: FrameAction[];
+}
+
+export interface Frame {
+  lang: "de" | "en";
+  sprite: string;
+  more_label: string;
+  /** The kit's state "Nicht gefunden oder nicht erlaubt". */
+  not_found: { title: string; text: string; todo: string };
+  untitled: string;
+  pages: FramePage[];
+}
+
 export interface McpInfo {
   /** Sign-in at providers and personal keys are possible. */
   credentials: boolean;

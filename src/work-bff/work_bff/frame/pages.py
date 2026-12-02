@@ -3,7 +3,8 @@
 Each page names its title, the navigation row it belongs to, its primary action and the
 menu "Weitere Aktionen", and which path parameter is the conversation shown in the panel.
 Titles that depend on data (a conversation's title) are set by the front end through
-`pkShell.update`; the document carries the generic title.
+`pkShell.update`; the document carries the generic title. Pages of the administration need the
+administrators' role, the pages of the mail module the module; without, they are not found.
 """
 
 from __future__ import annotations
@@ -28,7 +29,12 @@ class Page:
     primary: Action | None = None
     more: tuple[Action, ...] = field(default=())
     panel_param: str | None = None  # the path parameter that is the current conversation
-    admin: bool = False
+    admin: bool = False  # only for the administrators' role
+    mail: bool = False  # only while the mail module is on
+
+    def allowed(self, *, admin: bool, mail: bool) -> bool:
+        """False for a page of the administration without the role, or of mail without it."""
+        return (admin or not self.admin) and (mail or not self.mail)
 
 
 NEW = Action("action.new_conversation", "/")
@@ -41,7 +47,8 @@ PAGES: tuple[Page, ...] = (
         primary=NEW,
         more=(
             Action("action.rename", "/c/{id}/rename"),
-            Action("action.export_text", "/c/{id}/export"),
+            # A download, not a page: the browser stays on the conversation.
+            Action("action.export_text", "/api/v1/conversations/{id}/export"),
             Action("action.delete", "/c/{id}/delete", destructive=True),
         ),
         panel_param="id",
@@ -50,10 +57,10 @@ PAGES: tuple[Page, ...] = (
     Page("/c/{id}/delete", "page.conversation_delete", panel_param="id"),
     Page("/analyses", "page.analyses", nav="/analyses"),
     Page("/analyses/{id}", "page.analysis", nav="/analyses"),
-    Page("/mail", "page.mail", nav="/mail"),
-    Page("/mail/{account}", "page.mail", nav="/mail"),
-    Page("/mail/{account}/{folder}", "page.mail", nav="/mail"),
-    Page("/mail/{account}/{folder}/{message}", "page.mail", nav="/mail"),
+    Page("/mail", "page.mail", nav="/mail", mail=True),
+    Page("/mail/{account}", "page.mail", nav="/mail", mail=True),
+    Page("/mail/{account}/{folder}", "page.mail", nav="/mail", mail=True),
+    Page("/mail/{account}/{folder}/{message}", "page.mail", nav="/mail", mail=True),
     Page("/settings", "page.settings", nav="/settings"),
     Page("/profile", "page.profile"),
     Page("/verwaltung/werkzeuge", "page.integrations", nav="/verwaltung/werkzeuge", admin=True),
@@ -64,6 +71,8 @@ PAGES: tuple[Page, ...] = (
         admin=True,
     ),
     Page("/help", "page.help"),
+    # Where the sign-in at a tool's provider returns, in a window of its own.
+    Page("/verbindung", "page.connected"),
     Page("/_kit/specimen", "page.specimen"),
 )
 
@@ -88,6 +97,15 @@ class Match:
 
     def href(self, template: str) -> str:
         return _SEGMENT.sub(lambda m: self.params[m.group(1)], template)
+
+    @property
+    def panel_current(self) -> str | None:
+        """`/c/<id>` of the conversation the page shows: the current row of the panel."""
+        param = self.page.panel_param
+        return f"/c/{self.params[param]}" if param else None
+
+    def allowed(self, *, admin: bool, mail: bool) -> bool:
+        return self.page.allowed(admin=admin, mail=mail)
 
 
 def match(path: str) -> Match | None:
