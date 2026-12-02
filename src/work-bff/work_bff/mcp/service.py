@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 import anyio
 import httpx
+from papaia_kit.correlation import mcp_meta
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -30,7 +31,7 @@ from work_bff.auth.keeper import SessionKeeper
 from work_bff.auth.oidc import OIDCClient, OIDCError
 from work_bff.auth.sessions import Principal, SessionStore
 from work_bff.config import Settings
-from work_bff.correlation import add_correlation_header
+from work_bff.correlation import add_correlation_header, current_correlation_id
 from work_bff.db import (
     ConversationServer,
     McpAccessGrant,
@@ -757,7 +758,10 @@ class McpService:
         may_repeat: bool,
     ) -> ToolResult:
         """Runs one tool as the person. A reading call is repeated once after a refused
-        token; a writing call never is (§9.2)."""
+        token; a writing call never is (§9.2). Servers of the installation also get the
+        request's correlation id in `_meta` (papaia-kit)."""
+        correlation_id = current_correlation_id()
+        meta = mcp_meta(correlation_id) if server.internal and correlation_id else None
         for attempt in (1, 2):
             headers = await self.identity(server, principal)
             session = McpSession(
@@ -770,7 +774,7 @@ class McpService:
             try:
                 async with session:
                     result = await session.call_tool(
-                        tool, arguments, seconds=self.settings.mcp_call_timeout
+                        tool, arguments, seconds=self.settings.mcp_call_timeout, meta=meta
                     )
             except McpAuthRequired:
                 if server.mode == "oauth":

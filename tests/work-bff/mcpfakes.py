@@ -44,6 +44,10 @@ class FakeMcpServer:
         self.resource_metadata = resource_metadata
         self.sse = sse
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        # `_meta` of each tools/call request, in order.
+        self.metas: list[Any] = []
+        # Runs at every tools/call, before the answer.
+        self.on_call: Callable[[], None] | None = None
         self.authorizations: list[str | None] = []
         self.result_text = "result"
         self.prm: dict[str, Any] | None = None
@@ -95,6 +99,9 @@ class FakeMcpServer:
         if method == "tools/call":
             params = body["params"]
             self.calls.append((params["name"], params.get("arguments") or {}))
+            self.metas.append(params.get("_meta"))
+            if self.on_call is not None:
+                self.on_call()
             if self.call_error is not None:
                 return self._answer({"jsonrpc": "2.0", "id": body["id"], "error": self.call_error})
             return self._answer(

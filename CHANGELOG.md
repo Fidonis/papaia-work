@@ -99,6 +99,14 @@ The first version of the workplace, on its own conversation engine. See the
   `scripts/browser-tools.sh` and `scripts/browser-check.sh` run them locally; the test server
   also seeds an analysis and writes the list of pages. The license check covers their tools.
 
+- **Writing tools under the platform's rules**: a writing tool of an MCP server, run after the
+  person confirmed it, leaves one audit row as the calling side (`role: caller`, the server's
+  entry in the platform catalogue or `work`, the tool's name as operation, the server as object,
+  the result and the request's correlation id; no arguments, no token times). It is refused while
+  the platform is halted, with a `denied` row and `PK-HALT-001` on the tool line and no call to
+  the server, and every model call of a step, also after a tool, is checked against the halt.
+  Servers of the installation get the correlation id in `_meta` of `tools/call` as well.
+
 ### Removed
 
 - work-web's own top bar, sidebar and person menu, the language and appearance controls of the

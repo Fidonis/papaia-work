@@ -3,8 +3,10 @@
 work-bff writes one row per write, send and delete into the outbox table `audit_outbox` of
 work-db, through the kit's `AsyncAuditWriter`: in the transaction of the effect for changes of
 its own data, right after the remote call for effects elsewhere (a sent mail, a tool of an MCP
-server). A delivery loop sends the outbox to papaia-audit over mutual TLS when a client
-certificate is configured; without one the rows stay in the outbox until it is.
+server). Its own effects are `role: server` rows; a writing tool of an MCP server is a
+`role: caller` row, and the server writes its own. A delivery loop sends the outbox to
+papaia-audit over mutual TLS when a client certificate is configured; without one the rows stay
+in the outbox until it is.
 
 The kit's writer speaks to psycopg and aiosqlite connections. work-db runs on asyncpg, so a
 small adapter hands the writer's statements to the SQLAlchemy connection of the session that
@@ -20,7 +22,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import jwt
 from papaia_kit.audit.outbox import Dialect
@@ -192,10 +194,12 @@ def kit_principal(
     )
 
 
-def kit_request(operation: str, effect: Effect, *, correlation_id: str) -> Request:
-    """What work-bff is about to do, in the kit's terms (catalog entry `work`)."""
+def kit_request(
+    operation: str, effect: Effect, *, correlation_id: str, catalog_id: str = CATALOG_ID
+) -> Request:
+    """What work-bff is about to do, in the kit's terms (by default catalog entry `work`)."""
     return Request(
-        catalog_id=CATALOG_ID,
+        catalog_id=catalog_id,
         operation=operation,
         effect=effect,
         correlation_id=correlation_id,
@@ -208,6 +212,23 @@ def _now() -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
 
+def caller_fields(principal: Principal) -> dict[str, Any]:
+    """The identity part of a caller row (`role: caller`): who acts, without token times.
+
+    Built from the principal's fields rather than `Principal.audit_fields()`, which is the
+    server's part: `papaia.audit/1` allows token times in server rows only.
+    """
+    service = principal.identity_kind is IdentityKind.SERVICE
+    return {
+        "correlation_id": principal.correlation_id,
+        "role": "caller",
+        "sub": principal.sub,
+        "identity_kind": principal.identity_kind.value,
+        "service_account": principal.azp if service else None,
+        "azp": principal.azp,
+    }
+
+
 def operation_event(
     principal: Principal,
     request: Request,
@@ -216,15 +237,21 @@ def operation_event(
     object_ref: Mapping[str, str] | None = None,
     error_code: str | None = None,
     detail: Mapping[str, Any] | None = None,
+    role: Literal["server", "caller"] = "server",
 ) -> dict[str, Any]:
-    """One `papaia.audit/1` operation row; names objects and counts, never contents."""
+    """One `papaia.audit/1` operation row; names objects and counts, never contents.
+
+    `role="server"` for an effect work-bff carries out itself, `role="caller"` for an operation
+    it asks another server to carry out (a writing tool of an MCP server).
+    """
+    identity = caller_fields(principal) if role == "caller" else principal.audit_fields()
     event: dict[str, Any] = {
         "format": AUDIT_FORMAT,
         "time": _now(),
         "writer": WRITER,
         "result": result,
         "event": "operation",
-        **principal.audit_fields(),
+        **identity,
         "catalog_id": request.catalog_id,
         "operation": request.operation,
         "effect": str(request.effect),

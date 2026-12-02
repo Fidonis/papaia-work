@@ -5,14 +5,18 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from work_bff.auth.sessions import Principal
 from work_bff.correlation import current_correlation_id
+from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
+
+if TYPE_CHECKING:
+    from work_bff.mcp.audit import ToolAudit
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +46,13 @@ class McpToolBox:
         offered: list[Offered],
         *,
         result_chars: int,
+        writes: ToolAudit | None = None,
     ) -> None:
         self._service = service
         self._principal = principal
         self._chars = result_chars
+        # The halt check and the caller row of confirmed writing tools (papaia-kit).
+        self._writes = writes
         self._refs: dict[str, ToolRef] = {}
         self._specs: list[dict[str, Any]] = []
         for tool in offered:
@@ -91,7 +98,23 @@ class McpToolBox:
     async def run(
         self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
     ) -> ToolOutcome:
+        """Runs a tool as the person; a writing tool (run only after the person confirmed it)
+        is checked against the platform halt first and leaves a caller row."""
         server = await self._service.server(ref.server_id)
+        if ref.access == "write" and self._writes is not None:
+            return await self._writes.confirmed(
+                server, ref, lambda: self._call(server, ref, arguments, may_repeat=may_repeat)
+            )
+        return await self._call(server, ref, arguments, may_repeat=may_repeat)
+
+    async def _call(
+        self,
+        server: McpServer | None,
+        ref: ToolRef,
+        arguments: dict[str, Any],
+        *,
+        may_repeat: bool,
+    ) -> ToolOutcome:
         if server is None or server.state != "approved":
             return _failed("The server is no longer available.", ref.max_class, "unavailable")
         try:

@@ -58,6 +58,7 @@ from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import require_effect, require_model
+from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.model import class_rank
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -386,6 +387,8 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
         llm=state.llm,
         pseudonym=state.crypto.pseudonym(principal.sub),
         locks=state.turn_locks,
+        # Every model call of the step, also those after a tool, asks the platform halt.
+        check_model=lambda: require_model(state),
     )
     return StreamingResponse(events, media_type="text/event-stream", headers=_SSE_HEADERS)
 
@@ -420,7 +423,13 @@ async def _toolbox(
         offered, used = offered_tools(people, selection, conversation_class=conversation_class)
         offered = offered[: state.settings.mcp_max_tools]
         servers = [(p.server.title, p.instructions) for p in used]
-    toolbox = McpToolBox(mcp, principal, offered, result_chars=state.settings.mcp_result_chars)
+    toolbox = McpToolBox(
+        mcp,
+        principal,
+        offered,
+        result_chars=state.settings.mcp_result_chars,
+        writes=ToolAudit(state, principal),
+    )
     return toolbox, servers
 
 
@@ -432,9 +441,12 @@ async def decide(
     principal: CurrentPrincipal,
     state: State,
 ) -> StreamingResponse:
-    """The person's decision on a write: the step goes on with the write run or skipped."""
+    """The person's decision on a write: the step goes on with the write run or skipped.
+
+    No halt check of its own: the confirmed write and every model call of the step are checked
+    where they happen, so a write refused by the platform halt leaves its denied row and shows
+    as the tool line's error."""
     await _owned(state, principal, conversation_id)
-    require_model(state)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:

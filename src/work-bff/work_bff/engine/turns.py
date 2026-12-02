@@ -8,7 +8,9 @@ the model fails (status "failed").
 
 A failure carries the code and class of the kit's error envelope (turn.failed, tool.finished,
 connection.required) and the request's correlation id (turn.failed, tool.finished); the model
-service's own error text goes to the log only.
+service's own error text goes to the log only. Every model call of a step, the first and each
+one after a tool, is checked against the platform halt first (`check_model`); a refusal ends
+the step with turn.failed and `PK-HALT-001`.
 """
 
 from __future__ import annotations
@@ -17,11 +19,12 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 import anyio
+from papaia_kit.halt import HALTED_CODE, PlatformHalted
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -371,10 +374,13 @@ async def stream_turn(
     llm: LLMClient,
     pseudonym: str,
     locks: TurnLocks,
+    check_model: Callable[[], None] | None = None,
 ) -> AsyncIterator[bytes]:
     """Streams one step. With tools, the model may call them up to `max_calls` times: reading
     tools run at once as the person; a writing tool stops the step with a confirmation card
-    (W1 §7.4), and `prepare_resume` continues it after the person's decision."""
+    (W1 §7.4), and `prepare_resume` continues it after the person's decision.
+
+    `check_model` runs before every model call and raises `PlatformHalted` to refuse it."""
     text_parts: list[str] = []
     current: list[str] = []
     reasoning: list[str] = []
@@ -475,6 +481,7 @@ async def stream_turn(
         used_tools = False
         paused = False
         error: LLMError | None = None
+        halted = False
 
         resume = turn.resume
         if resume is not None:
@@ -506,6 +513,12 @@ async def stream_turn(
             calls: dict[int, dict[str, Any]] = {}
             current = []
             offer = bool(specs)
+            if check_model is not None:
+                try:
+                    check_model()
+                except PlatformHalted:
+                    halted = True
+                    break
             try:
                 async for chunk in llm.stream_chat(
                     model=turn.model,
@@ -609,28 +622,31 @@ async def stream_turn(
                 paused = True
                 break
 
-        if error is None and not answer_text() and not used_tools:
+        if error is None and not halted and not answer_text() and not used_tools:
             error = LLMError("empty_answer", "the model returned no text")
 
-        failure = translate(Source.LLM, error.code) if error is not None else None
-        message = await persist(
-            "failed" if failure else "complete", failure.code if failure else None
-        )
+        failure: str | None = None
+        if halted:
+            failure = HALTED_CODE
+        elif error is not None:
+            failure = translate(Source.LLM, error.code).code
+        message = await persist("failed" if failure else "complete", failure)
         persisted = True
-        if error is not None and failure is not None:
+        if failure is not None:
             correlation_id = current_correlation_id()
-            logger.warning(
-                "model call failed: %s %s correlation_id=%s",
-                error.code,
-                error.detail[:300],
-                correlation_id,
-            )
+            if error is not None:
+                logger.warning(
+                    "model call failed: %s %s correlation_id=%s",
+                    error.code,
+                    error.detail[:300],
+                    correlation_id,
+                )
             yield sse(
                 "turn.failed",
                 {
                     "assistant_message_id": turn.assistant_id,
-                    "code": failure.code,
-                    "class": class_of(failure.code),
+                    "code": failure,
+                    "class": class_of(failure),
                     "correlation_id": correlation_id,
                 },
             )

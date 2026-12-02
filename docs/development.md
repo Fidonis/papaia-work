@@ -159,13 +159,16 @@ probes the approved servers without a token every minute, and reads the director
 - **Calls.** Every listing and call opens its own MCP session (`client.py`: initialize, request,
   close; JSON or event-stream answers up to `WORK_MCP_MAX_RESULT_BYTES`). External servers and
   their authorization servers go through `ExternalTransport`: HTTPS, public addresses only, pinned.
+  Servers of the installation get the request's correlation id as header and in `tools/call` also
+  as `_meta.correlation_id`.
 - **Conversations.** `conversation_servers` holds the selection; a new conversation gets the
   defaults. `_toolbox` in `api/conversations.py` builds the `McpToolBox` from the selected,
   connected servers the conversation's data class allows; the step's tool loop is in
   `engine/turns.py: stream_turn`. Reading tools run at once; the first writing tool of a step is
   stored as a `PendingAction` with the step's messages, and `POST …/actions/{id}` continues the
   step after the person's decision (`prepare_resume`). A waiting write expires when the person
-  sends another message.
+  sends another message. A confirmed write is checked against the platform halt and leaves a
+  caller row (see "Correlation id, audit rows and the platform halt").
 - **OAuth** (`oauth.py`): Protected Resource Metadata, authorization server metadata, registration
   keyed by issuer (`mcp_oauth_clients`), code flow with PKCE, `resource` and the `iss` check. The
   pending sign-in is an encrypted cookie bound to the browser session; the callback takes the
@@ -194,8 +197,11 @@ verfügbar" when the analysis or account is gone (concept §9.3). New kinds need
 These come from papaia-kit ([kit-integration.md](kit-integration.md) §8).
 
 - **Correlation id** (`correlation.py`): every request keeps a valid `X-Papaia-Correlation-Id` or gets a new one, returns it in the response and sends it on every call to LiteLLM and to MCP servers on the internal network.
-- **Audit rows** (`audit.py`): every write, send and delete leaves one `papaia.audit/1` row in the outbox table `audit_outbox` of work-db, in the transaction of the effect, naming the operation and the object, never contents. The kit's writer works through a small adapter on the SQLAlchemy connection, so work-db keeps its drivers. With `WORK_AUDIT_CERT_FILE` a loop delivers the outbox to papaia-audit.
-- **Platform halt** (`guard.py`): `require_effect` before every write, send and delete and `require_model` before every model call. Routes whose effect runs through a service (sending mail, deleting mail accounts, the administration of integrations) declare `audited(...)` as a dependency: the halt check before the route, one row after it succeeded. While the core's halt is active (or its file cannot be read) they refuse with the kit's envelope `PK-HALT-001` (HTTP 503); a refused write, send or delete leaves one `denied` row. Reading stays possible.
+- **Audit rows** (`audit.py`): every write, send and delete leaves one `papaia.audit/1` row in the outbox table `audit_outbox` of work-db, in the transaction of the effect, naming the operation and the object, never contents. The kit's writer works through a small adapter on the SQLAlchemy connection, so work-db keeps its drivers. With `WORK_AUDIT_CERT_FILE` a loop delivers the outbox to papaia-audit. The workplace's own effects are `role: server` rows (catalogue entry `work`).
+- **Caller rows** (`mcp/audit.py`): one operation produces a row at the calling module and one at the server. A writing tool of an MCP server, run after the person confirmed it, therefore leaves exactly one `role: caller` row, written after the call returned in a transaction of its own: `effect: write`, result `allowed`, or `error` with the tool line's envelope code; the person's identity without token times (those belong to server rows, so the row is built without `Principal.audit_fields()`); the request's correlation id; `object_ref` `{"type": "mcp_server", "id": <server id>}`. Neither arguments nor results reach the row, and reading tools leave none.
+  - `catalog_id` is the id of the server's entry in `platform/services.json`. A server an administrator added has no entry and is recorded under `work`, named by `object_ref`; so is an entry id the kit's request rule (`[a-z][a-z0-9_-]{0,62}`, up to four parts separated by dots) does not take.
+  - `operation` is the tool's name when it already follows the kit's rule `[a-z][a-z0-9_]{0,63}`, so the row names the operation as the server's own row does. Any other name becomes its lower-case form with each run of other characters as `_` (`t_` in front when it does not start with a letter), cut to 55 characters, followed by `_` and the first eight hex digits of the SHA-256 of the original name: `createPage` becomes `createpage_` plus eight digits, and different names stay apart. A result shaped like a credential (the schema's token rule) becomes `t_` and sixteen hex digits.
+- **Platform halt** (`guard.py`): `require_effect` before every write, send and delete and `require_model` before every model call. Routes whose effect runs through a service (sending mail, deleting mail accounts, the administration of integrations) declare `audited(...)` as a dependency: the halt check before the route, one row after it succeeded. While the core's halt is active (or its file cannot be read) they refuse with the kit's envelope `PK-HALT-001` (HTTP 503); a refused write, send or delete leaves one `denied` row. Reading stays possible. In a step, a confirmed writing tool asks `require_effect` under the server's catalogue entry before it runs: a refusal leaves the `denied` row and shows as the tool line's error `PK-HALT-001`, without a call to the server. Every model call of the step, also each one after a tool, asks `require_model` (`stream_turn(check_model=…)`); a refusal ends the step with `turn.failed` and `PK-HALT-001`. The decision on a write (`POST …/actions/{id}`) has no check of its own, so a refused write is recorded; reading tools are not checked.
 
 ### Errors
 
