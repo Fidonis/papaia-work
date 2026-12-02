@@ -41,7 +41,8 @@ export function appRoutes({ admin, mail }: { admin: boolean; mail: boolean }): R
     { path: "verwaltung/werkzeuge/:id", element: allowed(admin, <ServerAdminPage />) },
     { path: "help", element: <HelpPage /> },
     { path: "verbindung", element: <ConnectedPage /> },
-    // The kit's specimen page: work-bff writes its frame; its content follows.
+    // The kit's specimen page: work-bff writes it, the front end only some of its sections
+    // (frame/SpecimenParts.tsx, mounted by main.tsx instead of the pages).
     { path: "_kit/specimen", element: null },
     { path: "*", element: <NotFound /> },
   ];

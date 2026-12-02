@@ -1,0 +1,150 @@
+"""The specimen page `/_kit/specimen` (papaia-kit contract/specimen.md) and the test server the
+kit's browser checks open it on (scripts/serve-specimen.py).
+
+work-bff writes the kit's reference content with exactly the kit's panel; the front end renders
+some of its sections with its own components (tests/work-web/frame/SpecimenParts.test.tsx, on
+`tests/fixtures/specimen-body.de.html`)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from papaia_kit.ui import specimen
+from papaia_kit.ui.specimen import (
+    check_specimen_markup,
+    load_specimen,
+    specimen_body,
+    specimen_panel,
+)
+
+from conftest import MANIFEST
+from test_documents import FOCUSABLE, KIT_CSS, ZONES, _head, _panel_rows, _parse
+from work_bff.frame import documents
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests" / "fixtures"
+PATH = "/_kit/specimen"
+
+
+def test_signed_out_it_leads_to_the_sign_in(client: TestClient) -> None:
+    response = client.get(PATH, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/auth/login?next=%2F_kit%2Fspecimen"
+
+
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_the_page_passes_the_kits_markup_check(signed_in: TestClient, lang: str) -> None:
+    response = signed_in.get(PATH, headers={"Accept-Language": lang})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert check_specimen_markup(response.text, load_specimen()) == []
+    assert str(specimen_body(lang)) in response.text
+
+
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_the_page_is_the_frame_of_the_workplace(signed_in: TestClient, lang: str) -> None:
+    response = signed_in.get(PATH, headers={"Accept-Language": lang})
+    tags = _parse(response.text)
+    title = specimen.TEXTS[lang]["title"]
+    module = {"de": "Arbeitsplatz", "en": "Workplace"}[lang]
+    assert tags.inline == []
+    assert tags.zones() == ZONES
+    assert tags.h1 == [title]
+    assert len(tags.of("main")) == 1
+    dash = "\N{EN DASH}"
+    assert f"<title>{title} {dash} {module} {dash} papaia</title>" in response.text
+    assert {"name": "papaia-kit", "content": "0.2.0"} in tags.of("meta")
+    focusable = [(name, a) for name, a in tags.tags if name in FOCUSABLE]
+    assert focusable[0] == ("a", {"class": "pk-skip", "href": "#pk-main"})
+    # No header action, so at most one primary action is the kit's own.
+    assert [a for a in tags.of("a") if a.get("data-pk-variant") == "primary"] == []
+    # The workplace's navigation; the page itself has no row.
+    nav = response.text.split('data-pk-zone="nav"', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/analyses"' in nav
+    assert 'aria-current="page"' not in nav
+
+
+def test_the_front_end_renders_some_sections(signed_in: TestClient) -> None:
+    response = signed_in.get(PATH)
+    tags = _parse(response.text)
+    assert {"id": "work-specimen", "hidden": None} in tags.of("div")
+    assert all(a.get("id") != "work-root" for a in tags.of("div"))
+    head = _head(response.text)
+    assert next(a["href"] for a in head.of("link") if a["rel"] == "stylesheet") == KIT_CSS
+    assert ("module", "/assets/main-AbC123.js") in [
+        (a.get("type"), a["src"]) for a in head.of("script")
+    ]
+
+
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_the_panel_is_exactly_the_kits(
+    signed_in: TestClient, monkeypatch: pytest.MonkeyPatch, lang: str
+) -> None:
+    signed_in.post("/api/v1/conversations", json={"title": "Eigenes Gespräch"})
+    seen: list[dict[str, Any]] = []
+    render = documents.render
+
+    def spy(data: dict[str, Any], content: Any = "") -> str:
+        seen.append(dict(data))
+        return render(data, content)
+
+    monkeypatch.setattr(documents, "render", spy)
+    page = signed_in.get(PATH, headers={"Accept-Language": lang}).text
+    assert [data["panel"] for data in seen] == [specimen_panel(lang)]
+    rows = _panel_rows(_parse(page))
+    assert [row["href"] for row in rows] == [f"{PATH}?row={n}" for n in (1, 2, 3, 4)]
+    assert [row.get("aria-current") for row in rows] == ["page", None, None, None]
+    assert "Eigenes Gespräch" not in page
+
+
+def test_the_specimen_body_is_the_shared_fixture() -> None:
+    expected = (FIXTURES / "specimen-body.de.html").read_text(encoding="utf-8")
+    assert str(specimen_body("de")) + "\n" == expected
+
+
+# --- the test server for the browser checks ---------------------------------------------------
+
+
+def _server() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "serve_specimen", ROOT / "scripts" / "serve-specimen.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> None:
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "main-AbC123.js").write_text("export {};\n", encoding="utf-8")
+    storage = tmp_path / "state" / "storage-state.json"
+    data = tmp_path / "data"
+    data.mkdir()
+    app = _server().build_app(data, 8411, storage, manifest=manifest, assets=assets)
+    with TestClient(app) as client:
+        state = json.loads(storage.read_text(encoding="utf-8"))
+        (cookie,) = state["cookies"]
+        assert (cookie["domain"], cookie["path"], cookie["httpOnly"]) == ("127.0.0.1", "/", True)
+        assert client.get(PATH, follow_redirects=False).status_code == 303
+        client.cookies.set(cookie["name"], cookie["value"])
+        page = client.get(PATH)
+        assert page.status_code == 200
+        assert check_specimen_markup(page.text, load_specimen()) == []
+        # The kit's reference catalogue and test branding, the reference person.
+        assert "Musterfirma" in page.text and "Anna Beispiel" in page.text
+        start = client.get("/").text
+        hrefs = [row["href"] for row in _panel_rows(_parse(start))]
+        assert len(hrefs) == 4
+        assert "Vorlage Kundenanschreiben" in start
+        assert client.get("/assets/main-AbC123.js").status_code == 200
+        assert client.get("/_kit/0.2.0/css/papaia-kit.css").status_code == 200

@@ -44,7 +44,9 @@ The first version runs on papaia-work's own conversation engine and contains:
 - changing pages inside the workplace loads no new page: the title, the marked navigation row
   and the marked conversation follow, and the focus moves to the title;
 - a page that does not exist, or that the person may not see, says so in the frame ("Nicht
-  gefunden oder nicht erlaubt", with the reference).
+  gefunden oder nicht erlaubt", with the reference);
+- the specimen page `/_kit/specimen` shows the kit's reference content with the workplace's own
+  components where it has them, for the kit's checks of the look and accessibility.
 
 **Start page** (concept §8.2; after 0.1)
 
@@ -170,7 +172,7 @@ accounts beyond the tenant setting. See the rollout in concept §14.
 | [tests/](tests/) | tests of both components: `tests/work-bff` (pytest), `tests/work-web` (Vitest) | |
 | [docker/](docker/) | Dockerfiles of both images, the nginx template of work-web; front end, back end and database as containers | Docker, Docker Compose |
 | [docs/](docs/) | concept, mock-up, the API of work-bff | |
-| [scripts/](scripts/) | license check and list | |
+| [scripts/](scripts/) | type check of the kit's TypeScript sources, test server for the kit's browser checks | Bash, Python |
 
 The front end, its tests and ESLint form one npm workspace at the repository root
 (`package.json`, `package-lock.json`); the back end is a uv project in `src/work-bff`.

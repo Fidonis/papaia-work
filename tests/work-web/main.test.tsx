@@ -25,6 +25,21 @@ describe("main", () => {
     expect(document.getElementById("root")?.childElementCount).toBe(0);
   });
 
+  it("renders its sections of the specimen page before the page has loaded", async () => {
+    document.documentElement.lang = "de";
+    document.body.innerHTML = `<main id="pk-main">
+      <div data-pk-specimen="menu-open"><p id="from-kit">kit</p></div>
+      <div data-pk-specimen="dialog-destructive"><p>kit</p></div>
+      <div id="work-specimen" hidden></div></main>`;
+    await import("@/main");
+    // No waiting: the kit's browser check reads the page once it has loaded.
+    expect(document.getElementById("from-kit")).toBeNull();
+    expect(document.querySelector('[data-pk-specimen="menu-open"] details.pk-menu[open]')).not.toBeNull();
+    expect(document.querySelector('[data-pk-specimen="dialog-destructive"] dialog.pk-dialog[open]')).not.toBeNull();
+    expect(document.getElementById("work-specimen")?.childElementCount).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("does nothing on a page without the mount point", async () => {
     document.body.innerHTML = '<main id="pk-main"><div class="pk-state-page"><p>x</p></div></main>';
     await import("@/main");

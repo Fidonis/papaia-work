@@ -109,6 +109,11 @@ export function announcementOf(state: unknown): string | null {
   return typeof text === "string" && text ? text : null;
 }
 
+/** The session's form token as work-bff wrote it into the frame's forms. */
+export function frameCsrfToken(): string {
+  return document.querySelector<HTMLInputElement>('form input[name="pk_csrf"]')?.value ?? "";
+}
+
 /** Says `text` in the frame's status region (`#pk-toasts [role=status]`). */
 export function announce(text: string): void {
   const status = document.querySelector('#pk-toasts [role="status"]');

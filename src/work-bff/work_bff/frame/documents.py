@@ -15,6 +15,10 @@ every other route wins:
   session's CSRF token in every form. `#pk-main` holds `#work-root`, where the front end
   mounts, with the kit's loading state until it does; the build's files go into the frame's
   head (`frame/assets.py`).
+- The specimen page `/_kit/specimen` (kit `contract/specimen.md`): the frame with exactly the
+  kit's `specimen_panel` (the reference images of a module with a panel depend on it) and the
+  kit's reference content `specimen_body`; the front end replaces the sections it has components
+  of its own for (`src/work-web/src/frame/SpecimenParts.tsx`).
 - Any other path, a page of the administration without its role and a page of mail while the
   module is off: the state "Nicht gefunden oder nicht erlaubt" in the frame (404), without the
   front end.
@@ -40,6 +44,7 @@ from markupsafe import Markup
 from papaia_kit.ui.macros import extend_environment
 from papaia_kit.ui.messages import no_access_texts
 from papaia_kit.ui.shell import ASSET_ROOT, shell_environment, shell_texts
+from papaia_kit.ui.specimen import specimen_body, specimen_panel
 from starlette.convertors import Convertor, register_url_convertor
 
 from work_bff.auth.deps import CSRF_FIELD, session_principal
@@ -67,8 +72,11 @@ LOGIN_PATH: Final = "/auth/login"
 # A longer `next` falls back to the start page, so the redirect stays within header limits.
 MAX_NEXT: Final = 2048
 NO_STORE: Final = {"Cache-Control": "no-store"}
-# Where the front end mounts (src/work-web/src/main.tsx).
+# Where the front end mounts (src/work-web/src/main.tsx); on the specimen page, the hidden
+# element its tree for the specimen's sections mounts on.
 MOUNT_ID: Final = "work-root"
+SPECIMEN_MOUNT_ID: Final = "work-specimen"
+SPECIMEN_PATH: Final = "/_kit/specimen"
 _PRINTABLE = re.compile(r"[\x21-\x7e]*")
 # A path the frame can link as it is (`OwnPath` of the kit's shell input): the raw path keeps
 # encoded characters encoded, so a page parameter never carries a slash or a space.
@@ -185,6 +193,14 @@ def main_content(lang: Lang, *, reference: str | None = None) -> Markup:
     return Markup(_content_template().render(pk_lang=lang, reference=reference))  # noqa: S704
 
 
+def specimen_content(lang: Lang) -> Markup:
+    """What `#pk-main` holds on the specimen page: the kit's reference content, whose sections
+    the front end replaces where the workplace has components of its own, and the hidden element
+    the front end's tree for them mounts on."""
+    mount = Markup(f'<div id="{SPECIMEN_MOUNT_ID}" hidden></div>')  # noqa: S704
+    return specimen_body(lang) + mount
+
+
 def _catalog(state: AppState) -> dict[str, Any] | None:
     found = state.catalog.get() if state.catalog is not None else None
     return plain(found.data) if found is not None else None
@@ -215,7 +231,6 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
     found = match(path) if own else None
     if found is not None and not found.allowed(admin=admin, mail=mail):
         found = None
-    rows = await recent_rows(state.db.sessionmaker, principal.sub)
     if found is None:
         page_fields = not_found_input(lang)
         nav_current = path if own else "/"
@@ -231,6 +246,17 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
         content = main_content(lang)
         assets = state.web.shell_assets(theme_sync=True)
         code = status.HTTP_200_OK
+    if found is not None and found.page.path == SPECIMEN_PATH:
+        # Exactly the kit's panel: the reference images of a module with a panel compare it.
+        shown_panel = specimen_panel(lang)
+        content = specimen_content(lang)
+    else:
+        shown_panel = panel(
+            await recent_rows(state.db.sessionmaker, principal.sub),
+            current=panel_current,
+            now=datetime.now(current.time_zone),
+            texts=frame_texts(lang),
+        )
     sidebar = request.cookies.get(SIDEBAR_COOKIE)
     data = shell_input(
         page_fields,
@@ -246,12 +272,7 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
         catalog=_catalog(state),
         installation_name=state.settings.installation_name,
         mail=mail,
-        panel=panel(
-            rows,
-            current=panel_current,
-            now=datetime.now(current.time_zone),
-            texts=frame_texts(lang),
-        ),
+        panel=shown_panel,
         assets=assets,
     )
     return HTMLResponse(render(data, content), status_code=code, headers=NO_STORE)

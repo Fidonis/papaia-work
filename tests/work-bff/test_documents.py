@@ -540,7 +540,9 @@ def test_every_page_of_the_route_table_is_a_document(
         assert response.status_code == 200, path
         tags = _parse(response.text)
         assert tags.h1 == [texts[page.title_key]], path
-        assert {"id": "work-root"} in tags.of("div"), path
+        # The specimen page holds the kit's content and the front end's sections of it.
+        mount = {"id": "work-specimen", "hidden": None} if path == "/_kit/specimen" else None
+        assert (mount or {"id": "work-root"}) in tags.of("div"), path
         assert tags.zones() == ZONES, path
 
 

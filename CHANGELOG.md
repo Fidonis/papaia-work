@@ -83,6 +83,10 @@ The first version of the workplace, on its own conversation engine. See the
   person's own changes are announced in the frame's status region. Renaming and deleting load no
   new page; deleting asks with the kit's dialog of pattern 5, the focus on "Abbrechen".
   Without script the rows written by work-bff stay.
+- **Specimen page** `/_kit/specimen` for the kit's browser checks: the frame with exactly the
+  kit's specimen panel and its reference content, in which work-web renders its own actions
+  menu and dialog of a deletion under the same hooks; `scripts/serve-specimen.py` runs work-bff
+  with a fixed person and synthetic data on a port of `127.0.0.1` for those checks.
 
 ### Removed
 
