@@ -1,10 +1,10 @@
 import type { WidgetType } from "../../api/types";
 import { Button, Notice } from "../../frame/controls";
-import { Icon } from "../../frame/Icon";
+import { Dialog } from "../../frame/dialog";
+import { List, ListRow } from "../../frame/lists";
 import { useI18n } from "../../i18n";
 import { MAX_WIDGETS } from "./grid";
 import { KIND_ORDER, KINDS } from "./kinds";
-import { Modal } from "./Modal";
 
 export function WidgetCatalog({
   mail,
@@ -23,24 +23,22 @@ export function WidgetCatalog({
   const types = KIND_ORDER.filter((type) => mail || !KINDS[type].mail);
 
   return (
-    <Modal title={t("dash.catalog.title")} onClose={onClose}>
+    <Dialog id="work-catalog" title={t("dash.catalog.title")} onCancel={onClose}>
       {full ? (
         <Notice tone="error" role="status">
           {t("dash.full", { n: String(MAX_WIDGETS) })}
         </Notice>
       ) : null}
-      <ul className="catalog">
+      <List label={t("dash.catalog.title")}>
         {types.map((type) => {
           const kind = KINDS[type];
           return (
-            <li key={type}>
-              <span className="catalog-icon">
-                <Icon name={kind.icon} />
-              </span>
-              <span className="catalog-text">
-                <b>{t(kind.title)}</b>
-                <small>{t(kind.description)}</small>
-              </span>
+            <ListRow
+              key={type}
+              symbol={kind.icon}
+              primary={t(kind.title)}
+              meta={t(kind.description)}
+              trail={
               <Button
                 icon="plus"
                 size="sm"
@@ -50,10 +48,14 @@ export function WidgetCatalog({
               >
                 {t("dash.catalog.add")}
               </Button>
-            </li>
+              }
+            />
           );
         })}
-      </ul>
-    </Modal>
+      </List>
+      <div className="pk-dialog-actions">
+        <Button onClick={onClose}>{t("dash.close")}</Button>
+      </div>
+    </Dialog>
   );
 }

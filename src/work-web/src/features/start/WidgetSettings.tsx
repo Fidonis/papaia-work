@@ -6,7 +6,7 @@ import { Button, Check, Field } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { accountName, folderName } from "../mail/mailText";
 import { kindOf } from "./kinds";
-import { Modal } from "./Modal";
+import { Dialog } from "../../frame/dialog";
 
 const LIMITS = [3, 4, 5, 6, 8, 10, 12, 15, 20];
 const NOTE_MAX = 4000;
@@ -27,20 +27,7 @@ export function WidgetSettings({
   const kindTitle = t(kindOf(widget).title);
 
   return (
-    <Modal
-      title={t("dash.settings.title", { title: widget.title || kindTitle })}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>
-            {t("dash.cancel")}
-          </Button>
-          <Button variant="primary" type="submit" form="widget-settings">
-            {t("dash.settings.save")}
-          </Button>
-        </>
-      }
-    >
+    <Dialog id="work-widget-settings" title={t("dash.settings.title", { title: widget.title || kindTitle })} onCancel={onClose}>
       <form
         id="widget-settings"
         onSubmit={(event) => {
@@ -87,8 +74,14 @@ export function WidgetSettings({
             )}
           </Field>
         ) : null}
+        <div className="pk-dialog-actions">
+          <Button variant="primary" type="submit">
+            {t("dash.settings.save")}
+          </Button>
+          <Button onClick={onClose}>{t("dash.cancel")}</Button>
+        </div>
       </form>
-    </Modal>
+    </Dialog>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { IconButton } from "../../../frame/controls";
+import { EmptyState } from "../../../frame/states";
 import { useI18n } from "../../../i18n";
 import { WidgetBody, WidgetHead, useWidgetTitle, type WidgetProps } from "../parts";
 
@@ -46,28 +47,40 @@ export function NoteWidget({ widget, titleId, editing, tools, onChange }: Widget
       />
       <WidgetBody editing={editing} className="widget-note-body">
         {draft !== null && !editing ? (
-          <textarea
-            className="note-input"
-            aria-label={t("dash.note.label")}
-            value={draft}
-            maxLength={NOTE_MAX}
-            placeholder={t("dash.note.placeholder")}
-            autoFocus
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={() => finish(draft)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") finish(null);
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) finish(draft);
-            }}
-          />
+          <div className="pk-field note-field">
+            <label htmlFor={`${titleId}-note`} className="pk-sr-only">
+              {t("dash.note.label")}
+            </label>
+            <textarea
+              id={`${titleId}-note`}
+              value={draft}
+              maxLength={NOTE_MAX}
+              placeholder={t("dash.note.placeholder")}
+              autoFocus
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={() => finish(draft)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") finish(null);
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) finish(draft);
+              }}
+            />
+          </div>
         ) : widget.text ? (
           <p className="note-text" onDoubleClick={() => open(widget.text)}>
             {widget.text}
           </p>
         ) : (
-          <button type="button" className="note-empty" onClick={() => open("")}>
+          <EmptyState
+            icon="sticky-note"
+            compact
+            action={
+              <button type="button" className="pk-btn" data-pk-variant="secondary" data-pk-size="sm" onClick={() => open("")}>
+                {t("dash.note.write")}
+              </button>
+            }
+          >
             {t("dash.note.empty")}
-          </button>
+          </EmptyState>
         )}
       </WidgetBody>
     </>

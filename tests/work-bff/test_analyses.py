@@ -79,6 +79,14 @@ def test_view_change_rows_and_export(signed_in: TestClient) -> None:
         f"/api/v1/analyses/{aid}/export.csv", params={"scope": "rows", "locale": "en"}
     )
     assert raw.text.lstrip("﻿").splitlines()[1] == "Nord,Q2,1200.5"
+    # The page header's links carry no locale: the person's language decides.
+    english = signed_in.get(
+        f"/api/v1/analyses/{aid}/export.csv",
+        params={"scope": "view"},
+        headers={"Accept-Language": "en-GB,en;q=0.9"},
+    )
+    assert english.headers["content-disposition"].startswith('attachment; filename="Umsatz-view-')
+    assert english.text.lstrip("﻿").splitlines()[1] == "Nord,1200.5,1500,2700.5"
 
 
 def test_shares_keep_their_format_in_api_and_export(signed_in: TestClient) -> None:

@@ -15,6 +15,8 @@ page.conversation_rename: Gespräch umbenennen
 page.conversation_delete: Gespräch löschen
 page.analyses: Analysen
 page.analysis: Analyse
+page.analysis_rename: Analyse umbenennen
+page.analysis_delete: Analyse löschen
 page.mail: Post
 page.settings: Einstellungen
 page.connections: Konten und Anmeldungen
@@ -30,6 +32,8 @@ panel.all: Alle
 action.new_conversation: Neues Gespräch
 action.rename: Umbenennen
 action.export_text: Als Text exportieren
+action.export_view: Ansicht als CSV exportieren
+action.export_rows: Gefilterte Zeilen als CSV exportieren
 action.delete: Löschen
 conversation.untitled: Unbenanntes Gespräch
 export.user: Sie

@@ -38,5 +38,6 @@ def test_every_symbol_written_in_the_front_end_is_in_the_sprite() -> None:
         for path in WEB.rglob("*.ts*")
         for name in re.findall(r"#pk-icon-([a-z0-9-]+)", path.read_text(encoding="utf-8"))
     }
-    assert written >= {"loader", "ellipsis"}
+    # The actions menu writes its symbol itself; the loading state now draws through Icon.
+    assert "ellipsis" in written
     assert sorted(written - _sprite()) == []

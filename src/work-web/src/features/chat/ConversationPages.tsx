@@ -1,65 +1,129 @@
 // The pages around the conversations the frame's panel links: all conversations (/c), renaming
 // one (/c/:id/rename) and deleting one (/c/:id/delete, the kit's pattern 5). A change updates the
 // cached list, so the panel follows at once (frame/ConversationPanel.tsx), and the router opens
-// the next page, which says the change in the frame's status region.
+// the next page, which confirms the change with a toast.
 
+import { panelRowActionsLabel } from "@papaia/kit";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api } from "../../api/client";
 import { keys, useConversation, useConversations, useFrame, useMe, withConversation, withoutConversation } from "../../api/queries";
 import type { Conversation, ConversationList, ConversationSummary } from "../../api/types";
 import { announced } from "../../frame/bridge";
-import { Button, Field, Notice } from "../../frame/controls";
+import { Button, Field } from "../../frame/controls";
+import { DestructiveDialog } from "../../frame/dialog";
+import { Moment } from "../../frame/formats";
+import { SPRITE } from "../../frame/Icon";
+import { ActionsHead, HeadCell, Pager, TableScroll, pageOf, useSorting } from "../../frame/lists";
 import { rowLabel } from "../../frame/panel";
-import { DestructiveDialog, Loading, NotFound } from "../../frame/parts";
+import { ActionsMenu, NotFound } from "../../frame/parts";
+import { EmptyState, ErrorMessage, Loading } from "../../frame/states";
 import { useI18n } from "../../i18n";
-import { ErrorText, failureOf, type Failure } from "../../lib/errors";
+import { failureOf, type Failure } from "../../lib/errors";
 import { useTurns } from "./turns";
 
-/** /c: every conversation of the person, newest first. */
+type ConversationColumn = "name" | "changed";
+
+/**
+ * /c: every conversation of the person in a table of pattern 1, newest first; sorted by name or
+ * change, 50 rows a page, "Umbenennen" and "Löschen" in each row's "Weitere Aktionen".
+ */
 export function ConversationsPage() {
   const { t, locale } = useI18n();
   const frame = useFrame();
+  const me = useMe();
   const conversations = useConversations();
+  const { sorting, sortBy } = useSorting<ConversationColumn>({ key: "changed", direction: "descending" });
+  const [page, setPage] = useState(0);
+  const untitled = frame.data?.untitled ?? "";
+  const items = conversations.data?.items;
+  const sorted = useMemo(() => {
+    const list = [...(items ?? [])];
+    const factor = sorting.direction === "ascending" ? 1 : -1;
+    list.sort((a, b) =>
+      sorting.key === "name"
+        ? factor * rowLabel(a.title, untitled).localeCompare(rowLabel(b.title, untitled))
+        : factor * (Date.parse(a.updated_at) - Date.parse(b.updated_at)),
+    );
+    return list;
+  }, [items, sorting, untitled]);
+
   if (conversations.isPending) return <Loading />;
   if (conversations.isError) {
+    return <ErrorMessage failure={failureOf(conversations.error)} onRetry={() => void conversations.refetch()} />;
+  }
+  if (sorted.length === 0) {
     return (
-      <Notice tone="error">
-        <ErrorText failure={failureOf(conversations.error)} />
-      </Notice>
+      <section className="page">
+        <div className="page-inner">
+          <EmptyState icon="chat">{t("nav.empty")}</EmptyState>
+        </div>
+      </section>
     );
   }
-  const items = conversations.data.items;
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const sortCell = (key: ConversationColumn, label: string) => (
+    <HeadCell
+      sort={sorting.key === key ? sorting.direction : null}
+      sortLabel={t("table.sortBy", { column: label })}
+      onSort={() => {
+        sortBy(key);
+        setPage(0);
+      }}
+    >
+      {label}
+    </HeadCell>
+  );
   return (
     <section className="page">
       <div className="page-inner">
-        {items.length === 0 ? (
-          <p className="muted">{t("nav.empty")}</p>
-        ) : (
-          <table className="data">
+        <TableScroll label={t("conversations.table")}>
+          <table className="pk-table">
             <thead>
               <tr>
-                <th scope="col">{t("conversations.name")}</th>
-                <th scope="col">{t("conversations.changed")}</th>
+                {sortCell("name", t("conversations.name"))}
+                {sortCell("changed", t("conversations.changed"))}
+                <ActionsHead />
               </tr>
             </thead>
             <tbody>
-              {items.map((conversation) => (
-                <tr key={conversation.id}>
-                  <td>
-                    <Link to={`/c/${conversation.id}`}>{conversation.title || frame.data?.untitled}</Link>
-                  </td>
-                  <td>
-                    <time dateTime={conversation.updated_at}>{date.format(new Date(conversation.updated_at))}</time>
-                  </td>
-                </tr>
-              ))}
+              {pageOf(sorted, page).map((conversation) => {
+                const label = rowLabel(conversation.title, untitled);
+                return (
+                  <tr key={conversation.id}>
+                    <td>
+                      <Link className="pk-link" to={`/c/${conversation.id}`}>
+                        {label}
+                      </Link>
+                    </td>
+                    <td>
+                      <Moment value={conversation.updated_at} />
+                    </td>
+                    <td>
+                      <ActionsMenu
+                        label={panelRowActionsLabel(label, locale)}
+                        sprite={SPRITE}
+                        size="sm"
+                        csrfToken={me.data?.csrf_token ?? ""}
+                        items={[
+                          { label: t("nav.rename"), href: `/c/${conversation.id}/rename` },
+                          { label: t("dialog.delete"), href: `/c/${conversation.id}/delete`, destructive: true },
+                        ]}
+                        link={(item, className) => (
+                          <Link className={className} data-pk-destructive={item.destructive ? "" : undefined} to={item.href}>
+                            {item.label}
+                          </Link>
+                        )}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-        )}
+        </TableScroll>
+        <Pager page={page} total={sorted.length} onPage={setPage} />
       </div>
     </section>
   );
@@ -83,7 +147,7 @@ export function RenamePage() {
   const [title, setTitle] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  if (conversation.isError) return <NotFound />;
+  if (conversation.isError) return <NotFound correlationId={failureOf(conversation.error).correlationId} />;
   if (!conversation.data) return <Loading />;
   const value = title ?? conversation.data.title;
 
@@ -118,11 +182,7 @@ export function RenamePage() {
             />
           )}
         </Field>
-        {failure ? (
-          <Notice tone="error">
-            <ErrorText failure={failure} />
-          </Notice>
-        ) : null}
+        {failure ? <ErrorMessage failure={failure} /> : null}
         <div className="pk-form-actions">
           <Button variant="primary" type="submit">
             {t("conversations.save")}
@@ -147,7 +207,7 @@ export function DeletePage() {
   const { conversation, label } = useNamed(id);
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  if (conversation.isError) return <NotFound />;
+  if (conversation.isError) return <NotFound correlationId={failureOf(conversation.error).correlationId} />;
   if (!conversation.data) return <Loading />;
 
   const remove = async () => {
@@ -169,13 +229,7 @@ export function DeletePage() {
           id="work-delete"
           object={label}
           csrfToken={me.data?.csrf_token ?? ""}
-          failure={
-            failure ? (
-              <Notice tone="error">
-                <ErrorText failure={failure} />
-              </Notice>
-            ) : null
-          }
+          failure={failure ? <ErrorMessage failure={failure} /> : null}
           onCancel={() => void navigate(`/c/${id}`)}
           onDelete={() => void remove()}
         />

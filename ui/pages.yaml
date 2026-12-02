@@ -26,6 +26,8 @@ pages:
   - {module: work, path: "/c/{id}/delete", title_key: page.conversation_delete, kinds: [zerstörend], needs_neighbours: false, person: anna}
   - {module: work, path: /analyses, title_key: page.analyses, nav_group: nav.work, kinds: [tabelle], needs_neighbours: false, person: anna}
   - {module: work, path: "/analyses/{id}", target: analysis, title_key: page.analysis, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/analyses/{id}/rename", title_key: page.analysis_rename, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/analyses/{id}/delete", title_key: page.analysis_delete, nav_group: nav.work, kinds: [zerstörend], needs_neighbours: false, person: anna}
   - {module: work, path: /mail, target: mail, title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
   - {module: work, path: "/mail/{account}", title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
   - {module: work, path: "/mail/{account}/{folder}", title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}

@@ -90,8 +90,8 @@ export function updateShell(state: ShellState): void {
 
 /**
  * The navigation state of a change the person made (a new conversation, a new title, a
- * deletion): the bridge says `announce` in the frame's status region once the router has opened
- * the next page. Changes the person did not make (a title the partner gives, a new answer,
+ * deletion): the bridge confirms `announce` with a toast once the router has opened the next
+ * page. Changes the person did not make (a title the partner gives, a new answer,
  * another tab) are never announced.
  */
 export interface Announced {
@@ -112,12 +112,6 @@ export function announcementOf(state: unknown): string | null {
 /** The session's form token as work-bff wrote it into the frame's forms. */
 export function frameCsrfToken(): string {
   return document.querySelector<HTMLInputElement>('form input[name="pk_csrf"]')?.value ?? "";
-}
-
-/** Says `text` in the frame's status region (`#pk-toasts [role=status]`). */
-export function announce(text: string): void {
-  const status = document.querySelector('#pk-toasts [role="status"]');
-  if (status) status.textContent = text;
 }
 
 /**

@@ -6,6 +6,7 @@ import { ApiError, api } from "../../api/client";
 import { keys, useMe, useModels, useSaveSettings } from "../../api/queries";
 import type { PersonalSettings } from "../../api/types";
 import { Button, Check, Field } from "../../frame/controls";
+import { ConfirmDialog } from "../../frame/dialog";
 import { Icon } from "../../frame/Icon";
 import { SignOutForm } from "../../frame/parts";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -42,6 +43,8 @@ export function SettingsPage() {
   const save = useSaveSettings();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  // The removal the dialog asks about: its address, question and button.
+  const [asking, setAsking] = useState<{ path: string; question: MessageKey; label: MessageKey } | null>(null);
 
   const settings = me.data?.settings;
   const partner = me.data?.partner_name ?? "papaia";
@@ -68,8 +71,8 @@ export function SettingsPage() {
     await change({ about_me: about.trim(), answer_style: style.trim() });
   };
 
-  const removeAll = async (path: string, confirmKey: MessageKey) => {
-    if (!window.confirm(t(confirmKey))) return;
+  const removeAll = async (path: string) => {
+    setAsking(null);
     try {
       const { deleted } = await api<{ deleted: number }>(path, { method: "DELETE" });
       await Promise.all([
@@ -197,14 +200,14 @@ export function SettingsPage() {
             <Button
               icon="trash-2"
               variant="danger"
-              onClick={() => void removeAll("/api/v1/conversations", "settings.deleteConversations.confirm")}
+              onClick={() => setAsking({ path: "/api/v1/conversations", question: "settings.deleteConversations.confirm", label: "settings.deleteConversations" })}
             >
               {t("settings.deleteConversations")}
             </Button>
             <Button
               icon="trash-2"
               variant="danger"
-              onClick={() => void removeAll("/api/v1/analyses", "settings.deleteAnalyses.confirm")}
+              onClick={() => setAsking({ path: "/api/v1/analyses", question: "settings.deleteAnalyses.confirm", label: "settings.deleteAnalyses" })}
             >
               {t("settings.deleteAnalyses")}
             </Button>
@@ -212,12 +215,21 @@ export function SettingsPage() {
               <Button
                 icon="trash-2"
                 variant="danger"
-                onClick={() => void removeAll("/api/v1/mail/accounts", "settings.deleteMail.confirm")}
+                onClick={() => setAsking({ path: "/api/v1/mail/accounts", question: "settings.deleteMail.confirm", label: "settings.deleteMail" })}
               >
                 {t("settings.deleteMail")}
               </Button>
             ) : null}
           </div>
+          {asking ? (
+            <ConfirmDialog
+              id="work-remove-all"
+              title={t(asking.question)}
+              confirm={t(asking.label)}
+              onCancel={() => setAsking(null)}
+              onConfirm={() => void removeAll(asking.path)}
+            />
+          ) : null}
         </Section>
 
         <Section id="s-account" title={t("settings.account")}>

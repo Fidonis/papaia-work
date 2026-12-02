@@ -189,6 +189,17 @@ def test_a_conversation_page_renders_frame_panel_and_actions() -> None:
     assert data["branding"] == {"name": "papaia"}
 
 
+def test_an_analysis_page_has_its_actions_in_the_menu() -> None:
+    html = render(_input("/analyses/a1"), "")
+    assert '<a class="pk-menu-item" href="/analyses/a1/rename">Umbenennen</a>' in html
+    export = 'href="/api/v1/analyses/a1/export.csv?scope='
+    assert f'{export}view">Ansicht als CSV exportieren</a>' in html
+    assert f'{export}rows">Gefilterte Zeilen als CSV exportieren</a>' in html
+    assert 'href="/analyses/a1/delete" data-pk-destructive>Löschen</a>' in html
+    assert pages.match("/analyses/a1/rename").page.nav == "/analyses"  # type: ignore[union-attr]
+    assert pages.match("/analyses/a1/delete").page.dialog  # type: ignore[union-attr]
+
+
 def test_the_administration_group_needs_the_role() -> None:
     labels = lambda data: [g["label"] for g in data["nav"]["groups"]]  # noqa: E731
     assert labels(_input("/")) == ["Arbeiten"]

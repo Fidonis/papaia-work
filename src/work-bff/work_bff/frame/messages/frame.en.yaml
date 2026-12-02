@@ -15,6 +15,8 @@ page.conversation_rename: Rename conversation
 page.conversation_delete: Delete conversation
 page.analyses: Analyses
 page.analysis: Analysis
+page.analysis_rename: Rename analysis
+page.analysis_delete: Delete analysis
 page.mail: Mail
 page.settings: Settings
 page.connections: Accounts and sign-ins
@@ -30,6 +32,8 @@ panel.all: All
 action.new_conversation: New conversation
 action.rename: Rename
 action.export_text: Export as text
+action.export_view: Export view as CSV
+action.export_rows: Export filtered rows as CSV
 action.delete: Delete
 conversation.untitled: Untitled conversation
 export.user: You

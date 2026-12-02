@@ -1,4 +1,5 @@
 import type { ColumnInfo, ViewSpec } from "@/api/types";
+import { makeFormats } from "@/frame/formats";
 import { translate } from "@/i18n";
 import {
   describeView,
@@ -11,6 +12,9 @@ import {
   parseViewSuggestion,
   sameView,
 } from "@/features/analysis/format";
+
+const de = makeFormats("de", "Europe/Berlin", (key, params) => translate("de", key, params));
+const en = makeFormats("en", "Europe/Berlin", (key, params) => translate("en", key, params));
 
 function column(name: string, type: ColumnInfo["type"]): ColumnInfo {
   return {
@@ -116,10 +120,12 @@ describe("date keys", () => {
     expect(keyKind(days)).toBe("date");
     expect(keyKind(column("Region", "text"))).toBe("text");
     expect(keyKind(null)).toBeNull();
-    expect(formatKey("de", "2025-11-01", "month")).toBe("Nov. 2025");
-    expect(formatKey("en", "2025-11-01", "month")).toBe("Nov 2025");
-    expect(formatKey("de", "2026-01-02", "date")).toBe("02.01.2026");
-    expect(formatKey("de", "Gesamt", "month")).toBe("Gesamt");
+    expect(formatKey(de, "2025-11-01", "month")).toBe("11.2025");
+    expect(formatKey(en, "2025-11-01", "month")).toBe("Nov 2025");
+    expect(formatKey(de, "2026-01-02", "date")).toBe("02.01.2026");
+    expect(formatKey(en, "2026-01-02", "date")).toBe("2 Jan 2026");
+    expect(formatKey(de, "2026-01-02 09:30", "date")).toBe("02.01.2026, 09:30");
+    expect(formatKey(de, "Gesamt", "month")).toBe("Gesamt");
   });
 });
 
@@ -127,10 +133,10 @@ describe("shares", () => {
   const margin: ColumnInfo = { ...column("Marge", "number"), format: "percent" };
 
   it("shows shares as percentages and counts as numbers", () => {
-    expect(formatNumber("de", 0.5111, "percent")).toBe("51,1 %");
-    expect(formatNumber("en", 0.5111, "percent")).toBe("51.1%");
-    expect(formatTick("de", 0.2, false, "percent")).toBe("20 %");
-    expect(formatNumber("de", 0.5111)).toBe("0,51");
+    expect(formatNumber(de, 0.5111, "percent")).toBe("51,1 %");
+    expect(formatNumber(en, 0.5111, "percent")).toBe("51.1%");
+    expect(formatTick(de, 0.2, false, "percent")).toBe("20 %");
+    expect(formatNumber(de, 0.5111)).toBe("0,51");
     expect(measureFormat([margin], { measure: "Marge", agg: "avg" })).toBe("percent");
     expect(measureFormat([margin], { measure: null, agg: "count" })).toBeNull();
     expect(measureFormat(columns, { measure: "Umsatz", agg: "sum" })).toBeNull();

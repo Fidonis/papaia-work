@@ -1,12 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router";
 
 import { ApiError, api } from "../../api/client";
+import { failureOf } from "../../lib/errors";
 import { keys, useAnalysis, useMe } from "../../api/queries";
 import type { Analysis, AnalysisList, ViewSpec } from "../../api/types";
-import { Badge, Button, IconButton } from "../../frame/controls";
+import { Badge, Button } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
+import { NotFound } from "../../frame/parts";
+import { ErrorMessage, Loading } from "../../frame/states";
+import { useToast } from "../../frame/toasts";
 import { useI18n } from "../../i18n";
 import {
   ChatLauncher,
@@ -21,7 +25,7 @@ import { ConversationView } from "../chat/ConversationView";
 import { CodeRenderersProvider, type CodeRenderers } from "../chat/Markdown";
 import { useFrameTitle } from "../../frame/FrameBridge";
 import { useIsRunning } from "../chat/turns";
-import { usePinAnalysis, type PinResult } from "../start/store";
+import { usePinAnalysis } from "../start/store";
 import { AnalysisCanvas } from "./AnalysisCanvas";
 import { parseViewSuggestion } from "./format";
 import { ViewSuggestion } from "./ViewSuggestion";
@@ -31,7 +35,7 @@ const ROOM = "(min-width: 768px)";
 
 export function AnalysisPage() {
   const { id } = useParams<{ id: string }>();
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const me = useMe();
   const queryClient = useQueryClient();
   const analysis = useAnalysis(id);
@@ -41,16 +45,12 @@ export function AnalysisPage() {
   const [showQuery, setShowQuery] = useState(false);
   const [talking, setTalking] = useChatPanel("analysis", ROOM);
   const chatWidth = useChatWidth("analysis", 416);
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState("");
-  // The outcome of pinning, for the analysis it was about.
-  const [pinState, setPinState] = useState<{ id: string; result: PinResult | "failed" } | null>(null);
   const pin = usePinAnalysis();
+  const toast = useToast();
   const latest = useRef(0);
 
   const partner = me.data?.partner_name ?? "papaia";
   const view = draft ?? analysis.data?.view;
-  const pinned = pinState && pinState.id === id ? pinState.result : null;
   useFrameTitle(analysis.data?.title);
 
   const store = useCallback(
@@ -110,80 +110,26 @@ export function AnalysisPage() {
   if (!id) return null;
 
   if (analysis.isError) {
-    const notFound = analysis.error instanceof ApiError && analysis.error.status === 404;
-    return (
-      <section className="chat empty-state">
-        <Icon name="chart-column" size="lg" />
-        <p>{notFound ? t("analysis.notFound") : t("analysis.loadFailed")}</p>
-        <Link className="pk-btn" data-pk-variant="secondary" to="/analyses">
-          {t("analysis.back")}
-        </Link>
-      </section>
-    );
+    const failure = failureOf(analysis.error);
+    if (analysis.error instanceof ApiError && analysis.error.status === 404) {
+      return <NotFound correlationId={failure.correlationId} />;
+    }
+    return <ErrorMessage failure={failure} onRetry={() => void analysis.refetch()} />;
   }
-  if (!analysis.data || !view || !conversationId) {
-    return <section className="chat empty-state" aria-busy="true" />;
-  }
+  if (!analysis.data || !view || !conversationId) return <Loading />;
   const data = analysis.data;
 
-  const rename = async (event: FormEvent) => {
-    event.preventDefault();
-    setEditing(false);
-    const value = title.trim();
-    if (!value || value === data.title) return;
-    store(await api<Analysis>(`/api/v1/analyses/${id}`, { method: "PATCH", body: { title: value } }));
-  };
-
-  const exportUrl = (scope: "view" | "rows") =>
-    `/api/v1/analyses/${id}/export.csv?scope=${scope}&locale=${locale}`;
-
   return (
-    <section className="analysis" aria-labelledby="analysis-title">
-      <header className="chat-head">
-        <Icon name="chart-column" className="muted" />
-        {editing ? (
-          <form className="title-edit" onSubmit={(event) => void rename(event)}>
-            <label className="pk-sr-only" htmlFor="analysis-rename">
-              {t("analysis.renameLabel")}
-            </label>
-            <input
-              id="analysis-rename"
-              value={title}
-              maxLength={200}
-              autoFocus
-              onChange={(event) => setTitle(event.target.value)}
-              onBlur={(event) => void rename(event)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setEditing(false);
-              }}
-            />
-          </form>
-        ) : (
-          <>
-            <h2 id="analysis-title" className="ellipsis">
-              {data.title}
-            </h2>
-            <IconButton
-              label={t("analysis.rename")}
-              icon="pencil"
-              title={t("analysis.rename")}
-              onClick={() => {
-                setTitle(data.title);
-                setEditing(true);
-              }}
-            />
-          </>
-        )}
-        <Badge icon="file-spreadsheet" className="hide-narrow" title={data.source_name}>
-          <span className="ellipsis">{data.source_name}</span>
-        </Badge>
-      </header>
+    <section className="analysis" aria-label={data.title}>
       <div className="analysis-split" data-conv={talking ? "open" : "closed"}>
         <section className="canvas" aria-label={t("analysis.paneView")}>
           <div className="canvas-bar">
             <Icon name="chart-column" size="sm" />
             <b>{t("analysis.module")}</b>
             <Badge>{t("analysis.ownFile")}</Badge>
+            <Badge icon="file-spreadsheet" className="hide-narrow" title={data.source_name}>
+              <span className="ellipsis">{data.source_name}</span>
+            </Badge>
             <span className="spacer" />
             <Button
               icon="code"
@@ -199,42 +145,19 @@ export function AnalysisPage() {
               variant="ghost"
               size="sm"
               onClick={() => {
-                setPinState(null);
                 pin(id).then(
-                  (result) => setPinState({ id, result }),
-                  () => setPinState({ id, result: "failed" }),
+                  (result) =>
+                    result === "pinned"
+                      ? toast("success", t("analysis.pinned"))
+                      : result === "already"
+                        ? toast("info", t("analysis.alreadyPinned"))
+                        : toast("warning", t("analysis.pinFull")),
+                  () => toast("error", t("analysis.pinFailed")),
                 );
               }}
             >
               {t("analysis.pin")}
             </Button>
-            {pinned ? (
-              <span className="pin-note" role="status">
-                {t(
-                  pinned === "pinned"
-                    ? "analysis.pinned"
-                    : pinned === "already"
-                      ? "analysis.alreadyPinned"
-                      : pinned === "full"
-                        ? "analysis.pinFull"
-                        : "analysis.pinFailed",
-                )}
-              </span>
-            ) : null}
-            <details className="menu">
-              <summary className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
-                <Icon name="download" />
-                {t("analysis.export")}
-              </summary>
-              <div className="menu-list">
-                <a href={exportUrl("view")} download>
-                  {t("analysis.exportView")}
-                </a>
-                <a href={exportUrl("rows")} download>
-                  {t("analysis.exportRows")}
-                </a>
-              </div>
-            </details>
           </div>
           <AnalysisCanvas
             analysis={data}

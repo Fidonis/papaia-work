@@ -84,7 +84,7 @@ describe("DashboardGrid", () => {
 
   it("saves a note written in place", async () => {
     const { onWidgetChange } = setup(false);
-    await userEvent.click(screen.getByRole("button", { name: /Noch leer/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Notiz schreiben" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Notiz" }), "Rückruf Kühn{Control>}{Enter}{/Control}");
     expect(onWidgetChange).toHaveBeenCalledWith("b", { text: "Rückruf Kühn" });
   });

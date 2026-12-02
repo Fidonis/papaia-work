@@ -7,9 +7,12 @@ import { keys, useDashboard, useMe, useSettings, withConversation } from "../../
 import type { Conversation, ConversationList, ConversationSummary, Widget, WidgetType } from "../../api/types";
 import { announced } from "../../frame/bridge";
 import { Button, Notice } from "../../frame/controls";
+import { ConfirmDialog } from "../../frame/dialog";
+import { Moment } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
+import { EmptyState, ErrorMessage } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
-import { ErrorText, failureOf, type Failure } from "../../lib/errors";
+import { failureOf, type Failure } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
 import { ModelSelect } from "../chat/ModelSelect";
 import { ToolChips, ToolsMenu, useDraftTools } from "../tools/ToolsMenu";
@@ -42,6 +45,7 @@ export function StartPage() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
   const hero = useRef<HTMLDivElement>(null);
+  const [today] = useState(() => new Date());
   // Servers chosen before the conversation exists; sent along when it is created.
   const tools = useDraftTools();
   const toolsOn = Boolean(me.data?.mcp);
@@ -85,7 +89,9 @@ export function StartPage() {
     <section className="start" aria-labelledby="start-title">
       <div className="start-inner wide">
         <div className="start-hero" ref={hero}>
-          <p className="eyebrow">{new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(new Date())}</p>
+          <p className="eyebrow">
+            <Moment value={today} kind="due" show="date" />
+          </p>
           <h2 id="start-title" className="hello">
             {t(greetingKey(new Date().getHours()), { name: firstName })}
           </h2>
@@ -103,11 +109,7 @@ export function StartPage() {
             above={toolsOn ? <ToolChips selection={tools} /> : undefined}
             partner={<ModelSelect value={model} onChange={setModel} />}
           />
-          {error ? (
-            <Notice tone="error">
-              <ErrorText failure={error} />
-            </Notice>
-          ) : null}
+          {error ? <ErrorMessage failure={error} /> : null}
           <div className="start-row">
             <div className="pk-cluster">
               {SUGGESTIONS.map((key) => (
@@ -140,6 +142,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   const [draft, setDraft] = useState<Widget[] | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
   const [catalog, setCatalog] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [stacked, setStacked] = useState(false);
@@ -185,7 +188,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   };
 
   const restore = async () => {
-    if (!window.confirm(t("dash.resetConfirm"))) return;
+    setResetting(false);
     setSaving(true);
     setFailed(false);
     try {
@@ -208,18 +211,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   };
 
   if (dashboard.isError && !editing) {
-    return (
-      <Notice
-        tone="error"
-        action={
-          <Button size="sm" onClick={() => void dashboard.refetch()}>
-            {t("app.retry")}
-          </Button>
-        }
-      >
-        {t("dash.loadFailed")}
-      </Notice>
-    );
+    return <ErrorMessage failure={failureOf(dashboard.error)} onRetry={() => void dashboard.refetch()} />;
   }
 
   return (
@@ -237,7 +229,7 @@ function Dashboard({ mail }: { mail: boolean }) {
             <Button icon="arrow-up-to-line" variant="ghost" size="sm" onClick={() => setDraft(compact(widgets))}>
               {t("dash.compact")}
             </Button>
-            <Button icon="rotate-ccw" variant="ghost" size="sm" disabled={saving} onClick={() => void restore()}>
+            <Button icon="rotate-ccw" variant="ghost" size="sm" disabled={saving} onClick={() => setResetting(true)}>
               {t("dash.reset")}
             </Button>
             <span className="spacer" />
@@ -281,7 +273,7 @@ function Dashboard({ mail }: { mail: boolean }) {
         <Notice tone="error">{t("dash.saveFailed")}</Notice>
       ) : null}
       {dashboard.isSuccess && widgets.length === 0 && !editing ? (
-        <p className="pk-card dash-empty">{t("dash.empty")}</p>
+        <EmptyState icon="layout-dashboard">{t("dash.empty")}</EmptyState>
       ) : null}
       {widgets.length > 0 || editing ? (
         <DashboardGrid
@@ -292,6 +284,17 @@ function Dashboard({ mail }: { mail: boolean }) {
           onRemove={(id) => setDraft(widgets.filter((w) => w.id !== id))}
           onConfigure={setConfiguring}
           onStacked={setStacked}
+        />
+      ) : null}
+      {resetting ? (
+        <ConfirmDialog
+          id="work-dash-reset"
+          title={t("dash.resetTitle")}
+          text={t("dash.resetText")}
+          confirm={t("dash.reset")}
+          busy={saving}
+          onCancel={() => setResetting(false)}
+          onConfirm={() => void restore()}
         />
       ) : null}
       {catalog ? (

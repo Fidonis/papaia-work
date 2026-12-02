@@ -1,6 +1,7 @@
 // Verwaltung > Anbindungen freischalten (concept W2 §8.4, D35): the MCP servers of the directory and those added
 // by hand, their approval state and health, adding an external server, requests from people.
 
+import { panelRowActionsLabel } from "@papaia/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
@@ -9,9 +10,13 @@ import { api } from "../../api/client";
 import { keys, useAccessRequests, useAdminServers, useMe } from "../../api/queries";
 import type { AdminServer, AdminTool } from "../../api/types";
 import { Badge, Button, Field, Notice, type Tone } from "../../frame/controls";
-import { Icon } from "../../frame/Icon";
+import { Moment } from "../../frame/formats";
+import { Icon, SPRITE } from "../../frame/Icon";
+import { List, ListRow, TableScroll } from "../../frame/lists";
+import { ActionsMenu, NoAccessPage } from "../../frame/parts";
+import { EmptyState, ErrorMessage, Skeleton } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
-import { useErrorText } from "../../lib/errors";
+import { failureOf, useErrorText } from "../../lib/errors";
 
 export const SERVER_STATE_KEYS: Record<AdminServer["state"], MessageKey> = {
   new: "admin.state.new",
@@ -101,7 +106,7 @@ function AddServer({ external }: { external: boolean }) {
 }
 
 function Requests() {
-  const { t, locale } = useI18n();
+  const { t , locale } = useI18n();
   const queryClient = useQueryClient();
   const requests = useAccessRequests();
   if (!requests.data?.length) return null;
@@ -112,31 +117,52 @@ function Requests() {
       queryClient.invalidateQueries({ queryKey: keys.adminServers }),
     ]);
   };
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   return (
     <section className="pk-card" aria-labelledby="admin-requests">
       <div className="pk-card-head">
         <h2 id="admin-requests">{t("admin.requests.title")}</h2>
       </div>
-      <ul className="admin-requests">
-        {requests.data.map((request) => (
-          <li key={request.id}>
-            <span>
-              <b>{request.name || request.sub}</b> · {request.server_title}
-              <small>
-                {date.format(new Date(request.created_at))}
-                {request.reason ? ` · ${request.reason}` : ""}
-              </small>
-            </span>
-            <Button size="sm" onClick={() => void decide(request.id, "decline")}>
-              {t("admin.requests.decline")}
-            </Button>
-            <Button variant="primary" size="sm" onClick={() => void decide(request.id, "grant")}>
-              {t("admin.requests.grant")}
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <List label={t("admin.requests.title")}>
+        {requests.data.map((request) => {
+          const who = request.name || request.sub;
+          return (
+            <ListRow
+              key={request.id}
+              symbol="me"
+              primary={
+                <>
+                  <b>{who}</b> · {request.server_title}
+                </>
+              }
+              meta={
+                <>
+                  <Moment value={request.created_at} show="date" />
+                  {request.reason ? ` · ${request.reason}` : ""}
+                </>
+              }
+              trail={
+                <>
+                  <Button variant="primary" size="sm" onClick={() => void decide(request.id, "grant")}>
+                    {t("admin.requests.grant")}
+                  </Button>
+                  <ActionsMenu
+                    label={panelRowActionsLabel(`${who} · ${request.server_title}`, locale)}
+                    sprite={SPRITE}
+                    size="sm"
+                    items={[
+                      {
+                        label: t("admin.requests.decline"),
+                        href: "",
+                        onSelect: () => void decide(request.id, "decline"),
+                      },
+                    ]}
+                  />
+                </>
+              }
+            />
+          );
+        })}
+      </List>
     </section>
   );
 }
@@ -146,15 +172,7 @@ export function ToolsAdminPage() {
   const me = useMe();
   const servers = useAdminServers();
 
-  if (!me.data?.admin) {
-    return (
-      <section className="page">
-        <div className="page-inner narrow">
-          <p className="muted">{t("admin.noAccess")}</p>
-        </div>
-      </section>
-    );
-  }
+  if (!me.data?.admin) return <NoAccessPage />;
 
   const items = servers.data?.items ?? [];
   return (
@@ -165,9 +183,13 @@ export function ToolsAdminPage() {
           <Notice tone="info">{t("admin.noCredentials")}</Notice>
         ) : null}
         <Requests />
-        <div className="pk-card">
-          {items.length ? (
-            <table className="admin-servers">
+        {servers.isPending ? (
+          <Skeleton lines={3} />
+        ) : servers.isError ? (
+          <ErrorMessage failure={failureOf(servers.error)} onRetry={() => void servers.refetch()} />
+        ) : items.length ? (
+          <TableScroll label={t("admin.title")}>
+            <table className="pk-table">
               <thead>
                 <tr>
                   <th scope="col">{t("admin.col.server")}</th>
@@ -200,10 +222,10 @@ export function ToolsAdminPage() {
                 ))}
               </tbody>
             </table>
-          ) : (
-            <p className="muted">{servers.isPending ? t("app.loading") : t("admin.empty")}</p>
-          )}
-        </div>
+          </TableScroll>
+        ) : (
+          <EmptyState icon="server">{t("admin.empty")}</EmptyState>
+        )}
         <AddServer external={Boolean(servers.data?.allow_external)} />
       </div>
     </section>

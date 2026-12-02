@@ -5,16 +5,16 @@ import { api } from "../../api/client";
 import { keys, mailPath, useMailMessage, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAddress, MailAssistResult, MailMessage, MailPage } from "../../api/types";
 import { Badge, Button, Notice } from "../../frame/controls";
+import { Moment, useFormats } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
-import { useErrorText } from "../../lib/errors";
+import { failureOf, useErrorText } from "../../lib/errors";
+import { ErrorMessage, Loading } from "../../frame/states";
 import { Markdown } from "../chat/Markdown";
 import type { ComposeDraft } from "./Compose";
 import {
   displayName,
   formatAddress,
-  formatDateTime,
-  formatSize,
   initials,
   isExternal,
   linkify,
@@ -71,6 +71,7 @@ interface Props {
 
 export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk }: Props) {
   const { t, locale } = useI18n();
+  const formats = useFormats();
   const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
@@ -102,7 +103,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
   }, [loadedId, account.id, folderId, queryClient]);
 
   if (message.isPending) {
-    return <p className="muted mail-reader-note">{t("mail.reader.loading")}</p>;
+    return <Loading />;
   }
   if (message.isError) {
     return (
@@ -110,7 +111,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         <Button icon="arrow-left" variant="ghost" className="mail-back" onClick={onBack}>
           {t("mail.reader.back")}
         </Button>
-        <Notice tone="error">{errorText(message.error)}</Notice>
+        <ErrorMessage failure={failureOf(message.error)} onRetry={() => void message.refetch()} />
       </div>
     );
   }
@@ -119,7 +120,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
 
   const reply = (all: boolean, drafted?: string) => {
     const { to, cc } = replyRecipients(mail, account.address, all);
-    const quote = quoteBody(mail, t, locale);
+    const quote = quoteBody(mail, t, formats);
     onCompose({
       mode: all ? "replyAll" : "reply",
       to: to.join(", "),
@@ -203,7 +204,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
           </div>
           <div className="muted small">
             {sender?.email && sender.name ? `${sender.email} · ` : ""}
-            {mail.date ? formatDateTime(locale, mail.date) : ""}
+            <Moment value={mail.date} />
           </div>
           <AddressList label={t("mail.to")} items={mail.to} account={account} />
           <AddressList label={t("mail.cc")} items={mail.cc} account={account} />
@@ -292,7 +293,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
                 >
                   <Icon name="download" size="sm" />
                   <span className="ellipsis">{file.name}</span>
-                  <small className="muted">{formatSize(locale, file.size)}</small>
+                  <small className="muted">{file.size === null || file.size === undefined ? "" : formats.size(file.size)}</small>
                 </a>
               </li>
             ))}

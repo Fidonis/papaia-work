@@ -1,4 +1,5 @@
 import type { MailMessage } from "@/api/types";
+import { makeFormats } from "@/frame/formats";
 import { translate, type MessageKey } from "@/i18n";
 import {
   initials,
@@ -70,9 +71,10 @@ describe("replies", () => {
   });
 
   it("quotes the answered mail", () => {
-    const quoted = quoteBody(message(), t, "de");
+    const quoted = quoteBody(message(), t, makeFormats("de", "Europe/Berlin", t));
     expect(quoted.split("\n").slice(1)).toEqual(["> Guten Tag,", ">> alt", "> Grüße"]);
     expect(quoted.split("\n")[0]).toContain("Bernd Brandt");
+    expect(quoted.split("\n")[0]).toContain("20.11.2026, 09:12");
   });
 });
 

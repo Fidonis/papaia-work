@@ -151,6 +151,27 @@ The first version of the workplace, on its own conversation engine. See the
   link names are the title alone. Controls stand at least 0.5rem apart, spacing follows the
   4 px scale, and on a phone the title and subtitle of a tile, and a label and its field, no
   longer stand 2 px apart.
+- **Menus, dialogs, toasts, states, tables and lists on the kit**: the rest of the front end is
+  written in the kit's markup with its fixed texts (`pk-menu`, `pk-dialog`, `pk-toast`,
+  `pk-empty`, `pk-loading`, `pk-skeleton`, `pk-error`, `pk-state-page`, `pk-table`, `pk-pager`,
+  `pk-list`), and work-web's own rules for them are gone. Every page has its title in the
+  frame's heading, at most one primary action and the rest under "Weitere Aktionen"; renaming
+  and deleting an analysis are pages of their own like those of a conversation, and its export
+  sits in "Weitere Aktionen" (in the person's language where the address names none). The
+  filter of an analysis and the tools of the composer open in the kit's menu; questions before
+  deleting, resetting or leaving unsaved changes are the kit's dialogs instead of the browser's,
+  and the focus returns to where it was. Confirmations of the person's own changes, a pinned
+  analysis, a sent mail and saved defaults of the tools appear as the kit's toasts. Loading
+  shows after 0.3 s and says so after 10 s when it takes longer; empty lists name what appears
+  there with at most one action ("Notiz schreiben" for an empty note); error messages carry the
+  request's reference with a copy button; the administration shows "Kein Zugang" to people
+  without the role, and switched-off mail the kit's state of a module that is not set up. The
+  list of all conversations can be sorted, is paged from 50 rows on and has row actions, like
+  the list of analyses; the rows of an analysis are paged from 50 rows on, the message list
+  pages in the kit's words, and the chart kind is a radio group. Dates, times and numbers follow
+  the kit's fixed formats in the installation's time zone, which a test checks in every source.
+  The specimen page shows the workplace's list, badges, date and number, toasts, inline messages
+  and states as well.
 
 - **Writing tools under the platform's rules**: a writing tool of an MCP server, run after the
   person confirmed it, leaves one audit row as the calling side (`role: caller`, the server's
@@ -181,6 +202,8 @@ The first version of the workplace, on its own conversation engine. See the
 
 ### Removed
 
+- Editing the title of a conversation or an analysis in place (now the pages to rename them),
+  the browser's confirmation questions (now the kit's dialogs) and work-web's own modal window.
 - The reading of the earlier draft of the catalogue format (`url`, `auth`, `token_exchange`,
   `consumable`, `reason`, `suggested_tools`, `addon`, `max_class`): a catalogue in that form is
   refused by the kit's reader and its servers stay as they were.

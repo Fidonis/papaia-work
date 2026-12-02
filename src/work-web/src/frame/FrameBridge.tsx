@@ -1,8 +1,8 @@
 // The front end inside the kit's frame (bridge.ts): keeps the frame in step with the router,
 // lets the router open the links of the frame's navigation and panel, renders the rows of the
 // module panel (ConversationPanel.tsx), the header actions and the way back of `?from=`
-// (breadcrumb.ts) of pages the router opened, says the person's own changes in the status
-// region, and follows a change of language made in another module.
+// (breadcrumb.ts) of pages the router opened, confirms the person's own changes with a toast
+// (toasts.tsx), and follows a change of language made in another module.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -12,10 +12,11 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { keys, useFrame, useMe } from "../api/queries";
 import type { Frame } from "../api/types";
 import { browserLocale, useI18n } from "../i18n";
-import { announce, announcementOf, fillHref, findPage, shellState, takenOver, updateShell } from "./bridge";
+import { announcementOf, fillHref, findPage, shellState, takenOver, updateShell } from "./bridge";
 import { frameCatalog, returnCrumb, showCrumb } from "./breadcrumb";
 import { ConversationPanel } from "./ConversationPanel";
 import { ActionsMenu, type MenuItem } from "./parts";
+import { useToast } from "./toasts";
 
 interface DataTitle {
   path: string;
@@ -42,6 +43,7 @@ export function FrameBridge({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { setLocale } = useI18n();
   const frame = useFrame();
+  const toast = useToast();
   const [dataTitle, setDataTitle] = useState<DataTitle | null>(null);
   // The page work-bff wrote the document for; its frame is already right.
   const [documentPath] = useState(pathname);
@@ -71,13 +73,13 @@ export function FrameBridge({ children }: { children: ReactNode }) {
       // A dialog of pattern 5 keeps the focus on its safe button ("Abbrechen").
       const dialog = Boolean(findPage(data.pages, pathname)?.page.dialog);
       updateShell({ ...state, focus: !dialog });
-      // After the page's title, which pkShell.update says in the same region.
+      // A confirmation of the person's own change, after the page's title that pkShell.update says.
       const said = announcementOf(navigation);
-      if (said) announce(said);
+      if (said) toast("success", said);
     } else if (before.title !== state.title) {
       updateShell({ title: state.title, focus: false });
     }
-  }, [frame.data, pathname, navigation, dataTitle, documentPath]);
+  }, [frame.data, pathname, navigation, dataTitle, documentPath, toast]);
 
   // The links of the frame's navigation and panel open in the router, without a new document.
   const pages = frame.data?.pages;

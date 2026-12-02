@@ -75,8 +75,7 @@ describe("the dialog of a deletion", () => {
   it("is the kit's pattern 5, with the focus on Abbrechen", () => {
     setup("/c/z1c5/delete", () => new Response(null, { status: 204 }));
     const dialog = document.querySelector("dialog")!;
-    // React focuses the button itself instead of writing the attribute autofocus.
-    const kit = shapeOf(fixture("delete-dialog.de.html"), ["autofocus"]);
+    const kit = shapeOf(fixture("delete-dialog.de.html"));
     expect(shape(dialog.parentElement!)).toEqual(kit);
     expect(screen.getByRole("button", { name: "Abbrechen" })).toHaveFocus();
   });

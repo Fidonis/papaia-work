@@ -181,6 +181,8 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
             f"/c/{conversation}/delete",
             "/analyses",
             f"/analyses/{analysis}",
+            f"/analyses/{analysis}/rename",
+            f"/analyses/{analysis}/delete",
             "/connections",
             "/help",
             "/verbindung",

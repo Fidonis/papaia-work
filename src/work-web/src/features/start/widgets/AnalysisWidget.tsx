@@ -16,6 +16,7 @@ import {
   keyKind,
   measureFormat,
 } from "../../analysis/format";
+import { useFormats } from "../../../frame/formats";
 import { WidgetBody, WidgetHead, WidgetNote, useWidgetTitle, type WidgetProps } from "../parts";
 
 const TABLE_ROWS = 8;
@@ -61,7 +62,8 @@ export function AnalysisWidget({ widget, titleId, editing, tools, onChange }: Wi
 }
 
 function Figures({ analysis }: { analysis: Analysis }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const view: ViewSpec = analysis.view;
   const result = analysis.result;
   const xColumn = analysis.columns.find((c) => c.name === view.x) ?? null;
@@ -88,15 +90,15 @@ function Figures({ analysis }: { analysis: Analysis }) {
           label={describeView(t, view)}
         />
       ) : (
-        <table className="widget-table">
+        <table className="pk-table widget-table">
           <caption className="pk-sr-only">{describeView(t, view)}</caption>
           <tbody>
             {result.categories.slice(0, TABLE_ROWS).map((category, i) => (
               <tr key={category || `empty-${i}`}>
                 <th scope="row" className="ellipsis">
-                  {categoryLabel(t, formatKey(locale, category, types.x), Boolean(view.x))}
+                  {categoryLabel(t, formatKey(formats, category, types.x), Boolean(view.x))}
                 </th>
-                <td>{formatNumber(locale, result.totals[i] ?? null, format)}</td>
+                <td className="pk-num">{formatNumber(formats, result.totals[i] ?? null, format)}</td>
               </tr>
             ))}
           </tbody>

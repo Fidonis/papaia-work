@@ -9,6 +9,9 @@ import { api } from "../../api/client";
 import { keys, useConnections, useMcpServers } from "../../api/queries";
 import type { McpServer } from "../../api/types";
 import { Badge, Button, Field, Notice } from "../../frame/controls";
+import { useFormats } from "../../frame/formats";
+import { List, ListRow, TableScroll } from "../../frame/lists";
+import { EmptyState } from "../../frame/states";
 import { useI18n } from "../../i18n";
 import { connectServer } from "../tools/connect";
 import { STATE_KEYS } from "../tools/ToolsMenu";
@@ -50,7 +53,8 @@ function KeyForm({ server, onSaved }: { server: McpServer; onSaved: () => void }
 }
 
 export function ToolSettings({ credentials }: { credentials: boolean }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const queryClient = useQueryClient();
   const servers = useMcpServers();
   const connections = useConnections(credentials);
@@ -83,88 +87,100 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
   };
 
   const list = servers.data?.items ?? [];
-  if (!list.length) return <p className="muted">{t("toolSettings.none")}</p>;
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
+  if (!list.length)
+    return (
+      <EmptyState icon="plug" compact>
+        {t("toolSettings.none")}
+      </EmptyState>
+    );
 
   return (
     <div className="tool-settings">
-      <table className="tool-defaults">
-        <caption className="pk-sr-only">{t("toolSettings.defaults")}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t("toolSettings.server")}</th>
-            <th scope="col">{t("toolSettings.state")}</th>
-            <th scope="col">{t("toolSettings.default")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((server) => (
-            <tr key={server.id}>
-              <th scope="row">
-                {server.title}
-                {server.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
-              </th>
-              <td>
-                {t(STATE_KEYS[server.state])}
-                {server.state === "sign_in" && server.mode === "oauth" && credentials ? (
-                  <Button icon="plug" size="sm" onClick={() => void connect(server)}>
-                    {t("tools.connect")}
-                  </Button>
-                ) : null}
-              </td>
-              <td>
-                <select
-                  aria-label={t("toolSettings.defaultFor", { server: server.title })}
-                  value={server.personal_default === null ? "admin" : server.personal_default ? "on" : "off"}
-                  onChange={(event) => void setDefault(server, event.target.value)}
-                  disabled={server.state === "request" || server.state === "requested"}
-                >
-                  <option value="admin">
-                    {server.default_on ? t("toolSettings.asSetOn") : t("toolSettings.asSetOff")}
-                  </option>
-                  <option value="on">{t("toolSettings.on")}</option>
-                  <option value="off">{t("toolSettings.off")}</option>
-                </select>
-              </td>
+      <TableScroll label={t("toolSettings.defaults")}>
+        <table className="pk-table">
+          <caption className="pk-sr-only">{t("toolSettings.defaults")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("toolSettings.server")}</th>
+              <th scope="col">{t("toolSettings.state")}</th>
+              <th scope="col">{t("toolSettings.default")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {list.map((server) => (
+              <tr key={server.id}>
+                <th scope="row">
+                  {server.title}
+                  {server.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
+                </th>
+                <td>
+                  {t(STATE_KEYS[server.state])}
+                  {server.state === "sign_in" && server.mode === "oauth" && credentials ? (
+                    <Button icon="plug" size="sm" onClick={() => void connect(server)}>
+                      {t("tools.connect")}
+                    </Button>
+                  ) : null}
+                </td>
+                <td>
+                  <select
+                    aria-label={t("toolSettings.defaultFor", { server: server.title })}
+                    value={server.personal_default === null ? "admin" : server.personal_default ? "on" : "off"}
+                    onChange={(event) => void setDefault(server, event.target.value)}
+                    disabled={server.state === "request" || server.state === "requested"}
+                  >
+                    <option value="admin">
+                      {server.default_on ? t("toolSettings.asSetOn") : t("toolSettings.asSetOff")}
+                    </option>
+                    <option value="on">{t("toolSettings.on")}</option>
+                    <option value="off">{t("toolSettings.off")}</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       {notice ? <Notice tone="error">{notice}</Notice> : null}
 
       {credentials ? (
         <>
           <h3>{t("toolSettings.connections")}</h3>
           {connections.data?.length ? (
-            <ul className="tool-connections">
+            <List label={t("toolSettings.connections")}>
               {connections.data.map((connection) => (
-                <li key={connection.server_id}>
-                  <span>
-                    <b>{connection.title}</b>
-                    <small>
+                <ListRow
+                  key={connection.server_id}
+                  symbol={connection.kind === "key" ? "key" : "plug"}
+                  primary={connection.title}
+                  meta={
+                    <>
                       {connection.kind === "key" ? t("toolSettings.personalKey") : t("toolSettings.signedIn")}
                       {" · "}
-                      {t("toolSettings.since", { date: date.format(new Date(connection.connected_at)) })}
+                      {t("toolSettings.since", { date: formats.date(connection.connected_at) })}
                       {connection.last_used_at
-                        ? ` · ${t("toolSettings.lastUsed", { date: date.format(new Date(connection.last_used_at)) })}`
+                        ? ` · ${t("toolSettings.lastUsed", { date: formats.date(connection.last_used_at) })}`
                         : ""}
-                    </small>
-                  </span>
-                  <Button
-                    icon="trash-2"
-                    variant="danger"
-                    size="sm"
-                    onClick={() =>
-                      void (connection.kind === "key" ? deleteKey(connection.server_id) : disconnect(connection.server_id))
-                    }
-                  >
-                    {connection.kind === "key" ? t("toolSettings.deleteKey") : t("toolSettings.disconnect")}
-                  </Button>
-                </li>
+                    </>
+                  }
+                  trail={
+                    <Button
+                      icon="trash-2"
+                      variant="danger"
+                      size="sm"
+                      onClick={() =>
+                        void (connection.kind === "key" ? deleteKey(connection.server_id) : disconnect(connection.server_id))
+                      }
+                    >
+                      {connection.kind === "key" ? t("toolSettings.deleteKey") : t("toolSettings.disconnect")}
+                    </Button>
+                  }
+                />
               ))}
-            </ul>
+            </List>
           ) : (
-            <p className="muted">{t("toolSettings.noConnections")}</p>
+            <EmptyState icon="plug" compact>
+              {t("toolSettings.noConnections")}
+            </EmptyState>
           )}
           {list
             .filter((server) => server.mode === "key" && server.key_scope === "personal")

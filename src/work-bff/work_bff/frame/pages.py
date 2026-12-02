@@ -68,7 +68,20 @@ PAGES: tuple[Page, ...] = (
     Page("/c/{id}/rename", "page.conversation_rename", panel_param="id"),
     Page("/c/{id}/delete", "page.conversation_delete", panel_param="id", dialog=True),
     Page("/analyses", "page.analyses", nav="/analyses"),
-    Page("/analyses/{id}", "page.analysis", nav="/analyses"),
+    Page(
+        "/analyses/{id}",
+        "page.analysis",
+        nav="/analyses",
+        more=(
+            Action("action.rename", "/analyses/{id}/rename"),
+            # Downloads of the stored view, in the person's language (api/analyses.py).
+            Action("action.export_view", "/api/v1/analyses/{id}/export.csv?scope=view"),
+            Action("action.export_rows", "/api/v1/analyses/{id}/export.csv?scope=rows"),
+            Action("action.delete", "/analyses/{id}/delete", destructive=True),
+        ),
+    ),
+    Page("/analyses/{id}/rename", "page.analysis_rename", nav="/analyses"),
+    Page("/analyses/{id}/delete", "page.analysis_delete", nav="/analyses", dialog=True),
     Page("/mail", "page.mail", nav="/mail", mail=True),
     Page("/mail/{account}", "page.mail", nav="/mail", mail=True),
     Page("/mail/{account}/{folder}", "page.mail", nav="/mail", mail=True),

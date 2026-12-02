@@ -52,13 +52,30 @@ export function storedFailure(
  */
 export function failureParts(failure: Failure, locale: Locale, t: (key: MessageKey) => string): string[] {
   if (failure.code === NETWORK) return [t("error.network")];
+  const text = displayTextOf(failure, locale);
+  return failure.correlationId ? [...text.parts] : [text.part1, text.todo];
+}
+
+function displayTextOf(failure: Failure, locale: Locale) {
   const envelope = failure.envelope ?? {
     ...localEnvelope(failure.code, failure.correlationId ?? ""),
     // A well-formed code this browser does not know yet gets the texts of its class.
     errorClass: failure.errorClass || classForCode(failure.code),
   };
-  const text = displayTextFor(envelope, { lang: locale });
-  return failure.correlationId ? [...text.parts] : [text.part1, text.todo];
+  return displayTextFor(envelope, { lang: locale });
+}
+
+/** The parts of pattern 8 one by one: what happened, its consequence and what to do. */
+export interface FailureText {
+  what: string;
+  consequence: string | null;
+  todo: string | null;
+}
+
+export function failureText(failure: Failure, locale: Locale, t: (key: MessageKey) => string): FailureText {
+  if (failure.code === NETWORK) return { what: t("error.network"), consequence: null, todo: null };
+  const text = displayTextOf(failure, locale);
+  return { what: text.what, consequence: text.consequence, todo: text.todo };
 }
 
 /** The message of a failure in one line; the reference is set apart. */

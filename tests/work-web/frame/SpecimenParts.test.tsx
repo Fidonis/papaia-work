@@ -77,9 +77,18 @@ describe("the specimen page", () => {
     expect(hooks()).toEqual(before);
   });
 
-  it("shows the workplace's actions menu and dialog with the kit's markup", () => {
+  it("shows the workplace's components with the kit's markup", () => {
     const { written } = mount();
     for (const hook of SPECIMEN_PARTS) expect(skeleton(section(hook)), hook).toEqual(written[hook]);
+    // Pattern 9 marks a number with <data value> where the kit's reference has a span.
+    expect(section("number").tagName).toBe("DATA");
+    expect(section("number")).toHaveAttribute("value", "1234567.5");
+    expect(section("number")).toHaveTextContent(/^1\.234\.567,5$/);
+    expect(section("datetime").parentElement).toHaveTextContent(/^Sa\., 07\.03\.2026, 14:05$/);
+    expect(section("list").textContent).toContain("Protokoll Teamrunde");
+    expect(section("toast-success")).toHaveTextContent("Gespeichert.");
+    expect(section("error").textContent).toContain("PK-SPECIMEN-0001");
+    expect(section("loading")).toHaveTextContent(/^Wird geladen …$/);
     const menu = section("menu-open");
     expect(menu.textContent).toContain("Als Text exportieren");
     expect(menu.textContent).not.toContain("Als CSV exportieren");

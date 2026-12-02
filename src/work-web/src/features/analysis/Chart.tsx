@@ -30,6 +30,7 @@ import {
   type KeyKind,
   type ValueFormat,
 } from "./format";
+import { useFormats } from "../../frame/formats";
 
 export const MAX_COLUMNS = 60;
 export const MAX_ROWS = 30;
@@ -97,7 +98,8 @@ interface Props {
 }
 
 export function Chart({ result, view, xType, seriesType, format, label }: Props) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const { ref, width } = useWidth();
   // The highlighted group belongs to one result; a new result starts without one.
   const [hover, setHover] = useState<{ result: ViewResult; index: number } | null>(null);
@@ -120,9 +122,9 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
   const lo = ticks[0] ?? 0;
   const hi = ticks[ticks.length - 1] ?? 1;
   const compact = Math.max(Math.abs(lo), Math.abs(hi)) >= 10_000;
-  const tickText = ticks.map((v) => formatTick(locale, v, compact, format));
-  const catText = categories.map((c) => categoryLabel(t, formatKey(locale, c, xType), hasX));
-  const seriesText = names.map((n) => formatKey(locale, n, seriesType) || t("analysis.empty"));
+  const tickText = ticks.map((v) => formatTick(formats, v, compact, format));
+  const catText = categories.map((c) => categoryLabel(t, formatKey(formats, c, xType), hasX));
+  const seriesText = names.map((n) => formatKey(formats, n, seriesType) || t("analysis.empty"));
 
   const move = (step: number | "first" | "last") => {
     const n = categories.length;
@@ -221,7 +223,7 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
                   textAnchor={(rows[i]?.[0] ?? 0) >= 0 ? "start" : "end"}
                   className="val"
                 >
-                  {formatNumber(locale, rows[i]?.[0] ?? null, format)}
+                  {formatNumber(formats, rows[i]?.[0] ?? null, format)}
                 </text>
               ) : null}
             </g>
@@ -421,7 +423,7 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
             {names.map((name, s) => (
               <span key={name || `empty-${s}`} className="tooltip-row">
                 {nSeries > 1 ? <i className={`key line ${seriesClass(s)}`} /> : null}
-                <strong>{formatNumber(locale, activeRow[s] ?? null, format)}</strong>
+                <strong>{formatNumber(formats, activeRow[s] ?? null, format)}</strong>
                 {nSeries > 1 ? <small>{seriesText[s]}</small> : null}
               </span>
             ))}

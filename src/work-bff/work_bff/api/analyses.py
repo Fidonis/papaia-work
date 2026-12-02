@@ -46,6 +46,7 @@ from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import Analysis, Conversation, as_utc, new_id, utcnow
+from work_bff.frame.preferences import Preferences
 from work_bff.guard import require_effect
 from work_bff.state import AppState, get_state
 
@@ -324,13 +325,21 @@ def _csv_number(value: float | int, decimal_comma: bool) -> str:
 @router.get("/{analysis_id}/export.csv")
 async def export_csv(
     analysis_id: str,
+    request: Request,
     principal: CurrentPrincipal,
     state: State,
+    preferences: Preferences,
     scope: Literal["view", "rows"] = "view",
-    locale: Annotated[str, Query(max_length=10)] = "de",
+    locale: Annotated[str | None, Query(max_length=10)] = None,
 ) -> Response:
-    """The open view or its filtered rows as CSV; German uses ";" and decimal comma for Excel."""
+    """The open view or its filtered rows as CSV; German uses ";" and decimal comma for Excel.
+
+    Without `locale` (the page header's links) in the person's language, as the frame shows it.
+    """
     analysis = await _owned(state, principal, analysis_id)
+    if locale is None:
+        accept = request.headers.get("accept-language")
+        locale = (await preferences.current(principal, accept_language=accept)).lang
     view = _view(analysis)
     german = not locale.startswith("en")
 

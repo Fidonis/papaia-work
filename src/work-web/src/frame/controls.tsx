@@ -158,7 +158,7 @@ export function Check({ label, hint, id, className, ...input }: CheckProps) {
 export type Tone = "info" | "success" | "warning" | "error";
 
 /** No tone is told by colour alone: each has its symbol (patterns.yaml, `symbols`). */
-const TONE_SYMBOLS: Record<Tone, SymbolName> = {
+export const TONE_SYMBOLS: Record<Tone, SymbolName> = {
   info: "info",
   success: "circle-check",
   warning: "warning",

@@ -5,10 +5,12 @@ import { keys, useMe, useProfile } from "../../api/queries";
 import type { Profile } from "../../api/types";
 import { Badge, Button } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
+import { List, ListRow } from "../../frame/lists";
 import { SignOutForm } from "../../frame/parts";
+import { EmptyState } from "../../frame/states";
 import { useI18n } from "../../i18n";
 import { initials, issuerHost, languageName } from "../../lib/person";
-import { formatDateTime } from "../analysis/format";
+import { useFormats } from "../../frame/formats";
 
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: ReactNode }) {
   return (
@@ -47,7 +49,8 @@ function Verified({ value }: { value: boolean | null }) {
 
 function ProfileView({ profile }: { profile: Profile }) {
   const { t, locale } = useI18n();
-  const when = (iso: string | null) => (iso ? formatDateTime(locale, iso) : null);
+  const formats = useFormats();
+  const when = (iso: string | null) => (iso ? formats.dateTime(iso) : null);
   const idp = issuerHost(profile.issuer);
   const dev = profile.source === "dev";
 
@@ -102,27 +105,23 @@ function ProfileView({ profile }: { profile: Profile }) {
 
       <Section id="p-access" title={t("profile.access")} lead={t("profile.access.lead")}>
         {profile.roles.length ? (
-          <ul className="tag-list" aria-label={t("profile.roles")}>
+          <List label={t("profile.roles")} density="compact">
             {profile.roles.map((role) => (
-              <li key={role}>
-                <Badge tone={role === profile.work_role ? "success" : "neutral"}>{role}</Badge>
-              </li>
+              <ListRow key={role} primary={<Badge tone={role === profile.work_role ? "success" : "neutral"}>{role}</Badge>} />
             ))}
-          </ul>
+          </List>
         ) : (
-          <p className="muted">{t("profile.roles.none")}</p>
+          <EmptyState compact>{t("profile.roles.none")}</EmptyState>
         )}
         <small className="muted">{t("profile.workRole", { role: profile.work_role })}</small>
         {profile.groups.length ? (
           <>
             <h3 className="profile-sub">{t("profile.groups")}</h3>
-            <ul className="tag-list" aria-label={t("profile.groups")}>
+            <List label={t("profile.groups")} density="compact">
               {profile.groups.map((group) => (
-                <li key={group}>
-                  <Badge>{group}</Badge>
-                </li>
+                <ListRow key={group} primary={<Badge>{group}</Badge>} />
               ))}
-            </ul>
+            </List>
           </>
         ) : null}
       </Section>

@@ -1,16 +1,21 @@
 // Mail accounts of the person. Configured in the workplace for now; they move to papaia Me
 // once its responsibilities are settled (concept §6.2, D11).
 
+import { panelRowActionsLabel } from "@papaia/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { api } from "../../api/client";
 import { keys, useMailAccounts } from "../../api/queries";
 import type { MailAccount, MailAccountInput, MailInfo, MailSecurity, MailServerInput } from "../../api/types";
-import { Badge, Button, Check, Field, IconButton, Notice } from "../../frame/controls";
-import { Icon } from "../../frame/Icon";
+import { Badge, Button, Check, Field, Notice } from "../../frame/controls";
+import { DestructiveDialog } from "../../frame/dialog";
+import { SPRITE } from "../../frame/Icon";
+import { List, ListRow } from "../../frame/lists";
+import { ActionsMenu } from "../../frame/parts";
+import { EmptyState, ErrorMessage } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
-import { useErrorText } from "../../lib/errors";
+import { failureOf, useErrorText } from "../../lib/errors";
 import { domainOf } from "../mail/mailText";
 
 type Kind = "imap" | "pop3";
@@ -364,7 +369,7 @@ export function MailAccounts({
   /** The result of the sign-in at Microsoft, when the page was opened by its redirect. */
   initialNotice: StatusLine | null;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const errorText = useErrorText();
   const queryClient = useQueryClient();
   const accounts = useMailAccounts(mail.enabled);
@@ -390,8 +395,10 @@ export function MailAccounts({
     }
   };
 
+  // The account the dialog of pattern 5 asks about.
+  const [removing, setRemoving] = useState<MailAccount | null>(null);
   const remove = async (account: MailAccount) => {
-    if (!window.confirm(t("settings.mail.removeConfirm", { name: account.label || account.address }))) return;
+    setRemoving(null);
     try {
       await api(`/api/v1/mail/accounts/${account.id}`, { method: "DELETE" });
       refresh();
@@ -412,56 +419,82 @@ export function MailAccounts({
       <p className={notice?.ok === false ? "status error" : "status"} role="status" aria-live="polite">
         {notice?.text ?? ""}
       </p>
-      {accounts.isError ? (
-        <Notice tone="error">{errorText(accounts.error)}</Notice>
+      {accounts.isError ? <ErrorMessage failure={failureOf(accounts.error)} onRetry={() => void accounts.refetch()} /> : null}
+      {accounts.isSuccess && !list.length && !editing ? (
+        <EmptyState icon="mail" compact>
+          {t("settings.mail.empty")}
+        </EmptyState>
       ) : null}
-      {accounts.isSuccess && !list.length && !editing ? <p className="muted">{t("settings.mail.empty")}</p> : null}
       {list.length ? (
-        <ul className="mail-account-list">
-          {list.map((account) => (
-            <li key={account.id}>
-              {account.kind === "outlook" ? <Icon name="cloud" /> : <Icon name="mail" />}
-              <span className="mail-account-name">
-                <b className="ellipsis">{account.label || account.address}</b>
-                <small className="muted ellipsis">
-                  {account.label ? `${account.address} · ` : ""}
-                  {t(`settings.mail.kind.${account.kind}` as MessageKey)}
-                  {account.incoming ? ` · ${account.incoming.host}` : ""}
-                </small>
-              </span>
-              {!account.capabilities.send ? <Badge>{t("settings.mail.readOnly")}</Badge> : null}
-              {account.kind === "outlook" ? (
-                <Button
-                  icon="plug-zap"
-                  variant="ghost"
-                  size="sm"
-                  disabled={connecting}
-                  onClick={() => void connectOutlook()}
-                >
-                  {t("settings.mail.reconnect")}
-                </Button>
-              ) : (
-                <Button
-                  icon="pencil"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setNotice(null);
-                    setEditing({ form: formOf(account), id: account.id });
-                  }}
-                >
-                  {t("settings.mail.edit")}
-                </Button>
-              )}
-              <IconButton
-                label={`${t("settings.mail.remove")}: ${account.label || account.address}`}
-                icon="trash-2"
-                title={t("settings.mail.remove")}
-                onClick={() => void remove(account)}
+        <List label={t("settings.mail")}>
+          {list.map((account) => {
+            const name = account.label || account.address;
+            return (
+              <ListRow
+                key={account.id}
+                symbol={account.kind === "outlook" ? "cloud" : "mail"}
+                primary={name}
+                meta={
+                  <>
+                    {account.label ? `${account.address} · ` : ""}
+                    {t(`settings.mail.kind.${account.kind}` as MessageKey)}
+                    {account.incoming ? ` · ${account.incoming.host}` : ""}
+                    {!account.capabilities.send ? (
+                      <>
+                        {" "}
+                        <Badge>{t("settings.mail.readOnly")}</Badge>
+                      </>
+                    ) : null}
+                  </>
+                }
+                trail={
+                  <>
+                    {account.kind === "outlook" ? (
+                      <Button
+                        icon="plug-zap"
+                        variant="ghost"
+                        size="sm"
+                        disabled={connecting}
+                        onClick={() => void connectOutlook()}
+                      >
+                        {t("settings.mail.reconnect")}
+                      </Button>
+                    ) : (
+                      <Button
+                        icon="pencil"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setNotice(null);
+                          setEditing({ form: formOf(account), id: account.id });
+                        }}
+                      >
+                        {t("settings.mail.edit")}
+                      </Button>
+                    )}
+                    <ActionsMenu
+                      label={panelRowActionsLabel(name, locale)}
+                      sprite={SPRITE}
+                      size="sm"
+                      items={[
+                        { label: t("settings.mail.remove"), href: "", destructive: true, onSelect: () => setRemoving(account) },
+                      ]}
+                    />
+                  </>
+                }
               />
-            </li>
-          ))}
-        </ul>
+            );
+          })}
+        </List>
+      ) : null}
+      {removing ? (
+        <DestructiveDialog
+          id="work-mail-remove"
+          object={removing.label || removing.address}
+          modal
+          onCancel={() => setRemoving(null)}
+          onDelete={() => void remove(removing)}
+        />
       ) : null}
 
       {editing ? (

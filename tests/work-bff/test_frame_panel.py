@@ -131,7 +131,8 @@ def test_the_route_table_names_the_zone_and_the_actions_of_the_panel(
     body = _sign_in(make_client()).get("/api/v1/frame").json()
     assert body["time_zone"] == "Europe/Berlin"
     assert body["panel"] == {"rename": "Umbenennen", "delete": "Löschen"}
-    assert [p["path"] for p in body["pages"] if p["dialog"]] == ["/c/{id}/delete"]
+    dialogs = [p["path"] for p in body["pages"] if p["dialog"]]
+    assert dialogs == ["/c/{id}/delete", "/analyses/{id}/delete"]
     english = _sign_in(make_client(time_zone="America/New_York"))
     body = english.get("/api/v1/frame", headers={"Accept-Language": "en"}).json()
     assert body["time_zone"] == "America/New_York"

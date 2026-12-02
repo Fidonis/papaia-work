@@ -9,6 +9,7 @@ import type { ConversationList, ConversationSummary, Me } from "@/api/types";
 import { announced, type ShellState } from "@/frame/bridge";
 import { ConversationPanel } from "@/frame/ConversationPanel";
 import { FrameBridge } from "@/frame/FrameBridge";
+import { ToastProvider } from "@/frame/toasts";
 import { I18nProvider } from "@/i18n";
 
 import { FRAME } from "./fixture";
@@ -38,14 +39,20 @@ const DOCUMENT = `
     </section>
   </aside>
   <header class="pk-page-header"><h1>Gespräch</h1><div class="pk-actions"></div></header>
-  <div id="pk-toasts"><div role="status"></div><div role="alert"></div></div>`;
+  <div id="pk-toasts"><div role="status"><span data-pk-announce></span></div><div role="alert"></div></div>`;
 
 function body(): HTMLElement {
   return document.querySelector<HTMLElement>("[data-pk-panel-body]")!;
 }
 
+/** What the kit's shell.js said in the status region (the page's title). */
 function status(): string {
-  return document.querySelector('#pk-toasts [role="status"]')?.textContent ?? "";
+  return document.querySelector("#pk-toasts [data-pk-announce]")?.textContent ?? "";
+}
+
+/** The toasts in the status region. */
+function toasts(): string[] {
+  return [...document.querySelectorAll('#pk-toasts [role="status"] .pk-toast')].map((toast) => toast.textContent ?? "");
 }
 
 function current(): string[] {
@@ -63,7 +70,7 @@ function kitUpdate(state: ShellState): void {
       }
     }
   }
-  const status = document.querySelector('#pk-toasts [role="status"]');
+  const status = document.querySelector("#pk-toasts [data-pk-announce]");
   if (state.focus !== false && status && state.title) status.textContent = state.title;
 }
 
@@ -99,11 +106,13 @@ function setup({ list = LIST as ConversationList | null, bridge = false } = {}) 
   const root = document.createElement("div");
   document.body.append(root);
   const panel = bridge ? (
-    <FrameBridge>
-      <Routes>
-        <Route path="*" element={<Go />} />
-      </Routes>
-    </FrameBridge>
+    <ToastProvider>
+      <FrameBridge>
+        <Routes>
+          <Route path="*" element={<Go />} />
+        </Routes>
+      </FrameBridge>
+    </ToastProvider>
   ) : (
     <ConversationPanel frame={{ ...FRAME, time_zone: DATA.time_zone }} />
   );
@@ -214,9 +223,11 @@ describe("ConversationPanel", () => {
     // A change of route says the page's title only.
     await userEvent.click(screen.getByRole("button", { name: "plain" }));
     expect(status()).toBe("Gespräch");
-    // The person's own change is said after the title of the page that follows.
+    expect(toasts()).toEqual([]);
+    // The person's own change is a success toast in the same region, after the page's title.
     await userEvent.click(screen.getByRole("button", { name: "own" }));
-    expect(status()).toBe("Umbenannt in „Plan“.");
+    expect(status()).toBe("Gespräch");
+    expect(toasts()).toEqual(["Umbenannt in „Plan“."]);
   });
 
   it("leaves the focus to the dialog of a deletion", async () => {

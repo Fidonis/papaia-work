@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { mailPath, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAssistResult, MailSendInput, MailSendResult } from "../../api/types";
 import { Badge, Button, Field, IconButton, Notice } from "../../frame/controls";
+import { DiscardDialog } from "../../frame/dialog";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
@@ -57,10 +58,9 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
     values.subject !== draft.subject ||
     values.body !== draft.body;
 
-  const discard = () => {
-    if (dirty && !window.confirm(t("mail.compose.discardConfirm"))) return;
-    onClose();
-  };
+  // Unsaved changes: pattern 2's question before they go.
+  const [discarding, setDiscarding] = useState(false);
+  const discard = () => (dirty ? setDiscarding(true) : onClose());
 
   const prepare = (event: FormEvent) => {
     event.preventDefault();
@@ -301,6 +301,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
           {t("mail.compose.discard")}
         </Button>
       </div>
+      {discarding ? <DiscardDialog id="work-mail-discard" onKeep={() => setDiscarding(false)} onDiscard={onClose} /> : null}
     </form>
   );
 }

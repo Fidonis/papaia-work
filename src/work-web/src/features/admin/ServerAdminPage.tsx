@@ -10,9 +10,14 @@ import { keys, useAdminServer, useMe } from "../../api/queries";
 import type { AdminServer, AdminTool, McpMode } from "../../api/types";
 import { Badge, Button, Check, Field, Notice } from "../../frame/controls";
 import { useFrameTitle } from "../../frame/FrameBridge";
+import { DestructiveDialog } from "../../frame/dialog";
+import { useFormats } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
+import { TableScroll } from "../../frame/lists";
+import { NoAccessPage } from "../../frame/parts";
+import { EmptyState, ErrorMessage, Loading } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
-import { ErrorText, redirectFailure, useErrorText } from "../../lib/errors";
+import { ErrorText, failureOf, redirectFailure, useErrorText } from "../../lib/errors";
 import { connectServer, type ConnectResult } from "../tools/connect";
 import { HEALTH_KEYS, SERVER_STATE_KEYS, stateTone } from "./ToolsAdminPage";
 
@@ -358,7 +363,7 @@ function ToolRow({ tool, onPatch }: { tool: AdminTool; onPatch: (patch: Partial<
   return (
     <tr className={`tool-${tool.state}`}>
       <th scope="row">
-        <details>
+        <details className="admin-tool">
           <summary>
             <code>{tool.name}</code> {tool.title && tool.title !== tool.name ? `· ${tool.title}` : ""}
             <Icon name="chevron-down" size="sm" />
@@ -400,18 +405,22 @@ function ToolRow({ tool, onPatch }: { tool: AdminTool; onPatch: (patch: Partial<
 export function ServerAdminPage() {
   const errorText = useErrorText();
   const { id } = useParams<{ id: string }>();
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const me = useMe();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const server = useAdminServer(id);
   const [error, setError] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState("");
+  const [removing, setRemoving] = useState(false);
 
   useFrameTitle(server.data?.title);
 
-  if (!me.data?.admin || !id) return null;
-  if (!server.data) return <section className="page"><p className="muted">{t("app.loading")}</p></section>;
+  if (!me.data?.admin) return <NoAccessPage />;
+  if (!id) return null;
+  if (server.isError) return <ErrorMessage failure={failureOf(server.error)} onRetry={() => void server.refetch()} />;
+  if (!server.data) return <Loading />;
   const data = server.data;
 
   const store = async (next: AdminServer) => {
@@ -433,12 +442,11 @@ export function ServerAdminPage() {
   const patchTools = (items: { name: string; enabled?: boolean; access?: string }[]) =>
     call("/tools", "PATCH", { items }).catch(() => undefined);
   const remove = async () => {
-    if (!window.confirm(t("admin.removeConfirm", { server: data.title }))) return;
+    setRemoving(false);
     await call("", "DELETE").catch(() => undefined);
     await queryClient.invalidateQueries({ queryKey: keys.adminServers });
     void navigate("/admin/integrations");
   };
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const readable = data.tools.filter((tool) => tool.access === "read" && tool.state !== "offered");
 
   return (
@@ -457,7 +465,7 @@ export function ServerAdminPage() {
         </p>
         {data.approved_at ? (
           <p className="muted">
-            {t("admin.approvedBy", { who: data.approved_by ?? "", date: date.format(new Date(data.approved_at)) })}
+            {t("admin.approvedBy", { who: data.approved_by ?? "", date: formats.dateTime(data.approved_at) })}
           </p>
         ) : null}
         {data.instructions_changed ? (
@@ -505,9 +513,18 @@ export function ServerAdminPage() {
             </Button>
           ) : null}
           {data.origin === "manual" ? (
-            <Button variant="danger" onClick={() => void remove()}>
+            <Button variant="danger" onClick={() => setRemoving(true)}>
               {t("admin.remove")}
             </Button>
+          ) : null}
+          {removing ? (
+              <DestructiveDialog
+                id="work-server-remove"
+                object={data.title}
+                modal
+                onCancel={() => setRemoving(false)}
+                onDelete={() => void remove()}
+              />
           ) : null}
         </div>
         {!data.discovered ? <p className="muted">{t("admin.discoverFirst")}</p> : null}
@@ -554,21 +571,23 @@ export function ServerAdminPage() {
           <p className="muted">{t("admin.tools.lead")}</p>
           {data.tools.length ? (
             <>
-              <table className="admin-tools">
-                <thead>
-                  <tr>
-                    <th scope="col">{t("admin.tools.tool")}</th>
-                    <th scope="col">{t("admin.tools.state")}</th>
-                    <th scope="col">{t("admin.tools.access")}</th>
-                    <th scope="col">{t("admin.tools.offered")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.tools.map((tool) => (
-                    <ToolRow key={tool.name} tool={tool} onPatch={(patch) => void patchTools([{ name: tool.name, ...patch }])} />
-                  ))}
-                </tbody>
-              </table>
+              <TableScroll label={t("admin.tools.title")}>
+                <table className="pk-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("admin.tools.tool")}</th>
+                      <th scope="col">{t("admin.tools.state")}</th>
+                      <th scope="col">{t("admin.tools.access")}</th>
+                      <th scope="col">{t("admin.tools.offered")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.tools.map((tool) => (
+                      <ToolRow key={tool.name} tool={tool} onPatch={(patch) => void patchTools([{ name: tool.name, ...patch }])} />
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
               {readable.length ? (
                 <div className="pk-cluster">
                   <Button
@@ -580,7 +599,9 @@ export function ServerAdminPage() {
               ) : null}
             </>
           ) : (
-            <p className="muted">{t("admin.tools.none")}</p>
+            <EmptyState icon="plug" compact>
+              {t("admin.tools.none")}
+            </EmptyState>
           )}
           {data.seen_instructions ? (
             <details className="admin-instructions">
