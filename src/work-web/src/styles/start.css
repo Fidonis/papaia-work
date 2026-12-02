@@ -98,20 +98,13 @@
   background: var(--color-primary-subtle);
 }
 
-/* Widget frame ------------------------------------------------------------------ */
+/* Widget frame: the kit's card (.pk-card) on its place of the grid. */
 .widget {
   grid-column: var(--col) / span var(--w);
   grid-row: var(--row) / span var(--h);
-  position: relative;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
 }
 
 .widget[data-kind="note"] {
@@ -143,8 +136,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.75rem;
-  padding: var(--space-2) var(--space-2) var(--space-1) var(--space-4);
+  min-height: var(--space-8);
 }
 
 .widget-head h2 {
@@ -170,9 +162,7 @@
 }
 
 .widget-tools {
-  display: inline-flex;
   flex: none;
-  gap: 2px;
 }
 
 .widget-grip {
@@ -183,7 +173,6 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 var(--space-4) var(--space-3);
 }
 
 .widget-note {
@@ -211,41 +200,16 @@
   );
 }
 
-/* Services ----------------------------------------------------------------------- */
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-1) 0 0;
-  list-style: none;
-}
-
-.tile {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  width: 100%;
-  height: 100%;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
+/* Services: the kit's module tiles. "Neues Gespräch" moves the focus into the prompt box, so
+   its target is a button in the place of the tile's link. */
+.pk-tile-name > button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
   cursor: pointer;
-  transition: background var(--duration) var(--ease);
 }
 
-.tile:hover {
-  border-color: var(--color-border-strong);
-  background: var(--color-surface-hover);
-}
-
-.tile-icon,
 .catalog-icon {
   display: grid;
   flex: none;
@@ -255,30 +219,6 @@
   border-radius: var(--radius);
   background: var(--color-primary-subtle);
   color: var(--color-primary-text);
-}
-
-.tile-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.tile-text b {
-  font-weight: 600;
-}
-
-.tile-text small {
-  font-size: var(--text-xs);
-  line-height: 1.4;
-  color: var(--color-text-muted);
-}
-
-.tile-out {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  color: var(--color-text-muted);
 }
 
 /* Lists --------------------------------------------------------------------------- */
@@ -399,8 +339,9 @@
   padding-top: var(--space-1);
 }
 
-.widget-choose .field {
+.widget-choose .pk-field {
   flex: 1 1 12rem;
+  margin-block-end: 0;
 }
 
 /* Note ------------------------------------------------------------------------------ */
@@ -524,17 +465,6 @@
 .catalog-text small {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
-}
-
-.widget-settings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.widget-settings .input {
-  width: 100%;
-  min-height: var(--control-md);
 }
 
 /* Analysis page: the note after pinning. */

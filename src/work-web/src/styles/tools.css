@@ -14,15 +14,17 @@
 .tool-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: var(--space-2);
   margin: 0;
   padding: 0 var(--space-1) var(--space-1);
   list-style: none;
 }
 
-.tool-chips .tag {
+/* A server switched on: its badge and the button that switches it off again. */
+.tool-chips > li {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-1);
-  padding-right: 2px;
 }
 
 .tool-ext {
@@ -33,11 +35,6 @@
   position: relative;
   flex: none;
   align-self: flex-end;
-}
-
-.tools-btn {
-  min-height: var(--control-md);
-  gap: var(--space-1);
 }
 
 .tools-btn.on {
@@ -149,31 +146,6 @@
 .tools-state.unreachable,
 .tools-state.error {
   color: var(--color-danger);
-}
-
-.switch-inline {
-  position: relative;
-  display: inline-flex;
-  cursor: pointer;
-}
-
-.switch-inline input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.switch-inline input:checked + .switch {
-  background: var(--color-primary);
-}
-
-.switch-inline input:checked + .switch::after {
-  transform: translateX(1.125rem);
-}
-
-.switch-inline input:focus-visible + .switch {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 .tools-single {
@@ -359,12 +331,9 @@
   font-size: var(--text-xs);
 }
 
-.tool-settings tbody th .tag,
-.admin-servers tbody th .tag {
-  margin-left: var(--space-2);
-}
-
-.tool-settings td .btn {
+.tool-settings tbody th .pk-badge,
+.admin-servers tbody th .pk-badge,
+.tool-settings td .pk-btn {
   margin-left: var(--space-2);
 }
 
@@ -422,8 +391,9 @@
   margin-top: var(--space-3);
 }
 
-.tool-key .field {
+.tool-key .pk-field {
   flex: 1;
+  margin-block-end: 0;
 }
 
 /* Administration ------------------------------------------------------------ */
@@ -438,35 +408,6 @@
   color: var(--color-text-muted);
 }
 
-.page-inner > .card + .card,
-.page-inner > .card + form,
-.page-inner > form + .card,
-.page-inner > form + section,
-.page-inner > section + .card {
-  margin-top: var(--space-4);
-}
-
-.tag.state-approved,
-.tag.state-offered {
-  background: var(--color-primary-subtle, var(--color-surface-strong));
-  color: var(--color-primary-text);
-}
-
-.tag.state-new,
-.tag.state-off {
-  background: var(--color-surface-strong);
-  color: var(--color-text-muted);
-}
-
-.tag.state-paused,
-.tag.state-review,
-.tag.state-changed,
-.tag.state-removed,
-.tag.state-gone {
-  background: var(--color-danger-subtle);
-  color: var(--color-text);
-}
-
 .admin-head {
   display: flex;
   flex-wrap: wrap;
@@ -475,9 +416,6 @@
 }
 
 .admin-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
   margin: var(--space-3) 0;
 }
 
@@ -488,8 +426,9 @@
   gap: var(--space-2);
 }
 
-.admin-add-row .field {
+.admin-add-row .pk-field {
   flex: 1 1 14rem;
+  margin-block-end: 0;
 }
 
 .admin-grid {
@@ -503,23 +442,9 @@
   grid-column: 1 / -1;
 }
 
-.admin-grid fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-}
-
-.admin-grid fieldset > span {
-  flex-basis: 100%;
-}
-
-.admin-scopes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+/* The fields of the approval: the grid's gap spaces them. */
+.admin-grid > .pk-field {
+  margin-block-end: 0;
 }
 
 .admin-facts {

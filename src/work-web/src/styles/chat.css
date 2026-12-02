@@ -24,8 +24,7 @@
   margin-top: var(--space-1);
 }
 
-.lead {
-  color: var(--color-text-muted);
+.start-hero > .pk-lead {
   margin: var(--space-1) 0 var(--space-4);
 }
 
@@ -34,27 +33,6 @@
   align-items: flex-start;
   gap: var(--space-3);
   margin-top: var(--space-3);
-}
-
-.chips {
-  flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.chip {
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  border-radius: var(--radius-full);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: pointer;
-}
-
-.chip:hover {
-  border-color: var(--color-border-strong);
 }
 
 /* Conversation -------------------------------------------------------------- */
@@ -203,8 +181,6 @@
 }
 
 .acts {
-  display: flex;
-  gap: 2px;
   margin-top: var(--space-1);
   margin-left: calc(-1 * var(--space-1));
 }
@@ -482,33 +458,16 @@
   right: var(--space-4);
   bottom: var(--space-4);
   z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 3rem;
   height: 3rem;
-  border: 0;
   border-radius: var(--radius-full);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
   box-shadow: var(--shadow-popover);
-  cursor: pointer;
-}
-
-.chat-launcher:hover {
-  filter: brightness(1.05);
-}
-
-.chat-launcher:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 3px;
 }
 
 .chat-launcher .live-dot {
   position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  background: var(--color-primary);
+  top: var(--space-1);
+  right: var(--space-1);
 }
 
 .chat-panel-head .model-select select {

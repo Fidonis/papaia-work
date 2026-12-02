@@ -11,7 +11,7 @@
   flex: 0 1 auto;
 }
 
-.analysis .chat-head .tag {
+.analysis .chat-head .pk-badge {
   min-width: 0;
   max-width: 16rem;
 }
@@ -29,7 +29,6 @@
   background: var(--color-surface-raised);
   font-weight: 700;
 }
-
 
 .analysis-split {
   flex: 1;
@@ -159,6 +158,12 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-3);
+}
+
+/* Fields in the row of the view and in the filter: the gap spaces them. */
+.view-controls > .pk-field,
+.filter-pop > .pk-field {
+  margin-block-end: 0;
 }
 
 .chart-kind {
@@ -291,22 +296,6 @@
   gap: 2px;
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-}
-
-.card-title {
-  font: 600 var(--text-sm) var(--font-sans);
-  margin: 0 0 var(--space-2);
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.card-head h3 {
-  font-size: var(--text-base);
 }
 
 /* Chart ------------------------------------------------------------------------ */
@@ -512,11 +501,12 @@ table.rows td {
   cursor: pointer;
 }
 
+/* The head of the folding card of the rows, in the weight of a card title. */
 .rows-card > summary {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  margin: 0;
+  font-weight: 600;
   cursor: pointer;
   list-style: none;
 }
@@ -534,16 +524,11 @@ table.rows td {
   transform: none;
 }
 
-.rows-card[open] > summary {
-  margin-bottom: var(--space-2);
-}
-
 .pager {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-  margin-top: var(--space-2);
   font-size: var(--text-sm);
 }
 
@@ -638,7 +623,7 @@ table.rows td {
     padding: var(--space-3);
   }
 
-  .view-controls .field {
+  .view-controls .pk-field {
     flex: 1 1 9rem;
   }
 

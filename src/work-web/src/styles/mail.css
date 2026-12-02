@@ -1,45 +1,8 @@
 /* Mail module: folders, list and reading pane (concept §10.3). Colours from the tokens only. */
 
 /* Shared bits ---------------------------------------------------------------- */
-.alert.ok {
-  background: var(--color-primary-subtle);
-  color: var(--color-text);
-}
-
-.alert.info {
-  background: var(--color-warning-subtle);
-  color: var(--color-text);
-}
-
-.alert.info svg {
-  flex: none;
-  color: var(--color-accent-text);
-}
-
-.tag.warn {
-  margin-left: var(--space-1);
-  background: var(--color-accent-subtle);
-  color: var(--color-accent-text);
-}
-
 .small {
   font-size: var(--text-sm);
-}
-
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.mail-compose .input,
-.mail-account-form .input,
-.mail-assist .input {
-  width: 100%;
-  min-height: var(--control-md);
 }
 
 /* Layout --------------------------------------------------------------------- */
@@ -67,6 +30,11 @@
 
 .mail-new {
   margin: 0 var(--space-1);
+}
+
+/* The choice of the account: the column's gap spaces it. */
+.mail-folders > .pk-field {
+  margin-block-end: 0;
 }
 
 .mail-account {
@@ -161,6 +129,10 @@
   display: none;
 }
 
+.mail-folder-select {
+  margin-block-end: 0;
+}
+
 .mail-tools {
   display: flex;
   align-items: center;
@@ -205,7 +177,7 @@
   font-size: var(--text-sm);
 }
 
-.mail-list > .alert {
+.mail-list > .pk-alert {
   margin: var(--space-2) var(--space-3);
 }
 
@@ -305,10 +277,6 @@
   background: var(--color-bg);
 }
 
-.mail-reader > .alert {
-  margin-top: 0;
-}
-
 .mail-placeholder {
   height: 100%;
   display: flex;
@@ -376,6 +344,10 @@
   gap: var(--space-2);
 }
 
+.mail-assist > .pk-field {
+  margin-block-end: 0;
+}
+
 .mail-assist h3 {
   display: flex;
   align-items: center;
@@ -416,18 +388,13 @@
   gap: var(--space-2);
 }
 
-.mail-attachments .btn {
+.mail-attachments .pk-btn {
   max-width: 20rem;
-  border-color: var(--color-border);
-  color: var(--color-text);
 }
 
-/* Compose and confirmation --------------------------------------------------- */
+/* Compose and confirmation: the form is a kit stack (.pk-stack). -------------- */
 .mail-compose {
   max-width: 52rem;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 
 .mail-compose h2 {
@@ -438,7 +405,7 @@
   margin-top: calc(-1 * var(--space-2));
 }
 
-.mail-compose .field.wide textarea {
+.mail-compose-body textarea {
   font-family: var(--font-sans);
   min-height: 16rem;
 }
@@ -510,10 +477,8 @@
   flex-direction: column;
 }
 
+/* The account form is a kit stack (.pk-stack). */
 .mail-account-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
   padding: var(--space-3) 0;
 }
 
@@ -547,10 +512,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.mail-server-grid .field select {
-  min-width: 0;
-  width: 100%;
-  min-height: var(--control-md);
+.mail-server-grid > .pk-field {
+  margin-block-end: 0;
 }
 
 /* Narrower screens ------------------------------------------------------------ */
@@ -596,7 +559,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
-  .mail-server-grid > .field.wide:first-child {
+  .mail-server-grid > .pk-field:first-child {
     grid-column: 1 / -1;
   }
 
@@ -626,14 +589,6 @@
   border-left: 1px solid var(--color-border);
   background: var(--color-bg);
 }
-
-
-
-
-
-
-
-
 
 .mail-draft-card {
   display: flex;
