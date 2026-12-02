@@ -27,8 +27,8 @@ The first version runs on papaia-work's own conversation engine and contains:
 - every page stands in the same frame as the other modules of the platform: the installation's
   name and logo at the top of the sidebar, the module switcher ("Arbeitsplatz" next to "Chat"
   and the other modules the person may use), the navigation (*Übersicht*, *Analysen*, *Post*
-  where mail is on, *Verbindungen*, *Einstellungen* where papaia Me is missing, *Verwaltung* for
-  administrators), and a page header with the page's title and its actions;
+  where mail is on, *Konten und Anmeldungen*, *Einstellungen* where papaia Me is missing,
+  *Verwaltung* for administrators), and a page header with the page's title and its actions;
 - *Gespräche* in the sidebar: the person's latest 50 conversations by day (*Heute*, *Gestern*,
   *Letzte 7 Tage*, *Älter*), the open one marked, each with "Weitere Aktionen" to rename or
   delete it (after a question with "Abbrechen" focused), and "Alle" for the list of every
@@ -103,8 +103,9 @@ tools and the token exchange and follow with them (§7).
 **Mail module** (concept §10.3, with the person's own accounts as the first source; after 0.1)
 
 - accounts over IMAP, POP3 (both sending through SMTP) and outlook.com (Microsoft Graph, connected
-  through the sign-in at Microsoft); configured per person on the page *Verbindungen*, also where
-  papaia Me lists and removes them, and moving to the connection registry later (concept D11);
+  through the sign-in at Microsoft); configured per person on the page *Konten und Anmeldungen*
+  (`/connections`), also where papaia Me lists and removes them, and moving to the connection
+  registry later (concept D11);
 - the area *Post* with folders, message list and reading pane; search and "unread only", read
   marks (POP3's are kept by the workplace, nothing is deleted on the server), attachments as
   downloads;
@@ -150,8 +151,8 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 - reading tools run at once as the person and show as a line in the answer; writing tools wait
   for a confirmation card ("Ausführen" / "Ablehnen"); results reach the model framed as foreign
   content, and a server is not offered in a conversation whose results exceed its data class;
-- *Verbindungen › Werkzeuge und Verbindungen*: own defaults, connections with "Trennen",
-  personal keys.
+- *Konten und Anmeldungen › Werkzeuge und Anmeldungen*: own defaults, sign-ins at providers
+  with "Trennen", personal keys.
 
 **Personal settings** (stored per person, on all devices)
 

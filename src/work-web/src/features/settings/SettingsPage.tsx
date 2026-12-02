@@ -39,7 +39,7 @@ function Switch({
 /**
  * The workplace's own settings, only where papaia Me is not installed (with papaia Me the
  * route leaves for Me's page of the workplace). Mailboxes and tool sign-ins are on the page
- * Verbindungen in both cases.
+ * Konten und Anmeldungen (`/connections`) in both cases.
  */
 export function SettingsPage() {
   const { t } = useI18n();

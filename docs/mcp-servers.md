@@ -408,7 +408,7 @@ to nobody, whatever its approval state.
 
 - **Server list:** name, origin, identity mode, approval state, health, who, default, class,
   number of people connected (external servers only). Actions: "Prüfen und freigeben",
-  "Pausieren", "Fortsetzen", "Alle Verbindungen trennen" (external), "Entfernen" (servers added by
+  "Pausieren", "Fortsetzen", "Alle Anmeldungen trennen" (external), "Entfernen" (servers added by
   an administrator).
 - **Detail:** the fields of §8.2, the tool table of §8.3, the last refused calls (server, tool,
   reason, time; no arguments) and, for OAuth, the authorization server, the registration and a test
@@ -565,8 +565,8 @@ What the person sees per server in the menu:
 ### 10.2 Rules
 
 - **Starting selection.** A new conversation starts with the servers the administrator marked "on
-  in new conversations", changed by the person's own defaults (*Verbindungen › Werkzeuge und
-  Verbindungen*, or papaia Me's group *Gespräche*), or with the selection of the preset it starts
+  in new conversations", changed by the person's own defaults (*Konten und Anmeldungen ›
+  Werkzeuge und Anmeldungen*, or papaia Me's group *Gespräche*), or with the selection of the preset it starts
   from (W1 §7.6).
 - **Storage.** The selection is stored per conversation and applies to every following turn. A
   regenerated answer uses the selection at that moment.
@@ -604,10 +604,11 @@ eine Anmeldung bei Atlassian nötig. Ihre Anfrage wurde nicht ausgeführt.", wit
 
 ### 10.5 Personal settings
 
-*Verbindungen › Werkzeuge und Verbindungen* (the defaults also in papaia Me's group *Gespräche*):
+*Konten und Anmeldungen › Werkzeuge und Anmeldungen* (the defaults also in papaia Me's group
+*Gespräche*):
 
 - **Standard in neuen Gesprächen:** per server, "wie vorgegeben", "an" or "aus".
-- **Verbindungen:** each external server the person connected, with the account or site, "verbunden
+- **Anmeldungen:** each external server the person connected, with the account or site, "verbunden
   seit", "zuletzt genutzt" and "Trennen". Disconnecting revokes the token at the provider where it
   offers revocation, and deletes it.
 - **Persönliche Schlüssel:** for servers in mode `key` with a personal key, enter, replace and
@@ -687,7 +688,7 @@ Tokens never reach the browser. The window only carries the provider's pages and
 - **Use.** Tokens are used only for the person's own requests in a live session (D26).
 - **Never shown.** Tokens are never logged, returned or part of an error response.
 - **Deletion.** Tokens are deleted when the person disconnects, when an administrator presses
-  "Alle Verbindungen trennen", when the server is removed, and with the person's data (W1 §11.5).
+  "Alle Anmeldungen trennen", when the server is removed, and with the person's data (W1 §11.5).
 - **Later.** The `CredentialStore` protocol lets the tokens move to the connection registry once it
   exists (D23, §19 question 7).
 
@@ -858,7 +859,7 @@ The numbering continues W1 §13.
 |---|---|---|---|
 | 0 — Spikes | (a) MCP client against `qdrant-mcp-rbac` (2025-11-25 fallback) and Atlassian v2 (2026-07-28); (b) Atlassian with CIMD from an origin reachable from the internet, and with DCR from a closed network, both with the domain allowlist; (c) latency of `forward` and `exchange` per call (W1 spike a) | S | a record per spike with the command that reproduces it |
 | 1 — Servers of the installation | directory from `platform/services.json` (WORK-P20); approval pages; fingerprints; probe and warm-up; mode `forward` and `none`; "Werkzeuge" menu and chips; tool loop in work-engine with confirmation cards and foreign content; WORK-P18 (mappers) and the network attachment | M | §16, stage 1 |
-| 2 — External servers | OAuth client (discovery, CIMD, DCR, pre-registered, PKCE, `resource`, `iss`); credential store; card `connection.required`; *Werkzeuge und Verbindungen*; mode `key`; Atlassian as the reference; MediaWiki add-on (WORK-P24) | M | §16, stage 2 |
+| 2 — External servers | OAuth client (discovery, CIMD, DCR, pre-registered, PKCE, `resource`, `iss`); credential store; card `connection.required`; *Werkzeuge und Anmeldungen*; mode `key`; Atlassian as the reference; MediaWiki add-on (WORK-P24) | M | §16, stage 2 |
 | 3 — One token per server | mode `exchange` per server (WORK-P18 second part, WORK-P21); directory from `platform/services.json` (WORK-P20); knowledge map inventory (WORK-P22); credentials into the connection registry once it exists | M | §16, stage 3 |
 
 Stage 1 is the item "the existing MCP tools with the tool catalogue" of W1 phase 1. Stage 2
@@ -878,7 +879,7 @@ platform services catalogue (Fidonis/papaia#435, WORK-P20):
 - **External sign-in:** the OAuth client with discovery, pre-registered clients, CIMD, DCR, PKCE,
   `resource` and `iss`, and the credential store.
 - **In the workplace:** the "Werkzeuge" menu and chips, the tool loop with confirmation cards,
-  the conversation class, and *Werkzeuge und Verbindungen*.
+  the conversation class, and *Werkzeuge und Anmeldungen*.
 
 Of the upstream proposals, WORK-P20 is implemented in the core (Fidonis/papaia#435); WORK-P18,
 WORK-P19 and WORK-P21 to WORK-P24 are untouched. Until WORK-P18 lands, the catalogue's

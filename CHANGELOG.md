@@ -36,8 +36,8 @@ The first version of the workplace, on its own conversation engine. See the
   with receipts, export and erasure after a recent sign-in; one audit row per write without
   values; the platform halt before every write. The kit's suite `me-v2` passes in the tests.
   With papaia Me in the platform catalogue `/settings` and `/profile` answer `308` to papaia
-  Me's pages. Mailboxes and the sign-ins at tools moved to the new page *Verbindungen*
-  (`/connections`), which stays in the workplace.
+  Me's pages. Mailboxes and the sign-ins at tools moved to the new page *Konten und
+  Anmeldungen* / *Accounts and sign-ins* (`/connections`), which stays in the workplace.
 - **Containers**: images for work-bff and work-web and a compose file with PostgreSQL.
 - **Sign-in and profile**: the session follows the identity provider (refresh of the access
   token with the current roles and names, sessions ended there end here, back-channel logout);

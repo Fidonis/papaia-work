@@ -1,5 +1,6 @@
-// "Werkzeuge und Verbindungen" on the page Verbindungen (concept W2 §10.5): the person's own
-// defaults for new conversations, the providers they connected, and their personal keys.
+// "Werkzeuge und Anmeldungen" on the page "Konten und Anmeldungen" (concept W2 §10.5): the
+// person's own defaults for new conversations, the providers they connected, and their personal
+// keys.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { IconKey, IconPlug, IconTrash } from "@tabler/icons-react";

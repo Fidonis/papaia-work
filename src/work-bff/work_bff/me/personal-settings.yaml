@@ -77,5 +77,5 @@ personal_settings:
           - {key: address, type: text, max_length: 254, editable: false,
              title: {de: "Adresse", en: "Address"}}
       operations: [delete]
-      empty_hint: {de: "Noch kein Postfach. Ein Postfach wie Ihre Adresse bei der Arbeit richten Sie im Arbeitsplatz unter Verbindungen ein.",
-                   en: "No mailbox yet. A mailbox such as your work address is set up in the workplace under Connections."}
+      empty_hint: {de: "Noch kein Postfach. Ein Postfach wie Ihre Adresse bei der Arbeit richten Sie im Arbeitsplatz unter Konten und Anmeldungen ein.",
+                   en: "No mailbox yet. A mailbox such as your work address is set up in the workplace under Accounts and sign-ins."}

@@ -4,7 +4,7 @@ nav.work: Work
 nav.admin: Administration
 nav.analyses: Analyses
 nav.mail: Mail
-nav.connections: Connections
+nav.connections: Accounts and sign-ins
 nav.settings: Settings
 nav.integrations: Enable integrations
 nav.audit_log: Audit log
@@ -17,7 +17,7 @@ page.analyses: Analyses
 page.analysis: Analysis
 page.mail: Mail
 page.settings: Settings
-page.connections: Connections
+page.connections: Accounts and sign-ins
 page.profile: Profile
 page.integrations: Enable integrations
 page.integration: Integration

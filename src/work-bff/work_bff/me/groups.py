@@ -5,7 +5,8 @@
   with (runtime options: the approved MCP servers the person may use).
 - `notes`: the notes for the model; `about_me` and `answer_style` are content of the person.
 - `mail_accounts`: the person's mailboxes as a collection; papaia Me lists and deletes them,
-  adding one stays in the workplace (Connections), where the servers and the sign-in are entered.
+  adding one stays in the workplace (Konten und Anmeldungen), where the servers and the sign-in
+  are entered.
 
 ETags are hashes of the values as answered, so every change by whatever route changes them.
 """

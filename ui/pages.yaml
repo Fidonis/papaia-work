@@ -62,7 +62,7 @@ leitweg:
       - {step: 2, action: Ansicht wählen und im Gespräch daneben fragen, path: "/analyses/{id}"}
   - name: answer_a_mail
     steps:
-      - {step: 1, action: Unter „Verbindungen“ ein Postfach einrichten, path: /connections}
+      - {step: 1, action: Unter „Konten und Anmeldungen“ ein Postfach einrichten, path: /connections}
       - {step: 2, action: „Post“ in der Navigation öffnen, path: /mail}
       - {step: 3, action: Eine E-Mail öffnen und „Antwort entwerfen“ wählen, path: "/mail/{account}/{folder}/{message}"}
   - name: enable_an_integration

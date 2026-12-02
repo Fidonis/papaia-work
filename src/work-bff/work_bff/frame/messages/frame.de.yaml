@@ -4,7 +4,7 @@ nav.work: Arbeiten
 nav.admin: Verwaltung
 nav.analyses: Analysen
 nav.mail: Post
-nav.connections: Verbindungen
+nav.connections: Konten und Anmeldungen
 nav.settings: Einstellungen
 nav.integrations: Anbindungen freischalten
 nav.audit_log: Audit-Log
@@ -17,7 +17,7 @@ page.analyses: Analysen
 page.analysis: Analyse
 page.mail: Post
 page.settings: Einstellungen
-page.connections: Verbindungen
+page.connections: Konten und Anmeldungen
 page.profile: Profil
 page.integrations: Anbindungen freischalten
 page.integration: Anbindung

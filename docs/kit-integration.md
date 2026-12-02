@@ -481,7 +481,7 @@ settings page for that case only, without the group "Darstellung", reached throu
 | `/mail/…` | unchanged | `liste`, `formular` |
 | `/settings` | Me (`308`), or the fallback of §9.4 | `formular` |
 | `/profile` | Me (`308`, WORK-P28) | – |
-| – | `/connections` (mailboxes and sign-ins at tools, also with Me) | `formular` |
+| – | `/connections` "Konten und Anmeldungen" (mailboxes and sign-ins at tools, also with Me) | `formular` |
 | `/verwaltung/werkzeuge` | `/admin/integrations` (`308`) | `tabelle` |
 | `/verwaltung/werkzeuge/:id` | `/admin/integrations/:id` (`308`) | `formular`, `zerstörend` |
 | `/verbindung` | unchanged, outside the frame (the page a provider's sign-in returns to) | – |
