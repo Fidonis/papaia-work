@@ -1,4 +1,4 @@
-// One MCP server in Verwaltung > Werkzeuge (concept W2 §8.2, §8.3, §11.1): its approval, the
+// One MCP server in Verwaltung > Anbindungen freischalten (concept W2 §8.2, §8.3, §11.1): its approval, the
 // sign-in at an external provider, and the tools as the server last listed them.
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -403,7 +403,7 @@ export function ServerAdminPage() {
     if (!window.confirm(t("admin.removeConfirm", { server: data.title }))) return;
     await call("", "DELETE").catch(() => undefined);
     await queryClient.invalidateQueries({ queryKey: keys.adminServers });
-    void navigate("/verwaltung/werkzeuge");
+    void navigate("/admin/integrations");
   };
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const readable = data.tools.filter((tool) => tool.access === "read" && tool.state !== "offered");
@@ -411,7 +411,7 @@ export function ServerAdminPage() {
   return (
     <section className="page">
       <div className="page-inner">
-        <Link to="/verwaltung/werkzeuge" className="btn ghost sm">
+        <Link to="/admin/integrations" className="btn ghost sm">
           <IconArrowLeft size={14} aria-hidden />
           {t("admin.title")}
         </Link>

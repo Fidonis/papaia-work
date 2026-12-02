@@ -528,7 +528,6 @@ export const en: Record<MessageKey, string> = {
   "analysis.pinFailed": "Pinning did not work.",
 
   // --- MCP servers (concept W2) ---
-  "menu.adminTools": "Administration: tools",
   "tools.button": "Tools",
   "tools.title": "Tools for this conversation",
   "tools.lead": "{partner} may use the servers switched on in this conversation, always with your rights.",
@@ -597,7 +596,7 @@ export const en: Record<MessageKey, string> = {
   "connected.failedTitle": "Not connected",
   "connected.text": "You can close this window.",
   "connected.toSettings": "To your connections",
-  "admin.title": "Tools",
+  "admin.title": "Enable integrations",
   "admin.lead": "MCP servers of the installation and external servers. Nothing is offered before you approve it; every call runs with the person's rights.",
   "admin.noAccess": "This page is for administrators.",
   "admin.noCredentials": "WORK_MCP_CREDENTIALS_KEY is not set: sign-ins at providers and keys are not possible.",

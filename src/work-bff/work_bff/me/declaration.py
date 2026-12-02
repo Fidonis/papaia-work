@@ -1,9 +1,10 @@
-"""The declaration of the workplace's personal settings and the `exposes` entry of its module API.
+"""The declaration of the workplace's personal settings and the `exposes` entries of the core
+profile: the module API for papaia Me and the user interface.
 
 `personal-settings.yaml` beside this file is the declaration of the personal-area contract,
 version 2 (`personal_settings:`). The module API reads its groups and keys from there, so the
 declaration and the answers cannot drift apart; the core keeps a copy in the profile's directory
-(`docs/development.md`).
+(`docs/development.md`). The core renders both entries into the platform catalogue.
 """
 
 from __future__ import annotations
@@ -37,6 +38,44 @@ EXPOSES_ENTRY: Mapping[str, Any] = {
     "audience": AUDIENCE,
     "identity": ["person"],
     "export": {"exit": {"format": EXPORT_FORMAT, "schema": EXPORT_SCHEMA_PATH}},
+}
+
+UI_ID = "work.console"
+SURFACE_ID = "work"
+INTEGRATIONS_PATH = "/admin/integrations"
+# The entry of kind `ui` in the core profile's exposes.yaml: the workplace in the module switcher
+# with its named targets (kit `contract/pages.md` §1) and its administration overview, the page
+# "Anbindungen freischalten" of the kit's administration map. The core adds `public_url` (the
+# public address of the host key `work`) and the run state in the platform catalogue. Every
+# target is a page of `ui/pages.yaml` with the same `target`.
+UI_ENTRY: Mapping[str, Any] = {
+    "id": UI_ID,
+    "kind": "ui",
+    "title": {"de": "Arbeitsplatz", "en": "Workplace"},
+    "identity": ["person"],
+    "ui": [
+        {
+            "id": SURFACE_ID,
+            "title": {"de": "Arbeitsplatz", "en": "Workplace"},
+            "summary": {
+                "de": "Gespräche, Analysen und Post an einem Ort",
+                "en": "Conversations, analyses and mail in one place",
+            },
+            "icon": "work",
+            "order": 15,
+            "host_key": "work",
+            "path": "/",
+            "visible_for_roles": ["work-user", "work-admin"],
+            "targets": {
+                "conversation": {"pattern": "/c/{id}"},
+                "analysis": {"pattern": "/analyses/{id}"},
+                "mail": {"pattern": "/mail"},
+                "admin": {"pattern": INTEGRATIONS_PATH},
+            },
+            "admin_url": INTEGRATIONS_PATH,
+            "opens_in": "same_tab",
+        }
+    ],
 }
 
 

@@ -10,12 +10,25 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from papaia_kit.authz import KeyProvider
+from papaia_kit.catalog import content_hash
 from papaia_kit.errors import class_for_code
 
 from work_bff.config import Settings
 from work_bff.main import create_app
 
 SECRET = "test-secret-key-with-at-least-32-characters"
+KIT_CATALOGUE = "_data/contract/examples/platform-services.example.json"
+# The manager's surface with the targets the kit's administration map links.
+MANAGER_UI: dict[str, Any] = {
+    "id": "manager",
+    "title": {"de": "Manager", "en": "Manager"},
+    "icon": "manager",
+    "order": 90,
+    "public_url": "https://manager.example.org/",
+    "visible_for_roles": ["papaia-admin", "papaia-auditor"],
+    "targets": {"audit": {"pattern": "/audit"}, "users": {"pattern": "/users"}},
+    "opens_in": "same_tab",
+}
 # A Vite manifest as the build writes it: the entry with its stylesheet and one shared chunk.
 MANIFEST: dict[str, Any] = {
     "src/main.tsx": {
@@ -33,6 +46,39 @@ MANIFEST: dict[str, Any] = {
         "css": ["assets/vendor-Jk2.css"],
     },
 }
+
+
+def ui_service(entry_id: str, provider: str, ui: list[dict[str, Any]]) -> dict[str, Any]:
+    """A running catalogue entry of kind `ui` with the given surfaces."""
+    return {
+        "id": entry_id,
+        "provider": provider,
+        "version": "1.0.0",
+        "kind": "ui",
+        "state": "running",
+        "trust": "platform",
+        "title": dict(ui[0]["title"]),
+        "identity": ["person"],
+        "ui": ui,
+    }
+
+
+def kit_catalogue(
+    *services: dict[str, Any], states: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """The kit's example catalogue with further entries and changed run states; every entry's
+    content_hash is computed again."""
+    from importlib.resources import files
+
+    data: dict[str, Any] = json.loads(
+        (files("papaia_kit") / KIT_CATALOGUE).read_text(encoding="utf-8")
+    )
+    data["services"].extend(services)
+    for entry in data["services"]:
+        if states and entry["id"] in states:
+            entry["state"] = states[entry["id"]]
+        entry["content_hash"] = content_hash(entry)
+    return data
 
 
 def sse_body(*events: dict[str, Any] | str) -> bytes:

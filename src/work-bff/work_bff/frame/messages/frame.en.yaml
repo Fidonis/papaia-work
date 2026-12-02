@@ -6,7 +6,8 @@ nav.analyses: Analyses
 nav.mail: Mail
 nav.connections: Connections
 nav.settings: Settings
-nav.integrations: Approve integrations
+nav.integrations: Enable integrations
+nav.audit_log: Audit log
 page.start: Overview
 page.conversations: Conversations
 page.conversation: Conversation
@@ -18,7 +19,7 @@ page.mail: Mail
 page.settings: Settings
 page.connections: Connections
 page.profile: Profile
-page.integrations: Approve integrations
+page.integrations: Enable integrations
 page.integration: Integration
 page.help: Help
 page.connected: Connection

@@ -7,6 +7,7 @@ nav.mail: Post
 nav.connections: Verbindungen
 nav.settings: Einstellungen
 nav.integrations: Anbindungen freischalten
+nav.audit_log: Audit-Log
 page.start: Übersicht
 page.conversations: Gespräche
 page.conversation: Gespräch

@@ -1,11 +1,11 @@
 // The front end inside the kit's frame (bridge.ts): keeps the frame in step with the router,
 // lets the router open the links of the frame's navigation and panel, renders the rows of the
-// module panel (ConversationPanel.tsx) and the header actions of pages the router opened, says
-// the person's own changes in the status region, and follows a change of language made in
-// another module.
+// module panel (ConversationPanel.tsx), the header actions and the way back of `?from=`
+// (breadcrumb.ts) of pages the router opened, says the person's own changes in the status
+// region, and follows a change of language made in another module.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 
@@ -13,6 +13,7 @@ import { keys, useFrame, useMe } from "../api/queries";
 import type { Frame } from "../api/types";
 import { browserLocale, useI18n } from "../i18n";
 import { announce, announcementOf, fillHref, findPage, shellState, takenOver, updateShell } from "./bridge";
+import { frameCatalog, returnCrumb, showCrumb } from "./breadcrumb";
 import { ConversationPanel } from "./ConversationPanel";
 import { ActionsMenu, type MenuItem } from "./parts";
 
@@ -36,7 +37,7 @@ export function useFrameTitle(title: string | undefined): void {
 }
 
 export function FrameBridge({ children }: { children: ReactNode }) {
-  const { pathname, state: navigation } = useLocation();
+  const { pathname, search, state: navigation } = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { setLocale } = useI18n();
@@ -44,7 +45,17 @@ export function FrameBridge({ children }: { children: ReactNode }) {
   const [dataTitle, setDataTitle] = useState<DataTitle | null>(null);
   // The page work-bff wrote the document for; its frame is already right.
   const [documentPath] = useState(pathname);
+  const [documentSearch] = useState(search);
   const shown = useRef<{ path: string; title: string } | null>(null);
+  const catalog = useMemo(() => frameCatalog(frame.data?.catalog), [frame.data]);
+
+  // "Zurück zu <module>" of `?from=`: work-bff wrote it into the first document; once the router
+  // opened another address the front end owns the breadcrumb.
+  const lang = frame.data?.lang;
+  useEffect(() => {
+    if (!lang || (pathname === documentPath && search === documentSearch)) return;
+    showCrumb(returnCrumb(catalog, search, lang), lang);
+  }, [catalog, lang, pathname, search, documentPath, documentSearch]);
 
   useEffect(() => {
     const data = frame.data;

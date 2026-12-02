@@ -58,8 +58,10 @@ export function appRoutes({
     { path: "settings", element: mePages ? <LeaveFor href={mePages.settings} /> : <SettingsPage /> },
     { path: "connections", element: <ConnectionsPage /> },
     { path: "profile", element: mePages ? <LeaveFor href={mePages.profile} /> : <ProfilePage /> },
-    { path: "verwaltung/werkzeuge", element: allowed(admin, <ToolsAdminPage />) },
-    { path: "verwaltung/werkzeuge/:id", element: allowed(admin, <ServerAdminPage />) },
+    // "Anbindungen freischalten", at the place of the kit's administration map; work-bff answers
+    // the old paths /verwaltung/werkzeuge… with 308.
+    { path: "admin/integrations", element: allowed(admin, <ToolsAdminPage />) },
+    { path: "admin/integrations/:id", element: allowed(admin, <ServerAdminPage />) },
     { path: "help", element: <HelpPage /> },
     { path: "verbindung", element: <ConnectedPage /> },
     // The kit's specimen page: work-bff writes it, the front end only some of its sections

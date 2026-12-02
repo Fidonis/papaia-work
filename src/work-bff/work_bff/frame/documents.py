@@ -25,6 +25,11 @@ every other route wins:
 - Any other path, a page of the administration without its role and a page of mail while the
   module is off: the state "Nicht gefunden oder nicht erlaubt" in the frame (404), without the
   front end.
+- An old path (`frame/pages.py: moved_to`, such as `/verwaltung/werkzeuge`): `308` to the new
+  one with the query as sent, before anything else; the kit's old path of the audit log
+  (`/admin/audit`) to the manager's audit log where the catalogue names it.
+- `?from=<module>:<target>:<key>` on a page: "Zurück zu <module>" in the breadcrumb when the
+  kit resolves it against the catalogue (`frame/shell.py: return_fields`).
 
 No inline script and no inline style, so the Content Security Policy keeps `script-src 'self'`.
 The security headers (Content Security Policy, `Referrer-Policy`) of the documents come from
@@ -43,6 +48,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
+from papaia_kit.catalog import Catalog
 from papaia_kit.ui.macros import extend_environment
 from papaia_kit.ui.shell import shell_environment
 from papaia_kit.ui.specimen import specimen_body, specimen_panel
@@ -52,17 +58,20 @@ from work_bff.auth.deps import session_principal
 from work_bff.auth.routes import safe_next
 from work_bff.auth.sessions import Principal
 from work_bff.correlation import request_correlation_id
-from work_bff.frame.pages import PAGES, match
+from work_bff.frame.pages import PAGES, admin_map, match, moved_to
 from work_bff.frame.panel import panel, recent_rows
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.routes import SIDEBAR_COOKIE, SIDEBARS, catalog_branding, me_page
 from work_bff.frame.shell import (
+    MODULE_ID,
+    audit_log_href,
     label,
     no_access_input,
     not_found_input,
     page_input,
     plain,
     render,
+    return_fields,
     shell_input,
 )
 from work_bff.frame.texts import Lang, frame_texts
@@ -193,12 +202,34 @@ def specimen_content(lang: Lang) -> Markup:
     return specimen_body(lang) + mount
 
 
-def _catalog(state: AppState) -> dict[str, Any] | None:
-    found = state.catalog.get() if state.catalog is not None else None
-    return plain(found.data) if found is not None else None
+def current_catalog(state: AppState) -> Catalog | None:
+    """The platform catalogue as the kit's reader holds it, or None."""
+    return state.catalog.get() if state.catalog is not None else None
+
+
+def moved_location(request: Request, state: AppState) -> str | None:
+    """Where an old path lives now: the new page with the query as sent, or for the kit's old
+    path of the audit log the manager's audit log filtered on the workplace; None otherwise."""
+    path = raw_path(request)
+    if _OWN_PATH.fullmatch(path) is None:
+        return None
+    new = moved_to(path)
+    if new is not None:
+        query = request.scope.get("query_string", b"").decode("latin-1")
+        return f"{new}?{query}" if query and _PRINTABLE.fullmatch(query) else new
+    _, to_target = admin_map().redirects.get(path, (None, None))
+    catalog = current_catalog(state)
+    if to_target is None or catalog is None:
+        return None
+    return admin_map().redirect(catalog, MODULE_ID, path)
 
 
 async def document(request: Request, state: State, preferences: Preferences) -> Response:
+    moved = moved_location(request, state)
+    if moved is not None:
+        return RedirectResponse(
+            moved, status_code=status.HTTP_308_PERMANENT_REDIRECT, headers=NO_STORE
+        )
     principal = await _signed_in(request, state)
     if principal is None:
         return RedirectResponse(
@@ -211,6 +242,7 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
     path = raw_path(request)
     own = _OWN_PATH.fullmatch(path) is not None
     sidebar = request.cookies.get(SIDEBAR_COOKIE)
+    catalog = current_catalog(state)
     # What every frame of the person carries.
     frame = partial(
         shell_input,
@@ -221,7 +253,7 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
         csrf_token=principal.csrf_token,
         display_name=label(principal.name, label(principal.email or principal.sub, "-")),
         roles=principal.roles,
-        catalog=_catalog(state),
+        catalog=plain(catalog.data) if catalog is not None else None,
         installation_name=state.settings.installation_name,
     )
     if state.settings.user_role not in principal.roles:
@@ -258,7 +290,9 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
         assets: dict[str, Any] = {"theme_sync": True}
         code = status.HTTP_404_NOT_FOUND
     else:
-        page_fields = page_input(found, lang)
+        page_fields = page_input(found, lang) | return_fields(
+            catalog, request.query_params.get("from"), lang
+        )
         # A page without its own row (a conversation, the profile) marks no row.
         nav_current = found.page.nav or path
         panel_current = found.panel_current
@@ -283,6 +317,7 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
         mail=mail,
         panel=shown_panel,
         assets=assets,
+        audit_log=audit_log_href(catalog) if admin else None,
     )
     return HTMLResponse(render(data, content), status_code=code, headers=NO_STORE)
 

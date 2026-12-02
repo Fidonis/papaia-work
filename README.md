@@ -131,7 +131,9 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   configuration. Servers an administrator adds, including external ones such as Atlassian's Rovo
   MCP server;
 - nothing is offered before a `work-admin` approves the server and each tool under
-  *Verwaltung › Werkzeuge* (navigation); the model gets the approved text, a changed tool or
+  *Verwaltung › Anbindungen freischalten* (`/admin/integrations`, the place every module of the
+  suite uses; the old paths `/verwaltung/werkzeuge…` lead there); the model gets the approved
+  text, a changed tool or
   changed server instructions are not offered until approved again, and pausing a server takes
   effect with the next turn;
 - servers of the catalogue receive one exchanged token per server, for the audience of their

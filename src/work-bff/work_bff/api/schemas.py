@@ -187,6 +187,9 @@ class FrameOut(BaseModel):
     # The zone of the panel's day groups (WORK_TIME_ZONE), the same as work-bff's rows.
     time_zone: str
     panel: FramePanel
+    # The platform catalogue's user interface entries (`{"services": [{id, state, ui}]}`) for
+    # the return parameter `from`; null without a catalogue.
+    catalog: dict[str, Any] | None = None
     pages: list[FramePage]
 
 

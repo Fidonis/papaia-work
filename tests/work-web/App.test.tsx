@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { matchRoutes } from "react-router";
 
 import { LeaveFor, appRoutes } from "@/App";
+import { ServerAdminPage } from "@/features/admin/ServerAdminPage";
 import { ProfilePage } from "@/features/profile/ProfilePage";
 import { ConnectionsPage } from "@/features/settings/ConnectionsPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
@@ -49,6 +50,14 @@ describe("the pages of the front end", () => {
     }
   });
 
+  it("keep no old path of the administration", () => {
+    for (const path of ["/verwaltung/werkzeuge", "/verwaltung/werkzeuge/x"]) {
+      expect(matchRoutes(routes, path)?.at(-1)?.route.path, path).toBe("*");
+    }
+    const element = matchRoutes(routes, "/admin/integrations/x")?.at(-1)?.route.element as { type?: unknown };
+    expect(element.type).toBe(ServerAdminPage);
+  });
+
   it("leave the settings and the profile to papaia Me where it is installed", () => {
     const element = (routes: ReturnType<typeof appRoutes>, path: string) =>
       matchRoutes(routes, path)?.at(-1)?.route.element as { type?: unknown; props?: { href?: string } } | undefined;
@@ -66,7 +75,7 @@ describe("the pages of the front end", () => {
 
   it("are not found without their right, as work-bff answers them", () => {
     const limited = appRoutes({ admin: false, mail: false });
-    for (const path of ["/verwaltung/werkzeuge", "/verwaltung/werkzeuge/x", "/mail/a/b"]) {
+    for (const path of ["/admin/integrations", "/admin/integrations/x", "/mail/a/b"]) {
       const element = matchRoutes(limited, path)?.at(-1)?.route.element as { type?: unknown } | undefined;
       expect(element?.type, path).toBe(NotFound);
     }

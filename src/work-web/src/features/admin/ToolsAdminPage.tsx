@@ -1,4 +1,4 @@
-// Verwaltung > Werkzeuge (concept W2 §8.4): the MCP servers of the directory and those added
+// Verwaltung > Anbindungen freischalten (concept W2 §8.4, D35): the MCP servers of the directory and those added
 // by hand, their approval state and health, adding an external server, requests from people.
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -44,7 +44,7 @@ function AddServer({ external }: { external: boolean }) {
         body: { url: url.trim(), title: title.trim() },
       });
       await queryClient.invalidateQueries({ queryKey: keys.adminServers });
-      void navigate(`/verwaltung/werkzeuge/${server.id}`);
+      void navigate(`/admin/integrations/${server.id}`);
     } catch (caught) {
       setError(errorText(caught));
     }
@@ -159,7 +159,7 @@ export function ToolsAdminPage() {
                 {items.map((server) => (
                   <tr key={server.id}>
                     <th scope="row">
-                      <Link to={`/verwaltung/werkzeuge/${server.id}`}>
+                      <Link to={`/admin/integrations/${server.id}`}>
                         <IconServer2 size={14} aria-hidden /> {server.title}
                       </Link>
                       {!server.internal ? <span className="tag warn">{t("tools.external")}</span> : null}

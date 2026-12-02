@@ -41,7 +41,7 @@ export interface Me {
   /** With papaia Me in the platform catalogue: its pages for the settings and the profile. */
   me_pages?: MePages | null;
   mail: MailInfo;
-  /** The person may approve MCP servers (Verwaltung > Werkzeuge). */
+  /** The person may approve MCP servers (Verwaltung > Anbindungen freischalten). */
   admin?: boolean;
   mcp?: McpInfo | null;
 }
@@ -78,6 +78,11 @@ export interface Frame {
   untitled: string;
   /** The zone of the panel's day groups (WORK_TIME_ZONE), the same as work-bff's rows. */
   time_zone: string;
+  /**
+   * The platform catalogue's user interface entries (`{services: [{id, state, ui}]}`), read with
+   * the kit's readCatalog for the return parameter `from`; null without a catalogue.
+   */
+  catalog?: unknown;
   /** The actions of a row of the module panel. */
   panel: { rename: string; delete: string };
   pages: FramePage[];

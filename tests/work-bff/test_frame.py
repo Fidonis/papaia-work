@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import yaml
 from papaia_kit.ui.pages import load_part
+from papaia_kit.ui.shell import shell_texts
 
 from work_bff.frame import pages
 from work_bff.frame.panel import Row, panel
@@ -24,7 +25,7 @@ from work_bff.frame.shell import (
     shell_input,
     shown_roles,
 )
-from work_bff.frame.texts import frame_texts
+from work_bff.frame.texts import Lang, frame_texts
 
 ROOT = Path(__file__).resolve().parents[2]
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -42,6 +43,43 @@ def test_page_list_and_route_table_agree() -> None:
 
 def test_both_languages_have_the_same_texts() -> None:
     assert frame_texts("de").keys() == frame_texts("en").keys()
+
+
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_the_administration_has_the_wording_of_the_kits_map(lang: Lang) -> None:
+    texts = frame_texts(lang)
+    admin = pages.admin_map()
+    entries = {entry.id: entry.title[lang] for entry in admin.entries_for("work")}
+    assert texts["nav.admin"] == admin.group_title[lang]
+    assert texts["nav.integrations"] == texts["page.integrations"] == entries["integrations"]
+    # The kit adds "(in Manager)" to a row that names the manager.
+    suffix = shell_texts(lang)["in_module"].format(module="Manager")
+    assert f"{texts['nav.audit_log']} {suffix}" == entries["audit_log"]
+    # The workplace has no emergency stop and no settings of its own administration.
+    assert "emergency_stop" not in entries
+    assert not any(page.path == "/admin/settings" for page in pages.PAGES)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("/verwaltung/werkzeuge", "/admin/integrations"),
+        ("/verwaltung/werkzeuge/srv-1", "/admin/integrations/srv-1"),
+        ("/verwaltung/werkzeuge/a%2Fb", "/admin/integrations/a%2Fb"),
+        ("/admin/connect", "/admin/integrations"),
+        ("/verwaltung/werkzeuge/a/b", None),
+        ("/verwaltung", None),
+        ("/admin/integrations", None),
+        # Old paths of the map that lead to no page of the workplace.
+        ("/admin/halt", None),
+        ("/review", None),
+        ("/admin/audit", None),
+    ],
+)
+def test_old_paths_move_to_the_new_ones(old: str, new: str | None) -> None:
+    assert pages.moved_to(old) == new
+    if new is not None:
+        assert pages.match(new) is not None
 
 
 def test_every_key_of_the_route_table_has_a_text() -> None:
@@ -155,6 +193,9 @@ def test_the_administration_group_needs_the_role() -> None:
     labels = lambda data: [g["label"] for g in data["nav"]["groups"]]  # noqa: E731
     assert labels(_input("/")) == ["Arbeiten"]
     assert labels(_input("/", admin=True)) == ["Arbeiten", "Verwaltung"]
+    assert _input("/", admin=True)["nav"]["groups"][1]["items"] == [
+        {"label": "Anbindungen freischalten", "href": "/admin/integrations"}
+    ]
 
 
 def test_a_catalogue_the_kit_refuses_is_left_out(caplog: pytest.LogCaptureFixture) -> None:
@@ -182,8 +223,8 @@ def test_the_state_not_found_has_the_kits_title() -> None:
 @pytest.mark.parametrize(
     ("path", "admin", "mail", "allowed"),
     [
-        ("/verwaltung/werkzeuge", False, True, False),
-        ("/verwaltung/werkzeuge/x", True, False, True),
+        ("/admin/integrations", False, True, False),
+        ("/admin/integrations/x", True, False, True),
         ("/mail/a", True, False, False),
         ("/mail/a", False, True, True),
         ("/c/x", False, False, True),

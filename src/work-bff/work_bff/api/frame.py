@@ -6,13 +6,18 @@ asks here for every page the person may open, in the person's language: title, n
 the path parameter of the conversation in the panel and the header actions, with the texts the
 kit's frame uses beside them. Once it has mounted, the front end renders the rows of the module
 panel itself, grouped by day in the same zone as work-bff's (`time_zone`).
+
+`catalog` carries the user interface entries of the platform catalogue (each service's id,
+state and `ui[]` as read by the kit's reader), so that the front end resolves the return
+parameter `from` with the kit's `resolveFrom` as work-bff does.
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
+from papaia_kit.catalog import Catalog
 from papaia_kit.ui import messages
 from papaia_kit.ui.shell import ASSET_ROOT
 
@@ -20,6 +25,7 @@ from work_bff.api.schemas import FrameAction, FrameOut, FramePage, FramePanel, F
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.frame.pages import PAGES, Action
 from work_bff.frame.preferences import Preferences
+from work_bff.frame.shell import plain
 from work_bff.frame.texts import frame_texts
 from work_bff.state import AppState, get_state
 
@@ -34,6 +40,22 @@ def _action(action: Action, texts: dict[str, str]) -> FrameAction:
         post=action.post,
         destructive=action.destructive,
     )
+
+
+def frame_catalog(catalog: Catalog | None) -> dict[str, Any] | None:
+    """The catalogue's user interface entries in the shape the kit's `readCatalog` reads."""
+    if catalog is None:
+        return None
+    services = [
+        {
+            "id": entry.id,
+            **({"state": str(entry.state)} if entry.state is not None else {}),
+            "ui": plain(entry.data["ui"]),
+        }
+        for entry in catalog.entries.values()
+        if entry.data.get("ui")
+    ]
+    return {"services": services}
 
 
 @router.get("", response_model=FrameOut)
@@ -58,6 +80,7 @@ async def frame(
         untitled=texts["conversation.untitled"],
         time_zone=state.settings.time_zone,
         panel=FramePanel(rename=texts["action.rename"], delete=texts["action.delete"]),
+        catalog=frame_catalog(state.catalog.get() if state.catalog is not None else None),
         pages=[
             FramePage(
                 path=page.path,

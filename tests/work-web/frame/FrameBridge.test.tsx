@@ -10,7 +10,7 @@ import type { ShellState } from "@/frame/bridge";
 import { FrameBridge, useFrameTitle } from "@/frame/FrameBridge";
 import { I18nProvider, useI18n } from "@/i18n";
 
-import { FRAME } from "./fixture";
+import { CATALOG, FRAME } from "./fixture";
 
 // The frame as work-bff writes it around the start page (a part of it).
 const DOCUMENT = `
@@ -24,7 +24,10 @@ const DOCUMENT = `
     </div></section>
     <div data-pk-zone="footer"><a href="/help">Hilfe</a></div>
   </aside>
-  <header class="pk-page-header"><div class="pk-actions"><span id="from-server">server</span></div></header>`;
+  <header class="pk-page-header">
+    <div class="pk-page-heading"><h1>Übersicht</h1></div>
+    <div class="pk-actions"><span id="from-server">server</span></div>
+  </header>`;
 
 function Where() {
   const location = useLocation();
@@ -39,6 +42,12 @@ function Where() {
       </button>
       <button type="button" onClick={() => void navigate("/analyses/7")}>
         to analysis
+      </button>
+      <button type="button" onClick={() => void navigate("/analyses?from=flow:run:r-17")}>
+        from flow
+      </button>
+      <button type="button" onClick={() => void navigate("/analyses?from=flow:run:a%2Fb")}>
+        from nowhere
       </button>
     </>
   );
@@ -61,7 +70,7 @@ function setup(path = "/", title?: string) {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
   window.pkShell = { update, closeDrawer };
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  client.setQueryData(keys.frame("de"), FRAME);
+  client.setQueryData(keys.frame("de"), { ...FRAME, catalog: CATALOG });
   client.setQueryData(keys.frame("en"), { ...FRAME, lang: "en" });
   client.setQueryData(keys.me, { csrf_token: "token-1" } as Me);
   const root = document.createElement("div");
@@ -159,6 +168,26 @@ describe("FrameBridge", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "to analysis" }));
     expect(document.querySelector(".pk-actions a.pk-btn")).toBeNull();
+  });
+
+  it("shows the way back of a page the router opened with ?from=", async () => {
+    setup("/");
+    const crumbs = () => [...document.querySelectorAll(".pk-page-heading nav.pk-breadcrumb a")];
+    await userEvent.click(screen.getByRole("button", { name: "from flow" }));
+    expect(crumbs().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Zurück zu Flow", "https://flow.example.org/runs/r-17"],
+    ]);
+    expect(document.querySelector(".pk-page-heading > nav + h1")).not.toBeNull();
+    // Another page, or a value the kit does not resolve: no breadcrumb.
+    await userEvent.click(screen.getByRole("button", { name: "to analysis" }));
+    expect(document.querySelector(".pk-breadcrumb")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "from nowhere" }));
+    expect(document.querySelector(".pk-breadcrumb")).toBeNull();
+  });
+
+  it("leaves the breadcrumb of the first page as work-bff wrote it", () => {
+    setup("/analyses?from=flow:run:r-17");
+    expect(document.querySelector(".pk-breadcrumb")).toBeNull();
   });
 
   it("follows a language changed in another module", () => {

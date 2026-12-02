@@ -526,7 +526,6 @@ export const de = {
   "analysis.pinFailed": "Anheften hat nicht geklappt.",
 
   // --- MCP servers (concept W2) ---
-  "menu.adminTools": "Verwaltung: Werkzeuge",
   "tools.button": "Werkzeuge",
   "tools.title": "Werkzeuge für dieses Gespräch",
   "tools.lead": "Eingeschaltete Server darf {partner} in diesem Gespräch nutzen, immer mit Ihren Rechten.",
@@ -595,7 +594,7 @@ export const de = {
   "connected.failedTitle": "Nicht verbunden",
   "connected.text": "Sie können dieses Fenster schließen.",
   "connected.toSettings": "Zu den Verbindungen",
-  "admin.title": "Werkzeuge",
+  "admin.title": "Anbindungen freischalten",
   "admin.lead": "MCP-Server der Installation und externe Server. Nichts wird angeboten, bevor Sie es freigeben; jeder Aufruf läuft mit den Rechten der Person.",
   "admin.noAccess": "Diese Seite ist der Verwaltung vorbehalten.",
   "admin.noCredentials": "WORK_MCP_CREDENTIALS_KEY ist nicht gesetzt: Anmeldungen bei Anbietern und Schlüssel sind nicht möglich.",

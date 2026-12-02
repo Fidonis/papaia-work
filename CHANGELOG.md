@@ -96,6 +96,19 @@ The first version of the workplace, on its own conversation engine. See the
   new page; deleting asks with the kit's dialog of pattern 5, the focus on "Abbrechen".
   Without script the rows written by work-bff stay. The kit's buttons and menu items inside the
   content keep the kit's font and colours.
+- **Pages and administration on the kit**: the approval of MCP servers is "Anbindungen
+  freischalten" / "Enable integrations" at `/admin/integrations` and `/admin/integrations/{id}`,
+  with the name and place of the kit's administration map, in the group *Verwaltung* for
+  `work-admin`, followed by "Audit-Log (in Manager)" where the platform catalogue names the
+  manager's audit log; the old paths `/verwaltung/werkzeuge` and `/verwaltung/werkzeuge/{id}`
+  (and the map's `/admin/connect`, `/admin/audit`) answer `308` with the query kept. A link from
+  another module with `?from=<module>:<target>:<key>` shows "Zurück zu <module>" in the
+  breadcrumb, resolved with the kit against the catalogue by work-bff and, after a change of
+  route, by work-web; other values are ignored. `ui/pages.yaml` lists every page with its kinds,
+  targets, primary actions and seven guided paths. The catalogue entry `work` with the targets
+  `conversation`, `analysis`, `mail` and `admin` is kept for the core's profile
+  (`UI_ENTRY`, see docs/development.md). `GET /api/v1/frame` carries the catalogue's user
+  interface entries (`catalog`).
 - **"Kein Zugang" in the frame**: a session whose person lacks the workplace's role gets the
   kit's state in the frame (403) with the person's name, the account menu to sign out and no
   navigation of the workplace or panel, instead of a page of its own; still no session is

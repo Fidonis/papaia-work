@@ -48,7 +48,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-web/src/features/mail/` | Mail area: page with folders, message list, reading pane and the conversation beside them, compose with confirmation card, draft card, helpers (`mailText.ts`) |
 | `src/work-web/src/features/settings/` | Settings page (without papaia Me), the page *Verbindungen* (`ConnectionsPage.tsx`) with mail accounts (`MailAccounts.tsx`) and tools and connections (`ToolSettings.tsx`) |
 | `src/work-web/src/features/tools/` | The tools menu and chips in the composer (`ToolsMenu.tsx`), the sign-in window at a provider (`connect.ts`) and the page it returns to (`ConnectedPage.tsx`, `/verbindung`) |
-| `src/work-web/src/features/admin/` | *Verwaltung › Werkzeuge*: servers, adding one, requests (`ToolsAdminPage.tsx`), one server with approval, sign-in and tools (`ServerAdminPage.tsx`) |
+| `src/work-web/src/features/admin/` | *Verwaltung › Anbindungen freischalten* (`/admin/integrations`): servers, adding one, requests (`ToolsAdminPage.tsx`), one server with approval, sign-in and tools (`ServerAdminPage.tsx`) |
 | `src/work-web/src/features/profile/` | Profile page: the person as the identity provider knows them |
 | `src/work-web/src/layout/` | Panels resized by dragging their edge (`ResizeHandle.tsx`; widths remembered per device) |
 | `src/work-web/src/i18n/` | Texts in German (`de.ts`, the source) and English (`en.ts`) |
@@ -91,6 +91,7 @@ work-bff answers `GET` and `HEAD` of every path outside `api/`, `auth/`, `oauth/
 - **A session without `WORK_USER_ROLE`**: the state "Kein Zugang" (403) in the kit's frame: the person's name and roles, the switcher of the catalogue, the footer and the account menu with *Abmelden*, no navigation row but the kit's own first one, no panel and no front end; the page's title and the kit's state pattern (`state_page`, with the request's correlation id) carry the kit's texts (`no_access_texts`, the module "Arbeitsplatz", the contact from the catalogue's `branding.contact.name`). Nothing is stored for it; the sign-in still refuses people without the role, so such a session only exists when the role was taken away during it.
 - **A page of the route table** (`frame/pages.py`, the same paths as `ui/pages.yaml`): the kit's frame, `render_shell` with the shell input of `frame/shell.py` (see "The kit's frame" below). Pages of the administration need `WORK_ADMIN_ROLE`, the pages of mail the mail module.
 - **Any other path**, and such a page without its right: the state "Nicht gefunden oder nicht erlaubt" in the frame (404) with the request's correlation id as reference, without the front end.
+- **An old path** (`frame/pages.py: moved_to`), before the session is looked at: `308` with `Cache-Control: no-store` to the new path, the parameter and the query taken over as sent (a query with anything but printable ASCII is dropped). `/verwaltung/werkzeuge` and `/verwaltung/werkzeuge/<id>` of version 0.1 move to `/admin/integrations` and `/admin/integrations/<id>`; of the old paths of the kit's administration map (`contract/admin-map.yaml`, `redirects`) `/admin/connect` moves to `/admin/integrations`, and `/admin/audit` to the manager's audit log filtered on the workplace while the catalogue names the manager's target `audit` (otherwise it is no page). The map's other old paths lead to places the workplace does not have and stay unknown paths.
 - No inline script and no inline style anywhere, so `script-src 'self'` holds.
 - **The build's files** (`frame/assets.py`) come from the Vite manifest (`build.manifest: true`, entry `src/main.tsx`): the entry's `file` as module script and the stylesheets of the chunks it imports and its own (`css`, at most four). work-bff reads `WORK_WEB_MANIFEST` once at start-up and does not start without it; every name must be a `.js` or `.css` file directly below `assets/`. They go into the frame's head through the shell input's `assets` (after the kit's own stylesheet and scripts, with the kit's `theme-sync.js`); the kit's head has no place for `modulepreload`, the entry imports its chunks itself.
 - **Images.** Both Dockerfiles build the front end in the same stage `web` (same base image digest, same commands, compared by `tests/work-bff/test_images.py`): work-web copies `assets/` and `favicon.svg`, work-bff only `.vite/manifest.json` to `/opt/work-web/manifest.json`. Build both images from the same commit and run them together; a work-bff of another build links files work-web does not have. work-web also carries the kit's `css`, `js`, `fonts` and `icons` from the vendored wheel under `/_kit/<version>/`, checked against the digest in `kit.lock` first.
@@ -254,6 +255,9 @@ Every error answer of work-bff is the kit's envelope `error.v1` (`application/pr
 Every page stands in the frame of papaia-kit ([kit-integration.md](kit-integration.md) §6): work-bff writes it with the document, work-web renders only the content inside it. work-bff has the route table, the texts and the shell input (`frame/`), and the routes the frame expects (`frame/routes.py`); nginx and the Vite dev server forward `/_kit/` and `/me` to it.
 
 - **The shell input** (`frame/shell.py`, `papaia.shell-input/1`, checked by the kit before rendering): module `work` ("Arbeitsplatz" / "Workplace", symbol `work`); the platform catalogue from `AppState.catalog` (the kit's `ServicesReader` on `WORK_MCP_DIRECTORY_FILE`) as plain JSON, or none, in which case `WORK_INSTALLATION_NAME` is the branding (a catalogue the kit refuses is left out with a warning); the person's name and roles (control characters removed, labels cut at 200 characters, roles the shell cannot show left out); language, language setting and appearance from the `PreferenceSource`; the sidebar from the cookie `pk_sidebar`; the session's CSRF token in every form; title, primary action and "Weitere Aktionen" from the route table; the navigation (*Arbeiten*: *Analysen*, *Post* with mail, *Verbindungen*, *Einstellungen* without papaia Me in the catalogue; *Verwaltung* for `WORK_ADMIN_ROLE`), whose current row is the page's own or none; and the panel.
+- **The group *Verwaltung*** has the entries and the wording of the kit's administration map (`contract/admin-map.yaml`, the same in every module; `tests/work-bff/test_frame.py` compares the texts): *Anbindungen freischalten* / *Enable integrations* at `/admin/integrations` (the page of one server below it, `/admin/integrations/<id>`, marks the same row), then *Audit-Log (in Manager)*, the manager's target `audit` of the catalogue with `?module=work` (the kit's `entry_url`); the kit adds "(in Manager)" and the manager's symbol, and the row is left out while the catalogue names no such target. The workplace has no emergency stop and no administration settings of its own, so the map's rows *Not-Aus* and *Einstellungen* do not appear.
+- **The way back** (`?from=<module>:<target>:<key>`, kit `contract/pages.md` §1). A link from another module names its object; work-bff resolves the value with the kit's `resolve_from` against the catalogue and puts `page.back` into the shell input, so the page header shows "Zurück zu <module>" in the kit's breadcrumb, linking the object in that module. A stopped module gets the same text without a link. Any other value (unknown module or target, a key the target's pattern does not take, a slash, an address) and every value without a catalogue are ignored: no breadcrumb, no message. Once the router opened another address, the front end does the same with the kit's `resolveFrom` (`src/work-web/src/frame/breadcrumb.ts`) on the user interface entries `GET /api/v1/frame` hands over (`catalog`, read again with the kit's `readCatalog`), and writes or removes the breadcrumb with the kit's markup.
+- **The page list** `ui/pages.yaml` (`papaia.pages-part/1`, kit `contract/pages.md` §3) lists every page of the route table with its kinds, the test person, whether it needs another module, its target and primary action, the state "Kein Zugang", and the guided paths (`leitweg`); `signed_off_by` names the product owner's sign-off, which is still open. `tests/work-bff/test_frame.py` checks it with the kit and against the route table, `tests/work-bff/test_ui_entry.py` its targets against the catalogue entry and its group *Verwaltung* against the administration map (`unmapped_admin_pages`).
 - **The panel** (`frame/panel.py`): the person's newest 50 conversations with the filter of the conversation list (`db.listed_conversations`: no conversations of analyses or mailboxes), grouped by the kit's `panel_period` in `WORK_TIME_ZONE`, each with the actions rename and delete (links to `/c/<id>/rename` and `/c/<id>/delete`, the dialog page of pattern 5), "Alle" linking `/c`; the row of the conversation the page shows is current. Without script these rows stay and every link works.
 - **The panel in the front end** (`src/work-web/src/frame/ConversationPanel.tsx`, `panel.ts`). Once the first list of conversations (`GET /api/v1/conversations`, the cached list every page shares) arrives, the front end owns the children of `[data-pk-panel-body]`: the rows work-bff wrote go in a layout effect, before the browser paints, and the front end renders the kit's markup there (`h3#pk-panel-g<n>` per group, rows with `aria-current`, the actions menu with `panelRowActionsLabel`), grouped with the kit's `panelPeriod` in the zone `GET /api/v1/frame` names (`time_zone`) and the labels of `panelGroupLabel`, at most 50 rows. A new conversation, a new title (the person's or the partner's), a deletion and a new answer (the conversation moves to *Heute*) change the cached list, and the panel follows without a new document; the groups follow midnight. `pkShell.update({panelCurrent})` and the front end mark the same row. `tests/fixtures/panel-body.de.html` is the body work-bff writes for the conversations of `panel-conversations.json`; the front end's rows for the same data must equal it (pytest and vitest).
 - **Announcements.** A change of the list is said in the frame's status region only when the person made it: the pages that create, rename or delete a conversation open the next page with an announcement in the router's state, which the bridge writes into `#pk-toasts [role=status]` after `pkShell.update` said the page's title. Titles the partner gives, new answers and changes from another tab are not announced.
@@ -274,6 +278,38 @@ Every page stands in the frame of papaia-kit ([kit-integration.md](kit-integrati
 - **The kit's files.** `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` serves the stylesheets, scripts, fonts and symbols of the installed wheel (`ui_dist_dir()`), only names on the list built from that folder, cached as immutable. It serves local development and the browser checks; in the images nginx serves them.
 - **`GET /me`** ("Mein Bereich" without a catalogue): `303` to `WORK_ME_URL`, else to `/settings`.
 - **`/settings` and `/profile`** with papaia Me in the catalogue (a `ui[]` item `me` of one of its services): `308` to Me's page of the workplace (`<Me>/groups/papaia-work`) and to Me's account page (`<Me>/account`), `Cache-Control: no-store`; `/api/v1/me` names both as `me_pages`, so the front end leaves for them as well. Without papaia Me both stay the workplace's pages.
+
+### The workplace in the platform catalogue
+
+The core's profile of the workplace declares the user interface as an `exposes` entry of kind `ui`; the core renders it into the platform catalogue with the public address of the host key `work` (`public_url`) and the run state. The entry is kept as data in `work_bff/me/declaration.py: UI_ENTRY`, next to the entry of the module API for papaia Me; `tests/work-bff/test_ui_entry.py` checks it against the kit's `exposes.v1` schema and, with `public_url`, against the schema of `ui[]` items of `platform-services.v1`, compares its targets with `ui/pages.yaml` and the route table, and resolves every target with `resolve_from`. The block below is the copy for the core profile's `exposes.yaml`, compared with `UI_ENTRY` by the same test:
+
+<!-- ui-entry -->
+```yaml
+- id: work.console
+  kind: ui
+  title: {de: Arbeitsplatz, en: Workplace}
+  identity: [person]
+  ui:
+    - id: work
+      title: {de: Arbeitsplatz, en: Workplace}
+      summary: {de: "Gespräche, Analysen und Post an einem Ort", en: "Conversations, analyses and mail in one place"}
+      icon: work
+      order: 15
+      host_key: work
+      path: /
+      visible_for_roles: [work-user, work-admin]
+      targets:
+        conversation: {pattern: "/c/{id}"}
+        analysis: {pattern: "/analyses/{id}"}
+        mail: {pattern: /mail}
+        admin: {pattern: /admin/integrations}
+      admin_url: /admin/integrations
+      opens_in: same_tab
+```
+<!-- ui-entry -->
+
+- **Targets.** Other modules link the workplace with the kit's `target_url`: `work:conversation:<id>` (`/c/<id>`), `work:analysis:<id>` (`/analyses/<id>`), `work:mail:-` (`/mail`) and `work:admin:-` (`/admin/integrations`, also the administration overview `admin_url`). Each is a page of `ui/pages.yaml` with the same `target`; a changed pattern keeps a `308` from the old one.
+- **Roles.** `visible_for_roles` only decides whether the switcher shows the workplace; with other role names than the defaults (`WORK_USER_ROLE`, `WORK_ADMIN_ROLE`) the profile names those. work-bff checks the roles on every request.
 
 ### Personal settings in papaia Me
 
@@ -445,7 +481,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_MAIL_ALLOW_PRIVATE_HOSTS`, `WORK_MAIL_ALLOW_PLAINTEXT` | Mail servers in private networks, connections without TLS (both off by default) |
 | `WORK_MAIL_CA_FILE` | CA bundle for mail servers with a certificate of a private CA |
 | `WORK_MAIL_MICROSOFT_CLIENT_ID`, `WORK_MAIL_MICROSOFT_CLIENT_SECRET`, `WORK_MAIL_MICROSOFT_TENANT` | App registration for outlook.com (tenant `consumers`) |
-| `WORK_ADMIN_ROLE` | Realm role for *Verwaltung › Werkzeuge* (default `work-admin`) |
+| `WORK_ADMIN_ROLE` | Realm role for the group *Verwaltung* (*Anbindungen freischalten*, default `work-admin`) |
 | `WORK_MCP_DIRECTORY_FILE` | The server directory: the platform services catalogue (`<PAPAIA_CONFIG_DIR>/platform/services.json`); its branding and the `brand-logo` next to it brand the frame |
 | `WORK_MCP_INTERNAL_HOSTS` | Hosts besides container names where the person's papaia token may go |
 | `WORK_MCP_ALLOW_EXTERNAL` | Allows external servers |

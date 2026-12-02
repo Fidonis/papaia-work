@@ -5,12 +5,20 @@ menu "Weitere Aktionen", and which path parameter is the conversation shown in t
 Titles that depend on data (a conversation's title) are set by the front end through
 `pkShell.update`; the document carries the generic title. Pages of the administration need the
 administrators' role, the pages of the mail module the module; without, they are not found.
+
+Paths that moved keep a permanent redirect (`308`, kit `contract/pages.md` §1): the workplace's
+own old paths and those of the kit's administration map that lead to a page of the workplace.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cache
+from typing import Final
+
+from papaia_kit.ui.admin_map import AdminMap, load_admin_map
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +48,8 @@ class Page:
 
 
 NEW = Action("action.new_conversation", "/")
+# "Anbindungen freischalten": the place the kit's administration map gives every module.
+INTEGRATIONS: Final = "/admin/integrations"
 PAGES: tuple[Page, ...] = (
     Page("/", "page.start", nav="/"),
     Page("/c", "page.conversations", primary=NEW),
@@ -68,13 +78,8 @@ PAGES: tuple[Page, ...] = (
     # installed (concept D33).
     Page("/connections", "page.connections", nav="/connections"),
     Page("/profile", "page.profile"),
-    Page("/verwaltung/werkzeuge", "page.integrations", nav="/verwaltung/werkzeuge", admin=True),
-    Page(
-        "/verwaltung/werkzeuge/{id}",
-        "page.integration",
-        nav="/verwaltung/werkzeuge",
-        admin=True,
-    ),
+    Page(INTEGRATIONS, "page.integrations", nav=INTEGRATIONS, admin=True),
+    Page(f"{INTEGRATIONS}/{{id}}", "page.integration", nav=INTEGRATIONS, admin=True),
     Page("/help", "page.help"),
     # Where the sign-in at a tool's provider returns, in a window of its own.
     Page("/verbindung", "page.connected"),
@@ -92,6 +97,11 @@ def _pattern(path: str) -> re.Pattern[str]:
     return re.compile(regex)
 
 
+def _fill(template: str, params: Mapping[str, str]) -> str:
+    """`template` with each `{name}` replaced by that parameter."""
+    return _SEGMENT.sub(lambda m: params[m.group(1)], template)
+
+
 _MATCHERS = tuple((_pattern(page.path), page) for page in PAGES)
 
 
@@ -101,7 +111,7 @@ class Match:
     params: dict[str, str]
 
     def href(self, template: str) -> str:
-        return _SEGMENT.sub(lambda m: self.params[m.group(1)], template)
+        return _fill(template, self.params)
 
     @property
     def panel_current(self) -> str | None:
@@ -119,4 +129,41 @@ def match(path: str) -> Match | None:
         found = pattern.fullmatch(path)
         if found is not None:
             return Match(page, dict(found.groupdict()))
+    return None
+
+
+# The workplace's own old paths (version 0.1, "Verwaltung > Werkzeuge") and their new place.
+OLD_PATHS: Final[tuple[tuple[str, str], ...]] = (
+    ("/verwaltung/werkzeuge", INTEGRATIONS),
+    ("/verwaltung/werkzeuge/{id}", f"{INTEGRATIONS}/{{id}}"),
+)
+
+
+@cache
+def admin_map() -> AdminMap:
+    """The kit's administration map (`contract/admin-map.yaml`)."""
+    return load_admin_map()
+
+
+@cache
+def _moved() -> tuple[tuple[re.Pattern[str], str], ...]:
+    own = [(_pattern(old), new) for old, new in OLD_PATHS]
+    # The map's old paths whose new place is a page of the workplace (`/admin/connect`); those
+    # leading into another module (the manager's audit log) need the catalogue
+    # (`frame/documents.py`).
+    pages = {page.path for page in PAGES}
+    mapped = [
+        (_pattern(old), new)
+        for old, (new, _) in admin_map().redirects.items()
+        if new is not None and new in pages
+    ]
+    return tuple(own + mapped)
+
+
+def moved_to(path: str) -> str | None:
+    """The new path of an old one, its parameters taken over as they stand; None otherwise."""
+    for pattern, new in _moved():
+        found = pattern.fullmatch(path)
+        if found is not None:
+            return _fill(new, found.groupdict())
     return None

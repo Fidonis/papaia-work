@@ -8,6 +8,12 @@ conversation titles, the platform catalogue) is made to fit the input's rules he
 lose control characters and end after 200 characters, roles the shell cannot show are left
 out, and a catalogue the kit refuses leaves the frame without switcher instead of failing the
 page.
+
+The group *Verwaltung* follows the kit's administration map (`contract/admin-map.yaml`):
+"Anbindungen freischalten" at `/admin/integrations`, then the row into the manager's audit log,
+filtered on the workplace, where the catalogue names it. A link from another module with
+`?from=<module>:<target>:<key>` puts "Zurück zu <module>" into the breadcrumb (kit
+`resolve_from`); any other value is ignored.
 """
 
 from __future__ import annotations
@@ -22,10 +28,18 @@ from pathlib import Path
 from typing import Any
 
 from markupsafe import Markup
+from papaia_kit.catalog import Catalog, resolve_from
 from papaia_kit.ui import messages
-from papaia_kit.ui.shell import INPUT_FORMAT, ShellInputError, parse_shell_input, render_shell
+from papaia_kit.ui.admin_map import entry_url
+from papaia_kit.ui.shell import (
+    INPUT_FORMAT,
+    ShellInputError,
+    parse_shell_input,
+    render_shell,
+    shell_texts,
+)
 
-from work_bff.frame.pages import Match
+from work_bff.frame.pages import INTEGRATIONS, Match, admin_map
 from work_bff.frame.texts import Lang, frame_texts
 
 logger = logging.getLogger(__name__)
@@ -33,6 +47,8 @@ logger = logging.getLogger(__name__)
 MODULE_ID = "work"
 MODULE_TITLE = {"de": "Arbeitsplatz", "en": "Workplace"}
 MODULE_ICON = "work"
+MANAGER = "manager"
+AUDIT_LOG_ENTRY = "audit_log"
 MAX_LABEL = 200
 MAX_ROLE = 128
 MAX_ROLES = 256
@@ -84,6 +100,33 @@ def page_input(found: Match, lang: Lang) -> dict[str, Any]:
     return result
 
 
+def return_fields(catalog: Catalog | None, value: str | None, lang: Lang) -> dict[str, Any]:
+    """The fields of `page` for the return parameter `from` (kit `contract/pages.md` §1).
+
+    A value the kit resolves against the catalogue gives `back`: "Zurück zu <module>" linking
+    the object in the calling module. A stopped module gets the same crumb without a link. Any
+    other value (unknown module or target, wrong key, an address) gives nothing.
+    """
+    if catalog is None or value is None:
+        return {}
+    target = resolve_from(catalog, value)
+    if target is None:
+        return {}
+    if target.running:
+        return {"back": {"module": target.module, "href": target.url}}
+    text = shell_texts(lang)["back_to"].format(module=target.title[lang])
+    return {"breadcrumb": [{"label": label(text, text)}]}
+
+
+def audit_log_href(catalog: Catalog | None) -> str | None:
+    """The manager's audit log filtered on the workplace (row "Audit-Log (in Manager)" of the
+    kit's administration map), or None while the catalogue names no such target."""
+    if catalog is None:
+        return None
+    entry = next(e for e in admin_map().entries_for(MODULE_ID) if e.id == AUDIT_LOG_ENTRY)
+    return entry_url(catalog, MODULE_ID, entry)
+
+
 def not_found_input(lang: Lang) -> dict[str, Any]:
     """The field `page` of the state "Nicht gefunden oder nicht erlaubt"."""
     return {"title": messages.text("states", lang, "not_found.title")}
@@ -96,7 +139,12 @@ def no_access_input(lang: Lang) -> dict[str, Any]:
 
 
 def _nav(
-    texts: Mapping[str, str], *, admin: bool, mail: bool, settings_row: bool
+    texts: Mapping[str, str],
+    *,
+    admin: bool,
+    mail: bool,
+    settings_row: bool,
+    audit_log: str | None = None,
 ) -> list[dict[str, Any]]:
     work = [{"label": texts["nav.analyses"], "href": "/analyses"}]
     if mail:
@@ -107,12 +155,12 @@ def _nav(
         work.append({"label": texts["nav.settings"], "href": "/settings"})
     groups: list[dict[str, Any]] = [{"label": texts["nav.work"], "items": work}]
     if admin:
-        groups.append(
-            {
-                "label": texts["nav.admin"],
-                "items": [{"label": texts["nav.integrations"], "href": "/verwaltung/werkzeuge"}],
-            }
-        )
+        # The entries of the kit's administration map that the workplace has, in its order.
+        items: list[dict[str, Any]] = [{"label": texts["nav.integrations"], "href": INTEGRATIONS}]
+        if audit_log is not None:
+            # The kit adds "(in Manager)" and the manager's symbol to a row into the manager.
+            items.append({"label": texts["nav.audit_log"], "href": audit_log, "module": MANAGER})
+        groups.append({"label": texts["nav.admin"], "items": items})
     return groups
 
 
@@ -146,13 +194,16 @@ def shell_input(
     panel: Mapping[str, Any] | None,
     assets: Mapping[str, Any] | None = None,
     navigation: bool = True,
+    audit_log: str | None = None,
 ) -> dict[str, Any]:
     """The shell input of one page (`page_input`, `not_found_input` or `no_access_input`),
     checked by the kit.
 
     `nav_current` is the href of the current navigation row (a path that names no row marks
-    none); without `navigation` the frame has only the kit's own first row. A catalogue the kit
-    refuses is left out, with a warning in the log.
+    none); without `navigation` the frame has only the kit's own first row. `audit_log` is the
+    manager's audit log for the group *Verwaltung* (`audit_log_href`). A catalogue the kit
+    refuses is left out, with a warning in the log, and with it everything that links into
+    another module.
     """
     texts = frame_texts(lang)
     data: dict[str, Any] = {
@@ -168,7 +219,13 @@ def shell_input(
         "page": dict(page),
         "nav": {
             "current": nav_current,
-            "groups": _nav(texts, admin=admin, mail=mail, settings_row=not _has_me(catalog))
+            "groups": _nav(
+                texts,
+                admin=admin,
+                mail=mail,
+                settings_row=not _has_me(catalog),
+                audit_log=audit_log,
+            )
             if navigation
             else [],
         },
@@ -186,7 +243,7 @@ def shell_input(
             raise
         logger.warning("frame without the platform catalogue, which the kit refuses: %s", exc)
         return shell_input(
-            page,
+            {key: value for key, value in page.items() if key not in ("back", "breadcrumb")},
             nav_current=nav_current,
             lang=lang,
             language_setting=language_setting,
@@ -202,6 +259,7 @@ def shell_input(
             panel=panel,
             assets=assets,
             navigation=navigation,
+            audit_log=None,
         )
     return data
 

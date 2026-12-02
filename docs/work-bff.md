@@ -12,8 +12,8 @@ Back end for the front end of papaia-work, with the conversation engine `work-en
 - The person's mailboxes over IMAP, POP3 and SMTP, and outlook.com through Microsoft Graph; on
   when `WORK_MAIL_CREDENTIALS_KEY` is set.
 - Tools of MCP servers (concept [mcp-servers.md](mcp-servers.md)): the server directory, the
-  approval in *Verwaltung › Werkzeuge*, connections as the person and the tool loop with
-  confirmation cards.
+  approval in *Verwaltung › Anbindungen freischalten* (`/admin/integrations`), connections as
+  the person and the tool loop with confirmation cards.
 
 ## Development
 
@@ -47,7 +47,10 @@ uv run pytest                       # runs tests/work-bff
 
 | Method and path | Purpose |
 |---|---|
-| `GET` · `HEAD /<page>` | every document: each path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and `/_kit/specimen`). Without a session `303 /auth/login?next=<path and query>`; with a session without `WORK_USER_ROLE` the state "Kein Zugang" in the frame (403: the person and the account menu to sign out, no navigation of the workplace, no panel); a page of the route table: the kit's frame with the person's panel and `#work-root` for the front end, the build's files in its head; any other path, an administration page without `WORK_ADMIN_ROLE` or a mail page while mail is off: "Nicht gefunden oder nicht erlaubt" in the frame (404). Always `Cache-Control: no-store` |
+| `GET` · `HEAD /<page>` | every document: each path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and `/_kit/specimen`). Without a session `303 /auth/login?next=<path and query>`; with a session without `WORK_USER_ROLE` the state "Kein Zugang" in the frame (403: the person and the account menu to sign out, no navigation of the workplace, no panel); a page of the route table: the kit's frame with the person's panel and `#work-root` for the front end, the build's files in its head, and with `?from=<module>:<target>:<key>` that the kit resolves against the catalogue "Zurück zu <module>" in the breadcrumb (other values are ignored); any other path, an administration page without `WORK_ADMIN_ROLE` or a mail page while mail is off: "Nicht gefunden oder nicht erlaubt" in the frame (404). Always `Cache-Control: no-store` |
+| `GET` · `HEAD /admin/integrations`, `/admin/integrations/{id}` | "Anbindungen freischalten" and one server there, documents for `WORK_ADMIN_ROLE` (404 without it) |
+| `GET` · `HEAD /verwaltung/werkzeuge`, `/verwaltung/werkzeuge/{id}`, `/admin/connect` | old paths: `308` to `/admin/integrations` and `/admin/integrations/{id}` with the query as sent, before the session is looked at |
+| `GET` · `HEAD /admin/audit` | old path of the kit's administration map: `308` to the manager's audit log filtered on `module=work` while the catalogue names it; otherwise a document like any other path |
 | `GET /auth/login?next=/path` | start the sign-in; `next` only as a local path, otherwise `/` |
 | `GET /auth/callback` | end of the sign-in at the identity provider |
 | `POST /auth/logout` | end the session: a form with `pk_csrf` (the frame's account menu); `303` to the identity provider's sign-out, which returns to `/_kit/signed-out` (without identity provider: `303 /_kit/signed-out`). Anything but that form answers `PK-INPUT-001` and ends nothing |
@@ -62,7 +65,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /me` | `303` to papaia Me (`WORK_ME_URL`), else to `/settings` |
 | `GET` · `HEAD /settings`, `/profile` | with papaia Me in the platform catalogue `308` to `<Me>/groups/papaia-work` and `<Me>/account`; otherwise the workplace's document |
 | `GET /api/v1/me` | the signed-in person and the CSRF token |
-| `GET /api/v1/frame` | the route table of the kit's frame for the front end, in the person's language: per page the pattern (`{name}` is one segment), title, navigation row, the path parameter of the conversation in the panel, primary action, "Weitere Aktionen" and `dialog` (a dialog of pattern 5, which keeps the focus) (only the pages the person may open); with the kit's texts for the state "not found", the menu name and an untitled conversation, the labels of the panel's row actions (`panel`) and the zone of its day groups (`time_zone`, `WORK_TIME_ZONE`) |
+| `GET /api/v1/frame` | the route table of the kit's frame for the front end, in the person's language: per page the pattern (`{name}` is one segment), title, navigation row, the path parameter of the conversation in the panel, primary action, "Weitere Aktionen" and `dialog` (a dialog of pattern 5, which keeps the focus) (only the pages the person may open); with the kit's texts for the state "not found", the menu name and an untitled conversation, the labels of the panel's row actions (`panel`), the zone of its day groups (`time_zone`, `WORK_TIME_ZONE`) and the user interface entries of the platform catalogue (`catalog`: `{services: [{id, state, ui}]}`, null without a catalogue) for the return parameter `from` |
 | `GET /api/v1/me/profile` | the person's profile, read from the identity provider's userinfo endpoint (`fresh: false`: the copy from the sign-in or the last refresh), roles without the technical ones, the session's times and the account link |
 | `GET /api/v1/me/dashboard` | the start page: the person's widgets with their places, or the default (`customized: false`) |
 | `PUT /api/v1/me/dashboard` | save the whole start page (`{"widgets": […]}`); kinds, fields and places are checked |

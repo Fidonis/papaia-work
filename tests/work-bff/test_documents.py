@@ -21,7 +21,7 @@ from papaia_kit.ui.shell import parse_shell_input, render_shell
 from pydantic import ValidationError
 from starlette.requests import Request
 
-from conftest import MANIFEST, SECRET, assert_envelope
+from conftest import MANAGER_UI, MANIFEST, SECRET, assert_envelope, kit_catalogue, ui_service
 from work_bff.config import Settings
 from work_bff.frame import documents
 from work_bff.frame.assets import (
@@ -508,7 +508,7 @@ def test_the_navigation_follows_role_and_mail(make_client: Callable[..., TestCli
         "/mail",
         "/connections",
         "/settings",
-        "/verwaltung/werkzeuge",
+        "/admin/integrations",
     ]
 
 
@@ -517,7 +517,7 @@ def test_the_navigation_follows_role_and_mail(make_client: Callable[..., TestCli
     [
         ("/", "/"),
         ("/analyses/7", "/analyses"),
-        ("/verwaltung/werkzeuge/x", "/verwaltung/werkzeuge"),
+        ("/admin/integrations/x", "/admin/integrations"),
     ],
 )
 def test_the_current_navigation_row(
@@ -575,12 +575,118 @@ def test_pages_of_the_administration_and_mail_need_their_right(
 ) -> None:
     client = make_client()
     client.get("/auth/login", follow_redirects=False)
-    for path in ("/verwaltung/werkzeuge", "/verwaltung/werkzeuge/x", "/mail", "/mail/a/b/c"):
+    for path in ("/admin/integrations", "/admin/integrations/x", "/mail", "/mail/a/b/c"):
         assert client.get(path).status_code == 404, path
     admin = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
     admin.get("/auth/login", follow_redirects=False)
-    for path in ("/verwaltung/werkzeuge", "/mail/a/INBOX%2FSent"):
+    for path in ("/admin/integrations", "/mail/a/INBOX%2FSent"):
         assert admin.get(path).status_code == 200, path
+
+
+# --- old paths, the way back and the audit log -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("/verwaltung/werkzeuge", "/admin/integrations"),
+        ("/verwaltung/werkzeuge?server=a&x=1", "/admin/integrations?server=a&x=1"),
+        ("/verwaltung/werkzeuge/srv-1", "/admin/integrations/srv-1"),
+        ("/verwaltung/werkzeuge/a%2Fb?tab=tools", "/admin/integrations/a%2Fb?tab=tools"),
+        ("/admin/connect", "/admin/integrations"),
+    ],
+)
+def test_old_paths_answer_308_with_the_query(client: TestClient, old: str, new: str) -> None:
+    for method in ("GET", "HEAD"):
+        response = client.request(method, old, follow_redirects=False)
+        assert response.status_code == 308, (method, old)
+        assert response.headers["location"] == new
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_an_old_path_leads_an_administrator_to_the_page(
+    make_client: Callable[..., TestClient],
+) -> None:
+    admin = make_client(dev_user_roles="work-admin")
+    admin.get("/auth/login", follow_redirects=False)
+    response = admin.get("/verwaltung/werkzeuge/srv-1")
+    assert response.status_code == 200
+    assert str(response.url).endswith("/admin/integrations/srv-1")
+    assert _parse(response.text).h1 == ["Anbindung"]
+    # Without the role the new place is not found, as the old one was.
+    plain_client = make_client()
+    plain_client.get("/auth/login", follow_redirects=False)
+    assert plain_client.get("/verwaltung/werkzeuge").status_code == 404
+
+
+def _write(tmp_path: Path, data: dict[str, Any]) -> Path:
+    path = tmp_path / "services.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _crumbs(page: str) -> list[dict[str, str | None]]:
+    heading = page.split('class="pk-page-heading"', 1)[1].split("<h1>", 1)[0]
+    return [attrs for name, attrs in _parse(heading).tags if name in ("a", "span", "nav")]
+
+
+def test_from_shows_the_way_back_in_the_breadcrumb(
+    make_client: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    client = make_client(mcp_directory_file=str(_write(tmp_path, kit_catalogue())))
+    client.get("/auth/login", follow_redirects=False)
+    page = client.get("/analyses?from=flow:run:r-17").text
+    assert _crumbs(page) == [
+        {"class": "pk-breadcrumb", "aria-label": "Brotkrume"},
+        {"href": "https://flow.example.org/runs/r-17"},
+    ]
+    assert ">Zurück zu Flow</a>" in page
+    # Unknown or invalid values are ignored: no breadcrumb, nothing else changes.
+    for value in ("flow:nothing:x", "nobody:run:x", "https://evil.example/", "flow:run:a%2Fb"):
+        response = client.get(f"/analyses?from={value}")
+        assert response.status_code == 200, value
+        assert 'class="pk-breadcrumb"' not in response.text, value
+    assert 'class="pk-breadcrumb"' not in client.get("/analyses").text
+
+
+def test_from_to_a_stopped_module_shows_no_link(
+    make_client: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    data = kit_catalogue(states={"flow.console": "stopped"})
+    client = make_client(mcp_directory_file=str(_write(tmp_path, data)))
+    client.get("/auth/login", follow_redirects=False)
+    page = client.get("/c?from=flow:run:r-17").text
+    assert "<span>Zurück zu Flow</span>" in page
+    assert "https://flow.example.org/runs/r-17" not in page
+
+
+def test_from_without_a_catalogue_is_ignored(signed_in: TestClient) -> None:
+    page = signed_in.get("/analyses?from=flow:run:r-17").text
+    assert 'class="pk-breadcrumb"' not in page
+
+
+def test_the_audit_log_row_leads_to_the_manager(
+    make_client: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    manager = ui_service("manager", "papaia-manager", [MANAGER_UI])
+    path = _write(tmp_path, kit_catalogue(manager))
+    admin = make_client(dev_user_roles="work-admin", mcp_directory_file=str(path))
+    admin.get("/auth/login", follow_redirects=False)
+    page = admin.get("/admin/integrations").text
+    rows = _nav_rows(_parse(page))
+    assert rows[-2:] == ["/admin/integrations", "https://manager.example.org/audit?module=work"]
+    assert 'Audit-Log <span class="pk-in-module">(in Manager)</span>' in page
+    # The kit's old path of the audit log answers 308 to the same place.
+    moved = admin.get("/admin/audit", follow_redirects=False)
+    assert moved.status_code == 308
+    assert moved.headers["location"] == "https://manager.example.org/audit?module=work"
+    # Without a manager in the catalogue: no row, and the old path is no page.
+    other = make_client(
+        dev_user_roles="work-admin", mcp_directory_file=str(_write(tmp_path, kit_catalogue()))
+    )
+    other.get("/auth/login", follow_redirects=False)
+    assert _nav_rows(_parse(other.get("/").text))[-1] == "/admin/integrations"
+    assert other.get("/admin/audit", follow_redirects=False).status_code == 404
 
 
 def test_the_document_carries_language_and_appearance(signed_in: TestClient) -> None:
@@ -893,6 +999,23 @@ def test_the_route_table_has_every_page_and_the_language_of_the_page(
         (p.path, texts[p.title_key]) for p in PAGES
     ]
     assert body["not_found"]["title"] == "Not found or not permitted"
+
+
+def test_the_route_table_carries_the_user_interfaces_of_the_catalogue(
+    make_client: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    client = make_client(mcp_directory_file=str(_write(tmp_path, kit_catalogue())))
+    client.get("/auth/login", follow_redirects=False)
+    catalog = client.get("/api/v1/frame").json()["catalog"]
+    services = {service["id"]: service for service in catalog["services"]}
+    # Only entries with a user interface, with id, state and their `ui[]` as read.
+    assert set(services) == {"flow.console", "studio", "data", "assistant", "me", "knowledge-map"}
+    assert services["data"]["state"] == "stopped"
+    assert set(services["flow.console"]) == {"id", "state", "ui"}
+    assert services["flow.console"]["ui"][0]["targets"]["run"]["pattern"] == "/runs/{run_id}"
+    plain_client = make_client()
+    plain_client.get("/auth/login", follow_redirects=False)
+    assert plain_client.get("/api/v1/frame").json()["catalog"] is None
 
 
 def test_the_route_table_needs_a_session(client: TestClient) -> None:
