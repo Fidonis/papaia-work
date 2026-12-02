@@ -15,6 +15,23 @@ from work_bff.config import Settings
 from work_bff.main import create_app
 
 SECRET = "test-secret-key-with-at-least-32-characters"
+# A Vite manifest as the build writes it: the entry with its stylesheet and one shared chunk.
+MANIFEST: dict[str, Any] = {
+    "src/main.tsx": {
+        "file": "assets/main-AbC123.js",
+        "name": "main",
+        "src": "src/main.tsx",
+        "isEntry": True,
+        "imports": ["_vendor-XyZ789.js"],
+        "css": ["assets/main-Def456.css"],
+        "assets": ["assets/font-Gh1.woff2"],
+    },
+    "_vendor-XyZ789.js": {
+        "file": "assets/vendor-XyZ789.js",
+        "name": "vendor",
+        "css": ["assets/vendor-Jk2.css"],
+    },
+}
 
 
 def sse_body(*events: dict[str, Any] | str) -> bytes:
@@ -79,8 +96,11 @@ def fake_llm() -> FakeLiteLLM:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
     return Settings(
         secret_key=SECRET,
+        web_manifest=str(manifest),
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'work.db'}",
         auth_mode="dev",
         cookie_secure=False,

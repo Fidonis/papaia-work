@@ -29,6 +29,11 @@ uv run papaia-work-bff        # listens on WORK_LISTEN_PORT
 `WORK_AUTH_MODE=dev` signs everybody in as one fixed person without an identity provider. Use it
 for local development only.
 
+work-bff writes every document and does not start without the front end's files: either
+`WORK_WEB_MANIFEST`, the Vite manifest of a build (in the image `/opt/work-web/manifest.json`),
+or `WORK_WEB_DEV_URL`, the address of Vite's dev server that people open and that forwards
+documents and the API to work-bff (see [development.md](development.md#development-with-vite)).
+
 ## Checks
 
 ```sh
@@ -42,7 +47,8 @@ uv run pytest                       # runs tests/work-bff
 
 | Method and path | Purpose |
 |---|---|
-| `GET /auth/login?next=/path` | start the sign-in |
+| `GET` · `HEAD /<page>` | every document: each path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and `/_kit/specimen`). Without a session `303 /auth/login?next=<path and query>`; with a session without `WORK_USER_ROLE` the state "Kein Zugang" (403); otherwise the front end's document with the build's tags (`Cache-Control: no-store`) |
+| `GET /auth/login?next=/path` | start the sign-in; `next` only as a local path, otherwise `/` |
 | `GET /auth/callback` | end of the sign-in at the identity provider |
 | `POST /auth/logout` | end the session. As a form with `pk_csrf`: `303` to the identity provider's sign-out, which returns to `/_kit/signed-out` (without identity provider: `303 /_kit/signed-out`); without a body and with `X-CSRF-Token`: `{"redirect": …}` for the identity provider's sign-out |
 | `POST /auth/backchannel-logout` | called by the identity provider with a `logout_token` (OpenID Connect Back-Channel Logout 1.0); ends the sessions of its `sid`, or of its `sub` without one |

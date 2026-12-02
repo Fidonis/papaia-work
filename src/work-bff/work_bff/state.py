@@ -16,6 +16,7 @@ from work_bff.config import Settings
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks
+from work_bff.frame.assets import WebAssets
 from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
 from work_bff.security import Crypto
@@ -33,6 +34,8 @@ class AppState:
     # The outbox of audit rows (papaia-kit) and the reader of the platform halt.
     audit: WorkAudit
     halt: HaltGuard
+    # The front end's files every document links (the Vite manifest, or Vite's dev server).
+    web: WebAssets
     # Refreshes sessions with the identity provider; None with the dev sign-in.
     keeper: SessionKeeper | None = None
     # None while the mail module is off (no WORK_MAIL_CREDENTIALS_KEY).

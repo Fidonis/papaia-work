@@ -6,6 +6,7 @@ import re
 import unicodedata
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
@@ -145,6 +146,17 @@ class Settings(BaseSettings):
     installation_name: str = "papaia"
     time_zone: str = "Europe/Berlin"
 
+    # --- Front end (work-web) -------------------------------------------------
+    # work-bff writes every document. The Vite manifest of work-web's build names the files the
+    # document links (in the image /opt/work-web/manifest.json, from the same build as the
+    # files work-web serves). Start-up fails without it, unless WORK_WEB_DEV_URL is set.
+    web_manifest: str = ""
+    # Local development only: the address of Vite's dev server, which people open and which
+    # forwards documents, /api, /auth and /_kit to work-bff. Documents then load the modules
+    # from it (/@vite/client, /src/dev-preamble.ts, /src/main.tsx) instead of the manifest's
+    # files. It must be the origin of WORK_PUBLIC_URL.
+    web_dev_url: str = ""
+
     # Delivery of audit rows to papaia-audit over mutual TLS (client certificate of the
     # platform PKI). Without a certificate the rows stay in the outbox of work-db.
     audit_url: str = "https://papaia-audit:8443/v1/ingest"
@@ -171,7 +183,9 @@ class Settings(BaseSettings):
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
     me_url: str = ""
 
-    @field_validator("public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url")
+    @field_validator(
+        "public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url", "web_dev_url"
+    )
     @classmethod
     def _strip_slash(cls, value: str) -> str:
         return value.rstrip("/")
@@ -218,6 +232,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "WORK_OIDC_ISSUER and WORK_OIDC_CLIENT_SECRET are required "
                 "unless WORK_AUTH_MODE=dev"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_web_dev_url(self) -> Settings:
+        # The document links Vite's modules by path: the page must come from Vite's address.
+        origin = _origin(self.web_dev_url)
+        if self.web_dev_url and (origin is None or origin != _origin(self.public_url)):
+            raise ValueError(
+                "WORK_WEB_DEV_URL must be the origin of WORK_PUBLIC_URL (people open Vite's dev "
+                "server, which forwards documents and the API to work-bff)"
             )
         return self
 
@@ -305,6 +330,21 @@ class Settings(BaseSettings):
     @property
     def mcp_oauth_cookie_name(self) -> str:
         return "__Host-work_mcp_oauth" if self.cookie_secure else "work_mcp_oauth"
+
+
+def _origin(url: str) -> str | None:
+    """`scheme://host[:port]` of an http(s) URL without path, query or user; None otherwise."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
+        return None
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        return None
+    host = parts.hostname.lower()
+    return f"{parts.scheme}://{host}" + (f":{port}" if port is not None else "")
 
 
 @lru_cache(maxsize=1)

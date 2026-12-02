@@ -57,3 +57,12 @@ The first version of the workplace, on its own conversation engine. See the
   frame's form and returns through the identity provider to `/_kit/signed-out`, which its
   client has to allow as post-logout redirect. New settings in use: `WORK_INSTALLATION_NAME`,
   `WORK_TIME_ZONE`.
+- **Documents from work-bff**: every page is written by work-bff. Without a session it leads to
+  the sign-in and back to the page (`/auth/login?next=…`); a person who lost the workplace's
+  role sees "Kein Zugang" with the kit's texts and can sign out; otherwise the front end's
+  document links the build's files from the Vite manifest, without inline script. nginx in
+  work-web serves the build and the kit's files itself, forwards everything else (the kit's
+  routes and `/me` included) to work-bff, and adds `Referrer-Policy: same-origin` and the
+  identity provider's origin as `form-action`. Both images build the front end in one identical
+  stage. New settings: `WORK_WEB_MANIFEST` (required; set in the image), `WORK_WEB_DEV_URL`
+  (development with Vite), and `WORK_OIDC_ISSUER` for work-web.

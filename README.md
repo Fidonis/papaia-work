@@ -149,9 +149,10 @@ accounts beyond the tenant setting. See the rollout in concept §14.
 The front end, its tests and ESLint form one npm workspace at the repository root
 (`package.json`, `package-lock.json`); the back end is a uv project in `src/work-bff`.
 
-The front end never talks to LiteLLM or the identity provider itself. In development the Vite
-server forwards `/api` and `/auth` to work-bff; in the container nginx in `work-web` does the same.
-Either way the browser sees one origin.
+The front end never talks to LiteLLM or the identity provider itself. work-bff writes every
+document and links the front end's build into it. In the containers nginx in `work-web` serves
+the build and the kit's files and forwards everything else to work-bff; in development the Vite
+server does the same. Either way the browser sees one origin.
 
 ## Development
 
@@ -161,15 +162,20 @@ Back end (terminal 1):
 cd src/work-bff
 uv sync
 cp .env.example .env     # WORK_SECRET_KEY, WORK_LITELLM_URL, WORK_LITELLM_API_KEY; WORK_AUTH_MODE=dev
-uv run papaia-work-bff   # http://localhost:8400
+uv run papaia-work-bff   # e.g. http://localhost:8400
 ```
 
 Front end (terminal 2):
 
 ```sh
 npm install              # at the repository root: the npm workspace
-npm run dev              # http://localhost:5173
+npm run dev              # open Vite, e.g. http://localhost:5173
 ```
+
+Vite forwards every document and `/api`, `/auth` and `/_kit` to work-bff (`WORK_BFF_URL`), and
+work-bff links Vite's modules into the documents while `WORK_WEB_DEV_URL` is Vite's address,
+the same origin as `WORK_PUBLIC_URL`. See [docs/development.md](docs/development.md#development-with-vite)
+for other ports.
 
 `WORK_AUTH_MODE=dev` signs everybody in as one fixed person, without an identity provider. It is
 meant for local development only.
@@ -183,6 +189,11 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 The front end listens on `127.0.0.1:8410`. In production it sits behind the TLS proxy of the
 stack; keep `WORK_COOKIE_SECURE=true` there.
+
+Build and run both images from the same commit: work-web serves the front end's build, and
+work-bff links the same build's files from its manifest (`WORK_WEB_MANIFEST`, set in the image
+to `/opt/work-web/manifest.json`). work-web reads `WORK_OIDC_ISSUER` from `docker/.env` as well:
+its Content Security Policy allows forms to the issuer's origin, where signing out ends.
 
 ### Sign-in
 

@@ -13,7 +13,7 @@ It has two components:
 - **work-web**, the browser front end (React 19, Vite, TypeScript, TanStack Query), served by nginx;
 - **work-bff**, the back end for the front end (Python 3.12, FastAPI, SQLAlchemy) with the conversation engine, the analysis computations and the connections to the person's mailboxes, on PostgreSQL (SQLite in development).
 
-The browser only ever talks to work-web. nginx forwards `/api` and `/auth` to work-bff, which signs people in, holds their tokens and calls LiteLLM.
+The browser only ever talks to work-web. nginx serves the front end's build and the kit's files and forwards everything else to work-bff, which writes every document, signs people in, holds their tokens and calls LiteLLM.
 
 ---
 
@@ -28,7 +28,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-bff/work_bff/errors.py`, `error_handlers.py` | Error answers: the table that translates internal codes into the kit's envelope codes, and the exception handlers |
 | `src/work-bff/work_bff/db.py` | Tables: conversations, messages, analyses, preferences, start pages, mail accounts, their conversations, POP3 read marks, sessions; MCP servers, their tools, grants and requests, people's credentials, OAuth registrations, the selection per conversation, people's defaults, tool lines of answers and writes waiting for a decision |
 | `src/work-bff/work_bff/auth/` | OIDC client (`oidc.py`: code flow with PKCE, refresh, userinfo, logout tokens), server-side sessions (`sessions.py`), keeping a session in step with the identity provider (`keeper.py`), the guards (`deps.py`: session, the API's role and CSRF header, the frame's forms with `pk_csrf`), dev sign-in, sign-out, back-channel logout (`routes.py`) |
-| `src/work-bff/work_bff/frame/` | The kit's frame: route table (`pages.py`), texts (`texts.py`, `messages/`), shell input (`shell.py`), module panel (`panel.py`), language, appearance and time zone (`preferences.py`), the routes the frame expects (`routes.py`) |
+| `src/work-bff/work_bff/frame/` | The kit's frame: route table (`pages.py`), texts (`texts.py`, `messages/`), shell input (`shell.py`), module panel (`panel.py`), language, appearance and time zone (`preferences.py`), the routes the frame expects (`routes.py`), every document (`documents.py`) and the front end's files it links (`assets.py`: the Vite manifest or Vite's dev server) |
 | `src/work-bff/work_bff/engine/` | Conversation engine: system prompt, LiteLLM client (with tool calls), turns (context budget, streaming, stop, the tool loop, confirmation of writes and the step after the decision), the `ToolBox` protocol and the framing of tool results (`tools.py`) |
 | `src/work-bff/work_bff/mcp/` | MCP servers (concept `docs/mcp-servers.md`): types and fingerprints (`model.py`), the streamable-HTTP client (`client.py`), where traffic may go (`net.py`: internal hosts, `ExternalTransport` with public addresses only), the server directory and its reconciliation (`directory.py`), OAuth for servers with their own authorization server (`oauth.py`), people's credentials (`credentials.py`), the service with probe, warm-up, identity per mode, calls and sign-in (`service.py`), the tools of a conversation for work-engine (`toolbox.py`) |
 | `src/work-bff/work_bff/analysis/` | Reading uploads into `papaia.dataset/1` (`dataset.py`), views and KPIs (`views.py`), the text the model gets (`context.py`) |
@@ -37,6 +37,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-bff/work_bff/preferences.py` | Personal settings: closed model, load and save |
 | `src/work-bff/work_bff/dashboard.py` | The start page: closed widget kinds with their places on the grid, the default layout, load and save |
 | `src/work-web/src/App.tsx` | Routes and the effects that apply language and colour scheme |
+| `src/work-web/src/main.tsx`, `src/work-web/src/dev-preamble.ts` | The build's entry (mounted into `#root` of the document work-bff writes); the React refresh preamble the document loads before it while developing with Vite |
 | `src/work-web/src/api/` | Fetch client with CSRF, correlation id and the error envelope, SSE reader, TanStack Query hooks, types |
 | `src/work-web/src/lib/errors.tsx` | Failures as people read them: texts rebuilt from code and class, with the reference |
 | `src/work-web/src/features/start/` | Start page: greeting and prompt box, the widget grid (`DashboardGrid.tsx`: dragging, resizing, keyboard, stacked on narrow screens), the pure grid functions (`grid.ts`), the widget kinds (`kinds.ts`), the widgets (`widgets/`), catalogue and settings dialogs, saving and pinning (`store.ts`) |
@@ -54,8 +55,8 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-web/package.json`, `vite.config.ts`, `tsconfig.json` | The front end's npm workspace: dependencies, Vite and Vitest (`test.dir` is `tests/work-web`), TypeScript (`@/` is `src/work-web/src/`) |
 | `tests/work-bff/` | pytest suite with a fake LiteLLM (`conftest.py`), a fake identity provider (`test_oidc.py`) and fake mail servers (`mailfakes.py`) |
 | `tests/work-web/` | Vitest suite, laid out like `src/work-web/src/`; imports the modules as `@/…` |
-| `docker/work-bff.Dockerfile`, `docker/work-web.Dockerfile` | The two images, built from the repository root (`.dockerignore` at the root) |
-| `docker/nginx/` | nginx template of work-web: forwarding, Content Security Policy, upload limit |
+| `docker/work-bff.Dockerfile`, `docker/work-web.Dockerfile` | The two images, built from the repository root (`.dockerignore` at the root); both build the front end in the same stage `web` (checked by `tests/work-bff/test_images.py`): work-web serves its files, work-bff carries its manifest |
+| `docker/nginx/` | nginx template of work-web: the files it serves, forwarding to work-bff, Content Security Policy and the other headers, upload limit |
 | `docker/docker-compose.yml`, `docker/.env.example` | work-web, work-bff and PostgreSQL as containers |
 | `docker/docker-compose.papaia.yml` | Override for running beside a local papaia stack: joins `papaia-net`, mounts the stack's local CA |
 | `docker/platform/` | Standalone stand-in for `<PAPAIA_CONFIG_DIR>/platform`, where the core renders `services.json` |
@@ -73,9 +74,37 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 
 ### Request flow
 
-1. The browser loads the front end from work-web and asks `GET /api/v1/me`. Without a session it is sent to `/auth/login`.
-2. work-bff runs the OIDC code flow with PKCE, keeps the tokens in its session table and sets one session cookie. The response of `/api/v1/me` carries the CSRF token, the person's settings and the models on offer.
+1. The browser opens a page. nginx forwards it to work-bff, which writes the document (`frame/documents.py`). Without a session the answer is `303` to `/auth/login?next=<path and query>`.
+2. work-bff runs the OIDC code flow with PKCE, keeps the tokens in its session table, sets one session cookie and returns to `next`. The document links the front end's build; nginx serves those files itself. The front end asks `GET /api/v1/me`, whose response carries the CSRF token, the person's settings and the models on offer.
 3. Every request that changes something sends the CSRF token in `X-CSRF-Token`.
+
+### Documents and the front end's files
+
+work-bff answers `GET` and `HEAD` of every path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and of the route table's pages below `_kit/`) with a document, after every other route:
+
+- **No session**, or one the identity provider has ended: `303` to `/auth/login?next=<path and query>` (`Cache-Control: no-store`). `next` is the path exactly as sent, still encoded; one longer than 2048 characters or with anything but printable ASCII, and anything `auth/routes.py: safe_next` refuses (`//host`, a backslash, no leading slash), returns to `/` instead. The sign-in checks `next` again.
+- **A session without `WORK_USER_ROLE`**: the state "Kein Zugang" (403) with the kit's texts (`no_access_texts`, the module "Arbeitsplatz", the contact from the catalogue's `branding.contact.name`) and the frame's sign-out form. Nothing is stored for it; the sign-in still refuses people without the role, so such a session only exists when the role was taken away during it.
+- **Otherwise** the single-page application's document: `#root`, `lang` and `data-theme` from the person's settings, `/theme-init.js`, and the build's tags. No inline script and no inline style, so `script-src 'self'` holds.
+- **The build's tags** (`frame/assets.py`) come from the Vite manifest (`build.manifest: true`, entry `src/main.tsx`): the entry's `file` as module script, the stylesheets of the chunks it imports and its own (`css`), and those chunks as `modulepreload`. work-bff reads `WORK_WEB_MANIFEST` once at start-up and does not start without it; every name must be a `.js` or `.css` file directly below `assets/`. `WebAssets.shell_assets` gives the same paths in the form of the kit's head slot (`assets` of the shell input) for the frame.
+- **Images.** Both Dockerfiles build the front end in the same stage `web` (same base image digest, same commands, compared by `tests/work-bff/test_images.py`): work-web copies `assets/`, `favicon.svg` and `theme-init.js`, work-bff only `.vite/manifest.json` to `/opt/work-web/manifest.json`. Build both images from the same commit and run them together; a work-bff of another build links files work-web does not have. work-web also carries the kit's `css`, `js`, `fonts` and `icons` from the vendored wheel under `/_kit/<version>/`, checked against the digest in `kit.lock` first.
+- **nginx** (`docker/nginx/default.conf.template`) serves `/assets/`, `/_kit/<version>/`, `/favicon.svg` and `/theme-init.js` itself (the first two cached as immutable) and forwards everything else to work-bff: documents, `/api` (streams unbuffered), `/auth`, the kit's routes below `/_kit/`, `/me`, `/help` and `/oauth/client-metadata.json`. It adds the security headers to every answer: the Content Security Policy (`form-action 'self'` and the origin of `WORK_OIDC_ISSUER`, because the sign-out form ends at the identity provider), `Referrer-Policy: same-origin` (the forms' `303` back reads `Referer`), `X-Content-Type-Options` and `Permissions-Policy`. Where work-bff sets its own policy or referrer policy (the page after signing out, the logo), nginx adds none.
+
+### Development with Vite
+
+Vite's dev server takes the place of nginx (`appType: "custom"` in `src/work-web/vite.config.ts`): people open Vite, which answers its own paths (`/@…`, `/src/`, `/node_modules/`, the files of `public/`) and forwards everything else to work-bff, documents included. work-bff then links Vite's modules instead of the manifest: `/@vite/client`, `/src/dev-preamble.ts` (the React refresh preamble as a file) and `/src/main.tsx`. The ports below are examples:
+
+```bash
+# Terminal 1: work-bff with src/work-bff/.env from .env.example
+# (WORK_LISTEN_PORT=8400, WORK_PUBLIC_URL and WORK_WEB_DEV_URL both http://localhost:5173)
+cd src/work-bff
+uv run papaia-work-bff
+
+# Terminal 2: Vite at the repository root, forwarding to WORK_BFF_URL
+# (default http://localhost:8400)
+npm run dev        # open http://localhost:5173
+```
+
+On other ports set `WORK_LISTEN_PORT`, `WORK_PUBLIC_URL` and `WORK_WEB_DEV_URL` for work-bff, and `WORK_BFF_URL` and `npm run dev -- --port <port>` for Vite. `WORK_WEB_DEV_URL` must be the origin of `WORK_PUBLIC_URL`: the browser opens Vite, so redirects and the sign-in's return address point there; work-bff refuses to start otherwise. The kit's files come from work-bff itself (`/_kit/0.2.0/…`). No Content Security Policy is sent in development; nginx in work-web adds it. A production build (`npm run build`, with `WORK_WEB_MANIFEST`) runs in the containers, where nginx serves its files.
 
 ### Sessions and the identity provider
 
@@ -174,7 +203,7 @@ Every error answer of work-bff is the kit's envelope `error.v1` (`application/pr
 
 ### The kit's frame
 
-The frame of papaia-kit ([kit-integration.md](kit-integration.md) §6) comes in steps; work-web still renders its own shell. work-bff has the route table, the texts and the shell input (`frame/`), and the routes the frame expects (`frame/routes.py`). They are reached on work-bff directly; nginx and the Vite dev server do not forward `/_kit/` and `/me` yet.
+The frame of papaia-kit ([kit-integration.md](kit-integration.md) §6) comes in steps; work-web still renders its own shell inside the document work-bff writes. work-bff has the route table, the texts and the shell input (`frame/`), and the routes the frame expects (`frame/routes.py`); nginx and the Vite dev server forward `/_kit/` and `/me` to it.
 
 - **Forms of the footer and the account menu.** `POST /_kit/sidebar` (`pinned`, `collapsed`) sets the cookie `pk_sidebar` (one year, HttpOnly, SameSite=Lax, Secure with `WORK_COOKIE_SECURE`). `POST /_kit/appearance` (`light`, `dark`) and `POST /_kit/language` (`browser`, `de`, `en`) store the person's choice. Each form is `application/x-www-form-urlencoded` and carries `pk_csrf`, the session's CSRF token (`auth/deps.py: form_principal`: compared in constant time, no further fields, no role needed). A missing or wrong token answers `WORK-AUTH-001` (409), a field or value the form does not have `PK-INPUT-001` (400), no session `PK-AUTH-001`.
 - **The `303` back.** To the `Referer` when it is a page of the origin of `WORK_PUBLIC_URL`, else to `/`; never to another origin (`//host`, another host, port or scheme, a backslash). Over HTTPS the kit decides (`return_target`); plain HTTP in development gets the same rules in `frame/routes.py: back_target`.
@@ -182,7 +211,7 @@ The frame of papaia-kit ([kit-integration.md](kit-integration.md) §6) comes in 
 - **Signing out.** The account menu posts the form `POST /auth/logout` (`pk_csrf`): the session ends and the answer is `303` to the identity provider's end-session endpoint with `post_logout_redirect_uri=<WORK_PUBLIC_URL>/_kit/signed-out`, or to `/_kit/signed-out` without identity provider or endpoint. The identity provider's client must allow `<WORK_PUBLIC_URL>/_kit/signed-out` as post-logout redirect. work-web's menu keeps the JSON variant (no body, `X-CSRF-Token`) until the frame replaces it.
 - **The page after signing out.** `GET /_kit/signed-out` needs no session: the kit's page in the language of `Accept-Language`, filled with the installation's name (the catalogue's `branding.name`, else `WORK_INSTALLATION_NAME`) and the checked logo up to 256 KiB, under `default-src 'none'` with the hash of its one stylesheet (`csp_style_source`), `img-src data:` and `form-action 'none'`.
 - **Logo.** `GET /_kit/brand/logo` serves `brand-logo` next to the catalogue (`WORK_MCP_DIRECTORY_FILE`, read with the kit's `ServicesReader`) only while its SHA-256 equals `branding.logo_sha256`, it has at most 512 KiB and is PNG or SVG without script; otherwise, and always without a catalogue, 404. Its own CSP keeps an SVG from running anything.
-- **The kit's files.** `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` serves the stylesheets, scripts, fonts and symbols of the installed wheel (`ui_dist_dir()`), only names on the list built from that folder, cached as immutable. It serves local development and the browser checks; in the images nginx will serve them.
+- **The kit's files.** `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` serves the stylesheets, scripts, fonts and symbols of the installed wheel (`ui_dist_dir()`), only names on the list built from that folder, cached as immutable. It serves local development and the browser checks; in the images nginx serves them.
 - **`GET /me`** ("Mein Bereich" without a catalogue): `303` to `WORK_ME_URL`, else to `/settings`.
 
 ### Personal settings
@@ -258,7 +287,7 @@ Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv
 - **Python**: ruff (E, W, F, I, B, UP, S, ASYNC, RUF), line length 100, formatted with `ruff format`; mypy strict; absolute imports (`from work_bff.config import Settings`).
 - **TypeScript**: strict `tsc`, ESLint with the React hooks rules; texts only through `useI18n()`, never inline. The `katex` override is in the root `package.json`, because npm reads overrides only there; `katex` is also a root dependency there, so that `$katex` follows its version. Keep it at the front end's version.
 - **Charts**: drawn as SVG in `Chart.tsx`; colours from the `--series-*` tokens, text in text colours only, every value also in a table.
-- **Dockerfiles**: hadolint clean; the images run as `999:999`.
+- **Dockerfiles**: hadolint clean; the images run as `999:999` (work-web as nginx's unprivileged user). The stage `web` stays identical in both Dockerfiles.
 - **Line endings**: LF everywhere (`.gitattributes`).
 
 ### CI runner
@@ -293,6 +322,8 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_ME_URL` | Link to papaia Me on the settings page and the target of `/me` (empty: no link, `/me` leads to `/settings`) |
 | `WORK_INSTALLATION_NAME` | The installation's name without a platform catalogue (1 to 60 characters, default `papaia`), also on the page after signing out |
 | `WORK_TIME_ZONE` | Time zone of the day groups in the conversation panel (default `Europe/Berlin`) |
+| `WORK_WEB_MANIFEST` | The Vite manifest of the front end's build, read once at start-up; the documents link its files (image: `/opt/work-web/manifest.json`). Required unless `WORK_WEB_DEV_URL` is set |
+| `WORK_WEB_DEV_URL` | Local development only: Vite's dev server, the origin of `WORK_PUBLIC_URL`; documents load the modules from it |
 | `WORK_MAIL_CREDENTIALS_KEY` | Switches the mail module on and encrypts the mail accounts' passwords and tokens; comma-separated for rotation |
 | `WORK_MAIL_PORTS`, `WORK_MAIL_HOSTS` | Ports and (optionally) servers people may enter |
 | `WORK_MAIL_ALLOW_PRIVATE_HOSTS`, `WORK_MAIL_ALLOW_PLAINTEXT` | Mail servers in private networks, connections without TLS (both off by default) |
@@ -306,6 +337,8 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_MCP_MAX_TOOLS`, `WORK_MCP_MAX_CALLS`, `WORK_MCP_RESULT_CHARS` | Active tools per conversation, tool calls per step, characters of a result sent to the model |
 | `PAPAIA_HALT_DIR`, `PAPAIA_MODE` | The core's folder `state/`, mounted read-only, with the platform halt; empty: halt off (stand-alone). With `PAPAIA_MODE=suite` the folder is required |
 | `WORK_AUDIT_URL`, `WORK_AUDIT_CERT_FILE`, `WORK_AUDIT_KEY_FILE`, `WORK_AUDIT_CA_FILE` | Delivery of audit rows to papaia-audit over mutual TLS; without a certificate the rows stay in the outbox of work-db |
+
+work-web (nginx) reads two variables, both with defaults in the image: `WORK_BFF_UPSTREAM`, work-bff's address (`http://work-bff:8000`), and `WORK_OIDC_ISSUER`, the same issuer as work-bff's, whose origin (scheme, host and port) the Content Security Policy allows as `form-action` for signing out; empty allows the own origin only. `docker/docker-compose.yml` passes `WORK_OIDC_ISSUER` from `docker/.env` to both containers. In development `WORK_BFF_URL` tells Vite where work-bff listens (default `http://localhost:8400`).
 
 ---
 

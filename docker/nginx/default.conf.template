@@ -1,9 +1,44 @@
-# work-web: serves the front end and forwards /api and /auth to work-bff, so the browser
-# sees one origin and the session cookie never crosses sites.
+# work-web: serves the built files of the front end and of papaia-kit, and forwards everything
+# else to work-bff, which writes every document. The browser sees one origin and the session
+# cookie never crosses sites.
+#
+# Rendered at start by the image's entrypoint (envsubst) with:
+#   WORK_BFF_UPSTREAM  work-bff's address, e.g. http://work-bff:8000
+#   WORK_OIDC_ISSUER   the identity provider's issuer, as for work-bff. Its origin is allowed as
+#                      form-action, because signing out posts a form whose 303 leads there.
+#                      Empty (dev sign-in): form-action 'self' only.
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
     ""      "";
+}
+
+# scheme://host[:port] of the issuer; anything else leaves the origin out.
+map "${WORK_OIDC_ISSUER}" $work_idp_origin {
+    "~^(?<origin>https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?)(?:/|$)" $origin;
+    default "";
+}
+
+# work-bff sets its own policy where a page needs another one (the page after signing out, the
+# logo); every other answer gets this one.
+map $upstream_http_content_security_policy $work_csp {
+    "" "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' $work_idp_origin; object-src 'none'";
+    default "";
+}
+
+# same-origin: the forms of the kit's frame answer 303 back to the page they were sent from,
+# which work-bff reads from Referer; nothing leaves for other sites.
+map $upstream_http_referrer_policy $work_referrer_policy {
+    "" "same-origin";
+    default "";
+}
+
+# Built files carry their hash or the kit's version in the path: they never change there.
+map $uri $work_cache_control {
+    "~^/assets/" "public, max-age=31536000, immutable";
+    "~^/_kit/[0-9]+\.[0-9]+\.[0-9]+/" "public, max-age=31536000, immutable";
+    "~^/(?:favicon\.svg|theme-init\.js)$" "no-cache";
+    default "";
 }
 
 server {
@@ -13,10 +48,36 @@ server {
     server_tokens off;
     client_max_body_size 2m;
 
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    # An empty value adds no header, so work-bff's own headers stand where it set them.
+    add_header Content-Security-Policy $work_csp always;
     add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "no-referrer" always;
+    add_header Referrer-Policy $work_referrer_policy always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Cache-Control $work_cache_control always;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # The front end's build: entry script, stylesheets, fonts.
+    location ^~ /assets/ {
+        try_files $uri =404;
+    }
+
+    # The kit's stylesheets, scripts, fonts and symbols (copied from the vendored wheel).
+    location ~ ^/_kit/[0-9]+\.[0-9]+\.[0-9]+/ {
+        try_files $uri =404;
+    }
+
+    location = /favicon.svg {
+        try_files $uri =404;
+    }
+
+    location = /theme-init.js {
+        try_files $uri =404;
+    }
 
     location /api/ {
         # Uploads for analyses; work-bff applies its own, configurable limit (10 MB by default).
@@ -33,42 +94,15 @@ server {
         proxy_read_timeout 900s;
     }
 
-    location /auth/ {
-        proxy_pass ${WORK_BFF_UPSTREAM};
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
-    }
-
-    # papaia-work as an OAuth client: its Client ID Metadata Document, read by the
-    # authorization servers of external MCP servers (concept W2 §11.2).
-    location = /oauth/client-metadata.json {
-        proxy_pass ${WORK_BFF_UPSTREAM};
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
-    }
-
-    location = /healthz {
-        access_log off;
-        default_type text/plain;
-        return 200 "ok\n";
-    }
-
-    location /assets/ {
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        try_files $uri =404;
-    }
-
+    # Everything else is work-bff's: every document (the pages of the route table and the
+    # other paths of the front end's router), /auth (sign-in, sign-out, back-channel logout),
+    # the kit's routes below /_kit/ (forms, page after signing out, logo, specimen), /me,
+    # /help and papaia-work's OAuth client document /oauth/client-metadata.json.
     location / {
-        add_header Cache-Control "no-cache" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header Referrer-Policy "no-referrer" always;
-        try_files $uri /index.html;
+        proxy_pass ${WORK_BFF_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
     }
 }

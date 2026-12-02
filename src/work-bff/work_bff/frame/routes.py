@@ -7,7 +7,7 @@
 - `GET /_kit/signed-out`: the page after signing out, for everyone (no session needed).
 - `GET /_kit/brand/logo`: the installation's logo next to the platform catalogue.
 - `GET /_kit/<kit version>/{css,js,fonts,icons}/<name>`: the kit's files, for local
-  development and the browser checks; in the images nginx is to serve them.
+  development and the browser checks; in the images nginx in work-web serves them.
 - `GET /me`: "Mein Bereich" of the account menu where no platform catalogue names papaia Me.
 """
 
@@ -164,7 +164,8 @@ def _logo_type(data: bytes) -> str | None:
     return None
 
 
-def _branding(state: AppState) -> dict[str, object]:
+def catalog_branding(state: AppState) -> dict[str, object]:
+    """`branding` of the platform catalogue (name, suffix, logo digest, contact), or empty."""
     catalog = state.catalog.get() if state.catalog is not None else None
     branding = catalog.branding if catalog is not None else None
     return dict(branding) if branding else {}
@@ -175,7 +176,7 @@ def brand_logo(state: AppState) -> Logo | None:
     `branding.logo_sha256`: at most 512 KiB, PNG or SVG without script."""
     if state.catalog is None:
         return None
-    digest = _branding(state).get("logo_sha256")
+    digest = catalog_branding(state).get("logo_sha256")
     if not isinstance(digest, str) or not digest:
         return None
     path = state.catalog.path.parent / LOGO_FILE
@@ -222,7 +223,7 @@ def _signed_out_template(lang: Lang) -> str:
 def signed_out_page(state: AppState, lang: Lang) -> str:
     """The kit's page with the installation's name and, where it fits, its logo."""
     template = _signed_out_template(lang)
-    name = _branding(state).get("name")
+    name = catalog_branding(state).get("name")
     found = brand_logo(state)
     embedded = found.data if found is not None and len(found.data) <= EDGE_LOGO_BYTES else None
     try:

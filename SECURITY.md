@@ -57,10 +57,12 @@ with the login role (`WORK_USER_ROLE`, `work-user` by default) get a session.
 without an identity provider. It exists for local development only; never enable it
 on a host that other people can reach.
 
-**One origin:** the browser talks to work-web only. nginx in work-web forwards `/api`
-and `/auth` to work-bff and sends a strict Content Security Policy (scripts, styles,
-fonts and connections from the own origin only, no framing). The front end never
-calls LiteLLM or the identity provider itself.
+**One origin:** the browser talks to work-web only. nginx in work-web serves the front
+end's build and forwards everything else to work-bff, which writes every document
+without inline scripts. nginx sends a strict Content Security Policy (scripts, styles,
+fonts and connections from the own origin only, forms to the own origin and the
+identity provider's, no framing) and `Referrer-Policy: same-origin`. The front end
+never calls LiteLLM or the identity provider itself.
 
 **Model calls:** LiteLLM is called by work-bff with the module's own key
 (`WORK_LITELLM_API_KEY`). The key, the OIDC client secret and the session secret are

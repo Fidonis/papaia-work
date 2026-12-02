@@ -25,7 +25,9 @@ from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
 from work_bff.error_handlers import install as install_error_handlers
+from work_bff.frame import documents
 from work_bff.frame import routes as frame_routes
+from work_bff.frame.assets import load_web_assets
 from work_bff.guard import make_guard
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
@@ -54,6 +56,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Before anything else: without the front end's files no document can be written.
+        web = load_web_assets(settings)
         db = Database(settings.database_url)
         await db.create_schema()
         recovered = await recover_interrupted(db.sessionmaker)
@@ -124,6 +128,7 @@ def create_app(
             turn_locks=TurnLocks(max_age=settings.llm_timeout + 60),
             audit=audit,
             halt=halt,
+            web=web,
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
@@ -163,6 +168,8 @@ def create_app(
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
     app.include_router(frame_routes.router)
+    # Last: every GET of a path no other route takes is a document.
+    app.include_router(documents.router)
     install_error_handlers(app)
 
     @app.exception_handler(PlatformHalted)
