@@ -131,3 +131,6 @@ The first version of the workplace, on its own conversation engine. See the
   CVE-2026-107891, CVE-2026-85091); work-bff runs on the current digest of
   `python:3.12-slim-bookworm` and takes PAM, zstd and zlib from bookworm-security
   (CVE-2025-6020, CVE-2026-124851, CVE-2026-85091).
+- **Image scan**: `scripts/image-scan.sh` scans both images for fixable HIGH and CRITICAL
+  vulnerabilities and for secrets, with one exception bound to the test vectors of the vendored
+  papaia-kit (`security/trivy-secret.yaml`).

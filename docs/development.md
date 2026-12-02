@@ -330,6 +330,10 @@ Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv
 - **Dockerfiles**: hadolint clean; the images run as `999:999` (work-web as nginx's unprivileged user). The stage `web` stays identical in both Dockerfiles.
 - **Line endings**: LF everywhere (`.gitattributes`).
 
+### Image scan
+
+`scripts/image-scan.sh IMAGE …` scans built images with the pinned Trivy image: HIGH and CRITICAL vulnerabilities that have a fix fail the scan, and so does every secret. The one exception is in `security/trivy-secret.yaml`: the test vectors of the vendored papaia-kit (`papaia_kit/_data/vectors/` in the work-bff image) hold token-shaped placeholders on purpose; the rule is bound to that folder only and goes away when the kit moves the vectors out of its runtime wheel. `tests/work-bff/test_image_scan.py` keeps the rule that narrow. Fixes of the base images' packages come from their own distribution in the Dockerfiles (`alpine-fixes` in work-web, `--only-upgrade` in work-bff), never from a scan exception.
+
 ### CI runner
 
 Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node. The job `Browser checks` of `ci.yml` runs there in the Playwright image the kit pins, with its Node and Chromium.
