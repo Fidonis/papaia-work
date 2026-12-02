@@ -5,7 +5,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
 import { errorFrom, headers, newCorrelationId, signIn } from "../../api/client";
-import { keys } from "../../api/queries";
+import { keys, withConversation } from "../../api/queries";
 import { readEvents } from "../../api/sse";
 import type { Conversation, ConversationList, Message, ToolLine } from "../../api/types";
 import { NETWORK, failureOf, storedFailure, type Failure } from "../../lib/errors";
@@ -204,6 +204,7 @@ export class TurnStore {
           userMessage: (data.user_message as Message | null) ?? turn.userMessage,
           model: (data.model as string) ?? turn.model,
         });
+        this.touchInCache(conversationId);
         return false;
       case "conversation.updated":
         this.renameInCache(conversationId, String(data.title ?? ""));
@@ -273,6 +274,14 @@ export class TurnStore {
           }
         : old,
     );
+  }
+
+  /** A new step moves the conversation to the top of the list, in the panel to "Heute". */
+  private touchInCache(conversationId: string): void {
+    this.queryClient.setQueryData<ConversationList>(keys.conversations, (list) => {
+      const found = list?.items.find((c) => c.id === conversationId);
+      return found ? withConversation(list, { ...found, updated_at: new Date().toISOString() }) : list;
+    });
   }
 
   private renameInCache(conversationId: string, title: string): void {

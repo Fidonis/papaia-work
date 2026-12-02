@@ -57,6 +57,8 @@ function setup(path = "/", title?: string) {
   document.documentElement.lang = "de";
   update = vi.fn<(state: ShellState) => void>();
   closeDrawer = vi.fn<(options?: { focus?: boolean }) => boolean>(() => true);
+  // The list of conversations stays on its way, so the panel keeps work-bff's rows.
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
   window.pkShell = { update, closeDrawer };
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(keys.frame("de"), FRAME);
@@ -83,6 +85,7 @@ function setup(path = "/", title?: string) {
 
 afterEach(() => {
   delete window.pkShell;
+  vi.unstubAllGlobals();
 });
 
 describe("FrameBridge", () => {

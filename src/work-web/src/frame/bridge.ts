@@ -89,6 +89,33 @@ export function updateShell(state: ShellState): void {
 }
 
 /**
+ * The navigation state of a change the person made (a new conversation, a new title, a
+ * deletion): the bridge says `announce` in the frame's status region once the router has opened
+ * the next page. Changes the person did not make (a title the partner gives, a new answer,
+ * another tab) are never announced.
+ */
+export interface Announced {
+  announce: string;
+}
+
+export function announced(text: string): Announced {
+  return { announce: text };
+}
+
+/** The announcement a navigation carries, if any. */
+export function announcementOf(state: unknown): string | null {
+  if (typeof state !== "object" || state === null) return null;
+  const text = (state as Partial<Announced>).announce;
+  return typeof text === "string" && text ? text : null;
+}
+
+/** Says `text` in the frame's status region (`#pk-toasts [role=status]`). */
+export function announce(text: string): void {
+  const status = document.querySelector('#pk-toasts [role="status"]');
+  if (status) status.textContent = text;
+}
+
+/**
  * The address a click on a link in the frame's navigation or panel goes to, when the router can
  * show it: a plain click (main button, no modifier, no other target, no download) on a link of
  * this origin to a page of the route table. Anything else (the switcher, the brand, the footer,

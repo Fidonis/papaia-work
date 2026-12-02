@@ -1,0 +1,12 @@
+{
+  "//": "Fixed conversations for the module panel: 'now' is 00:30 on 8 March 2026 in Europe/Berlin (23:30 on 7 March in UTC).",
+  "now": "2026-03-07T23:30:00Z",
+  "time_zone": "Europe/Berlin",
+  "current": "/c/k3w9",
+  "conversations": [
+    {"id": "k3w9", "title": "Angebot Musterfirma", "updated_at": "2026-03-07T23:10:00Z"},
+    {"id": "p7q2", "title": "Fragen zur\tReisekostenabrechnung", "updated_at": "2026-03-07T22:50:00Z"},
+    {"id": "m4x8", "title": "", "updated_at": "2026-03-03T09:00:00Z"},
+    {"id": "z1c5", "title": "Protokoll Teamrunde", "updated_at": "2026-02-01T08:00:00Z"}
+  ]
+}

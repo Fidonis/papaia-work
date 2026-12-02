@@ -31,6 +31,8 @@ class Page:
     panel_param: str | None = None  # the path parameter that is the current conversation
     admin: bool = False  # only for the administrators' role
     mail: bool = False  # only while the mail module is on
+    # A dialog of the kit's pattern 5: the focus goes to its safe button, not to the title.
+    dialog: bool = False
 
     def allowed(self, *, admin: bool, mail: bool) -> bool:
         """False for a page of the administration without the role, or of mail without it."""
@@ -54,7 +56,7 @@ PAGES: tuple[Page, ...] = (
         panel_param="id",
     ),
     Page("/c/{id}/rename", "page.conversation_rename", panel_param="id"),
-    Page("/c/{id}/delete", "page.conversation_delete", panel_param="id"),
+    Page("/c/{id}/delete", "page.conversation_delete", panel_param="id", dialog=True),
     Page("/analyses", "page.analyses", nav="/analyses"),
     Page("/analyses/{id}", "page.analysis", nav="/analyses"),
     Page("/mail", "page.mail", nav="/mail", mail=True),

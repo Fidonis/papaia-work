@@ -76,6 +76,13 @@ The first version of the workplace, on its own conversation engine. See the
   `GET /api/v1/conversations/{id}/export`, and "Nicht gefunden oder nicht erlaubt" in the frame
   for unknown paths and pages without their right. The conversation partner and the model
   choice moved into the composer.
+- **Conversations in the module panel**: once work-web has mounted it renders the panel's rows
+  itself with the kit's markup, grouped by day with the kit's `panelPeriod` in `WORK_TIME_ZONE`
+  (new in `GET /api/v1/frame`: `time_zone`, the row actions' labels and `dialog` per page), so
+  a new conversation, a new title, a deletion and a new answer show without a new page; the
+  person's own changes are announced in the frame's status region. Renaming and deleting load no
+  new page; deleting asks with the kit's dialog of pattern 5, the focus on "Abbrechen".
+  Without script the rows written by work-bff stay.
 
 ### Removed
 

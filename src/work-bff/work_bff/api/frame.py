@@ -4,7 +4,8 @@ work-bff writes the frame of the page that loads; after that the front end chang
 itself and updates the frame through `pkShell.update`. So that both say the same, the front end
 asks here for every page the person may open, in the person's language: title, navigation row,
 the path parameter of the conversation in the panel and the header actions, with the texts the
-kit's frame uses beside them.
+kit's frame uses beside them. Once it has mounted, the front end renders the rows of the module
+panel itself, grouped by day in the same zone as work-bff's (`time_zone`).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from fastapi import APIRouter, Depends, Request
 from papaia_kit.ui import messages
 from papaia_kit.ui.shell import ASSET_ROOT
 
-from work_bff.api.schemas import FrameAction, FrameOut, FramePage, FrameState
+from work_bff.api.schemas import FrameAction, FrameOut, FramePage, FramePanel, FrameState
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.frame.pages import PAGES, Action
 from work_bff.frame.preferences import Preferences
@@ -55,6 +56,8 @@ async def frame(
             todo=messages.text("states", current.lang, "not_found.todo"),
         ),
         untitled=texts["conversation.untitled"],
+        time_zone=state.settings.time_zone,
+        panel=FramePanel(rename=texts["action.rename"], delete=texts["action.delete"]),
         pages=[
             FramePage(
                 path=page.path,
@@ -63,6 +66,7 @@ async def frame(
                 panel_param=page.panel_param,
                 primary_action=_action(page.primary, texts) if page.primary else None,
                 more_actions=[_action(action, texts) for action in page.more],
+                dialog=page.dialog,
             )
             for page in PAGES
             if page.allowed(admin=admin, mail=mail)

@@ -12,8 +12,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api } from "../../api/client";
-import { keys, useDashboard, useMe, useSettings } from "../../api/queries";
-import type { Conversation, ConversationSummary, Widget, WidgetType } from "../../api/types";
+import { keys, useDashboard, useMe, useSettings, withConversation } from "../../api/queries";
+import type { Conversation, ConversationList, ConversationSummary, Widget, WidgetType } from "../../api/types";
+import { announced } from "../../frame/bridge";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
@@ -70,9 +71,11 @@ export function StartPage() {
         ...created,
         messages: [],
       });
+      // The panel shows the new conversation at once; the list comes again from work-bff.
+      queryClient.setQueryData<ConversationList>(keys.conversations, (list) => withConversation(list, created, true));
       void queryClient.invalidateQueries({ queryKey: keys.conversations });
       void turns.start({ conversationId: created.id, content: text, model, locale });
-      navigate(`/c/${created.id}`);
+      void navigate(`/c/${created.id}`, { state: announced(t("panel.created")) });
     } catch (err) {
       setError(failureOf(err));
     } finally {

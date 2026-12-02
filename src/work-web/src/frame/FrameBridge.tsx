@@ -1,6 +1,8 @@
 // The front end inside the kit's frame (bridge.ts): keeps the frame in step with the router,
-// lets the router open the links of the frame's navigation and panel, renders the header actions
-// of pages the router opened, and follows a change of language made in another module.
+// lets the router open the links of the frame's navigation and panel, renders the rows of the
+// module panel (ConversationPanel.tsx) and the header actions of pages the router opened, says
+// the person's own changes in the status region, and follows a change of language made in
+// another module.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -8,9 +10,11 @@ import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { keys, useFrame, useMe } from "../api/queries";
-import type { Frame, FrameAction } from "../api/types";
+import type { Frame } from "../api/types";
 import { browserLocale, useI18n } from "../i18n";
-import { fillHref, findPage, shellState, takenOver, updateShell } from "./bridge";
+import { announce, announcementOf, fillHref, findPage, shellState, takenOver, updateShell } from "./bridge";
+import { ConversationPanel } from "./ConversationPanel";
+import { ActionsMenu, type MenuItem } from "./parts";
 
 interface DataTitle {
   path: string;
@@ -32,7 +36,7 @@ export function useFrameTitle(title: string | undefined): void {
 }
 
 export function FrameBridge({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation();
+  const { pathname, state: navigation } = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { setLocale } = useI18n();
@@ -53,11 +57,16 @@ export function FrameBridge({ children }: { children: ReactNode }) {
       // Only a title from the data changes the frame of the first page; the focus stays.
       if (title) updateShell({ title: state.title, focus: false });
     } else if (before === null || before.path !== pathname) {
-      updateShell({ ...state, focus: true });
+      // A dialog of pattern 5 keeps the focus on its safe button ("Abbrechen").
+      const dialog = Boolean(findPage(data.pages, pathname)?.page.dialog);
+      updateShell({ ...state, focus: !dialog });
+      // After the page's title, which pkShell.update says in the same region.
+      const said = announcementOf(navigation);
+      if (said) announce(said);
     } else if (before.title !== state.title) {
       updateShell({ title: state.title, focus: false });
     }
-  }, [frame.data, pathname, dataTitle, documentPath]);
+  }, [frame.data, pathname, navigation, dataTitle, documentPath]);
 
   // The links of the frame's navigation and panel open in the router, without a new document.
   const pages = frame.data?.pages;
@@ -92,6 +101,7 @@ export function FrameBridge({ children }: { children: ReactNode }) {
     <TitleContext.Provider value={setDataTitle}>
       {children}
       {frame.data ? <HeaderActions frame={frame.data} owned={pathname !== documentPath} /> : null}
+      {frame.data ? <ConversationPanel frame={frame.data} /> : null}
     </TitleContext.Provider>
   );
 }
@@ -120,7 +130,7 @@ function HeaderActions({ frame, owned }: { frame: Frame; owned: boolean }) {
 
 function ActionLink({ frame, action, className, variant }: {
   frame: Frame;
-  action: FrameAction;
+  action: MenuItem;
   className: string;
   variant?: string;
 }) {
@@ -145,36 +155,20 @@ function Actions({ frame, pathname }: { frame: Frame; pathname: string }) {
   const found = findPage(frame.pages, pathname);
   if (!found) return null;
   const { page, params } = found;
-  const filled = (action: FrameAction): FrameAction => ({ ...action, href: fillHref(action.href, params) });
+  const filled = (action: MenuItem): MenuItem => ({ ...action, href: fillHref(action.href, params) });
   return (
     <>
       {page.primary_action ? (
         <ActionLink frame={frame} action={filled(page.primary_action)} className="pk-btn" variant="primary" />
       ) : null}
       {page.more_actions.length ? (
-        <details className="pk-menu">
-          <summary className="pk-btn" data-pk-variant="ghost" data-pk-icon-only="" aria-label={frame.more_label}>
-            <svg className="pk-icon" aria-hidden="true" focusable="false">
-              <use href={`${frame.sprite}#pk-icon-ellipsis`} />
-            </svg>
-          </summary>
-          <ul className="pk-menu-panel">
-            {page.more_actions.map(filled).map((action) => (
-              <li key={action.href}>
-                {action.post ? (
-                  <form method="post" action={action.href}>
-                    <input type="hidden" name="pk_csrf" value={me.data?.csrf_token ?? ""} />
-                    <button type="submit" className="pk-menu-item" data-pk-destructive={action.destructive ? "" : undefined}>
-                      {action.label}
-                    </button>
-                  </form>
-                ) : (
-                  <ActionLink frame={frame} action={action} className="pk-menu-item" />
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
+        <ActionsMenu
+          label={frame.more_label}
+          sprite={frame.sprite}
+          csrfToken={me.data?.csrf_token ?? ""}
+          items={page.more_actions.map(filled)}
+          link={(item, className) => <ActionLink frame={frame} action={item} className={className} />}
+        />
       ) : null}
     </>
   );

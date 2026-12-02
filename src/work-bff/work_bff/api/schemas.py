@@ -149,12 +149,20 @@ class FramePage(BaseModel):
     panel_param: str | None
     primary_action: FrameAction | None
     more_actions: list[FrameAction]
+    # A dialog of the kit's pattern 5: the focus stays on its safe button.
+    dialog: bool
 
 
 class FrameState(BaseModel):
     title: str
     text: str
     todo: str
+
+
+class FramePanel(BaseModel):
+    # The actions of a row of the module panel.
+    rename: str
+    delete: str
 
 
 class FrameOut(BaseModel):
@@ -167,6 +175,9 @@ class FrameOut(BaseModel):
     not_found: FrameState
     # The label of a conversation without a title, as the panel shows it.
     untitled: str
+    # The zone of the panel's day groups (WORK_TIME_ZONE), the same as work-bff's rows.
+    time_zone: str
+    panel: FramePanel
     pages: list[FramePage]
 
 

@@ -57,6 +57,8 @@ export interface FramePage {
   panel_param: string | null;
   primary_action: FrameAction | null;
   more_actions: FrameAction[];
+  /** A dialog of the kit's pattern 5: the focus stays on its safe button. */
+  dialog: boolean;
 }
 
 export interface Frame {
@@ -66,6 +68,10 @@ export interface Frame {
   /** The kit's state "Nicht gefunden oder nicht erlaubt". */
   not_found: { title: string; text: string; todo: string };
   untitled: string;
+  /** The zone of the panel's day groups (WORK_TIME_ZONE), the same as work-bff's rows. */
+  time_zone: string;
+  /** The actions of a row of the module panel. */
+  panel: { rename: string; delete: string };
   pages: FramePage[];
 }
 

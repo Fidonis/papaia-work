@@ -31,7 +31,9 @@ The first version runs on papaia-work's own conversation engine and contains:
   administrators), and a page header with the page's title and its actions;
 - *Gespräche* in the sidebar: the person's latest 50 conversations by day (*Heute*, *Gestern*,
   *Letzte 7 Tage*, *Älter*), the open one marked, each with "Weitere Aktionen" to rename or
-  delete it, and "Alle" for the list of every conversation;
+  delete it (after a question with "Abbrechen" focused), and "Alle" for the list of every
+  conversation; a new conversation, a new title, a deletion and a new answer show there at once,
+  and the person's own changes are announced to screen readers;
 - a conversation's page header carries its title, "Neues Gespräch" and "Weitere Aktionen"
   (*Umbenennen*, *Als Text exportieren*, *Löschen*); the conversation partner and the choice of
   its model sit below the prompt box;

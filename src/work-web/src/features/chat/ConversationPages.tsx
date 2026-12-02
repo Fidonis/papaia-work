@@ -1,13 +1,18 @@
 // The pages around the conversations the frame's panel links: all conversations (/c), renaming
-// one (/c/:id/rename) and deleting one (/c/:id/delete). The panel is written by work-bff with the
-// document, so after a change these pages load the next page as a new document.
+// one (/c/:id/rename) and deleting one (/c/:id/delete, the kit's pattern 5). A change updates the
+// cached list, so the panel follows at once (frame/ConversationPanel.tsx), and the router opens
+// the next page, which says the change in the frame's status region.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 
 import { api } from "../../api/client";
-import { useConversation, useConversations, useFrame } from "../../api/queries";
-import { Loading, NotFound } from "../../frame/parts";
+import { keys, useConversation, useConversations, useFrame, useMe, withConversation, withoutConversation } from "../../api/queries";
+import type { Conversation, ConversationList, ConversationSummary } from "../../api/types";
+import { announced } from "../../frame/bridge";
+import { rowLabel } from "../../frame/panel";
+import { DestructiveDialog, Loading, NotFound } from "../../frame/parts";
 import { useI18n } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { useTurns } from "./turns";
@@ -59,10 +64,11 @@ export function ConversationsPage() {
   );
 }
 
+/** The conversation `id` and its label as the panel shows it. */
 function useNamed(id: string) {
   const frame = useFrame();
   const conversation = useConversation(id);
-  const label = conversation.data ? conversation.data.title || frame.data?.untitled || "" : "";
+  const label = conversation.data ? rowLabel(conversation.data.title, frame.data?.untitled ?? "") : "";
   return { conversation, label };
 }
 
@@ -70,10 +76,11 @@ function useNamed(id: string) {
 export function RenamePage() {
   const { id = "" } = useParams<{ id: string }>();
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { conversation } = useNamed(id);
   const [title, setTitle] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-
 
   if (conversation.isError) return <NotFound />;
   if (!conversation.data) return <Loading />;
@@ -84,8 +91,13 @@ export function RenamePage() {
     const next = value.trim();
     if (!next) return;
     try {
-      await api(`/api/v1/conversations/${id}`, { method: "PATCH", body: { title: next } });
-      window.location.assign(`/c/${id}`);
+      const updated = await api<ConversationSummary>(`/api/v1/conversations/${id}`, {
+        method: "PATCH",
+        body: { title: next },
+      });
+      queryClient.setQueryData<ConversationList>(keys.conversations, (list) => withConversation(list, updated));
+      queryClient.setQueryData<Conversation>(keys.conversation(id), (old) => (old ? { ...old, ...updated } : old));
+      void navigate(`/c/${id}`, { state: announced(t("panel.renamed", { title: updated.title })) });
     } catch (error) {
       setFailure(failureOf(error));
     }
@@ -123,11 +135,14 @@ export function RenamePage() {
   );
 }
 
-/** /c/:id/delete: deleting the conversation for good, after a question. */
+/** /c/:id/delete: deleting the conversation for good, after the question of pattern 5. */
 export function DeletePage() {
   const { id = "" } = useParams<{ id: string }>();
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const turns = useTurns();
+  const me = useMe();
   const { conversation, label } = useNamed(id);
   const [failure, setFailure] = useState<Failure | null>(null);
 
@@ -138,7 +153,9 @@ export function DeletePage() {
     turns.stop(id);
     try {
       await api(`/api/v1/conversations/${id}`, { method: "DELETE" });
-      window.location.assign("/");
+      queryClient.setQueryData<ConversationList>(keys.conversations, (list) => withoutConversation(list, id));
+      void navigate("/", { state: announced(t("panel.deleted", { title: label })) });
+      queryClient.removeQueries({ queryKey: keys.conversation(id), exact: true });
     } catch (error) {
       setFailure(failureOf(error));
     }
@@ -146,21 +163,21 @@ export function DeletePage() {
 
   return (
     <section className="page">
-      <div className="page-inner narrow conversation-form">
-        <p>{t("nav.confirmDelete", { title: label })}</p>
-        {failure ? (
-          <p className="alert error" role="alert">
-            <ErrorText failure={failure} />
-          </p>
-        ) : null}
-        <div className="action-row">
-          <button type="button" className="btn danger" onClick={() => void remove()}>
-            {t("nav.delete")}
-          </button>
-          <Link className="btn ghost" to={`/c/${id}`}>
-            {t("conversations.cancel")}
-          </Link>
-        </div>
+      <div className="page-inner narrow">
+        <DestructiveDialog
+          id="work-delete"
+          object={label}
+          csrfToken={me.data?.csrf_token ?? ""}
+          failure={
+            failure ? (
+              <p className="alert error" role="alert">
+                <ErrorText failure={failure} />
+              </p>
+            ) : null
+          }
+          onCancel={() => void navigate(`/c/${id}`)}
+          onDelete={() => void remove()}
+        />
       </div>
     </section>
   );

@@ -816,6 +816,7 @@ def test_the_front_end_gets_the_route_table_of_the_frame(
             },
             {"label": "Löschen", "href": "/c/{id}/delete", "post": False, "destructive": True},
         ],
+        "dialog": False,
     }
 
 

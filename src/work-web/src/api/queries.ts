@@ -8,6 +8,7 @@ import type {
   AnalysisList,
   Conversation,
   ConversationList,
+  ConversationSummary,
   AccessRequest,
   AdminServer,
   AdminServerList,
@@ -110,6 +111,25 @@ export function useConversations() {
     queryKey: keys.conversations,
     queryFn: () => api<ConversationList>("/api/v1/conversations"),
   });
+}
+
+/**
+ * The list with `summary` in place of the conversation of the same id, newest first; a
+ * conversation the list does not show (one of an analysis or a mailbox) is added only with `add`.
+ */
+export function withConversation(
+  list: ConversationList | undefined,
+  summary: ConversationSummary,
+  add = false,
+): ConversationList | undefined {
+  if (!list || (!add && !list.items.some((c) => c.id === summary.id))) return list;
+  const items = [summary, ...list.items.filter((c) => c.id !== summary.id)];
+  return { items: items.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)) };
+}
+
+/** The list without the conversation `id`. */
+export function withoutConversation(list: ConversationList | undefined, id: string): ConversationList | undefined {
+  return list ? { items: list.items.filter((c) => c.id !== id) } : list;
 }
 
 export function useConversation(id: string | undefined) {
