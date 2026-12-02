@@ -46,6 +46,7 @@ def create_app(
     mail_transport: httpx.AsyncBaseTransport | None = None,
     mcp_transport: httpx.AsyncBaseTransport | None = None,
     mcp_resolver: Resolver | None = None,
+    exchange_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(
@@ -116,7 +117,10 @@ def create_app(
             oidc=oidc,
             transport=mcp_transport,
             resolver=mcp_resolver,
+            exchange_transport=exchange_transport,
         )
+        # A person's exchanged tokens and tool lists go with each session that ends.
+        sessions.on_end(mcp_service.signed_out)
         await mcp_service.start()
         app.state.work = AppState(
             settings=settings,

@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -31,7 +30,6 @@ from mcpfakes import (
     tool,
     tool_call,
 )
-from work_bff.auth.oidc import OIDCClient
 
 KEY = "mcp-credentials-key-with-32-characters!!"
 
@@ -590,43 +588,6 @@ def test_answers_as_an_event_stream(mcp_client, qdrant: FakeMcpServer) -> None: 
     approve(client, "qdrant", ["search"])
     [server] = client.get("/api/v1/mcp/servers").json()["items"]
     assert server["state"] == "connected"
-
-
-async def test_token_exchange_asks_for_one_audience() -> None:
-    issuer = "https://idp.test/realms/papaia"
-    forms: list[dict[str, list[str]]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/.well-known/openid-configuration"):
-            return httpx.Response(
-                200,
-                json={
-                    "issuer": issuer,
-                    "authorization_endpoint": f"{issuer}/auth",
-                    "token_endpoint": f"{issuer}/token",
-                    "jwks_uri": f"{issuer}/certs",
-                },
-            )
-        forms.append(parse_qs(request.content.decode()))
-        return httpx.Response(200, json={"access_token": "exchanged", "expires_in": 300})
-
-    oidc = OIDCClient(
-        issuer=issuer,
-        client_id="papaia-work",
-        client_secret="secret",
-        redirect_uri="https://work.example.org/auth/callback",
-        scope="openid",
-        transport=httpx.MockTransport(handler),
-    )
-    try:
-        token, expires = await oidc.exchange(subject_token="subject", audience="mcp-qdrant")
-    finally:
-        await oidc.aclose()
-    assert token == "exchanged"
-    assert expires > time.time()
-    assert forms[0]["grant_type"] == ["urn:ietf:params:oauth:grant-type:token-exchange"]
-    assert forms[0]["subject_token"] == ["subject"]
-    assert forms[0]["audience"] == ["mcp-qdrant"]
 
 
 # --- choosing before the conversation exists, and beside an analysis -------------------------

@@ -106,9 +106,16 @@ The first version of the workplace, on its own conversation engine. See the
   the platform is halted, with a `denied` row and `PK-HALT-001` on the tool line and no call to
   the server, and every model call of a step, also after a tool, is checked against the halt.
   Servers of the installation get the correlation id in `_meta` of `tools/call` as well.
+- **Token exchange from the kit**: the identity mode `exchange` takes its tokens from
+  papaia-kit's token exchange, exactly one audience per token with the scope `aud-<audience>`,
+  cached per person and audience no longer than the token lives and dropped when a session of the
+  person ends (sign-out, back-channel logout). A session token the identity provider no longer
+  accepts answers `PK-IDENTITY-001`.
 
 ### Removed
 
+- The field "Scope für den Tausch" of a server in mode `exchange`: the scope is always
+  `aud-<audience>`.
 - work-web's own top bar, sidebar and person menu, the language and appearance controls of the
   settings page (now the frame's), `theme-init.js` and the `localStorage` keys `work.theme`,
   `work.locale`, `work.nav.collapsed` and `work.size.nav`; the JSON variant of

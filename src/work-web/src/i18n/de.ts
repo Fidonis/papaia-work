@@ -649,7 +649,6 @@ export const de = {
   "admin.maxClassHelp": "Gespräche mit Inhalten darüber bieten den Server nicht an.",
   "admin.maxClassHelpExternal": "Daten verlassen die Installation. Wählen Sie, was der Vertrag mit dem Anbieter erlaubt.",
   "admin.f.audience": "Zielgruppe (Audience)",
-  "admin.f.exchangeScope": "Scope für den Tausch (optional)",
   "admin.f.identityHeaders": "Adresse und Kennung der Person mitsenden (nur zur Zuordnung)",
   "admin.f.keyScope": "Wessen Schlüssel",
   "admin.keyScope.admin": "einer für alle (nur ohne personenbezogene Daten)",

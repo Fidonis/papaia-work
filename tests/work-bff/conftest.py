@@ -121,6 +121,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
         mail_transport: httpx.AsyncBaseTransport | None = None,
         mcp_transport: httpx.AsyncBaseTransport | None = None,
         mcp_resolver: Callable[[str, int], list[str]] | None = None,
+        exchange_transport: httpx.BaseTransport | None = None,
         raise_server_exceptions: bool = True,
         **overrides: Any,
     ) -> TestClient:
@@ -131,6 +132,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
             mail_transport=mail_transport,
             mcp_transport=mcp_transport,
             mcp_resolver=mcp_resolver,
+            exchange_transport=exchange_transport,
         )
         client = TestClient(app, raise_server_exceptions=raise_server_exceptions)
         client.__enter__()

@@ -114,7 +114,7 @@ On other ports set `WORK_LISTEN_PORT`, `WORK_PUBLIC_URL` and `WORK_WEB_DEV_URL` 
 
 ### Sessions and the identity provider
 
-A session (`web_sessions`) holds the person's subject, name, address and roles in plain columns, the identity provider's session id (`sid`) and the time its access token runs out (`refresh_at`, 30 seconds early), and the tokens with the profile claims encrypted in `tokens`. When a request finds `refresh_at` passed, `auth/deps.py: session_principal` hands the session to `SessionKeeper`, which refreshes it once per session (a lock per session) and stores the new tokens, roles and names. A refused refresh token (`invalid_grant`) ends the session (401 `session_ended`); an unreachable identity provider keeps it and is asked again after a minute. `POST /auth/backchannel-logout` checks the logout token (signature, issuer, audience, event, no nonce) and deletes the sessions of its `sid`, or of its `sub` without one. `GET /api/v1/me/profile` reads the userinfo endpoint with the session's access token, checks its `sub`, keeps only the closed set of profile claims (`oidc.py: profile_claims`) and falls back to the stored copy when the identity provider does not answer.
+A session (`web_sessions`) holds the person's subject, name, address and roles in plain columns, the identity provider's session id (`sid`) and the time its access token runs out (`refresh_at`, 30 seconds early), and the tokens with the profile claims encrypted in `tokens`. When a request finds `refresh_at` passed, `auth/deps.py: session_principal` hands the session to `SessionKeeper`, which refreshes it once per session (a lock per session) and stores the new tokens, roles and names. A refused refresh token (`invalid_grant`) ends the session (401 `session_ended`); an unreachable identity provider keeps it and is asked again after a minute. `POST /auth/backchannel-logout` checks the logout token (signature, issuer, audience, event, no nonce) and deletes the sessions of its `sid`, or of its `sub` without one. Whenever a session ends here (signed out, back-channel logout, ended by the identity provider, expired), `SessionStore.on_end` tells `McpService`, which drops the person's exchanged tokens and tool lists. `GET /api/v1/me/profile` reads the userinfo endpoint with the session's access token, checks its `sub`, keeps only the closed set of profile claims (`oidc.py: profile_claims`) and falls back to the stored copy when the identity provider does not answer.
 
 ### A conversation turn
 
@@ -150,12 +150,23 @@ probes the approved servers without a token every minute, and reads the director
 - **People.** `person_servers` lists the approved servers a person may use, with the tools listed
   as the person and cached per person and catalogue version for `WORK_MCP_IDLE_SECONDS`.
 - **Identity** (`McpService.identity`): `forward` sends the session's access token (refreshed
-  through `SessionKeeper` when due), `exchange` an exchanged token per audience (`OIDCClient.exchange`,
-  cached never beyond the subject token), `oauth` the person's provider token from the credential
-  store (refreshed under a lock per person and server), `key` the administrator's or the person's
-  key, `none` nothing or identity headers. `forward`, `exchange` and identity headers only go to
+  through `SessionKeeper` when due), `exchange` a token for the server's audience alone (see
+  "Token exchange" below), `oauth` the person's provider token from the credential store
+  (refreshed under a lock per person and server), `key` the administrator's or the person's key,
+  `none` nothing or identity headers. `forward`, `exchange` and identity headers only go to
   internal hosts (`net.is_internal_url`) and never to a server whose Protected Resource Metadata
   names another issuer.
+- **Token exchange** (`auth/exchange.py`, the kit's `papaia_kit.exchange`): the kit builds every
+  request, RFC 8693 with exactly one audience per token (`audience=<server audience>`,
+  `scope=aud-<audience>`; there is no scope of the administrator's choosing any more), and checks
+  the issued token. The token endpoint is the one of the identity provider's discovery document.
+  Tokens are cached per person and audience, bound to the session's access token and never beyond
+  their own lifetime, and dropped when one of the person's sessions ends. A refusal because the
+  session's token is no longer active (`invalid_token`, `invalid_grant`) answers
+  `PK-IDENTITY-001` (class `identity_revoked`), an expired session token `PK-AUTH-001`, every
+  other refusal `WORK-AUTH-101`. The client authenticates with `WORK_OIDC_CLIENT_SECRET` as HTTP
+  Basic, the kit's fallback: `private_key_jwt` needs a signing key and its registration at the
+  identity provider, which work-bff does not have yet.
 - **Calls.** Every listing and call opens its own MCP session (`client.py`: initialize, request,
   close; JSON or event-stream answers up to `WORK_MCP_MAX_RESULT_BYTES`). External servers and
   their authorization servers go through `ExternalTransport`: HTTPS, public addresses only, pinned.
@@ -363,7 +374,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_SECRET_KEY` | Signs the session and login cookies |
 | `WORK_PUBLIC_URL` | Public base URL of the workplace; the OIDC redirect URI is `<WORK_PUBLIC_URL>/auth/callback` |
 | `WORK_AUTH_MODE` | `oidc` (default) or `dev` (one fixed person, local development only) |
-| `WORK_OIDC_ISSUER`, `WORK_OIDC_CLIENT_ID`, `WORK_OIDC_CLIENT_SECRET` | The confidential client `papaia-work` at the identity provider |
+| `WORK_OIDC_ISSUER`, `WORK_OIDC_CLIENT_ID`, `WORK_OIDC_CLIENT_SECRET` | The confidential client `papaia-work` at the identity provider; the secret also authenticates the token exchange |
 | `WORK_OIDC_CA_FILE` | CA bundle for an identity provider with a certificate of a private CA |
 | `WORK_OIDC_ACCOUNT_URL` | The account page linked from the profile (default for Keycloak: `<issuer>/account`) |
 | `WORK_USER_ROLE` | Realm role needed to sign in (default `work-user`) |

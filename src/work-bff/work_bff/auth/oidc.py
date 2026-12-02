@@ -273,30 +273,13 @@ class OIDCClient:
             raise OIDCError("userinfo response names another subject")
         return claims
 
-    async def exchange(
-        self, *, subject_token: str, audience: str, scope: str = ""
-    ) -> tuple[str, float]:
-        """A token for one audience in exchange for the person's access token (RFC 8693).
-
-        Keycloak's standard token exchange: the client exchanges its own token; `audience` only
-        narrows the audiences the client may obtain. Returns the token and when it runs out.
-        """
-        form = {
-            "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
-            "subject_token": subject_token,
-            "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
-            "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
-            "audience": audience,
-        }
-        if scope:
-            form["scope"] = scope
-        tokens = await self._token_request(form, refused="token exchange refused")
-        access_token = str(tokens.get("access_token") or "")
-        if not access_token:
-            raise OIDCError("token exchange without access_token")
-        expires_in = tokens.get("expires_in")
-        lifetime = float(expires_in) if isinstance(expires_in, int | float) else 60.0
-        return access_token, time.time() + lifetime
+    async def token_endpoint(self) -> str:
+        """The token endpoint of the discovery document (the kit's token exchange posts there)."""
+        meta = await self._metadata()
+        endpoint = meta.get("token_endpoint")
+        if not isinstance(endpoint, str) or not endpoint:
+            raise OIDCError("discovery document names no token endpoint")
+        return endpoint
 
     async def verify_logout_token(self, token: str) -> LogoutRequest:
         """Checks a back-channel logout token (OpenID Connect Back-Channel Logout 1.0, 2.6)."""

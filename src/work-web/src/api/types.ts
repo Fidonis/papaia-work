@@ -560,7 +560,6 @@ export interface AdminServer {
   key_scheme: "bearer" | "plain";
   key_scope: "admin" | "personal";
   admin_key_set: boolean;
-  exchange_scope: string;
   scopes: string[];
   discovered: boolean;
   oauth: AdminOAuth | null;

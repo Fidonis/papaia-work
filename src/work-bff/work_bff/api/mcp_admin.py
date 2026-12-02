@@ -144,7 +144,6 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
         key_scheme=config.get("key_scheme") or "bearer",
         key_scope=config.get("key_scope") or "admin",
         admin_key_set=bool(server.secrets),
-        exchange_scope=str(config.get("exchange_scope") or ""),
         scopes=[str(s) for s in config.get("scopes") or []],
         discovered=bool(config.get("discovered_at")),
         oauth=oauth,
@@ -280,8 +279,6 @@ async def patch_server(
             value = getattr(body, name)
             if value is not None:
                 config[name] = value
-        if body.exchange_scope is not None:
-            config["exchange_scope"] = body.exchange_scope.strip()
         server.config = config
         server.updated_at = utcnow()
     logger.info("MCP server %s changed by %s", current.slug, admin.sub)

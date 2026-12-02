@@ -158,7 +158,6 @@ class AdminServer(BaseModel):
     key_scheme: Literal["bearer", "plain"]
     key_scope: Literal["admin", "personal"]
     admin_key_set: bool
-    exchange_scope: str
     scopes: list[str]
     discovered: bool
     oauth: AdminOAuth | None = None
@@ -186,7 +185,6 @@ class ServerPatch(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     mode: ModeName | None = None
     audience: str | None = Field(default=None, max_length=200)
-    exchange_scope: str | None = Field(default=None, max_length=200)
     max_class: DataClass | None = None
     access: Literal["all", "roles", "request"] | None = None
     roles: list[str] | None = Field(default=None, max_length=50)

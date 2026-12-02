@@ -1,19 +1,30 @@
-"""Stand-ins for MCP servers and an OAuth authorization server, behind one mock transport.
+"""Stand-ins for MCP servers, an OAuth authorization server and the installation's identity
+provider, behind mock transports.
 
-Requests are routed by their Host header, so the same fakes answer the internal client and the
-external client, whose transport replaces the host with the checked address.
+Requests to MCP servers are routed by their Host header, so the same fakes answer the internal
+client and the external client, whose transport replaces the host with the checked address.
 """
 
 from __future__ import annotations
 
+import functools
+import itertools
 import json
+import time
+import uuid
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 Handler = Callable[[httpx.Request], httpx.Response]
+
+ISSUER = "https://idp.test/realms/papaia"
+ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
+BACKCHANNEL_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 
 
 def tool(name: str, description: str = "", *, read_only: bool | None = True) -> dict[str, Any]:
@@ -37,9 +48,12 @@ class FakeMcpServer:
         instructions: str = "",
         resource_metadata: str | None = None,
         sse: bool = False,
+        check: Callable[[str | None], bool] | None = None,
     ) -> None:
         self.tools = tools
         self.token = token
+        # Decides on the Authorization header instead of comparing it with `token`.
+        self.check = check
         self.instructions = instructions
         self.resource_metadata = resource_metadata
         self.sse = sse
@@ -69,7 +83,11 @@ class FakeMcpServer:
             return httpx.Response(200)
         authorization = request.headers.get("authorization")
         self.authorizations.append(authorization)
-        if self.token is not None and authorization != f"Bearer {self.token}":
+        if self.check is not None:
+            allowed = self.check(authorization)
+        else:
+            allowed = self.token is None or authorization == f"Bearer {self.token}"
+        if not allowed:
             challenge = 'Bearer realm="mcp", error="invalid_token"'
             if self.resource_metadata:
                 challenge += f', resource_metadata="{self.resource_metadata}"'
@@ -201,6 +219,131 @@ class Router:
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handler)
+
+
+@functools.cache
+def _signing_key() -> rsa.RSAPrivateKey:
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+class FakeIssuer:
+    """The installation's identity provider: discovery, signing keys and token exchange
+    (RFC 8693) as Keycloak answers it, for the client `papaia-work`."""
+
+    def __init__(self, client_id: str = "papaia-work") -> None:
+        self.client_id = client_id
+        self.key = _signing_key()
+        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key()))
+        jwk.update({"kid": "k1", "use": "sig", "alg": "RS256"})
+        self.jwks = {"keys": [jwk]}
+        self.exchanges: list[dict[str, list[str]]] = []
+        self.exchange_headers: list[httpx.Headers] = []
+        # The person tokens handed out by `person_token`, in order.
+        self.subjects: list[str] = []
+        # An OAuth error code that refuses every exchange (`invalid_token`, `invalid_grant`).
+        self.refuse: str | None = None
+        self.expires_in = 300
+        # `exp` of an issued token in seconds from now; None: `expires_in`.
+        self.lifetime: int | None = None
+        self._serial = itertools.count(1)
+
+    def sign(self, claims: dict[str, Any]) -> str:
+        return jwt.encode(claims, self.key, algorithm="RS256", headers={"kid": "k1"})
+
+    def person_token(self, sub: str = "dev-user", *, lifetime: int = 300) -> str:
+        """An access token of the person's session at papaia-work, unique on every call."""
+        now = int(time.time())
+        token = self.sign(
+            {
+                "iss": ISSUER,
+                "sub": sub,
+                "azp": self.client_id,
+                "aud": "account",
+                "sid": "idp-session-1",
+                "auth_time": now - 60,
+                "iat": now,
+                "exp": now + lifetime,
+                "jti": f"session-{next(self._serial)}",
+            }
+        )
+        self.subjects.append(token)
+        return token
+
+    def logout_token(self, sub: str = "dev-user") -> str:
+        """A back-channel logout token for every session of `sub`."""
+        now = int(time.time())
+        return self.sign(
+            {
+                "iss": ISSUER,
+                "aud": self.client_id,
+                "iat": now,
+                "exp": now + 120,
+                "jti": str(uuid.uuid4()),
+                "sub": sub,
+                "events": {BACKCHANNEL_EVENT: {}},
+            }
+        )
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/.well-known/openid-configuration"):
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": ISSUER,
+                    "authorization_endpoint": f"{ISSUER}/protocol/openid-connect/auth",
+                    "token_endpoint": f"{ISSUER}/protocol/openid-connect/token",
+                    "jwks_uri": f"{ISSUER}/protocol/openid-connect/certs",
+                },
+            )
+        if path.endswith("/certs"):
+            return httpx.Response(200, json=self.jwks)
+        if path.endswith("/token"):
+            form = parse_qs(request.content.decode())
+            self.exchanges.append(form)
+            self.exchange_headers.append(request.headers)
+            if self.refuse:
+                return httpx.Response(400, json={"error": self.refuse})
+            subject = jwt.decode(form["subject_token"][0], options={"verify_signature": False})
+            now = int(time.time())
+            token = self.sign(
+                {
+                    "iss": ISSUER,
+                    "sub": subject["sub"],
+                    "sid": subject.get("sid"),
+                    "auth_time": subject.get("auth_time"),
+                    "azp": self.client_id,
+                    "aud": form["audience"][0],
+                    "iat": now,
+                    "exp": now + (self.lifetime or self.expires_in),
+                    "jti": f"exchanged-{next(self._serial)}",
+                }
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": token,
+                    "expires_in": self.expires_in,
+                    "token_type": "Bearer",
+                    "issued_token_type": ACCESS_TOKEN_TYPE,
+                },
+            )
+        return httpx.Response(404)
+
+
+def exchanged_for(audience: str, client_id: str = "papaia-work") -> Callable[[str | None], bool]:
+    """An MCP server's check: a bearer token with `audience` as its only audience."""
+
+    def check(authorization: str | None) -> bool:
+        if not authorization or not authorization.startswith("Bearer "):
+            return False
+        try:
+            claims = jwt.decode(authorization[7:], options={"verify_signature": False})
+        except jwt.PyJWTError:
+            return False
+        return bool(claims.get("aud") == audience and claims.get("azp") == client_id)
+
+    return check
 
 
 def public_resolver(host: str, port: int) -> list[str]:

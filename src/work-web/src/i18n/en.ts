@@ -651,7 +651,6 @@ export const en: Record<MessageKey, string> = {
   "admin.maxClassHelp": "Conversations with content above it do not offer the server.",
   "admin.maxClassHelpExternal": "Data leaves the installation. Choose what the agreement with the provider allows.",
   "admin.f.audience": "Audience",
-  "admin.f.exchangeScope": "Scope for the exchange (optional)",
   "admin.f.identityHeaders": "Send the person's address and id (attribution only)",
   "admin.f.keyScope": "Whose key",
   "admin.keyScope.admin": "one for everyone (only without personal data)",

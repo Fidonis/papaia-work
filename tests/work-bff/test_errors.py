@@ -134,6 +134,7 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (P, "not_oauth", A, "PK-CONFLICT-001", 409),
     (P, "session_ended", A, "PK-AUTH-001", 401),
     (P, "exchange_failed", A, "WORK-AUTH-101", 502),
+    (P, "identity_revoked", A, "PK-IDENTITY-001", 401),
     (P, "auth_required", A, "WORK-MCP-102", 403),
     (P, "forbidden", A, "WORK-MCP-102", 403),
     (P, "unreachable", A, "WORK-MCP-101", 502),
@@ -223,6 +224,10 @@ def test_only_the_workplace_session_answers_401() -> None:
     for (source, internal, _), target in TABLE.items():
         if class_for_code(target.code) is ErrorClass.UNAUTHENTICATED:
             assert source is Source.HTTP or (source, internal) == (P, "session_ended")
+        # The identity provider refusing the token exchange because the session's own token is
+        # no longer active: the workplace's session has ended there.
+        if class_for_code(target.code) is ErrorClass.IDENTITY_REVOKED:
+            assert (source, internal) == (P, "identity_revoked")
     assert translate(P, "a_new_refusal", status=401).status == 403
     assert translate(M, "a_new_refusal", status=401).status == 403
     assert translate(H, "a_new_refusal", status=401).code == "PK-AUTH-001"

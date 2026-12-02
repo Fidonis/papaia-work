@@ -183,6 +183,8 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     # The workplace's own session ended: the only 401 of an integration.
     (Source.MCP, "session_ended", _A): _AUTH,
     (Source.MCP, "exchange_failed", _A): Target("WORK-AUTH-101", 502),
+    # The identity provider refused the token exchange: the session's token is no longer active.
+    (Source.MCP, "identity_revoked", _A): Target("PK-IDENTITY-001"),
     # The integration refused the person's access: never a 401, which work-web reads as the end
     # of the workplace's own session.
     (Source.MCP, "auth_required", _A): Target("WORK-MCP-102", 403),

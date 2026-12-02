@@ -32,7 +32,6 @@ type Patch = Partial<{
   description: string;
   mode: McpMode;
   audience: string;
-  exchange_scope: string;
   max_class: string;
   access: AdminServer["access"];
   roles: string[];
@@ -97,20 +96,10 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
           <small>{server.internal ? t("admin.maxClassHelp") : t("admin.maxClassHelpExternal")}</small>
         </label>
         {mode === "exchange" ? (
-          <>
-            <label className="field">
-              <span>{t("admin.f.audience")}</span>
-              <input className="input" value={value("audience")} onChange={(e) => set("audience", e.target.value)} />
-            </label>
-            <label className="field">
-              <span>{t("admin.f.exchangeScope")}</span>
-              <input
-                className="input"
-                value={value("exchange_scope")}
-                onChange={(e) => set("exchange_scope", e.target.value)}
-              />
-            </label>
-          </>
+          <label className="field">
+            <span>{t("admin.f.audience")}</span>
+            <input className="input" value={value("audience")} onChange={(e) => set("audience", e.target.value)} />
+          </label>
         ) : null}
         {mode === "none" && !internalOnly ? (
           <label className="check">

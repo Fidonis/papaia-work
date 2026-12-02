@@ -5,7 +5,8 @@
 - **Person level**: the first time a person's servers are asked for, and again after
   `WORK_MCP_IDLE_SECONDS` without use, the tools are listed as the person and checked against
   the approved fingerprints (step 3).
-- **Calls** run as the person with the identity of the server's mode (§9.1).
+- **Calls** run as the person with the identity of the server's mode (§9.1); `exchange` takes its
+  tokens from the kit's token exchange (`auth/exchange.py`).
 - **OAuth**: sign-in, refresh and disconnect for servers with their own authorization server.
 """
 
@@ -24,11 +25,14 @@ from urllib.parse import urlsplit
 import anyio
 import httpx
 from papaia_kit.correlation import mcp_meta
+from papaia_kit.errors import ErrorClass
+from papaia_kit.exchange import ExchangeError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from work_bff.auth.exchange import TokenExchange
 from work_bff.auth.keeper import SessionKeeper
-from work_bff.auth.oidc import OIDCClient, OIDCError
+from work_bff.auth.oidc import OIDCClient
 from work_bff.auth.sessions import Principal, SessionStore
 from work_bff.config import Settings
 from work_bff.correlation import add_correlation_header, current_correlation_id
@@ -70,6 +74,13 @@ logger = logging.getLogger(__name__)
 PROBE_EVERY = 300.0
 LOOP_EVERY = 60.0
 _REFRESH_BEFORE = 60.0
+# Refusals of the token exchange with an internal code of their own; any other is
+# `exchange_failed`. `identity_revoked`: the identity provider no longer accepts the session's
+# token; `session_ended`: that token has run out.
+_EXCHANGE_REFUSALS: dict[ErrorClass, str] = {
+    ErrorClass.IDENTITY_REVOKED: "identity_revoked",
+    ErrorClass.UNAUTHENTICATED: "session_ended",
+}
 
 
 class SignInRequired(McpError):
@@ -136,6 +147,7 @@ class McpService:
         oidc: OIDCClient | None,
         transport: httpx.AsyncBaseTransport | None = None,
         resolver: Resolver | None = None,
+        exchange_transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.settings = settings
         self._sessionmaker = sessionmaker
@@ -174,7 +186,18 @@ class McpService:
         )
         self.version = 0
         self._cache: dict[tuple[str, str], _Cached] = {}
-        self._exchanged: dict[tuple[str, str], tuple[str, float]] = {}
+        # Mode `exchange`: the kit's token exchange, which needs the identity provider.
+        self.exchange = (
+            TokenExchange(
+                oidc,
+                client_id=settings.oidc_client_id,
+                client_secret=settings.oidc_client_secret,
+                ca_file=settings.oidc_ca_file,
+                transport=exchange_transport,
+            )
+            if oidc is not None
+            else None
+        )
         self._locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
@@ -194,6 +217,8 @@ class McpService:
                 await self._task
         await self.internal_http.aclose()
         await self.external_http.aclose()
+        if self.exchange is not None:
+            self.exchange.close()
 
     def changed(self) -> None:
         """An approval or the directory changed: every person's tool list is read again."""
@@ -375,6 +400,12 @@ class McpService:
             k for k in self._cache if k[0] == sub and (server_id is None or k[1] == server_id)
         ]:
             self._cache.pop(key, None)
+
+    def signed_out(self, sub: str) -> None:
+        """A session of the person ended: drop the exchanged tokens and the tool lists (§9.4)."""
+        if self.exchange is not None:
+            self.exchange.forget(sub)
+        self.forget(sub)
 
     async def _warm(
         self, principal: Principal, server: McpServer
@@ -572,28 +603,20 @@ class McpService:
         return str(token)
 
     async def _exchanged_token(self, server: McpServer, principal: Principal) -> str:
-        if self._oidc is None or not server.audience:
+        """A token for the server's audience alone (§9.3); the kit caches it per person and
+        audience, bound to the session's access token."""
+        if self.exchange is None or not server.audience:
             raise McpError("no_token", "token exchange needs the identity provider", 409)
-        key = (principal.session_id_hash, server.audience)
-        cached = self._exchanged.get(key)
-        if cached and cached[1] - time.time() > 15:
-            return cached[0]
         subject = await self._session_token(principal)
-        tokens = await self._sessions.tokens(principal.session_id_hash)
-        subject_expiry = float(tokens.get("access_expires_at") or 0)
         try:
-            token, expires = await self._oidc.exchange(
-                subject_token=subject,
-                audience=server.audience,
-                scope=str((server.config or {}).get("exchange_scope") or ""),
+            token = await self.exchange.token(
+                subject, server.audience, correlation_id=current_correlation_id()
             )
-        except OIDCError as exc:
-            raise McpError("exchange_failed", str(exc)[:200], 502) from exc
-        # Never beyond the subject token, whatever lifetime the identity provider gave it.
-        if subject_expiry:
-            expires = min(expires, subject_expiry)
-        self._exchanged[key] = (token, expires)
-        return token
+        except ExchangeError as exc:
+            # `reason` is one of the kit's fixed words, never a text of the identity provider.
+            code = _EXCHANGE_REFUSALS.get(exc.error_class, "exchange_failed")
+            raise McpError(code, exc.reason, exc.status) from None
+        return token.access_token
 
     def _lock(self, key: tuple[str, str]) -> asyncio.Lock:
         lock = self._locks.get(key)
@@ -780,7 +803,9 @@ class McpService:
                 if server.mode == "oauth":
                     raise SignInRequired("token_rejected") from None
                 if attempt == 1 and may_repeat and server.mode in INTERNAL_ONLY:
-                    self._exchanged.pop((principal.session_id_hash, server.audience or ""), None)
+                    if server.mode == "exchange" and self.exchange is not None:
+                        # The repeat exchanges again instead of taking the refused token.
+                        self.exchange.forget(principal.sub)
                     continue
                 raise
             if self.credentials is not None and server.mode in ("oauth", "key"):

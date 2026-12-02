@@ -412,15 +412,19 @@ time, server, tool and the fingerprint before and after (W1 §11.5).
 
 ### 9.3 `exchange`
 
-- **The request.** work-bff exchanges the person's access token at Keycloak (RFC 8693,
+- **The request.** work-bff exchanges the person's access token at Keycloak through papaia-kit's
+  token exchange (RFC 8693,
   `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`) with `audience=<server audience>`
-  and the server's audience scope. The result has one audience and the person as subject.
-- **Caching.** Exchanged tokens are cached per session and audience, never beyond the subject
-  token's expiry. This also covers Keycloak giving an exchanged token the full 300 s (Flow ADR 0012).
+  and `scope=aud-<server audience>`. The result has one audience and the person as subject. The
+  client authenticates with its client secret until `private_key_jwt` is available.
+- **Caching.** Exchanged tokens are cached per person and audience, bound to the session's access
+  token and never beyond their own lifetime (the earlier of `exp` and `expires_in`). A session
+  token that is refreshed is a new subject token and gets a new exchange, and the person's tokens
+  are dropped whenever one of their sessions ends.
 - **Prerequisites** (§14, WORK-P18):
   - `standard.token.exchange.enabled` on `papaia-work`;
   - every server audience as a client in the realm, which is the case today;
-  - one optional client scope per audience;
+  - one optional client scope `aud-<audience>` per audience;
   - the executor `downscope-assertion-grant-enforcer`, so that a token carries only the requested
     audience.
 - **Switching.** The mode is changed per server in the catalogue. Switching back to `forward` is
