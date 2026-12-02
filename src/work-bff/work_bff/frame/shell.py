@@ -89,6 +89,12 @@ def not_found_input(lang: Lang) -> dict[str, Any]:
     return {"title": messages.text("states", lang, "not_found.title")}
 
 
+def no_access_input(lang: Lang) -> dict[str, Any]:
+    """The field `page` of the state "Kein Zugang": the title of the kit's `no_access_texts`."""
+    title, _, _ = messages.no_access_texts(lang, module=frame_texts(lang)["module"], contact=None)
+    return {"title": title}
+
+
 def _nav(
     texts: Mapping[str, str], *, admin: bool, mail: bool, settings_row: bool
 ) -> list[dict[str, Any]]:
@@ -132,11 +138,14 @@ def shell_input(
     mail: bool,
     panel: Mapping[str, Any] | None,
     assets: Mapping[str, Any] | None = None,
+    navigation: bool = True,
 ) -> dict[str, Any]:
-    """The shell input of one page (`page_input` or `not_found_input`), checked by the kit.
+    """The shell input of one page (`page_input`, `not_found_input` or `no_access_input`),
+    checked by the kit.
 
     `nav_current` is the href of the current navigation row (a path that names no row marks
-    none). A catalogue the kit refuses is left out, with a warning in the log.
+    none); without `navigation` the frame has only the kit's own first row. A catalogue the kit
+    refuses is left out, with a warning in the log.
     """
     texts = frame_texts(lang)
     data: dict[str, Any] = {
@@ -152,7 +161,9 @@ def shell_input(
         "page": dict(page),
         "nav": {
             "current": nav_current,
-            "groups": _nav(texts, admin=admin, mail=mail, settings_row=not _has_me(catalog)),
+            "groups": _nav(texts, admin=admin, mail=mail, settings_row=not _has_me(catalog))
+            if navigation
+            else [],
         },
     }
     if not catalog or not catalog.get("branding"):
@@ -183,6 +194,7 @@ def shell_input(
             mail=mail,
             panel=panel,
             assets=assets,
+            navigation=navigation,
         )
     return data
 

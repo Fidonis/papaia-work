@@ -44,7 +44,8 @@ The first version runs on papaia-work's own conversation engine and contains:
 - changing pages inside the workplace loads no new page: the title, the marked navigation row
   and the marked conversation follow, and the focus moves to the title;
 - a page that does not exist, or that the person may not see, says so in the frame ("Nicht
-  gefunden oder nicht erlaubt", with the reference);
+  gefunden oder nicht erlaubt", with the reference); a person whose access to the workplace was
+  taken away sees "Kein Zugang" in the frame, with the account menu to sign out;
 - the specimen page `/_kit/specimen` shows the kit's reference content with the workplace's own
   components where it has them, for the kit's checks of the look and accessibility.
 

@@ -23,6 +23,7 @@ from starlette.requests import Request
 
 from conftest import MANIFEST, SECRET, assert_envelope
 from work_bff.config import Settings
+from work_bff.frame import documents
 from work_bff.frame.assets import (
     DEV_ASSETS,
     MAX_MANIFEST_BYTES,
@@ -723,10 +724,17 @@ def _catalogue(tmp_path: Path) -> Path:
     return path
 
 
+NO_ACCESS_ZONES = ["brand", "switcher", "nav", "footer", "page-header"]
+
+
+def _main(page: str) -> str:
+    return page.split('<main id="pk-main" tabindex="-1">', 1)[1].split("</main>", 1)[0]
+
+
 @pytest.mark.parametrize(
     ("accept", "lang", "module"), [(None, "de", "Arbeitsplatz"), ("en", "en", "Workplace")]
 )
-def test_without_the_role_the_document_is_no_access(
+def test_without_the_role_the_document_is_no_access_in_the_frame(
     client: TestClient, accept: str | None, lang: str, module: str
 ) -> None:
     token = _without_role(client)
@@ -736,15 +744,60 @@ def test_without_the_role_the_document_is_no_access(
     assert response.status_code == 403
     assert response.headers["cache-control"] == "no-store"
     title, text, todo = no_access_texts(lang, module=module, contact=None)
-    for part in (f"<h1>{title}</h1>", f"<p>{text}</p>", f"<p>{todo}</p>"):
-        assert part in response.text
     tags = _parse(response.text)
     assert tags.inline == []
     assert tags.of("html") == [{"lang": lang}]
-    assert tags.of("form") == [{"method": "post", "action": "/auth/logout"}]
-    assert {"type": "hidden", "name": "pk_csrf", "value": token} in tags.of("input")
+    assert {"name": "papaia-kit", "content": "0.2.0"} in tags.of("meta")
+    # The kit's frame without the panel; the page's title is the state's.
+    assert tags.zones() == NO_ACCESS_ZONES
+    assert tags.h1 == [title]
+    dash = "\N{EN DASH}"
+    assert f"<title>{title} {dash} {module} {dash} papaia</title>" in response.text
+    # Content: the kit's state pattern with the reference of the request.
+    main = _main(response.text)
+    assert main.startswith('<div class="pk-state-page">')
+    for part in (f"<p>{text}</p>", f"<p>{todo}</p>", response.headers["X-Papaia-Correlation-Id"]):
+        assert part in main
+    # The account menu with signing out; every form carries the session's token.
+    assert {"method": "post", "action": "/auth/logout"} in tags.of("form")
+    fields = [a for a in tags.of("input") if a.get("name") == "pk_csrf"]
+    assert len(fields) == len(tags.of("form"))
+    assert {a["value"] for a in fields} == {token}
+    assert "Carla" in response.text
+    # No row of the workplace's navigation but the kit's first one, no front end.
+    nav = response.text.split('data-pk-zone="nav"', 1)[1].split("</nav>", 1)[0]
+    assert [a["href"] for a in _parse(nav).of("a")] == ["/"]
     assert "/assets/" not in response.text
+    assert all(a.get("id") != "work-root" for a in tags.of("div"))
     assert _sessions(client) == before
+
+
+def test_no_access_carries_the_persons_name_and_roles(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _without_role(client)
+    seen: list[dict[str, Any]] = []
+    render = documents.render
+
+    def spy(data: dict[str, Any], content: Any = "") -> str:
+        seen.append(dict(data))
+        return render(data, content)
+
+    monkeypatch.setattr(documents, "render", spy)
+    assert client.get("/").status_code == 403
+    (data,) = seen
+    assert data["person"] == {"display_name": "Carla", "roles": ["other"]}
+    assert data["nav"] == {"current": "/", "groups": []}
+    assert "panel" not in data
+    assert data["assets"] == {"theme_sync": True}
+
+
+@pytest.mark.parametrize("path", ["/", "/c/12/delete", "/_kit/specimen", "/somewhere/else"])
+def test_without_the_role_every_document_is_no_access(client: TestClient, path: str) -> None:
+    _without_role(client)
+    response = client.get(path)
+    assert response.status_code == 403, path
+    assert _parse(response.text).h1 == ["Kein Zugang"], path
 
 
 def test_no_access_names_the_contact_of_the_catalogue(
@@ -753,7 +806,7 @@ def test_no_access_names_the_contact_of_the_catalogue(
     client = make_client(mcp_directory_file=str(_catalogue(tmp_path)))
     _without_role(client)
     _, _, todo = no_access_texts("de", module="Arbeitsplatz", contact="IT-Service")
-    assert f"<p>{todo}</p>" in client.get("/").text
+    assert f"<p>{todo}</p>" in _main(client.get("/").text)
 
 
 def test_a_person_without_the_role_can_sign_out(client: TestClient) -> None:

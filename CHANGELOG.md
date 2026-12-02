@@ -83,6 +83,10 @@ The first version of the workplace, on its own conversation engine. See the
   person's own changes are announced in the frame's status region. Renaming and deleting load no
   new page; deleting asks with the kit's dialog of pattern 5, the focus on "Abbrechen".
   Without script the rows written by work-bff stay.
+- **"Kein Zugang" in the frame**: a session whose person lacks the workplace's role gets the
+  kit's state in the frame (403) with the person's name, the account menu to sign out and no
+  navigation of the workplace or panel, instead of a page of its own; still no session is
+  created for people without the role.
 - **Specimen page** `/_kit/specimen` for the kit's browser checks: the frame with exactly the
   kit's specimen panel and its reference content, in which work-web renders its own actions
   menu and dialog of a deletion under the same hooks; `scripts/serve-specimen.py` runs work-bff

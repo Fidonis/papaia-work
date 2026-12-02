@@ -6,9 +6,12 @@ every other route wins:
 
 - No session, or one the identity provider has ended: `303` to
   `/auth/login?next=<path and query>`, so the person returns to the page after signing in.
-- A session without the workplace's role: the state "Kein Zugang" (403) with the kit's texts and
-  a button to sign out. Nothing is stored for it; the sign-in still refuses people without the
-  role, so such a session only exists when the role was taken away during it.
+- A session without the workplace's role: the state "Kein Zugang" (403) in the kit's frame, with
+  the person's name and roles and the account menu to sign out, no navigation of the workplace
+  but the kit's first row, no panel and no front end; the page's title and the kit's state
+  pattern carry the texts of `no_access_texts`. Nothing is stored for it; the sign-in still
+  refuses people without the role, so such a session only exists when the role was taken away
+  during it.
 - A page of the route table (`frame/pages.py`): the kit's frame (`render_shell`) with the page's
   title, navigation row and header actions, the person's conversations in the panel, language
   and appearance from the person's settings, the sidebar from the cookie `pk_sidebar` and the
@@ -33,21 +36,19 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from functools import cache
-from html import escape
-from typing import TYPE_CHECKING, Annotated, Any, Final
+from functools import cache, partial
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from papaia_kit.ui.macros import extend_environment
-from papaia_kit.ui.messages import no_access_texts
-from papaia_kit.ui.shell import ASSET_ROOT, shell_environment, shell_texts
+from papaia_kit.ui.shell import shell_environment
 from papaia_kit.ui.specimen import specimen_body, specimen_panel
 from starlette.convertors import Convertor, register_url_convertor
 
-from work_bff.auth.deps import CSRF_FIELD, session_principal
+from work_bff.auth.deps import session_principal
 from work_bff.auth.routes import safe_next
 from work_bff.auth.sessions import Principal
 from work_bff.correlation import request_correlation_id
@@ -55,7 +56,15 @@ from work_bff.frame.pages import PAGES, match
 from work_bff.frame.panel import panel, recent_rows
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.routes import SIDEBAR_COOKIE, SIDEBARS, catalog_branding
-from work_bff.frame.shell import label, not_found_input, page_input, plain, render, shell_input
+from work_bff.frame.shell import (
+    label,
+    no_access_input,
+    not_found_input,
+    page_input,
+    plain,
+    render,
+    shell_input,
+)
 from work_bff.frame.texts import Lang, frame_texts
 from work_bff.state import AppState, get_state
 
@@ -83,9 +92,11 @@ _PRINTABLE = re.compile(r"[\x21-\x7e]*")
 _OWN_PATH = re.compile(r"/(?![/\\])[A-Za-z0-9._~%!$&'()*+,;=:@/-]*")
 _CONTENT: Final = (
     '{% import "pk/components.html" as pk with context %}'
-    "{% if reference %}{{ pk.state_page('not_found', reference, heading=false) }}"
+    "{% if state %}"
+    "{{ pk.state_page(state, reference, module=module, contact=contact, heading=false) }}"
     '{% else %}<div id="' + MOUNT_ID + '">{{ pk.loading() }}</div>{% endif %}'
 )
+StateKind = Literal["not_found", "no_access"]
 
 
 class _DocumentPath(Convertor[str]):
@@ -150,36 +161,6 @@ def _contact(branding: Mapping[str, Any]) -> str | None:
     return name if isinstance(name, str) and name.strip() else None
 
 
-def no_access_document(lang: Lang, *, contact: str | None, csrf_token: str) -> str:
-    """The state "Kein Zugang" with the kit's texts and the sign-out form of the frame."""
-    module = frame_texts(lang)["module"]
-    title, text, todo = no_access_texts(lang, module=module, contact=contact)
-    sign_out = shell_texts(lang)["sign_out"]
-    return f"""<!doctype html>
-<html lang="{lang}">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light dark">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <title>{escape(title)} &ndash; {escape(module)}</title>
-    <link rel="stylesheet" href="{ASSET_ROOT}/css/papaia-kit.css">
-  </head>
-  <body>
-    <main id="pk-main" class="pk-state-page">
-      <h1>{escape(title)}</h1>
-      <p>{escape(text)}</p>
-      <p>{escape(todo)}</p>
-      <form method="post" action="/auth/logout">
-        <input type="hidden" name="{CSRF_FIELD}" value="{escape(csrf_token)}">
-        <button type="submit" class="pk-btn" data-pk-variant="secondary">{escape(sign_out)}</button>
-      </form>
-    </main>
-  </body>
-</html>
-"""
-
-
 @cache
 def _content_template() -> Template:
     env = shell_environment()
@@ -187,10 +168,21 @@ def _content_template() -> Template:
     return env.from_string(_CONTENT)
 
 
-def main_content(lang: Lang, *, reference: str | None = None) -> Markup:
-    """What `#pk-main` holds: the mount point with the kit's loading state, or with a
-    `reference` (the request's correlation id) the state "Nicht gefunden oder nicht erlaubt"."""
-    return Markup(_content_template().render(pk_lang=lang, reference=reference))  # noqa: S704
+def main_content(
+    lang: Lang,
+    *,
+    state: StateKind | None = None,
+    reference: str | None = None,
+    contact: str | None = None,
+) -> Markup:
+    """What `#pk-main` holds: the mount point with the kit's loading state, or a state of the
+    kit with the request's correlation id as `reference`: "Nicht gefunden oder nicht erlaubt",
+    or "Kein Zugang" with the workplace's name and the `contact` of the catalogue's branding."""
+    module = frame_texts(lang)["module"] if state == "no_access" else None
+    rendered = _content_template().render(
+        pk_lang=lang, state=state, reference=reference, module=module, contact=contact
+    )
+    return Markup(rendered)  # noqa: S704
 
 
 def specimen_content(lang: Lang) -> Markup:
@@ -215,17 +207,44 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
     current = await preferences.current(
         principal, accept_language=request.headers.get("accept-language")
     )
-    if state.settings.user_role not in principal.roles:
-        page = no_access_document(
-            current.lang,
-            contact=_contact(catalog_branding(state)),
-            csrf_token=principal.csrf_token,
-        )
-        return HTMLResponse(page, status_code=status.HTTP_403_FORBIDDEN, headers=NO_STORE)
-
     lang = current.lang
     path = raw_path(request)
     own = _OWN_PATH.fullmatch(path) is not None
+    sidebar = request.cookies.get(SIDEBAR_COOKIE)
+    # What every frame of the person carries.
+    frame = partial(
+        shell_input,
+        lang=lang,
+        language_setting=current.language_setting,
+        theme=current.theme,
+        sidebar=sidebar if sidebar in SIDEBARS else "pinned",
+        csrf_token=principal.csrf_token,
+        display_name=label(principal.name, label(principal.email or principal.sub, "-")),
+        roles=principal.roles,
+        catalog=_catalog(state),
+        installation_name=state.settings.installation_name,
+    )
+    if state.settings.user_role not in principal.roles:
+        # The person, the account menu to sign out and the kit's state; nothing of the workplace.
+        data = frame(
+            no_access_input(lang),
+            nav_current=path if own else "/",
+            admin=False,
+            mail=False,
+            navigation=False,
+            panel=None,
+            assets={"theme_sync": True},
+        )
+        content = main_content(
+            lang,
+            state="no_access",
+            reference=request_correlation_id(request),
+            contact=_contact(catalog_branding(state)),
+        )
+        return HTMLResponse(
+            render(data, content), status_code=status.HTTP_403_FORBIDDEN, headers=NO_STORE
+        )
+
     admin = state.settings.admin_role in principal.roles
     mail = state.mail is not None
     found = match(path) if own else None
@@ -235,7 +254,7 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
         page_fields = not_found_input(lang)
         nav_current = path if own else "/"
         panel_current = None
-        content = main_content(lang, reference=request_correlation_id(request))
+        content = main_content(lang, state="not_found", reference=request_correlation_id(request))
         assets: dict[str, Any] = {"theme_sync": True}
         code = status.HTTP_404_NOT_FOUND
     else:
@@ -257,20 +276,10 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
             now=datetime.now(current.time_zone),
             texts=frame_texts(lang),
         )
-    sidebar = request.cookies.get(SIDEBAR_COOKIE)
-    data = shell_input(
+    data = frame(
         page_fields,
         nav_current=nav_current,
-        lang=lang,
-        language_setting=current.language_setting,
-        theme=current.theme,
-        sidebar=sidebar if sidebar in SIDEBARS else "pinned",
-        csrf_token=principal.csrf_token,
-        display_name=label(principal.name, label(principal.email or principal.sub, "-")),
-        roles=principal.roles,
         admin=admin,
-        catalog=_catalog(state),
-        installation_name=state.settings.installation_name,
         mail=mail,
         panel=shown_panel,
         assets=assets,
