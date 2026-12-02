@@ -12,7 +12,7 @@ import {
 } from "react";
 
 import type { Widget } from "../../api/types";
-import { Icon } from "../../frame/Icon";
+import { IconButton } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { properties, setProperties, type Properties } from "../../lib/properties";
 import { COLUMNS, bottom, moveTo, readingOrder, resizeTo, type Rect } from "./grid";
@@ -229,41 +229,33 @@ export function DashboardGrid({
           "--dy": moving ? `${drag.dy}px` : null,
         };
         const tools = canEdit ? (
-          <span className="widget-tools">
-            <button
-              type="button"
-              className="icon-btn xs widget-grip"
-              aria-label={t("dash.move", { title })}
+          <span className="pk-cluster widget-tools">
+            <IconButton
+              label={t("dash.move", { title })}
+              icon="grip-vertical"
+              className="widget-grip"
               aria-describedby="dash-keys"
               title={t("dash.move", { title })}
               onKeyDown={(event) => onGripKey(event, widget)}
-            >
-              <Icon name="grip-vertical" size="sm" />
-            </button>
-            <button
-              type="button"
-              className="icon-btn xs"
-              aria-label={t("dash.configure", { title })}
+            />
+            <IconButton
+              label={t("dash.configure", { title })}
+              icon="settings"
               title={t("dash.configure", { title })}
               onClick={() => onConfigure(widget.id)}
-            >
-              <Icon name="settings" size="sm" />
-            </button>
-            <button
-              type="button"
-              className="icon-btn xs"
-              aria-label={t("dash.remove", { title })}
+            />
+            <IconButton
+              label={t("dash.remove", { title })}
+              icon="close"
               title={t("dash.remove", { title })}
               onClick={() => onRemove(widget.id)}
-            >
-              <Icon name="close" size="sm" />
-            </button>
+            />
           </span>
         ) : null;
         return (
           <article
             key={widget.id}
-            className={moving ? "widget moving" : drag?.id === widget.id ? "widget resizing" : "widget"}
+            className={moving ? "pk-card widget moving" : drag?.id === widget.id ? "pk-card widget resizing" : "pk-card widget"}
             data-kind={widget.type}
             aria-labelledby={titleId}
             ref={properties(frame)}
@@ -293,10 +285,10 @@ export function DashboardGrid({
           </article>
         );
       })}
-      <p id="dash-keys" className="sr-only">
+      <p id="dash-keys" className="pk-sr-only">
         {t("dash.keysHint")}
       </p>
-      <p className="sr-only" aria-live="polite">
+      <p className="pk-sr-only" aria-live="polite">
         {said}
       </p>
     </div>

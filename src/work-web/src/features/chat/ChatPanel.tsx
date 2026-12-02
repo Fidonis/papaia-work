@@ -4,6 +4,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 
 import { useMe } from "../../api/queries";
+import { Button, IconButton } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { ResizeHandle, useStoredWidth, type StoredWidth } from "../../layout/ResizeHandle";
@@ -70,18 +71,19 @@ export function ChatLauncher({ controls, busy, onOpen }: { controls: string; bus
   const me = useMe();
   const label = t("chat.panel.open", { partner: me.data?.partner_name ?? "papaia" });
   return (
-    <button
-      type="button"
+    <Button
+      variant="primary"
       className="chat-launcher"
+      data-pk-icon-only=""
+      aria-label={label}
       aria-controls={controls}
       aria-expanded={false}
       title={label}
       onClick={onOpen}
     >
       <Icon name="messages-square" />
-      <span className="sr-only">{label}</span>
       {busy ? <span className="live-dot" aria-hidden /> : null}
-    </button>
+    </Button>
   );
 }
 
@@ -96,15 +98,7 @@ export function ChatPanelHead({ id, onClose, children }: { id: string; onClose: 
         {t("chat.panel.title", { partner: me.data?.partner_name ?? "papaia" })}
       </h2>
       {children}
-      <button
-        type="button"
-        className="icon-btn sm"
-        aria-label={t("chat.panel.close")}
-        title={t("chat.panel.close")}
-        onClick={onClose}
-      >
-        <Icon name="close" size="sm" />
-      </button>
+      <IconButton label={t("chat.panel.close")} icon="close" title={t("chat.panel.close")} onClick={onClose} />
     </header>
   );
 }

@@ -26,7 +26,7 @@ export function ChatPage() {
       <section className="chat empty-state">
         <Icon name="messages-square" size="lg" />
         <p>{notFound ? t("chat.notFound") : t("chat.loadFailed")}</p>
-        <Link className="btn" to="/">
+        <Link className="pk-btn" data-pk-variant="secondary" to="/">
           {t("chat.backToStart")}
         </Link>
       </section>

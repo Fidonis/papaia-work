@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 
-import { Icon } from "../../../frame/Icon";
+import { IconButton } from "../../../frame/controls";
 import { useI18n } from "../../../i18n";
 import { WidgetBody, WidgetHead, useWidgetTitle, type WidgetProps } from "../parts";
 
@@ -35,15 +35,12 @@ export function NoteWidget({ widget, titleId, editing, tools, onChange }: Widget
         tools={tools}
         action={
           draft === null ? (
-            <button
-              type="button"
-              className="icon-btn xs"
-              aria-label={t("dash.note.edit")}
+            <IconButton
+              label={t("dash.note.edit")}
+              icon="pencil"
               title={t("dash.note.edit")}
               onClick={() => open(widget.text)}
-            >
-              <Icon name="pencil" size="sm" />
-            </button>
+            />
           ) : null
         }
       />

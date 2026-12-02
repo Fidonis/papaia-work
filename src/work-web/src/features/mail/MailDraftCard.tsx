@@ -1,3 +1,4 @@
+import { Button } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import type { MailDraft } from "./mailText";
@@ -39,10 +40,9 @@ export function MailDraftCard({ draft, canReply, onUse }: Props) {
         </dl>
       ) : null}
       <p className="mail-draft-preview">{preview}</p>
-      <button type="button" className="btn primary xs" onClick={() => onUse(draft)}>
-        <Icon name="forward" size="sm" />
+      <Button icon="forward" variant="primary" size="sm" onClick={() => onUse(draft)}>
         {t("mail.draft.use")}
-      </button>
+      </Button>
     </div>
   );
 }

@@ -72,7 +72,7 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
               <span className="unread-dot" aria-hidden />
               <span className="widget-row-text">
                 <span className="ellipsis">
-                  {m.unread ? <span className="sr-only">{t("mail.unread")} </span> : null}
+                  {m.unread ? <span className="pk-sr-only">{t("mail.unread")} </span> : null}
                   {displayName(m.sender) || t("mail.unknownSender")}
                 </span>
                 <small className="ellipsis">{m.subject || t("mail.noSubject")}</small>
@@ -96,7 +96,7 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
         tools={tools}
         action={
           account && folder ? (
-            <Link className="btn ghost xs" to={`/mail/${account.id}/${folder.id}`}>
+            <Link className="pk-btn" data-pk-variant="ghost" data-pk-size="sm" to={`/mail/${account.id}/${folder.id}`}>
               {t("dash.open")}
             </Link>
           ) : null

@@ -20,7 +20,7 @@ export function AnalysesWidget({ widget, titleId, editing, tools }: WidgetProps<
         title={title}
         tools={tools}
         action={
-          <Link className="btn ghost xs" to="/analyses">
+          <Link className="pk-btn" data-pk-variant="ghost" data-pk-size="sm" to="/analyses">
             {t("dash.all")}
           </Link>
         }

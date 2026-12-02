@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { MessageStatus, ToolLine } from "../../api/types";
+import { IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
@@ -49,7 +50,7 @@ export function MessageView({
   if (message.role === "user") {
     return (
       <div className="msg me">
-        <span className="sr-only">{t("chat.you")}:</span>
+        <span className="pk-sr-only">{t("chat.you")}:</span>
         <div className="bubble">{message.content}</div>
       </div>
     );
@@ -97,21 +98,16 @@ export function MessageView({
         {streaming && message.content ? <span className="caret" aria-hidden /> : null}
         {message.status === "stopped" ? <p className="note">{t("chat.stopped")}</p> : null}
         {message.status === "failed" ? (
-          <p className="alert error" role="alert">
-            <Icon name="warning" size="sm" />
-            <span>
-              {t("chat.failed")}{" "}
-              <ErrorText failure={storedFailure(message.error, message.error_class, message.correlation_id)} />
-            </span>
-          </p>
+          <Notice tone="error">
+            {t("chat.failed")} <ErrorText failure={storedFailure(message.error, message.error_class, message.correlation_id)} />
+          </Notice>
         ) : null}
         {!streaming ? (
-          <div className="acts">
+          <div className="pk-cluster acts">
             {message.content ? (
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={copied ? t("chat.copied") : t("chat.copy")}
+              <IconButton
+                label={copied ? t("chat.copied") : t("chat.copy")}
+                icon={copied ? "check" : "copy"}
                 title={copied ? t("chat.copied") : t("chat.copy")}
                 onClick={async () => {
                   if (await copyText(message.content)) {
@@ -119,21 +115,16 @@ export function MessageView({
                     setTimeout(() => setCopied(false), 1500);
                   }
                 }}
-              >
-                {copied ? <Icon name="check" size="sm" /> : <Icon name="copy" size="sm" />}
-              </button>
+              />
             ) : null}
             {isLast && onRegenerate ? (
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={t("chat.regenerate")}
+              <IconButton
+                label={t("chat.regenerate")}
+                icon="refresh-cw"
                 title={t("chat.regenerate")}
                 disabled={busy}
                 onClick={onRegenerate}
-              >
-                <Icon name="refresh-cw" size="sm" />
-              </button>
+              />
             ) : null}
           </div>
         ) : null}

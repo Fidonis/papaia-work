@@ -88,8 +88,14 @@ export const SYMBOLS = [
 
 export type SymbolName = (typeof SYMBOLS)[number];
 
+/**
+ * Names the kit's markup gives a drawing of the sprite under another name: `go`, the arrow of a
+ * module tile, is the chevron the kit's stylesheet turns (`.pk-tile-go`).
+ */
+const ALIASES = { go: "chevron-down" } as const satisfies Record<string, SymbolName>;
+
 interface Props {
-  name: SymbolName;
+  name: SymbolName | keyof typeof ALIASES;
   /** The kit's sizes: `sm` 16 px, `md` 20 px (also without a size), `lg` 24 px. */
   size?: "sm" | "md" | "lg";
   /** Turns, as in the kit's loading state. */
@@ -109,14 +115,14 @@ export function Icon({ name, size, spin = false, className, label }: Props) {
       focusable="false"
       data-pk-symbol={name}
     >
-      <use href={`${SPRITE}#pk-icon-${name}`} />
+      <use href={`${SPRITE}#pk-icon-${name === "go" ? ALIASES.go : name}`} />
     </svg>
   );
   if (!label) return symbol;
   return (
     <>
       {symbol}
-      <span className="sr-only">{label}</span>
+      <span className="pk-sr-only">{label}</span>
     </>
   );
 }

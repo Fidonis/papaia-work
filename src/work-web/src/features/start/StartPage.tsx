@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import { keys, useDashboard, useMe, useSettings, withConversation } from "../../api/queries";
 import type { Conversation, ConversationList, ConversationSummary, Widget, WidgetType } from "../../api/types";
 import { announced } from "../../frame/bridge";
+import { Button, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
@@ -88,7 +89,7 @@ export function StartPage() {
           <h2 id="start-title" className="hello">
             {t(greetingKey(new Date().getHours()), { name: firstName })}
           </h2>
-          <p className="lead">{t("start.lead", { partner })}</p>
+          <p className="pk-lead">{t("start.lead", { partner })}</p>
           <Composer
             partnerName={partner}
             busy={creating}
@@ -103,25 +104,19 @@ export function StartPage() {
             partner={<ModelSelect value={model} onChange={setModel} />}
           />
           {error ? (
-            <p className="alert error" role="alert">
-              <Icon name="warning" size="sm" />
+            <Notice tone="error">
               <ErrorText failure={error} />
-            </p>
+            </Notice>
           ) : null}
           <div className="start-row">
-            <div className="chips">
+            <div className="pk-cluster">
               {SUGGESTIONS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="chip"
-                  onClick={() => setPreset({ text: t(key), nonce: Date.now() })}
-                >
+                <Button key={key} size="sm" onClick={() => setPreset({ text: t(key), nonce: Date.now() })}>
                   {t(key)}
-                </button>
+                </Button>
               ))}
-              <Link to="/analyses" className="chip chip-link">
-                <Icon name="chart-column" size="sm" />
+              <Link to="/analyses" className="pk-btn" data-pk-variant="secondary" data-pk-size="sm">
+                <Icon name="chart-column" />
                 {t("start.analyse")}
               </Link>
             </div>
@@ -214,13 +209,16 @@ function Dashboard({ mail }: { mail: boolean }) {
 
   if (dashboard.isError && !editing) {
     return (
-      <p className="alert error" role="alert">
-        <Icon name="warning" size="sm" />
-        <span>{t("dash.loadFailed")}</span>
-        <button type="button" className="btn xs" onClick={() => void dashboard.refetch()}>
-          {t("app.retry")}
-        </button>
-      </p>
+      <Notice
+        tone="error"
+        action={
+          <Button size="sm" onClick={() => void dashboard.refetch()}>
+            {t("app.retry")}
+          </Button>
+        }
+      >
+        {t("dash.loadFailed")}
+      </Notice>
     );
   }
 
@@ -233,22 +231,18 @@ function Dashboard({ mail }: { mail: boolean }) {
               <b>{t("dash.editing")}</b>
               <small>{t("dash.editHint")}</small>
             </span>
-            <button type="button" className="btn xs" onClick={() => setCatalog(true)}>
-              <Icon name="plus" size="sm" />
+            <Button icon="plus" size="sm" onClick={() => setCatalog(true)}>
               {t("dash.add")}
-            </button>
-            <button type="button" className="btn ghost xs" onClick={() => setDraft(compact(widgets))}>
-              <Icon name="arrow-up-to-line" size="sm" />
+            </Button>
+            <Button icon="arrow-up-to-line" variant="ghost" size="sm" onClick={() => setDraft(compact(widgets))}>
               {t("dash.compact")}
-            </button>
-            <button type="button" className="btn ghost xs" disabled={saving} onClick={() => void restore()}>
-              <Icon name="rotate-ccw" size="sm" />
+            </Button>
+            <Button icon="rotate-ccw" variant="ghost" size="sm" disabled={saving} onClick={() => void restore()}>
               {t("dash.reset")}
-            </button>
+            </Button>
             <span className="spacer" />
-            <button
-              type="button"
-              className="btn xs"
+            <Button
+              size="sm"
               disabled={saving}
               onClick={() => {
                 setDraft(null);
@@ -256,11 +250,10 @@ function Dashboard({ mail }: { mail: boolean }) {
               }}
             >
               {t("dash.cancel")}
-            </button>
-            <button type="button" className="btn primary xs" disabled={saving} onClick={() => void finish()}>
-              <Icon name="check" size="sm" />
+            </Button>
+            <Button icon="check" variant="primary" size="sm" disabled={saving} onClick={() => void finish()}>
               {saving ? t("dash.saving") : t("dash.done")}
-            </button>
+            </Button>
           </>
         ) : (
           <>
@@ -268,30 +261,27 @@ function Dashboard({ mail }: { mail: boolean }) {
             {stacked ? (
               <small className="muted">{t("dash.narrow")}</small>
             ) : (
-              <button
-                type="button"
-                className="btn ghost xs"
+              <Button
+                icon="layout-dashboard"
+                variant="ghost"
+                size="sm"
                 disabled={!dashboard.data}
                 onClick={() => {
                   setFailed(false);
                   setDraft(widgets);
                 }}
               >
-                <Icon name="layout-dashboard" size="sm" />
                 {t("dash.customize")}
-              </button>
+              </Button>
             )}
           </>
         )}
       </div>
       {failed ? (
-        <p className="alert error" role="alert">
-          <Icon name="warning" size="sm" />
-          <span>{t("dash.saveFailed")}</span>
-        </p>
+        <Notice tone="error">{t("dash.saveFailed")}</Notice>
       ) : null}
       {dashboard.isSuccess && widgets.length === 0 && !editing ? (
-        <p className="card dash-empty">{t("dash.empty")}</p>
+        <p className="pk-card dash-empty">{t("dash.empty")}</p>
       ) : null}
       {widgets.length > 0 || editing ? (
         <DashboardGrid

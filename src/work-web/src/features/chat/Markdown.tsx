@@ -14,6 +14,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { Button } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
@@ -26,9 +27,9 @@ function CodeBlock({ language, children }: { language: string; children: ReactNo
     <div className="code">
       <div className="code-bar">
         <span>{language || "text"}</span>
-        <button
-          type="button"
-          className="btn ghost xs"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={async () => {
             if (await copyText(text)) {
               setCopied(true);
@@ -38,7 +39,7 @@ function CodeBlock({ language, children }: { language: string; children: ReactNo
         >
           {copied ? <Icon name="check" size="sm" /> : <Icon name="copy" size="sm" />}
           {copied ? t("chat.copied") : t("chat.codeCopy")}
-        </button>
+        </Button>
       </div>
       <pre>
         <code>{text}</code>

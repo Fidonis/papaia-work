@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { keys, useMailAccounts } from "../../api/queries";
 import type { MailAccount, MailAccountInput, MailInfo, MailSecurity, MailServerInput } from "../../api/types";
+import { Badge, Button, Check, Field, IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
@@ -121,66 +122,73 @@ function ServerFields({
     <fieldset className="mail-server">
       <legend>{legend}</legend>
       <div className="mail-server-grid">
-        <label className="field wide">
-          <span>{t("settings.mail.host")}</span>
-          <input
-            id={`${id}-host`}
-            className="input"
-            required
-            value={value.host}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={protocol === "smtp" ? "smtp.example.org" : `${protocol === "pop3" ? "pop" : "imap"}.example.org`}
-            onChange={(event) => onChange({ ...value, host: event.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>{t("settings.mail.port")}</span>
-          <input
-            className="input"
-            required
-            inputMode="numeric"
-            pattern="[0-9]{1,5}"
-            value={value.port}
-            onChange={(event) => onChange({ ...value, port: event.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>{t("settings.mail.security")}</span>
-          <select value={value.security} onChange={(event) => changeSecurity(event.target.value as MailSecurity)}>
-            <option value="ssl">{t("settings.mail.security.ssl")}</option>
-            <option value="starttls">{t("settings.mail.security.starttls")}</option>
-            {plaintext || value.security === "none" ? (
-              <option value="none">{t("settings.mail.security.none")}</option>
-            ) : null}
-          </select>
-        </label>
+        <Field id={`${id}-host`} label={t("settings.mail.host")} required>
+          {(control) => (
+            <input
+              {...control}
+              value={value.host}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={protocol === "smtp" ? "smtp.example.org" : `${protocol === "pop3" ? "pop" : "imap"}.example.org`}
+              onChange={(event) => onChange({ ...value, host: event.target.value })}
+            />
+          )}
+        </Field>
+        <Field label={t("settings.mail.port")} required>
+          {(control) => (
+            <input
+              {...control}
+              inputMode="numeric"
+              pattern="[0-9]{1,5}"
+              value={value.port}
+              onChange={(event) => onChange({ ...value, port: event.target.value })}
+            />
+          )}
+        </Field>
+        <Field label={t("settings.mail.security")}>
+          {(control) => (
+            <select
+              {...control}
+              value={value.security}
+              onChange={(event) => changeSecurity(event.target.value as MailSecurity)}
+            >
+              <option value="ssl">{t("settings.mail.security.ssl")}</option>
+              <option value="starttls">{t("settings.mail.security.starttls")}</option>
+              {plaintext || value.security === "none" ? (
+                <option value="none">{t("settings.mail.security.none")}</option>
+              ) : null}
+            </select>
+          )}
+        </Field>
       </div>
       {credentials ? (
         <div className="mail-server-grid two">
-          <label className="field wide">
-            <span>{t("settings.mail.username")}</span>
-            <input
-              className="input"
-              value={value.username}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => onChange({ ...value, username: event.target.value })}
-            />
-            <small>{t("settings.mail.usernameHelp")}</small>
-          </label>
-          <label className="field wide">
-            <span>{t("settings.mail.password")}</span>
-            <input
-              className="input"
-              type="password"
-              value={value.password}
-              required={!editing && protocol !== "smtp"}
-              autoComplete="new-password"
-              onChange={(event) => onChange({ ...value, password: event.target.value })}
-            />
-            {editing ? <small>{t("settings.mail.passwordKeep")}</small> : null}
-          </label>
+          <Field label={t("settings.mail.username")} hint={t("settings.mail.usernameHelp")}>
+            {(control) => (
+              <input
+                {...control}
+                value={value.username}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => onChange({ ...value, username: event.target.value })}
+              />
+            )}
+          </Field>
+          <Field
+            label={t("settings.mail.password")}
+            hint={editing ? t("settings.mail.passwordKeep") : undefined}
+            required={!editing && protocol !== "smtp"}
+          >
+            {(control) => (
+              <input
+                {...control}
+                type="password"
+                value={value.password}
+                autoComplete="new-password"
+                onChange={(event) => onChange({ ...value, password: event.target.value })}
+              />
+            )}
+          </Field>
         </div>
       ) : null}
     </fieldset>
@@ -241,35 +249,42 @@ function AccountForm({
   };
 
   return (
-    <form className="mail-account-form" onSubmit={(event) => void submit(event)} aria-busy={busy}>
+    <form className="pk-stack mail-account-form" onSubmit={(event) => void submit(event)} aria-busy={busy}>
       <h3>{editing ? t("settings.mail.titleEdit") : t("settings.mail.titleNew", { kind: kindLabel })}</h3>
       <div className="mail-server-grid two">
-        <label className="field wide">
-          <span>{t("settings.mail.address")}</span>
-          <input
-            className="input"
-            type="email"
-            required
-            autoComplete="email"
-            value={form.address}
-            onChange={(event) => set({ address: event.target.value })}
-            onBlur={suggest}
-          />
-        </label>
-        <label className="field wide">
-          <span>{t("settings.mail.senderName")}</span>
-          <input className="input" value={form.sender_name} maxLength={200} onChange={(event) => set({ sender_name: event.target.value })} />
-        </label>
-        <label className="field wide">
-          <span>{t("settings.mail.label")}</span>
-          <input
-            className="input"
-            value={form.label}
-            maxLength={200}
-            placeholder={t("settings.mail.labelPlaceholder")}
-            onChange={(event) => set({ label: event.target.value })}
-          />
-        </label>
+        <Field label={t("settings.mail.address")} required>
+          {(control) => (
+            <input
+              {...control}
+              type="email"
+              autoComplete="email"
+              value={form.address}
+              onChange={(event) => set({ address: event.target.value })}
+              onBlur={suggest}
+            />
+          )}
+        </Field>
+        <Field label={t("settings.mail.senderName")}>
+          {(control) => (
+            <input
+              {...control}
+              value={form.sender_name}
+              maxLength={200}
+              onChange={(event) => set({ sender_name: event.target.value })}
+            />
+          )}
+        </Field>
+        <Field label={t("settings.mail.label")}>
+          {(control) => (
+            <input
+              {...control}
+              value={form.label}
+              maxLength={200}
+              placeholder={t("settings.mail.labelPlaceholder")}
+              onChange={(event) => set({ label: event.target.value })}
+            />
+          )}
+        </Field>
       </div>
 
       <ServerFields
@@ -284,14 +299,13 @@ function AccountForm({
       />
       {form.kind === "pop3" ? <p className="muted small">{t("settings.mail.pop3Note")}</p> : null}
 
-      <label className="switch-row">
-        <span>
-          <b>{t("settings.mail.send")}</b>
-          <small>{t("settings.mail.send.help")}</small>
-        </span>
-        <input type="checkbox" role="switch" checked={form.send} onChange={(event) => set({ send: event.target.checked })} />
-        <i className="switch" aria-hidden />
-      </label>
+      <Check
+        role="switch"
+        label={t("settings.mail.send")}
+        hint={t("settings.mail.send.help")}
+        checked={form.send}
+        onChange={(event) => set({ send: event.target.checked })}
+      />
       {form.send ? (
         <>
           <ServerFields
@@ -304,54 +318,38 @@ function AccountForm({
             credentials={!form.outgoing_same_login}
             onChange={(outgoing) => set({ outgoing })}
           />
-          <label className="switch-row">
-            <span>
-              <b>{t("settings.mail.sameLogin")}</b>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={form.outgoing_same_login}
-              onChange={(event) => set({ outgoing_same_login: event.target.checked })}
-            />
-            <i className="switch" aria-hidden />
-          </label>
+          <Check
+            role="switch"
+            label={t("settings.mail.sameLogin")}
+            checked={form.outgoing_same_login}
+            onChange={(event) => set({ outgoing_same_login: event.target.checked })}
+          />
           {form.kind === "imap" ? (
-            <label className="switch-row">
-              <span>
-                <b>{t("settings.mail.saveSent")}</b>
-                <small>{t("settings.mail.saveSent.help")}</small>
-              </span>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={form.save_sent}
-                onChange={(event) => set({ save_sent: event.target.checked })}
-              />
-              <i className="switch" aria-hidden />
-            </label>
+            <Check
+              role="switch"
+              label={t("settings.mail.saveSent")}
+              hint={t("settings.mail.saveSent.help")}
+              checked={form.save_sent}
+              onChange={(event) => set({ save_sent: event.target.checked })}
+            />
           ) : null}
         </>
       ) : null}
 
-      {error ? (
-        <p className="alert error" role="alert">
-          <span>{error}</span>
-        </p>
-      ) : null}
-      <div className="row-end">
-        <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>
-          {t("settings.mail.cancel")}
-        </button>
-        <button type="submit" className="btn primary" disabled={busy}>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <div className="pk-form-actions">
+        <Button variant="primary" type="submit" disabled={busy}>
           {busy ? t("settings.mail.checking") : t("settings.mail.save")}
-        </button>
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={onCancel}>
+          {t("settings.mail.cancel")}
+        </Button>
       </div>
     </form>
   );
 }
 
-export interface Notice {
+export interface StatusLine {
   ok: boolean;
   text: string;
 }
@@ -364,7 +362,7 @@ export function MailAccounts({
   mail: MailInfo;
   personName: string;
   /** The result of the sign-in at Microsoft, when the page was opened by its redirect. */
-  initialNotice: Notice | null;
+  initialNotice: StatusLine | null;
 }) {
   const { t } = useI18n();
   const errorText = useErrorText();
@@ -372,7 +370,7 @@ export function MailAccounts({
   const accounts = useMailAccounts(mail.enabled);
   const [editing, setEditing] = useState<{ form: Form; id: string | null } | null>(null);
   const [connecting, setConnecting] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(initialNotice);
+  const [notice, setNotice] = useState<StatusLine | null>(initialNotice);
   const report = (ok: boolean, text: string) => setNotice({ ok, text });
 
   const refresh = () => {
@@ -406,16 +404,16 @@ export function MailAccounts({
   const list = accounts.data?.items ?? [];
 
   return (
-    <section className="card settings-section" aria-labelledby="s-mail" id="mail">
-      <h2 id="s-mail">{t("settings.mail")}</h2>
+    <section className="pk-card" aria-labelledby="s-mail" id="mail">
+      <div className="pk-card-head">
+        <h2 id="s-mail">{t("settings.mail")}</h2>
+      </div>
       <p className="muted">{t("settings.mail.lead")}</p>
       <p className={notice?.ok === false ? "status error" : "status"} role="status" aria-live="polite">
         {notice?.text ?? ""}
       </p>
       {accounts.isError ? (
-        <p className="alert error" role="alert">
-          <span>{errorText(accounts.error)}</span>
-        </p>
+        <Notice tone="error">{errorText(accounts.error)}</Notice>
       ) : null}
       {accounts.isSuccess && !list.length && !editing ? <p className="muted">{t("settings.mail.empty")}</p> : null}
       {list.length ? (
@@ -431,34 +429,36 @@ export function MailAccounts({
                   {account.incoming ? ` · ${account.incoming.host}` : ""}
                 </small>
               </span>
-              {!account.capabilities.send ? <span className="tag subtle">{t("settings.mail.readOnly")}</span> : null}
+              {!account.capabilities.send ? <Badge>{t("settings.mail.readOnly")}</Badge> : null}
               {account.kind === "outlook" ? (
-                <button type="button" className="btn ghost xs" disabled={connecting} onClick={() => void connectOutlook()}>
-                  <Icon name="plug-zap" size="sm" />
+                <Button
+                  icon="plug-zap"
+                  variant="ghost"
+                  size="sm"
+                  disabled={connecting}
+                  onClick={() => void connectOutlook()}
+                >
                   {t("settings.mail.reconnect")}
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
-                  className="btn ghost xs"
+                <Button
+                  icon="pencil"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => {
                     setNotice(null);
                     setEditing({ form: formOf(account), id: account.id });
                   }}
                 >
-                  <Icon name="pencil" size="sm" />
                   {t("settings.mail.edit")}
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
-                className="icon-btn xs"
-                aria-label={`${t("settings.mail.remove")}: ${account.label || account.address}`}
+              <IconButton
+                label={`${t("settings.mail.remove")}: ${account.label || account.address}`}
+                icon="trash-2"
                 title={t("settings.mail.remove")}
                 onClick={() => void remove(account)}
-              >
-                <Icon name="trash-2" size="sm" />
-              </button>
+              />
             </li>
           ))}
         </ul>
@@ -478,34 +478,29 @@ export function MailAccounts({
           }}
         />
       ) : (
-        <div className="action-row">
-          <button
-            type="button"
-            className="btn"
+        <div className="pk-cluster">
+          <Button
+            icon="plus"
             onClick={() => {
               setNotice(null);
               setEditing({ form: emptyForm("imap", personName), id: null });
             }}
           >
-            <Icon name="plus" size="sm" />
             {t("settings.mail.addImap")}
-          </button>
-          <button
-            type="button"
-            className="btn"
+          </Button>
+          <Button
+            icon="plus"
             onClick={() => {
               setNotice(null);
               setEditing({ form: emptyForm("pop3", personName), id: null });
             }}
           >
-            <Icon name="plus" size="sm" />
             {t("settings.mail.addPop3")}
-          </button>
+          </Button>
           {mail.outlook ? (
-            <button type="button" className="btn" disabled={connecting} onClick={() => void connectOutlook()}>
-              <Icon name="cloud" size="sm" />
+            <Button icon="cloud" disabled={connecting} onClick={() => void connectOutlook()}>
               {t("settings.mail.connectOutlook")}
-            </button>
+            </Button>
           ) : null}
         </div>
       )}

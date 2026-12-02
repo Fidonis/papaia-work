@@ -19,6 +19,8 @@ export const de = {
   "dialog.deleteFinal": "„{object}“ wird endgültig gelöscht.",
   "dialog.cancel": "Abbrechen",
   "dialog.delete": "Löschen",
+  "form.required": "(Pflicht)",
+  "tile.newTab": "(öffnet in neuem Tab)",
   "specimen.menu": "Weitere Aktionen",
   "specimen.export": "Als Text exportieren",
   "specimen.object": "Protokoll Teamrunde",

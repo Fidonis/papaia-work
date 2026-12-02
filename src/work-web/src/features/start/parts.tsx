@@ -65,7 +65,7 @@ export function WidgetBody({
   children: ReactNode;
 }) {
   return (
-    <div className={className ? `widget-body ${className}` : "widget-body"} inert={editing}>
+    <div className={className ? `pk-card-body widget-body ${className}` : "pk-card-body widget-body"} inert={editing}>
       {children}
     </div>
   );

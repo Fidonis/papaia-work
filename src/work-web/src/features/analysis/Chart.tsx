@@ -428,7 +428,7 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
           </div>
         ) : null}
       </div>
-      <figcaption className="sr-only">{label}</figcaption>
+      <figcaption className="pk-sr-only">{label}</figcaption>
     </figure>
   );
 }

@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { keys, useMcpServers, useMe, useModels, useSelection } from "../../api/queries";
 import type { McpServer, Selection, SelectionItem } from "../../api/types";
+import { Badge, Button, IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { connectServer } from "./connect";
@@ -115,18 +116,16 @@ export function ToolChips({ selection }: { selection: ToolSelection }) {
   return (
     <ul className="tool-chips" aria-label={t("tools.active")}>
       {active.map((server) => (
-        <li key={server.id} className={server.state === "connected" ? "tag subtle" : "tag warn"}>
-          <Icon name="plug" size="sm" />
-          {server.title}
-          {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
-          <button
-            type="button"
-            className="icon-btn xs"
-            aria-label={t("tools.remove", { server: server.title })}
+        <li key={server.id}>
+          <Badge tone={server.state === "connected" ? "neutral" : "warning"} icon="plug">
+            {server.title}
+            {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
+          </Badge>
+          <IconButton
+            label={t("tools.remove", { server: server.title })}
+            icon="close"
             onClick={() => void save(items.filter((i) => i.server_id !== server.id))}
-          >
-            <Icon name="close" size="sm" />
-          </button>
+          />
         </li>
       ))}
     </ul>
@@ -229,20 +228,21 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
 
   return (
     <div className="tools-menu" ref={root}>
-      <button
-        type="button"
-        className={count ? "btn ghost sm tools-btn on" : "btn ghost sm tools-btn"}
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="plug"
+        className={count ? "tools-btn on" : "tools-btn"}
         aria-haspopup="true"
         aria-expanded={open}
         disabled={noTools}
         title={noTools ? t("tools.noTools") : t("tools.title")}
         onClick={() => setOpen((value) => !value)}
       >
-        <Icon name="plug" size="sm" />
         <span className="tools-label">{t("tools.button")}</span>
         {count ? <span className="tools-count">{count}</span> : null}
-        <Icon name="chevron-down" size="sm" />
-      </button>
+        <Icon name="chevron-down" />
+      </Button>
       {open ? (
         <div
           ref={popover}
@@ -260,28 +260,25 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
                   <div className="tools-row">
                     <span className="tools-name">
                       <b>{server.title}</b>
-                      {server.external ? <span className="tag warn">{t("tools.external")}</span> : null}
+                      {server.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                       <small className={`tools-state ${server.state}`}>{t(STATE_KEYS[server.state])}</small>
                     </span>
                     {usable ? (
-                      <label className="switch-inline">
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          checked={on}
-                          aria-label={server.title}
-                          onChange={() => toggle(server)}
-                        />
-                        <i className="switch" aria-hidden />
-                      </label>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={on}
+                        aria-label={server.title}
+                        onChange={() => toggle(server)}
+                      />
                     ) : server.state === "sign_in" && server.mode === "oauth" ? (
-                      <button type="button" className="btn xs" onClick={() => void connect(server)}>
+                      <Button size="sm" onClick={() => void connect(server)}>
                         {t("tools.connect")}
-                      </button>
+                      </Button>
                     ) : server.state === "request" ? (
-                      <button type="button" className="btn xs" onClick={() => void requestAccess(server)}>
+                      <Button size="sm" onClick={() => void requestAccess(server)}>
                         {t("tools.requestAccess")}
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                   {single && on && usable ? (
@@ -294,7 +291,7 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
                             <label>
                               <input type="checkbox" checked={checked} onChange={() => toggleTool(server, tool.name)} />
                               {tool.title || tool.name}
-                              {tool.access === "write" ? <span className="tag subtle">{t("tools.writes")}</span> : null}
+                              {tool.access === "write" ? <Badge>{t("tools.writes")}</Badge> : null}
                             </label>
                           </li>
                         );
@@ -306,19 +303,16 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
             })}
           </ul>
           {count > list.warn_tools ? (
-            <p className="alert error">
-              <Icon name="warning" size="sm" />
-              <span>{t("tools.tooMany", { count: String(count) })}</span>
-            </p>
+            <Notice tone="warning">{t("tools.tooMany", { count: String(count) })}</Notice>
           ) : null}
           {notice ? <p className="tools-notice">{notice}</p> : null}
           <div className="tools-foot">
-            <button type="button" className="btn ghost xs" onClick={() => setSingle((value) => !value)}>
+            <Button variant="ghost" size="sm" onClick={() => setSingle((value) => !value)}>
               {single ? t("tools.singleOff") : t("tools.single")}
-            </button>
-            <button type="button" className="btn ghost xs" onClick={() => void saveDefaults()}>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => void saveDefaults()}>
               {t("tools.saveDefaults")}
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}

@@ -32,7 +32,14 @@ describe("Icon", () => {
   it("names a symbol that stands alone with hidden text", () => {
     const { container } = render(<Icon name="flag" size="sm" label="Markiert" />);
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByText("Markiert")).toHaveClass("sr-only");
+    expect(screen.getByText("Markiert")).toHaveClass("pk-sr-only");
+  });
+
+  it("draws the tile arrow `go` with the chevron the kit turns", () => {
+    const { container } = render(<Icon name="go" />);
+    const svg = container.querySelector("svg");
+    expect(svg).toHaveAttribute("data-pk-symbol", "go");
+    expect(svg?.querySelector("use")).toHaveAttribute("href", `${SPRITE}#pk-icon-chevron-down`);
   });
 
   it("lists every symbol once and in order", () => {

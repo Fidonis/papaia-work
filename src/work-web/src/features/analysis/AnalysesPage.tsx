@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { api, uploadFile } from "../../api/client";
 import { keys, useAnalyses, useMe } from "../../api/queries";
 import type { Analysis, AnalysisList, AnalysisSummary } from "../../api/types";
+import { IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
@@ -52,7 +53,7 @@ export function AnalysesPage() {
   return (
     <section className="page">
       <div className="page-inner">
-        <p className="lead">{t("analyses.lead", { partner })}</p>
+        <p className="pk-lead">{t("analyses.lead", { partner })}</p>
 
         <label
           className={dragging ? "dropzone over" : "dropzone"}
@@ -68,7 +69,7 @@ export function AnalysesPage() {
             ref={input}
             type="file"
             accept={ACCEPT}
-            className="sr-only"
+            className="pk-sr-only"
             disabled={busy}
             onChange={(event) => void upload(event.target.files?.[0])}
           />
@@ -77,10 +78,9 @@ export function AnalysesPage() {
           <small>{t("analyses.formats")}</small>
         </label>
         {error ? (
-          <p className="alert error" role="alert">
-            <Icon name="warning" size="sm" />
+          <Notice tone="error">
             <ErrorText failure={error} />
-          </p>
+          </Notice>
         ) : null}
         <p className="privacy">
           <Icon name="lock" size="sm" />
@@ -113,7 +113,7 @@ function AnalysisCard({ item }: { item: AnalysisSummary }) {
   };
 
   return (
-    <li className="card analysis-card">
+    <li className="pk-card analysis-card">
       <Link to={`/analyses/${item.id}`} className="analysis-link">
         <Icon name="chart-column" />
         <span className="analysis-meta">
@@ -131,15 +131,12 @@ function AnalysisCard({ item }: { item: AnalysisSummary }) {
           </small>
         </span>
       </Link>
-      <button
-        type="button"
-        className="icon-btn sm"
-        aria-label={`${t("analyses.delete")}: ${item.title}`}
+      <IconButton
+        label={`${t("analyses.delete")}: ${item.title}`}
+        icon="trash-2"
         title={t("analyses.delete")}
         onClick={() => void remove()}
-      >
-        <Icon name="trash-2" size="sm" />
-      </button>
+      />
     </li>
   );
 }

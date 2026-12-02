@@ -1,4 +1,5 @@
 import type { ViewSpec } from "../../api/types";
+import { Badge, Button } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { describeView, sameView } from "./format";
@@ -21,14 +22,11 @@ export function ViewSuggestion({ view, current, onApply }: Props) {
         <span>{describeView(t, view)}</span>
       </div>
       {shown ? (
-        <span className="tag subtle">
-          <Icon name="check" size="sm" />
-          {t("suggestion.applied")}
-        </span>
+        <Badge icon="check">{t("suggestion.applied")}</Badge>
       ) : (
-        <button type="button" className="btn xs" onClick={() => onApply(view)}>
+        <Button size="sm" onClick={() => onApply(view)}>
           {t("suggestion.apply")}
-        </button>
+        </Button>
       )}
     </div>
   );

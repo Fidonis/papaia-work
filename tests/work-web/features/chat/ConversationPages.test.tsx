@@ -103,7 +103,9 @@ describe("renaming a conversation", () => {
   it("saves without a new document, moves the row up and says so", async () => {
     const renamed = summary("z1c5", "Protokoll Juni", "2026-03-08T09:00:00Z");
     setup("/c/z1c5/rename", () => Response.json(renamed));
-    const field = screen.getByRole("textbox");
+    // Pattern 2: the label names the field and marks it as required.
+    const field = screen.getByRole("textbox", { name: "Neuer Titel (Pflicht)" });
+    expect(field).toHaveAttribute("aria-required", "true");
     await userEvent.clear(field);
     await userEvent.type(field, "Protokoll Juni");
     await userEvent.click(screen.getByRole("button", { name: "Speichern" }));

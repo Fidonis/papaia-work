@@ -1,4 +1,5 @@
 import type { WidgetType } from "../../api/types";
+import { Button, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { MAX_WIDGETS } from "./grid";
@@ -24,9 +25,9 @@ export function WidgetCatalog({
   return (
     <Modal title={t("dash.catalog.title")} onClose={onClose}>
       {full ? (
-        <p className="alert error" role="status">
-          <span>{t("dash.full", { n: String(MAX_WIDGETS) })}</span>
-        </p>
+        <Notice tone="error" role="status">
+          {t("dash.full", { n: String(MAX_WIDGETS) })}
+        </Notice>
       ) : null}
       <ul className="catalog">
         {types.map((type) => {
@@ -40,16 +41,15 @@ export function WidgetCatalog({
                 <b>{t(kind.title)}</b>
                 <small>{t(kind.description)}</small>
               </span>
-              <button
-                type="button"
-                className="btn xs"
+              <Button
+                icon="plus"
+                size="sm"
                 disabled={full}
                 aria-label={`${t("dash.catalog.add")}: ${t(kind.title)}`}
                 onClick={() => onAdd(type)}
               >
-                <Icon name="plus" size="sm" />
                 {t("dash.catalog.add")}
-              </button>
+              </Button>
             </li>
           );
         })}

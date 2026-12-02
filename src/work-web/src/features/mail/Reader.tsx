@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { keys, mailPath, useMailMessage, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAddress, MailAssistResult, MailMessage, MailPage } from "../../api/types";
+import { Badge, Button, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
@@ -49,7 +50,7 @@ function AddressList({ label, items, account }: { label: string; items: MailAddr
         <span key={`${address.email}-${index}`}>
           <span title={address.email}>{displayName(address)}</span>
           {address.email && isExternal(address.email, account.address) ? (
-            <span className="tag warn">{t("mail.external")}</span>
+            <Badge tone="warning">{t("mail.external")}</Badge>
           ) : null}
           {index < items.length - 1 ? ", " : ""}
         </span>
@@ -106,13 +107,10 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
   if (message.isError) {
     return (
       <div className="mail-read">
-        <button type="button" className="btn ghost mail-back" onClick={onBack}>
-          <Icon name="arrow-left" size="sm" />
+        <Button icon="arrow-left" variant="ghost" className="mail-back" onClick={onBack}>
           {t("mail.reader.back")}
-        </button>
-        <p className="alert error" role="alert">
-          <span>{errorText(message.error)}</span>
-        </p>
+        </Button>
+        <Notice tone="error">{errorText(message.error)}</Notice>
       </div>
     );
   }
@@ -188,10 +186,9 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
 
   return (
     <article className="mail-read" aria-labelledby="mail-subject">
-      <button type="button" className="btn ghost mail-back" onClick={onBack}>
-        <Icon name="arrow-left" size="sm" />
+      <Button icon="arrow-left" variant="ghost" className="mail-back" onClick={onBack}>
         {t("mail.reader.back")}
-      </button>
+      </Button>
       <h2 id="mail-subject" className="mail-subject">
         {mail.subject || t("mail.noSubject")}
       </h2>
@@ -202,7 +199,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         <div className="mail-head-text">
           <div>
             <b>{displayName(sender) || t("mail.unknownSender")}</b>{" "}
-            {external ? <span className="tag warn">{t("mail.external")}</span> : null}
+            {external ? <Badge tone="warning">{t("mail.external")}</Badge> : null}
           </div>
           <div className="muted small">
             {sender?.email && sender.name ? `${sender.email} · ` : ""}
@@ -221,45 +218,36 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       <div className="mail-actions" role="toolbar" aria-label={t("mail.title")}>
         {account.capabilities.send ? (
           <>
-            <button type="button" className="btn" onClick={() => reply(false)}>
-              <Icon name="undo-2" size="sm" />
+            <Button icon="undo-2" onClick={() => reply(false)}>
               {t("mail.reply")}
-            </button>
-            <button type="button" className="btn" onClick={() => reply(true)}>
-              <Icon name="reply-all" size="sm" />
+            </Button>
+            <Button icon="reply-all" onClick={() => reply(true)}>
               {t("mail.replyAll")}
-            </button>
+            </Button>
             {canAssist && !mail.too_large ? (
-              <button type="button" className="btn" disabled={busy} onClick={() => void draftReply()}>
-                <Icon name="sparkles" size="sm" />
+              <Button icon="sparkles" disabled={busy} onClick={() => void draftReply()}>
                 {t("mail.draftReply")}
-              </button>
+              </Button>
             ) : null}
           </>
         ) : null}
         {canAssist && !mail.too_large ? (
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => void summarize()}>
-            <Icon name="list" size="sm" />
+          <Button icon="list" variant="ghost" disabled={busy} onClick={() => void summarize()}>
             {t("mail.summarize")}
-          </button>
+          </Button>
         ) : null}
         {canAssist ? (
-          <button type="button" className="btn ghost" onClick={onTalk}>
-            <Icon name="messages-square" size="sm" />
+          <Button icon="messages-square" variant="ghost" onClick={onTalk}>
             {t("mail.conv.talk", { partner })}
-          </button>
+          </Button>
         ) : null}
-        <button type="button" className="btn ghost" onClick={() => void toggleUnread()}>
+        <Button variant="ghost" onClick={() => void toggleUnread()}>
           {mail.unread ? <Icon name="mail-open" size="sm" /> : <Icon name="mail" size="sm" />}
           {mail.unread ? t("mail.markRead") : t("mail.markUnread")}
-        </button>
+        </Button>
       </div>
 
-      {error ? (
-        <p className="alert error" role="alert">
-          <span>{error}</span>
-        </p>
-      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       {busy ? (
         <p className="muted" role="status">
           {t("mail.assist.working", { partner })}
@@ -277,10 +265,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       ) : null}
 
       {mail.too_large ? (
-        <p className="alert info">
-          <Icon name="info" size="sm" />
-          <span>{t("mail.body.tooLarge")}</span>
-        </p>
+        <Notice tone="info">{t("mail.body.tooLarge")}</Notice>
       ) : mail.body ? (
         <MailBody text={mail.body} />
       ) : (
@@ -299,7 +284,8 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
             {mail.attachments.map((file) => (
               <li key={file.id}>
                 <a
-                  className="btn ghost"
+                  className="pk-btn"
+                  data-pk-variant="ghost"
                   href={`${path}/attachments/${file.id}`}
                   download={file.name}
                   aria-label={t("mail.download", { name: file.name })}

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { ApiError } from "../../../api/client";
 import { useAnalyses, useAnalysis } from "../../../api/queries";
 import type { Analysis, ViewSpec } from "../../../api/types";
+import { Button, Field } from "../../../frame/controls";
 import { useI18n } from "../../../i18n";
 import { KpiTile } from "../../analysis/AnalysisCanvas";
 import { Chart } from "../../analysis/Chart";
@@ -38,7 +39,7 @@ export function AnalysisWidget({ widget, titleId, editing, tools, onChange }: Wi
         tools={tools}
         action={
           analysis.data ? (
-            <Link className="btn ghost xs" to={`/analyses/${analysis.data.id}`}>
+            <Link className="pk-btn" data-pk-variant="ghost" data-pk-size="sm" to={`/analyses/${analysis.data.id}`}>
               {t("dash.open")}
             </Link>
           ) : null
@@ -88,7 +89,7 @@ function Figures({ analysis }: { analysis: Analysis }) {
         />
       ) : (
         <table className="widget-table">
-          <caption className="sr-only">{describeView(t, view)}</caption>
+          <caption className="pk-sr-only">{describeView(t, view)}</caption>
           <tbody>
             {result.categories.slice(0, TABLE_ROWS).map((category, i) => (
               <tr key={category || `empty-${i}`}>
@@ -126,20 +127,21 @@ function AnalysisChooser({ onChoose }: { onChoose: (id: string) => void }) {
         if (chosen) onChoose(chosen);
       }}
     >
-      <label className="field wide">
-        <span>{t("dash.analysis.choose")}</span>
-        <select value={chosen} onChange={(event) => setChosen(event.target.value)}>
-          <option value="">{t("dash.settings.choose")}</option>
-          {items.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.title}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button type="submit" className="btn xs" disabled={!chosen}>
+      <Field label={t("dash.analysis.choose")}>
+        {(control) => (
+          <select {...control} value={chosen} onChange={(event) => setChosen(event.target.value)}>
+            <option value="">{t("dash.settings.choose")}</option>
+            {items.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.title}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Button size="sm" type="submit" disabled={!chosen}>
         {t("dash.analysis.pin")}
-      </button>
+      </Button>
     </form>
   );
 }

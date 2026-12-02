@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { keys, useConnections, useMcpServers } from "../../api/queries";
 import type { McpServer } from "../../api/types";
-import { Icon } from "../../frame/Icon";
+import { Badge, Button, Field, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { connectServer } from "../tools/connect";
 import { STATE_KEYS } from "../tools/ToolsMenu";
@@ -31,20 +31,20 @@ function KeyForm({ server, onSaved }: { server: McpServer; onSaved: () => void }
   };
   return (
     <form className="tool-key" onSubmit={submit}>
-      <label className="field">
-        <span>{t("toolSettings.key", { server: server.title })}</span>
-        <input
-          className="input"
-          type="password"
-          autoComplete="off"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      </label>
-      <button type="submit" className="btn sm" disabled={busy || !value.trim()}>
-        <Icon name="key" size="sm" />
+      <Field label={t("toolSettings.key", { server: server.title })}>
+        {(control) => (
+          <input
+            {...control}
+            type="password"
+            autoComplete="off"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        )}
+      </Field>
+      <Button icon="key" size="sm" type="submit" disabled={busy || !value.trim()}>
         {t("toolSettings.saveKey")}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -89,7 +89,7 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
   return (
     <div className="tool-settings">
       <table className="tool-defaults">
-        <caption className="sr-only">{t("toolSettings.defaults")}</caption>
+        <caption className="pk-sr-only">{t("toolSettings.defaults")}</caption>
         <thead>
           <tr>
             <th scope="col">{t("toolSettings.server")}</th>
@@ -102,15 +102,14 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
             <tr key={server.id}>
               <th scope="row">
                 {server.title}
-                {server.external ? <span className="tag warn">{t("tools.external")}</span> : null}
+                {server.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
               </th>
               <td>
                 {t(STATE_KEYS[server.state])}
                 {server.state === "sign_in" && server.mode === "oauth" && credentials ? (
-                  <button type="button" className="btn xs" onClick={() => void connect(server)}>
-                    <Icon name="plug" size="sm" />
+                  <Button icon="plug" size="sm" onClick={() => void connect(server)}>
                     {t("tools.connect")}
-                  </button>
+                  </Button>
                 ) : null}
               </td>
               <td>
@@ -131,7 +130,7 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
           ))}
         </tbody>
       </table>
-      {notice ? <p className="alert error">{notice}</p> : null}
+      {notice ? <Notice tone="error">{notice}</Notice> : null}
 
       {credentials ? (
         <>
@@ -151,16 +150,16 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
                         : ""}
                     </small>
                   </span>
-                  <button
-                    type="button"
-                    className="btn ghost sm danger"
+                  <Button
+                    icon="trash-2"
+                    variant="danger"
+                    size="sm"
                     onClick={() =>
                       void (connection.kind === "key" ? deleteKey(connection.server_id) : disconnect(connection.server_id))
                     }
                   >
-                    <Icon name="trash-2" size="sm" />
                     {connection.kind === "key" ? t("toolSettings.deleteKey") : t("toolSettings.disconnect")}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>

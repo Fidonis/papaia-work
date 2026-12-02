@@ -19,11 +19,13 @@ export function HelpPage() {
   const mail = Boolean(me.data?.mail.enabled);
   return (
     <section className="page">
-      <div className="page-inner narrow help">
-        <p className="lead">{t("help.lead", { partner })}</p>
+      <div className="page-inner narrow">
+        <p className="pk-lead">{t("help.lead", { partner })}</p>
         {SECTIONS.filter((section) => mail || !section.mail).map((section) => (
-          <section key={section.id} className="card" aria-labelledby={section.id}>
-            <h2 id={section.id}>{section.to ? <Link to={section.to}>{t(section.title)}</Link> : t(section.title)}</h2>
+          <section key={section.id} className="pk-card" aria-labelledby={section.id}>
+            <div className="pk-card-head">
+              <h2 id={section.id}>{section.to ? <Link to={section.to}>{t(section.title)}</Link> : t(section.title)}</h2>
+            </div>
             <p>{t(section.text, { partner })}</p>
           </section>
         ))}

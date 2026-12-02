@@ -7,7 +7,8 @@ import { Link, useNavigate } from "react-router";
 
 import { api } from "../../api/client";
 import { keys, useAccessRequests, useAdminServers, useMe } from "../../api/queries";
-import type { AdminServer } from "../../api/types";
+import type { AdminServer, AdminTool } from "../../api/types";
+import { Badge, Button, Field, Notice, type Tone } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
@@ -19,6 +20,26 @@ export const SERVER_STATE_KEYS: Record<AdminServer["state"], MessageKey> = {
   review: "admin.state.review",
   removed: "admin.state.removed",
 };
+
+/**
+ * The badge tone of a server's or a tool's state: approved or offered, waiting for a look
+ * (paused, under review, changed, removed, gone), or neither.
+ */
+export function stateTone(state: AdminServer["state"] | AdminTool["state"]): Tone | "neutral" {
+  switch (state) {
+    case "approved":
+    case "offered":
+      return "success";
+    case "paused":
+    case "review":
+    case "changed":
+    case "removed":
+    case "gone":
+      return "error";
+    default:
+      return "neutral";
+  }
+}
 
 export const HEALTH_KEYS: Record<AdminServer["health"], MessageKey> = {
   unknown: "admin.health.unknown",
@@ -50,31 +71,31 @@ function AddServer({ external }: { external: boolean }) {
     }
   };
   return (
-    <form className="card admin-add" onSubmit={submit}>
-      <h2>{t("admin.add.title")}</h2>
+    <form className="pk-card" onSubmit={submit}>
+      <div className="pk-card-head">
+        <h2>{t("admin.add.title")}</h2>
+      </div>
       <p className="muted">{external ? t("admin.add.lead") : t("admin.add.leadInternal")}</p>
       <div className="admin-add-row">
-        <label className="field">
-          <span>{t("admin.add.url")}</span>
-          <input
-            className="input"
-            type="url"
-            required
-            placeholder="https://mcp.example.org/mcp"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>{t("admin.add.name")}</span>
-          <input className="input" required value={title} onChange={(event) => setTitle(event.target.value)} />
-        </label>
-        <button type="submit" className="btn primary" disabled={!url.trim() || !title.trim()}>
-          <Icon name="plus" size="sm" />
+        <Field label={t("admin.add.url")} required>
+          {(control) => (
+            <input
+              {...control}
+              type="url"
+              placeholder="https://mcp.example.org/mcp"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field label={t("admin.add.name")} required>
+          {(control) => <input {...control} value={title} onChange={(event) => setTitle(event.target.value)} />}
+        </Field>
+        <Button icon="plus" variant="primary" type="submit" disabled={!url.trim() || !title.trim()}>
           {t("admin.add.submit")}
-        </button>
+        </Button>
       </div>
-      {error ? <p className="alert error">{error}</p> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
     </form>
   );
 }
@@ -93,8 +114,10 @@ function Requests() {
   };
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   return (
-    <section className="card" aria-labelledby="admin-requests">
-      <h2 id="admin-requests">{t("admin.requests.title")}</h2>
+    <section className="pk-card" aria-labelledby="admin-requests">
+      <div className="pk-card-head">
+        <h2 id="admin-requests">{t("admin.requests.title")}</h2>
+      </div>
       <ul className="admin-requests">
         {requests.data.map((request) => (
           <li key={request.id}>
@@ -105,12 +128,12 @@ function Requests() {
                 {request.reason ? ` · ${request.reason}` : ""}
               </small>
             </span>
-            <button type="button" className="btn sm" onClick={() => void decide(request.id, "decline")}>
+            <Button size="sm" onClick={() => void decide(request.id, "decline")}>
               {t("admin.requests.decline")}
-            </button>
-            <button type="button" className="btn sm primary" onClick={() => void decide(request.id, "grant")}>
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => void decide(request.id, "grant")}>
               {t("admin.requests.grant")}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -137,12 +160,12 @@ export function ToolsAdminPage() {
   return (
     <section className="page">
       <div className="page-inner">
-        <p className="lead">{t("admin.lead")}</p>
+        <p className="pk-lead">{t("admin.lead")}</p>
         {servers.data && !servers.data.credentials ? (
-          <p className="alert info">{t("admin.noCredentials")}</p>
+          <Notice tone="info">{t("admin.noCredentials")}</Notice>
         ) : null}
         <Requests />
-        <div className="card">
+        <div className="pk-card">
           {items.length ? (
             <table className="admin-servers">
               <thead>
@@ -161,15 +184,15 @@ export function ToolsAdminPage() {
                       <Link to={`/admin/integrations/${server.id}`}>
                         <Icon name="server" size="sm" /> {server.title}
                       </Link>
-                      {!server.internal ? <span className="tag warn">{t("tools.external")}</span> : null}
+                      {!server.internal ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                       <small className="mono">{server.url}</small>
                     </th>
                     <td>{server.origin}</td>
                     <td>{t(`admin.mode.${server.mode}` as MessageKey)}</td>
                     <td>
-                      <span className={`tag state-${server.state}`}>{t(SERVER_STATE_KEYS[server.state])}</span>
+                      <Badge tone={stateTone(server.state)}>{t(SERVER_STATE_KEYS[server.state])}</Badge>
                       {server.catalogue?.blocked ? (
-                        <span className="tag warn">{t(`admin.blocked.${server.catalogue.blocked}` as MessageKey)}</span>
+                        <Badge tone="warning">{t(`admin.blocked.${server.catalogue.blocked}` as MessageKey)}</Badge>
                       ) : null}
                     </td>
                     <td>{t(HEALTH_KEYS[server.health])}</td>

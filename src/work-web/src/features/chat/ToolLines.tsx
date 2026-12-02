@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { keys } from "../../api/queries";
 import type { ToolLine } from "../../api/types";
+import { Badge, Button, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, failureParts, storedFailure } from "../../lib/errors";
@@ -66,28 +67,25 @@ export function ConfirmCard({
       </h3>
       <p>{t("toolLine.confirmText", { server: line.server, tool: line.title })}</p>
       <p className="tool-meta">
-        <span className="tag subtle">{line.data_class}</span>
-        {line.external ? <span className="tag warn">{t("tools.external")}</span> : null}
+        <Badge>{line.data_class}</Badge>
+        {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
       </p>
       {line.external ? <p className="muted">{t("toolLine.externalNote")}</p> : null}
       <Arguments values={line.arguments} />
-      <div className="row-end">
-        <button
-          type="button"
-          className="btn"
-          disabled={busy || !line.action_id}
-          onClick={() => line.action_id && onDecide(line.action_id, "decline")}
-        >
-          {t("toolLine.decline")}
-        </button>
-        <button
-          type="button"
-          className="btn primary"
+      <div className="pk-form-actions">
+        <Button
+          variant="primary"
           disabled={busy || !line.action_id}
           onClick={() => line.action_id && onDecide(line.action_id, "confirm")}
         >
           {t("toolLine.confirm")}
-        </button>
+        </Button>
+        <Button
+          disabled={busy || !line.action_id}
+          onClick={() => line.action_id && onDecide(line.action_id, "decline")}
+        >
+          {t("toolLine.decline")}
+        </Button>
       </div>
     </div>
   );
@@ -123,8 +121,8 @@ export function ToolLines({
                 <span className="ellipsis">
                   {t("toolLine.label")}: {line.server} · {line.title}
                 </span>
-                <span className="tag subtle">{line.data_class}</span>
-                {line.external ? <span className="tag warn">{t("tools.external")}</span> : null}
+                <Badge>{line.data_class}</Badge>
+                {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
                 {failed ? <span className="tool-error-short">{failureParts(failed, locale, t)[0]}</span> : null}
                 <Icon name="chevron-down" size="sm" />
@@ -166,23 +164,27 @@ export function ConnectionCard({
     }
   };
   return (
-    <div className="alert info tool-connect" role="status">
-      <Icon name="plug" size="sm" />
-      <span>
-        {state === "connected"
-          ? t("toolLine.connected", { server })
-          : state === "failed"
-            ? t("tools.connectFailed")
-            : t("toolLine.signIn", { server })}
-      </span>
-      {state !== "connected" ? (
-        <button type="button" className="btn xs primary" onClick={() => void connect()}>
-          {t("tools.connect")}
-        </button>
-      ) : null}
-      <button type="button" className="btn ghost xs" onClick={onDismiss}>
-        {state === "connected" ? t("nav.close") : t("toolLine.without")}
-      </button>
-    </div>
+    <Notice
+      tone="info"
+      className="tool-connect"
+      action={
+        <>
+          {state !== "connected" ? (
+            <Button variant="primary" size="sm" onClick={() => void connect()}>
+              {t("tools.connect")}
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={onDismiss}>
+            {state === "connected" ? t("nav.close") : t("toolLine.without")}
+          </Button>
+        </>
+      }
+    >
+      {state === "connected"
+        ? t("toolLine.connected", { server })
+        : state === "failed"
+          ? t("tools.connectFailed")
+          : t("toolLine.signIn", { server })}
+    </Notice>
   );
 }

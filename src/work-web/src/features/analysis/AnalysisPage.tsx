@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { keys, useAnalysis, useMe } from "../../api/queries";
 import type { Analysis, AnalysisList, ViewSpec } from "../../api/types";
+import { Badge, Button, IconButton } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import {
@@ -114,7 +115,7 @@ export function AnalysisPage() {
       <section className="chat empty-state">
         <Icon name="chart-column" size="lg" />
         <p>{notFound ? t("analysis.notFound") : t("analysis.loadFailed")}</p>
-        <Link className="btn" to="/analyses">
+        <Link className="pk-btn" data-pk-variant="secondary" to="/analyses">
           {t("analysis.back")}
         </Link>
       </section>
@@ -142,7 +143,7 @@ export function AnalysisPage() {
         <Icon name="chart-column" className="muted" />
         {editing ? (
           <form className="title-edit" onSubmit={(event) => void rename(event)}>
-            <label className="sr-only" htmlFor="analysis-rename">
+            <label className="pk-sr-only" htmlFor="analysis-rename">
               {t("analysis.renameLabel")}
             </label>
             <input
@@ -162,44 +163,41 @@ export function AnalysisPage() {
             <h2 id="analysis-title" className="ellipsis">
               {data.title}
             </h2>
-            <button
-              type="button"
-              className="icon-btn sm"
-              aria-label={t("analysis.rename")}
+            <IconButton
+              label={t("analysis.rename")}
+              icon="pencil"
               title={t("analysis.rename")}
               onClick={() => {
                 setTitle(data.title);
                 setEditing(true);
               }}
-            >
-              <Icon name="pencil" size="sm" />
-            </button>
+            />
           </>
         )}
-        <span className="tag subtle hide-narrow" title={data.source_name}>
-          <Icon name="file-spreadsheet" size="sm" />
+        <Badge icon="file-spreadsheet" className="hide-narrow" title={data.source_name}>
           <span className="ellipsis">{data.source_name}</span>
-        </span>
+        </Badge>
       </header>
       <div className="analysis-split" data-conv={talking ? "open" : "closed"}>
         <section className="canvas" aria-label={t("analysis.paneView")}>
           <div className="canvas-bar">
             <Icon name="chart-column" size="sm" />
             <b>{t("analysis.module")}</b>
-            <span className="tag subtle">{t("analysis.ownFile")}</span>
+            <Badge>{t("analysis.ownFile")}</Badge>
             <span className="spacer" />
-            <button
-              type="button"
-              className="btn ghost xs"
+            <Button
+              icon="code"
+              variant="ghost"
+              size="sm"
               aria-pressed={showQuery}
               onClick={() => setShowQuery((value) => !value)}
             >
-              <Icon name="code" size="sm" />
               {showQuery ? t("analysis.hideQuery") : t("analysis.showQuery")}
-            </button>
-            <button
-              type="button"
-              className="btn ghost xs"
+            </Button>
+            <Button
+              icon="pin"
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 setPinState(null);
                 pin(id).then(
@@ -208,9 +206,8 @@ export function AnalysisPage() {
                 );
               }}
             >
-              <Icon name="pin" size="sm" />
               {t("analysis.pin")}
-            </button>
+            </Button>
             {pinned ? (
               <span className="pin-note" role="status">
                 {t(
@@ -225,8 +222,8 @@ export function AnalysisPage() {
               </span>
             ) : null}
             <details className="menu">
-              <summary className="btn ghost xs">
-                <Icon name="download" size="sm" />
+              <summary className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
+                <Icon name="download" />
                 {t("analysis.export")}
               </summary>
               <div className="menu-list">

@@ -14,6 +14,7 @@ import type {
   RowsPage,
   ViewSpec,
 } from "../../api/types";
+import { Button, Field, IconButton } from "../../frame/controls";
 import { Icon, type SymbolName } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Chart, MAX_COLUMNS, MAX_ROWS } from "./Chart";
@@ -73,7 +74,7 @@ export function AnalysisCanvas({ analysis, view, pending, showQuery, onCloseQuer
             ))}
           </div>
           {shown.chart !== "table" ? (
-            <div className="card chart-card">
+            <div className="pk-card chart-card">
               <Chart
                 result={result}
                 view={shown}
@@ -125,71 +126,77 @@ function ViewControls({ columns, view, onView }: ViewProps) {
 
   return (
     <div className="view-controls">
-      <label className="field">
-        <span>{t("analysis.x")}</span>
-        <select
-          value={view.x ?? ""}
-          onChange={(e) => {
-            const x = e.target.value || null;
-            set({ x, series: view.series === x ? null : view.series });
-          }}
-        >
-          <option value="">{t("analysis.none")}</option>
-          {groupable.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>{t("analysis.measure")}</span>
-        <select
-          value={view.measure ?? ""}
-          onChange={(e) => {
-            const measure = e.target.value || null;
-            const share = columns.find((c) => c.name === measure)?.format === "percent";
-            const agg: Agg = !measure
-              ? "count"
-              : share && (view.agg === "sum" || view.agg === "count")
-                ? "avg" // a sum of percentages means nothing
-                : view.agg === "count"
-                  ? "sum"
-                  : view.agg;
-            set({ measure, agg });
-          }}
-        >
-          <option value="">{t("analysis.countRows")}</option>
-          {numbers.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {view.measure ? (
-        <label className="field">
-          <span>{t("analysis.agg")}</span>
-          <select value={view.agg} onChange={(e) => set({ agg: e.target.value as Agg })}>
-            {aggs.map((agg) => (
-              <option key={agg} value={agg}>
-                {t(`analysis.agg.${agg}` as MessageKey)}
+      <Field label={t("analysis.x")}>
+        {(control) => (
+          <select
+            {...control}
+            value={view.x ?? ""}
+            onChange={(e) => {
+              const x = e.target.value || null;
+              set({ x, series: view.series === x ? null : view.series });
+            }}
+          >
+            <option value="">{t("analysis.none")}</option>
+            {groupable.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
               </option>
             ))}
           </select>
-        </label>
+        )}
+      </Field>
+      <Field label={t("analysis.measure")}>
+        {(control) => (
+          <select
+            {...control}
+            value={view.measure ?? ""}
+            onChange={(e) => {
+              const measure = e.target.value || null;
+              const share = columns.find((c) => c.name === measure)?.format === "percent";
+              const agg: Agg = !measure
+                ? "count"
+                : share && (view.agg === "sum" || view.agg === "count")
+                  ? "avg" // a sum of percentages means nothing
+                  : view.agg === "count"
+                    ? "sum"
+                    : view.agg;
+              set({ measure, agg });
+            }}
+          >
+            <option value="">{t("analysis.countRows")}</option>
+            {numbers.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {view.measure ? (
+        <Field label={t("analysis.agg")}>
+          {(control) => (
+            <select {...control} value={view.agg} onChange={(e) => set({ agg: e.target.value as Agg })}>
+              {aggs.map((agg) => (
+                <option key={agg} value={agg}>
+                  {t(`analysis.agg.${agg}` as MessageKey)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
       ) : null}
-      <label className="field">
-        <span>{t("analysis.series")}</span>
-        <select value={view.series ?? ""} onChange={(e) => set({ series: e.target.value || null })}>
-          <option value="">{t("analysis.none")}</option>
-          {splittable.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Field label={t("analysis.series")}>
+        {(control) => (
+          <select {...control} value={view.series ?? ""} onChange={(e) => set({ series: e.target.value || null })}>
+            <option value="">{t("analysis.none")}</option>
+            {splittable.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
       <fieldset className="segmented chart-kind">
         <legend>{t("analysis.chartLabel")}</legend>
         {charts.map(([kind, symbol]) => (
@@ -262,10 +269,9 @@ function FilterRow({ columns, view, onView }: ViewProps) {
       ))}
       {filterable.length ? (
         <div className="filter-anchor">
-          <button type="button" className="btn ghost xs" onClick={() => setEditing("new")}>
-            <Icon name="plus" size="sm" />
+          <Button icon="plus" variant="ghost" size="sm" onClick={() => setEditing("new")}>
             {t("analysis.filter.add")}
-          </button>
+          </Button>
           {editing !== null ? (
             <FilterEditor
               columns={filterable}
@@ -333,27 +339,28 @@ function FilterEditor({
 
   return (
     <div className="popover filter-pop" role="dialog" aria-label={t("analysis.filter.add")} ref={root}>
-      <label className="field">
-        <span>{t("analysis.filter.column")}</span>
-        <select
-          value={column}
-          disabled={Boolean(initial)}
-          onChange={(e) => {
-            setColumn(e.target.value);
-            setSelected(new Set());
-            setSearch("");
-          }}
-        >
-          {choices.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Field label={t("analysis.filter.column")}>
+        {(control) => (
+          <select
+            {...control}
+            value={column}
+            disabled={Boolean(initial)}
+            onChange={(e) => {
+              setColumn(e.target.value);
+              setSelected(new Set());
+              setSearch("");
+            }}
+          >
+            {choices.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
       {values.length > 8 ? (
         <input
-          className="input"
           type="search"
           placeholder={t("analysis.filter.search")}
           aria-label={t("analysis.filter.search")}
@@ -362,12 +369,12 @@ function FilterEditor({
         />
       ) : null}
       <div className="filter-tools">
-        <button type="button" className="btn ghost xs" onClick={() => setSelected(new Set([...selected, ...visible]))}>
+        <Button variant="ghost" size="sm" onClick={() => setSelected(new Set([...selected, ...visible]))}>
           {t("analysis.filter.all")}
-        </button>
-        <button type="button" className="btn ghost xs" onClick={() => setSelected(new Set())}>
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
           {t("analysis.filter.clear")}
-        </button>
+        </Button>
       </div>
       <ul className="filter-values">
         {visible.map((value) => (
@@ -379,19 +386,18 @@ function FilterEditor({
           </li>
         ))}
       </ul>
-      <div className="row-end">
-        <button type="button" className="btn ghost" onClick={onCancel}>
-          {t("analysis.filter.cancel")}
-        </button>
-        <button
-          type="button"
-          className="btn primary"
+      <div className="pk-form-actions">
+        <Button
+          variant="primary"
           onClick={() =>
             onApply(selected.size ? { column, values: values.filter((v) => selected.has(v)) } : null)
           }
         >
           {t("analysis.filter.apply")}
-        </button>
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          {t("analysis.filter.cancel")}
+        </Button>
       </div>
     </div>
   );
@@ -486,8 +492,10 @@ function ResultTable({
   const hasX = Boolean(view.x);
   const series = result.series;
   return (
-    <section className="card table-card" aria-label={t("analysis.table")}>
-      <h3 className="card-title">{t("analysis.table")}</h3>
+    <section className="pk-card table-card" aria-label={t("analysis.table")}>
+      <div className="pk-card-head">
+        <h3>{t("analysis.table")}</h3>
+      </div>
       <div className="table-scroll">
         <table className="data">
           <thead>
@@ -589,8 +597,8 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
   const total = rows.data?.total ?? analysis.result.rows;
   const kinds = analysis.columns.map((c) => keyKind(c));
   return (
-    <details className="card rows-card" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="card-title">
+    <details className="pk-card rows-card" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
         <Icon name="chevron-down" size="sm" className="chev" />
         {t("analysis.rows")}
         <span className="muted"> · {formatNumber(locale, total)}</span>
@@ -651,12 +659,22 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
                 total: formatNumber(locale, total),
               })}
             </span>
-            <button type="button" className="btn ghost xs" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - PAGE))}
+            >
               {t("analysis.prev")}
-            </button>
-            <button type="button" className="btn ghost xs" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={offset + PAGE >= total}
+              onClick={() => setOffset(offset + PAGE)}
+            >
               {t("analysis.next")}
-            </button>
+            </Button>
           </div>
         </>
       ) : null}
@@ -694,14 +712,12 @@ function Provenance({ analysis, view, onClose }: { analysis: Analysis; view: Vie
     .join(" · ");
 
   return (
-    <section className="card prov" aria-labelledby="prov-title">
-      <div className="card-head">
-        <Icon name="database" size="sm" />
-        <h3 id="prov-title">{t("prov.title")}</h3>
-        <span className="spacer" />
-        <button type="button" className="icon-btn sm" aria-label={t("analysis.hideQuery")} onClick={onClose}>
-          <Icon name="close" size="sm" />
-        </button>
+    <section className="pk-card prov" aria-labelledby="prov-title">
+      <div className="pk-card-head">
+        <h3 id="prov-title">
+          <Icon name="database" size="sm" /> {t("prov.title")}
+        </h3>
+        <IconButton label={t("analysis.hideQuery")} icon="close" onClick={onClose} />
       </div>
       <dl>
         <dt>{t("prov.source")}</dt>

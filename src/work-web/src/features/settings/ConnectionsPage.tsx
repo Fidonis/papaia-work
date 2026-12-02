@@ -45,7 +45,7 @@ export function ConnectionsPage() {
   return (
     <section className="page">
       <div className="page-inner narrow">
-        <p className="lead">{t("connections.lead")}</p>
+        <p className="pk-lead">{t("connections.lead")}</p>
         {person.mail.enabled ? (
           <MailAccounts mail={person.mail} personName={person.name} initialNotice={mailNotice} />
         ) : null}

@@ -140,6 +140,17 @@ The first version of the workplace, on its own conversation engine. See the
   design rules at 1440 × 900 and 390 × 844 and writes `pk-design.json`; it reports only until the
   components are on the kit's markup (end of phase 5), and `PK_DESIGN_GATE=1` makes it a gate.
   CI uploads both reports with the others.
+- **Controls, fields, messages and cards on the kit**: buttons, symbol buttons, fields, check
+  boxes, inline messages, badges and cards inside the pages are written in the kit's markup
+  (`pk-btn`, `pk-field`, `pk-alert`, `pk-badge`, `pk-card`) by one set of components
+  (`frame/controls.tsx`), and work-web's own rules for them are gone. Each field's label is tied
+  to its control, its hint and error are linked with `aria-describedby`, and a required field
+  says "(Pflicht)" / "(required)" in its label. Switches are the kit's check boxes, still
+  announced as switches; actions below a form stand left, the primary action first; the
+  symbol of a message follows its tone. The widget *Dienste* shows the kit's module tiles, whose
+  link names are the title alone. Controls stand at least 0.5rem apart, spacing follows the
+  4 px scale, and on a phone the title and subtitle of a tile, and a label and its field, no
+  longer stand 2 px apart.
 
 - **Writing tools under the platform's rules**: a writing tool of an MCP server, run after the
   person confirmed it, leaves one audit row as the calling side (`role: caller`, the server's

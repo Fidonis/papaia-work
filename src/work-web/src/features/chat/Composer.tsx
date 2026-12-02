@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
-import { Icon } from "../../frame/Icon";
+import { Button } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 
 interface Props {
@@ -86,7 +86,7 @@ export function Composer({
     <form className={large ? "composer large" : "composer"} onSubmit={submit}>
       {above ? <div className="composer-above">{above}</div> : null}
       {toolbar}
-      <label className="sr-only" htmlFor="composer-input">
+      <label className="pk-sr-only" htmlFor="composer-input">
         {t("chat.placeholder", { partner: partnerName })}
       </label>
       <textarea
@@ -101,17 +101,15 @@ export function Composer({
         aria-describedby="composer-hint"
       />
       {busy ? (
-        <button type="button" className="btn stop" onClick={onStop}>
-          <Icon name="square" size="sm" />
+        <Button icon="square" onClick={onStop}>
           {t("chat.stop")}
-        </button>
+        </Button>
       ) : (
-        <button type="submit" className="btn primary" disabled={!text.trim()}>
-          <Icon name="send" size="sm" />
+        <Button icon="send" variant="primary" type="submit" disabled={!text.trim()}>
           {t("chat.send")}
-        </button>
+        </Button>
       )}
-      <p id="composer-hint" className="sr-only">
+      <p id="composer-hint" className="pk-sr-only">
         {sendOnEnter ? t("chat.hint") : t("chat.hintCtrl")}
       </p>
       <div className="composer-partner">

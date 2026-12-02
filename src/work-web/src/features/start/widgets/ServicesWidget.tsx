@@ -2,19 +2,37 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { useMe } from "../../../api/queries";
-import { Icon } from "../../../frame/Icon";
+import { Icon, type SymbolName } from "../../../frame/Icon";
 import { useI18n } from "../../../i18n";
 import { WidgetBody, WidgetHead, useStartPage, useWidgetTitle, type WidgetProps } from "../parts";
 
-function Tile({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
+/**
+ * A module tile of the kit (`li.pk-tile`): the symbol, the name with the one link or button that
+ * covers the tile, the arrow and the purpose below. `newTab` adds the kit's hint and its symbol.
+ */
+function Tile({
+  icon,
+  text,
+  newTab = false,
+  children,
+}: {
+  icon: SymbolName;
+  text: string;
+  newTab?: boolean;
+  /** The tile's link or button (`.pk-tile-link`) with the name as its text. */
+  children: ReactNode;
+}) {
   return (
-    <>
-      <span className="tile-icon">{icon}</span>
-      <span className="tile-text">
-        <b>{title}</b>
-        <small>{text}</small>
+    <li className="pk-tile" data-pk-state="open">
+      <span className="pk-tile-symbol">
+        <Icon name={icon} />
       </span>
-    </>
+      <h3 className="pk-tile-name">{children}</h3>
+      <span className="pk-tile-go">
+        <Icon name={newTab ? "external-link" : "go"} />
+      </span>
+      <p className="pk-tile-purpose">{text}</p>
+    </li>
   );
 }
 
@@ -33,40 +51,35 @@ export function ServicesWidget({ widget, titleId, editing, tools }: WidgetProps<
     <>
       <WidgetHead widget={widget} titleId={titleId} title={title} tools={tools} />
       <WidgetBody editing={editing}>
-        <ul className="tiles">
-          <li>
-            <button type="button" className="tile" onClick={start.focusComposer}>
-              <Tile
-                icon={<Icon name="message-square-plus" />}
-                title={t("svc.chat")}
-                text={t("svc.chat.desc", { partner })}
-              />
+        <ul className="pk-tiles">
+          <Tile icon="message-square-plus" text={t("svc.chat.desc", { partner })}>
+            <button type="button" className="pk-tile-link" onClick={start.focusComposer}>
+              {t("svc.chat")}
             </button>
-          </li>
-          <li>
-            <Link className="tile" to="/analyses">
-              <Tile icon={<Icon name="chart-column" />} title={t("svc.analyses")} text={t("svc.analyses.desc")} />
+          </Tile>
+          <Tile icon="chart-column" text={t("svc.analyses.desc")}>
+            <Link className="pk-tile-link" to="/analyses">
+              {t("svc.analyses")}
             </Link>
-          </li>
+          </Tile>
           {me.data?.mail.enabled ? (
-            <li>
-              <Link className="tile" to="/mail">
-                <Tile icon={<Icon name="mail" />} title={t("svc.mail")} text={t("svc.mail.desc")} />
+            <Tile icon="mail" text={t("svc.mail.desc")}>
+              <Link className="pk-tile-link" to="/mail">
+                {t("svc.mail")}
               </Link>
-            </li>
+            </Tile>
           ) : null}
-          <li>
-            <Link className="tile" to="/settings">
-              <Tile icon={<Icon name="settings" />} title={t("svc.settings")} text={t("svc.settings.desc")} />
+          <Tile icon="settings" text={t("svc.settings.desc")}>
+            <Link className="pk-tile-link" to="/settings">
+              {t("svc.settings")}
             </Link>
-          </li>
+          </Tile>
           {me.data?.me_url ? (
-            <li>
-              <a className="tile" href={me.data.me_url} target="_blank" rel="noopener noreferrer">
-                <Tile icon={<Icon name="me" />} title={t("svc.me")} text={t("svc.me.desc")} />
-                <Icon name="external-link" size="sm" className="tile-out" />
+            <Tile icon="me" text={t("svc.me.desc")} newTab>
+              <a className="pk-tile-link" href={me.data.me_url} target="_blank" rel="noopener noreferrer">
+                {t("svc.me")} <span className="pk-tile-hint">{t("tile.newTab")}</span>
               </a>
-            </li>
+            </Tile>
           ) : null}
         </ul>
       </WidgetBody>

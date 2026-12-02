@@ -11,6 +11,7 @@ import { api } from "../../api/client";
 import { keys, useConversation, useConversations, useFrame, useMe, withConversation, withoutConversation } from "../../api/queries";
 import type { Conversation, ConversationList, ConversationSummary } from "../../api/types";
 import { announced } from "../../frame/bridge";
+import { Button, Field, Notice } from "../../frame/controls";
 import { rowLabel } from "../../frame/panel";
 import { DestructiveDialog, Loading, NotFound } from "../../frame/parts";
 import { useI18n } from "../../i18n";
@@ -25,9 +26,9 @@ export function ConversationsPage() {
   if (conversations.isPending) return <Loading />;
   if (conversations.isError) {
     return (
-      <p className="alert error" role="alert">
+      <Notice tone="error">
         <ErrorText failure={failureOf(conversations.error)} />
-      </p>
+      </Notice>
     );
   }
   const items = conversations.data.items;
@@ -105,28 +106,28 @@ export function RenamePage() {
 
   return (
     <section className="page">
-      <form className="page-inner narrow conversation-form" onSubmit={(event) => void save(event)}>
-        <label className="field wide">
-          <span>{t("nav.renameLabel")}</span>
-          <input
-            className="input"
-            value={value}
-            maxLength={200}
-            required
-            autoFocus
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </label>
+      <form className="page-inner narrow" onSubmit={(event) => void save(event)}>
+        <Field label={t("nav.renameLabel")} required>
+          {(control) => (
+            <input
+              {...control}
+              value={value}
+              maxLength={200}
+              autoFocus
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          )}
+        </Field>
         {failure ? (
-          <p className="alert error" role="alert">
+          <Notice tone="error">
             <ErrorText failure={failure} />
-          </p>
+          </Notice>
         ) : null}
-        <div className="action-row">
-          <button type="submit" className="btn primary">
+        <div className="pk-form-actions">
+          <Button variant="primary" type="submit">
             {t("conversations.save")}
-          </button>
-          <Link className="btn ghost" to={`/c/${id}`}>
+          </Button>
+          <Link className="pk-btn" data-pk-variant="ghost" to={`/c/${id}`}>
             {t("conversations.cancel")}
           </Link>
         </div>
@@ -170,9 +171,9 @@ export function DeletePage() {
           csrfToken={me.data?.csrf_token ?? ""}
           failure={
             failure ? (
-              <p className="alert error" role="alert">
+              <Notice tone="error">
                 <ErrorText failure={failure} />
-              </p>
+              </Notice>
             ) : null
           }
           onCancel={() => void navigate(`/c/${id}`)}

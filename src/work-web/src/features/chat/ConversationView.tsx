@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useConversation, useMe, useSettings } from "../../api/queries";
-import { Icon } from "../../frame/Icon";
+import { Button, IconButton, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
@@ -119,16 +119,11 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
             <div className="conv-empty">
               {empty}
               {suggestions?.length ? (
-                <div className="chips">
+                <div className="pk-cluster">
                   {suggestions.map((text) => (
-                    <button
-                      key={text}
-                      type="button"
-                      className="chip"
-                      onClick={() => setPreset({ text, nonce: Date.now() })}
-                    >
+                    <Button key={text} size="sm" onClick={() => setPreset({ text, nonce: Date.now() })}>
                       {text}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               ) : null}
@@ -154,27 +149,21 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
             />
           ) : null}
           {unstoredFailure ? (
-            <div className="alert error" role="alert">
-              <Icon name="warning" size="sm" />
+            <Notice
+              tone="error"
+              action={
+                <>
+                  {unstoredFailure.content ? (
+                    <Button variant="ghost" size="sm" onClick={() => send(unstoredFailure.content ?? "")}>
+                      {t("app.retry")}
+                    </Button>
+                  ) : null}
+                  <IconButton label={t("nav.close")} icon="close" onClick={() => turns.dismiss(conversationId)} />
+                </>
+              }
+            >
               <ErrorText failure={unstoredFailure.error ?? { code: NETWORK }} />
-              {unstoredFailure.content ? (
-                <button
-                  type="button"
-                  className="btn ghost xs"
-                  onClick={() => send(unstoredFailure.content ?? "")}
-                >
-                  {t("app.retry")}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={t("nav.close")}
-                onClick={() => turns.dismiss(conversationId)}
-              >
-                <Icon name="close" size="sm" />
-              </button>
-            </div>
+            </Notice>
           ) : null}
         </div>
       </div>

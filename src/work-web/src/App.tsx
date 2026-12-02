@@ -18,6 +18,7 @@ import { ConnectionsPage } from "./features/settings/ConnectionsPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { StartPage } from "./features/start/StartPage";
 import { ConnectedPage } from "./features/tools/ConnectedPage";
+import { Button, Notice } from "./frame/controls";
 import { FrameBridge } from "./frame/FrameBridge";
 import { Loading, NotFound } from "./frame/parts";
 import { useI18n } from "./i18n";
@@ -84,12 +85,16 @@ export function App() {
   if (me.isError) {
     const noRole = me.error instanceof ApiError && me.error.status === 403;
     return (
-      <div className="alert error" role="alert">
-        <span>{noRole ? t("app.noAccess.text") : t("app.error")}</span>
-        <button type="button" className="btn" onClick={() => void me.refetch()}>
-          {t("app.retry")}
-        </button>
-      </div>
+      <Notice
+        tone="error"
+        action={
+          <Button size="sm" onClick={() => void me.refetch()}>
+            {t("app.retry")}
+          </Button>
+        }
+      >
+        {noRole ? t("app.noAccess.text") : t("app.error")}
+      </Notice>
     );
   }
 

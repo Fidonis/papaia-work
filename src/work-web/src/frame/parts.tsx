@@ -7,7 +7,8 @@ import type { ReactNode } from "react";
 
 import { useFrame, useMe } from "../api/queries";
 import { useI18n } from "../i18n";
-import { Icon, SPRITE } from "./Icon";
+import { Button } from "./controls";
+import { SPRITE } from "./Icon";
 
 /** Pattern 7: the turning symbol next to "Wird geladen …". */
 export function Loading() {
@@ -152,10 +153,9 @@ export function SignOutForm() {
   return (
     <form method="post" action="/auth/logout" className="sign-out">
       <input type="hidden" name="pk_csrf" value={me.data?.csrf_token ?? ""} />
-      <button type="submit" className="btn ghost">
-        <Icon name="sign-out" size="sm" />
+      <Button icon="sign-out" variant="ghost" type="submit">
         {t("menu.logout")}
-      </button>
+      </Button>
     </form>
   );
 }

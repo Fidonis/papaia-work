@@ -4,6 +4,7 @@ import { NavLink, useNavigate } from "react-router";
 
 import { keys, useMailMessages, type MailFilter } from "../../api/queries";
 import type { MailAccount, MailFolder } from "../../api/types";
+import { Button, Field, IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
@@ -51,50 +52,47 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
           <h2 id="mail-list-title" className="ellipsis">
             {title}
           </h2>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label={t("mail.refresh")}
+          <IconButton
+            label={t("mail.refresh")}
+            icon="refresh-cw"
             title={t("mail.refresh")}
             onClick={refresh}
-          >
-            <Icon name="refresh-cw" size="sm" />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm mail-new-narrow"
-            aria-label={t("mail.new")}
+          />
+          <IconButton
+            label={t("mail.new")}
+            icon="square-pen"
+            className="mail-new-narrow"
             title={t("mail.new")}
             disabled={!account.capabilities.send}
             onClick={onCompose}
-          >
-            <Icon name="square-pen" size="sm" />
-          </button>
+          />
         </div>
         {folders.length > 1 ? (
-          <label className="field wide mail-folder-select">
-            <span>{t("mail.folders")}</span>
-            <select
-              value={folderId ?? ""}
-              onChange={(event) => {
-                onPick();
-                navigate(`/mail/${account.id}/${event.target.value}`);
-              }}
-            >
-              {folders.map((f) => (
-                <option key={f.id} value={f.id} disabled={!f.selectable}>
-                  {"  ".repeat(Math.min(f.depth, 6))}
-                  {folderName(t, f)}
-                  {f.unread ? ` (${f.unread})` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Field label={t("mail.folders")} className="mail-folder-select">
+            {(control) => (
+              <select
+                {...control}
+                value={folderId ?? ""}
+                onChange={(event) => {
+                  onPick();
+                  navigate(`/mail/${account.id}/${event.target.value}`);
+                }}
+              >
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id} disabled={!f.selectable}>
+                    {"  ".repeat(Math.min(f.depth, 6))}
+                    {folderName(t, f)}
+                    {f.unread ? ` (${f.unread})` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
         ) : null}
         <div className="mail-tools">
           {account.capabilities.search ? (
             <form className="mail-search" role="search" onSubmit={submit}>
-              <label className="sr-only" htmlFor="mail-search">
+              <label className="pk-sr-only" htmlFor="mail-search">
                 {t("mail.search")}
               </label>
               <Icon name="search" size="sm" />
@@ -107,21 +105,18 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
                 onChange={(event) => setSearch(event.target.value)}
               />
               {filter.q ? (
-                <button
-                  type="button"
-                  className="icon-btn xs"
-                  aria-label={t("mail.search.clear")}
+                <IconButton
+                  label={t("mail.search.clear")}
+                  icon="close"
                   onClick={() => {
                     setSearch("");
                     onFilter({ ...filter, q: "", page: 0 });
                   }}
-                >
-                  <Icon name="close" size="sm" />
-                </button>
+                />
               ) : null}
             </form>
           ) : null}
-          <label className="check">
+          <label>
             <input
               type="checkbox"
               checked={filter.unread}
@@ -133,12 +128,16 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
       </header>
 
       {messages.isError ? (
-        <p className="alert error" role="alert">
-          <span>{errorText(messages.error)}</span>
-          <button type="button" className="btn xs" onClick={() => void messages.refetch()}>
-            {t("app.retry")}
-          </button>
-        </p>
+        <Notice
+          tone="error"
+          action={
+            <Button size="sm" onClick={() => void messages.refetch()}>
+              {t("app.retry")}
+            </Button>
+          }
+        >
+          {errorText(messages.error)}
+        </Notice>
       ) : null}
       {messages.isPending && folderId ? <p className="muted mail-list-note">{t("mail.list.loading")}</p> : null}
       {page && !page.items.length ? (
@@ -172,7 +171,7 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
                   </span>
                 </span>
                 {item.preview ? <span className="ellipsis mail-item-preview">{item.preview}</span> : null}
-                {item.unread ? <span className="sr-only">{t("mail.unread")}</span> : null}
+                {item.unread ? <span className="pk-sr-only">{t("mail.unread")}</span> : null}
               </NavLink>
             </li>
           );
@@ -186,26 +185,20 @@ export function MessageList({ account, folders, folder, folderId, messageId, fil
               ? t("mail.list.range", { from: String(first), to: String(last), total: String(page.total) })
               : t("mail.list.rangeOpen", { from: String(first), to: String(last) })}
           </span>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label={t("mail.list.newer")}
+          <IconButton
+            label={t("mail.list.newer")}
+            icon="chevron-left"
             title={t("mail.list.newer")}
             disabled={page.page === 0}
             onClick={() => onFilter({ ...filter, page: Math.max(0, filter.page - 1) })}
-          >
-            <Icon name="chevron-left" size="sm" />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label={t("mail.list.older")}
+          />
+          <IconButton
+            label={t("mail.list.older")}
+            icon="chevron-right"
             title={t("mail.list.older")}
             disabled={!page.has_more}
             onClick={() => onFilter({ ...filter, page: filter.page + 1 })}
-          >
-            <Icon name="chevron-right" size="sm" />
-          </button>
+          />
         </footer>
       ) : null}
       {page && page.total === null && filter.q ? <p className="muted mail-list-note">{t("mail.list.firstHits")}</p> : null}

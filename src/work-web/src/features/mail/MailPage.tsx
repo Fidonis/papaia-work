@@ -18,6 +18,7 @@ import {
   type MailFilter,
 } from "../../api/queries";
 import type { FolderRole, MailAccount, MailFolder, MailMessage, MailSendResult } from "../../api/types";
+import { Button, Field, Notice } from "../../frame/controls";
 import { Icon, type SymbolName } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
@@ -68,7 +69,7 @@ function Centered({ title, text, children }: { title: string; text: string; chil
         <h2 id="mail-title" className="page-title">
           {title}
         </h2>
-        <p className="lead">{text}</p>
+        <p className="pk-lead">{text}</p>
         {children}
       </div>
     </section>
@@ -99,7 +100,7 @@ function FolderList({
             {folder.unread ? (
               <span className="count" title={t("mail.folder.unread", { n: String(folder.unread) })}>
                 {folder.unread}
-                <span className="sr-only"> {t("mail.unread")}</span>
+                <span className="pk-sr-only"> {t("mail.unread")}</span>
               </span>
             ) : null}
           </>
@@ -162,9 +163,9 @@ export function MailPage() {
   if (accounts.isError) {
     return (
       <Centered title={t("mail.title")} text={errorText(accounts.error)}>
-        <button type="button" className="btn" onClick={() => void accounts.refetch()}>
+        <Button onClick={() => void accounts.refetch()}>
           {t("app.retry")}
-        </button>
+        </Button>
       </Centered>
     );
   }
@@ -172,7 +173,7 @@ export function MailPage() {
   if (!items.length) {
     return (
       <Centered title={t("mail.empty.title")} text={t("mail.empty.text")}>
-        <Link className="btn primary" to="/connections#s-mail">
+        <Link className="pk-btn" data-pk-variant="primary" to="/connections#s-mail">
           <Icon name="settings" size="sm" />
           {t("mail.empty.action")}
         </Link>
@@ -237,42 +238,42 @@ export function MailPage() {
     >
 
       <aside className="mail-folders" aria-label={t("mail.folders")}>
-        <button
-          type="button"
-          className="btn primary mail-new"
+        <Button
+          icon="square-pen"
+          variant="primary"
+          className="mail-new"
           disabled={!account.capabilities.send}
           title={account.capabilities.send ? undefined : t("mail.compose.readOnly")}
           onClick={() => openCompose({ mode: "new", to: "", cc: "", bcc: "", subject: "", body: "", replyTo: null })}
         >
-          <Icon name="square-pen" size="sm" />
           {t("mail.new")}
-        </button>
+        </Button>
         {items.length > 1 ? (
-          <label className="field wide">
-            <span>{t("mail.account")}</span>
-            <select
-              value={account.id}
-              onChange={(event) => {
-                setCompose(null);
-                navigate(`/mail/${event.target.value}`);
-              }}
-            >
-              {items.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {accountName(a)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Field label={t("mail.account")}>
+            {(control) => (
+              <select
+                {...control}
+                value={account.id}
+                onChange={(event) => {
+                  setCompose(null);
+                  navigate(`/mail/${event.target.value}`);
+                }}
+              >
+                {items.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {accountName(a)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
         ) : (
           <p className="mail-account ellipsis" title={account.address}>
             {accountName(account)}
           </p>
         )}
         {folders.isError ? (
-          <p className="alert error" role="alert">
-            <span>{errorText(folders.error)}</span>
-          </p>
+          <Notice tone="error">{errorText(folders.error)}</Notice>
         ) : (
           <FolderList account={account} folders={folderItems} folderId={folderId} onNavigate={() => setCompose(null)} />
         )}
@@ -293,9 +294,9 @@ export function MailPage() {
 
       <div className="mail-reader">
         {notice ? (
-          <p className={notice.ok ? "alert ok" : "alert error"} role="status">
-            <span>{notice.text}</span>
-          </p>
+          <Notice tone={notice.ok ? "success" : "error"} role="status">
+            {notice.text}
+          </Notice>
         ) : null}
         {compose ? (
           <Compose

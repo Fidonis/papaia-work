@@ -20,6 +20,8 @@ export const en: Record<MessageKey, string> = {
   "dialog.deleteFinal": "“{object}” will be deleted permanently.",
   "dialog.cancel": "Cancel",
   "dialog.delete": "Delete",
+  "form.required": "(required)",
+  "tile.newTab": "(opens in new tab)",
   "specimen.menu": "More actions",
   "specimen.export": "Export as text",
   "specimen.object": "Team meeting notes",

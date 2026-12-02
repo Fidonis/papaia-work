@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { keys, useMe, useModels, useSaveSettings } from "../../api/queries";
 import type { PersonalSettings } from "../../api/types";
+import { Button, Check, Field } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { SignOutForm } from "../../frame/parts";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -13,6 +14,7 @@ import { Section } from "./Section";
 
 const NOTE_MAX = 2000;
 
+/** A setting that is on or off: the kit's check box, announced as a switch. */
 function Switch({
   label,
   help,
@@ -24,16 +26,7 @@ function Switch({
   checked: boolean;
   onChange: (value: boolean) => void;
 }) {
-  return (
-    <label className="switch-row">
-      <span>
-        <b>{label}</b>
-        {help ? <small>{help}</small> : null}
-      </span>
-      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <i className="switch" aria-hidden />
-    </label>
-  );
+  return <Check role="switch" label={label} hint={help} checked={checked} onChange={(e) => onChange(e.target.checked)} />;
 }
 
 /**
@@ -97,28 +90,29 @@ export function SettingsPage() {
   return (
     <section className="page">
       <div className="page-inner narrow">
-        <p className="lead">{t("settings.lead")}</p>
+        <p className="pk-lead">{t("settings.lead")}</p>
         <p className={status?.ok === false ? "status error" : "status"} role="status" aria-live="polite">
           {status?.text ?? ""}
         </p>
 
         <Section id="s-conversation" title={t("settings.conversation")}>
           {list.length >= 2 ? (
-            <label className="field wide">
-              <span>{t("settings.model")}</span>
-              <select
-                value={settings.default_model && list.includes(settings.default_model) ? settings.default_model : ""}
-                onChange={(e) => void change({ default_model: e.target.value || null })}
-              >
-                <option value="">{t("settings.model.org", { model: orgDefault })}</option>
-                {list.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
-              <small>{t("settings.model.help")}</small>
-            </label>
+            <Field label={t("settings.model")} hint={t("settings.model.help")}>
+              {(control) => (
+                <select
+                  {...control}
+                  value={settings.default_model && list.includes(settings.default_model) ? settings.default_model : ""}
+                  onChange={(e) => void change({ default_model: e.target.value || null })}
+                >
+                  <option value="">{t("settings.model.org", { model: orgDefault })}</option>
+                  {list.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
           ) : list.length === 1 ? (
             <p className="muted">{t("settings.model.single", { model: list[0] ?? "" })}</p>
           ) : null}
@@ -142,41 +136,49 @@ export function SettingsPage() {
             checked={settings.notes_enabled}
             onChange={(notes_enabled) => void change({ notes_enabled })}
           />
-          <form className="notes-form" onSubmit={(event) => void saveNotes(event)}>
-            <label className="field wide">
-              <span>{t("settings.aboutMe", { partner })}</span>
-              <textarea
-                rows={3}
-                maxLength={NOTE_MAX}
-                value={about}
-                placeholder={t("settings.aboutMe.placeholder")}
-                onChange={(e) => setAbout(e.target.value)}
-              />
-              <small>{t("settings.chars", { n: String(about.length), max: String(NOTE_MAX) })}</small>
-            </label>
-            <label className="field wide">
-              <span>{t("settings.answerStyle", { partner })}</span>
-              <textarea
-                rows={3}
-                maxLength={NOTE_MAX}
-                value={style}
-                placeholder={t("settings.answerStyle.placeholder")}
-                onChange={(e) => setStyle(e.target.value)}
-              />
-              <small>{t("settings.chars", { n: String(style.length), max: String(NOTE_MAX) })}</small>
-            </label>
-            <div className="row-end">
-              <button type="submit" className="btn primary" disabled={!notesDirty}>
+          <form className="pk-stack" onSubmit={(event) => void saveNotes(event)}>
+            <Field
+              label={t("settings.aboutMe", { partner })}
+              hint={t("settings.chars", { n: String(about.length), max: String(NOTE_MAX) })}
+            >
+              {(control) => (
+                <textarea
+                  {...control}
+                  rows={3}
+                  maxLength={NOTE_MAX}
+                  value={about}
+                  placeholder={t("settings.aboutMe.placeholder")}
+                  onChange={(e) => setAbout(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field
+              label={t("settings.answerStyle", { partner })}
+              hint={t("settings.chars", { n: String(style.length), max: String(NOTE_MAX) })}
+            >
+              {(control) => (
+                <textarea
+                  {...control}
+                  rows={3}
+                  maxLength={NOTE_MAX}
+                  value={style}
+                  placeholder={t("settings.answerStyle.placeholder")}
+                  onChange={(e) => setStyle(e.target.value)}
+                />
+              )}
+            </Field>
+            <div className="pk-form-actions">
+              <Button variant="primary" type="submit" disabled={!notesDirty}>
                 {t("settings.save")}
-              </button>
+              </Button>
             </div>
           </form>
         </Section>
 
         {person.mail.enabled || person.mcp ? (
           <Section id="s-connections" title={t("settings.connections")} lead={t("settings.connections.lead")}>
-            <div className="action-row">
-              <Link className="btn" to="/connections">
+            <div className="pk-cluster">
+              <Link className="pk-btn" data-pk-variant="secondary" to="/connections">
                 {t("settings.connections.open")}
               </Link>
             </div>
@@ -184,39 +186,36 @@ export function SettingsPage() {
         ) : null}
 
         <Section id="s-data" title={t("settings.data")} lead={t("settings.data.lead")}>
-          <div className="action-row">
-            <a className="btn" href="/api/v1/me/export" download>
+          <div className="pk-cluster">
+            <a className="pk-btn" data-pk-variant="secondary" href="/api/v1/me/export" download>
               <Icon name="download" size="sm" />
               {t("settings.export")}
             </a>
             <small className="muted">{t("settings.export.help")}</small>
           </div>
-          <div className="action-row">
-            <button
-              type="button"
-              className="btn danger"
+          <div className="pk-cluster">
+            <Button
+              icon="trash-2"
+              variant="danger"
               onClick={() => void removeAll("/api/v1/conversations", "settings.deleteConversations.confirm")}
             >
-              <Icon name="trash-2" size="sm" />
               {t("settings.deleteConversations")}
-            </button>
-            <button
-              type="button"
-              className="btn danger"
+            </Button>
+            <Button
+              icon="trash-2"
+              variant="danger"
               onClick={() => void removeAll("/api/v1/analyses", "settings.deleteAnalyses.confirm")}
             >
-              <Icon name="trash-2" size="sm" />
               {t("settings.deleteAnalyses")}
-            </button>
+            </Button>
             {person.mail.enabled ? (
-              <button
-                type="button"
-                className="btn danger"
+              <Button
+                icon="trash-2"
+                variant="danger"
                 onClick={() => void removeAll("/api/v1/mail/accounts", "settings.deleteMail.confirm")}
               >
-                <Icon name="trash-2" size="sm" />
                 {t("settings.deleteMail")}
-              </button>
+              </Button>
             ) : null}
           </div>
         </Section>
@@ -232,13 +231,13 @@ export function SettingsPage() {
               </>
             ) : null}
           </dl>
-          <div className="action-row">
-            <Link className="btn" to="/profile">
+          <div className="pk-cluster">
+            <Link className="pk-btn" data-pk-variant="secondary" to="/profile">
               <Icon name="me" size="sm" />
               {t("settings.profile")}
             </Link>
             {person.me_url ? (
-              <a className="btn" href={person.me_url} target="_blank" rel="noopener noreferrer">
+              <a className="pk-btn" data-pk-variant="secondary" href={person.me_url} target="_blank" rel="noopener noreferrer">
                 <Icon name="external-link" size="sm" />
                 {t("settings.me")}
               </a>
