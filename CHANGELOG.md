@@ -137,8 +137,8 @@ The first version of the workplace, on its own conversation engine. See the
   opens the audited pages and the specimen page under the policy as served, light and dark, and
   fails on every violation (`securitypolicyviolation` events and console errors that name the
   policy), reported in `csp.json`. `pk-conform --design` checks the same pages against the kit's
-  design rules at 1440 × 900 and 390 × 844 and writes `pk-design.json`; it reports only until the
-  components are on the kit's markup (end of phase 5), and `PK_DESIGN_GATE=1` makes it a gate.
+  design rules at 1440 × 900 and 390 × 844 and writes `pk-design.json`; every finding fails the
+  job (`PK_DESIGN_GATE=0` reports only, for a local look at work in progress).
   CI uploads both reports with the others.
 - **Controls, fields, messages and cards on the kit**: buttons, symbol buttons, fields, check
   boxes, inline messages, badges and cards inside the pages are written in the kit's markup

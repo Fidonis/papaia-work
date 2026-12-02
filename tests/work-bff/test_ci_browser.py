@@ -94,7 +94,7 @@ def test_the_job_runs_both_scripts_without_secrets() -> None:
     # The reference images come from kit.lock in CI, never from a local override.
     assert "PK_REFIMG" not in text
     assert "PK_CONTAINER" not in text
-    # The design review reports only until the end of phase 5 (docs/kit-integration.md).
+    # The design review is a gate by default (browser-check.sh); the job switches nothing off.
     assert "PK_DESIGN_GATE" not in text
     setup = next(s for s in job["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@"))
     assert setup["with"] == {"version": "0.11.28", "python-version": "3.12"}
@@ -174,8 +174,8 @@ def test_the_design_review_runs_on_the_audited_pages() -> None:
     assert script.index("node scripts/browser/csp-check.mjs") < script.index(
         "node .pk/package/bin/pk-conform.ts --design"
     )
-    # Off by default, refused unless 0 or 1, and passed on into the container.
-    assert 'design_gate="${PK_DESIGN_GATE:-0}"' in script
+    # On by default, refused unless 0 or 1, and passed on into the container.
+    assert 'design_gate="${PK_DESIGN_GATE:-1}"' in script
     assert '--env "PK_DESIGN_GATE=${design_gate}"' in script
 
 
@@ -231,7 +231,7 @@ def _verdict(
         (1, {"design": 0, "csp": 1}, True),
     ],
 )
-def test_the_design_review_is_report_only_until_the_gate_is_on(
+def test_the_design_review_is_a_gate_unless_switched_to_report_only(
     tmp_path: Path, gate: int, steps: dict[str, Any], failed: bool
 ) -> None:
     assert (_verdict(tmp_path, gate=gate, **steps) != 0) is failed

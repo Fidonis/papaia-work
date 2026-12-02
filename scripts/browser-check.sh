@@ -8,10 +8,9 @@
 #   Content Security Policy nginx sends in production (the kit's checks bypass it); any
 #   violation fails;
 # - pk-conform --design: the kit's design rules (contract/design-review.md) over the same pages
-#   at 1440 × 900 and 390 × 844 (and reflow at 320 × 640), light and dark. Report only until
-#   the components are on the kit's markup, the end of phase 5 of docs/kit-integration.md: its
-#   findings do not fail the run, a broken run (usage error, no report) does. PK_DESIGN_GATE=1
-#   makes every finding fail the run.
+#   at 1440 × 900 and 390 × 844 (and reflow at 320 × 640), light and dark. Every finding fails
+#   the run. PK_DESIGN_GATE=0 reports only, for a local look at work in progress: findings do
+#   not fail the run then, a broken run (usage error, no report) still does.
 #
 #   scripts/browser-check.sh PORT [REPORT_DIR]
 #
@@ -43,7 +42,7 @@ port="$1"
 if [[ ! "$port" =~ ^[0-9]{4,5}$ ]] || ((port < 1024 || port > 65535)); then
   usage
 fi
-design_gate="${PK_DESIGN_GATE:-0}"
+design_gate="${PK_DESIGN_GATE:-1}"
 [[ "$design_gate" == 0 || "$design_gate" == 1 ]] || fail "PK_DESIGN_GATE must be 0 or 1"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
