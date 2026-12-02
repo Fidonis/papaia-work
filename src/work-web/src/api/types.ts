@@ -23,6 +23,12 @@ export interface MailInfo {
   plaintext: boolean;
 }
 
+/** papaia Me's pages that replace the workplace's `/settings` and `/profile`. */
+export interface MePages {
+  settings: string;
+  profile: string;
+}
+
 export interface Me {
   sub: string;
   name: string;
@@ -32,6 +38,8 @@ export interface Me {
   partner_name: string;
   settings: PersonalSettings;
   me_url: string | null;
+  /** With papaia Me in the platform catalogue: its pages for the settings and the profile. */
+  me_pages?: MePages | null;
   mail: MailInfo;
   /** The person may approve MCP servers (Verwaltung > Werkzeuge). */
   admin?: boolean;

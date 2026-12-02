@@ -23,6 +23,7 @@ pages:
   - {module: work, path: "/mail/{account}/{folder}", title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
   - {module: work, path: "/mail/{account}/{folder}/{message}", title_key: page.mail, nav_group: nav.work, kinds: [formular], needs_neighbours: true, person: anna}
   - {module: work, path: /settings, title_key: page.settings, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: /connections, title_key: page.connections, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: /profile, title_key: page.profile, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /verwaltung/werkzeuge, target: admin, title_key: page.integrations, nav_group: nav.admin, kinds: [tabelle], needs_neighbours: true, person: anna}
   - {module: work, path: "/verwaltung/werkzeuge/{id}", title_key: page.integration, nav_group: nav.admin, kinds: [formular, zerstörend], needs_neighbours: true, person: anna}

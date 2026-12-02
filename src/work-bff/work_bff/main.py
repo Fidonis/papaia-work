@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from papaia_kit.authz import KeyProvider
 from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 
@@ -32,6 +33,8 @@ from work_bff.guard import make_guard
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
 from work_bff.mcp.service import McpService
+from work_bff.me import api as me_api
+from work_bff.me.access import MeGate
 from work_bff.security import Crypto
 from work_bff.state import AppState
 
@@ -47,7 +50,9 @@ def create_app(
     mcp_transport: httpx.AsyncBaseTransport | None = None,
     mcp_resolver: Resolver | None = None,
     exchange_transport: httpx.BaseTransport | None = None,
+    me_keys: KeyProvider | None = None,
 ) -> FastAPI:
+    """The application. `me_keys` replaces the realm keys of papaia Me's tokens (tests)."""
     settings = settings or get_settings()
     logging.basicConfig(
         level=settings.log_level.upper(), format="%(levelname)s %(name)s %(message)s"
@@ -127,6 +132,13 @@ def create_app(
         # A person's exchanged tokens and tool lists go with each session that ends.
         sessions.on_end(mcp_service.signed_out)
         await mcp_service.start()
+        me_gate = None
+        if settings.me_allowlist_file:
+            me_gate = MeGate(
+                settings, audit=audit, sessionmaker=db.sessionmaker, halt=halt, keys=me_keys
+            )
+        else:
+            logger.info("module API for papaia Me off: WORK_ME_ALLOWLIST_FILE is not set")
         app.state.work = AppState(
             settings=settings,
             db=db,
@@ -142,6 +154,7 @@ def create_app(
             mail=mail_service,
             mcp=mcp_service,
             catalog=catalog,
+            me=me_gate,
         )
         try:
             yield
@@ -174,6 +187,7 @@ def create_app(
     app.include_router(mail.router)
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
+    me_api.install(app)
     app.include_router(frame.router)
     app.include_router(frame_routes.router)
     # Last: every GET of a path no other route takes is a document.

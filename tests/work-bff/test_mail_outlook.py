@@ -243,7 +243,7 @@ def test_outlook_needs_the_mail_module(signed_in: TestClient) -> None:
 
 def test_connect_outlook_account(outlook_client: TestClient, microsoft: FakeMicrosoft) -> None:
     assert outlook_client.get("/api/v1/me").json()["mail"]["outlook"] is True
-    assert connect(outlook_client) == "/settings?mail=connected"
+    assert connect(outlook_client) == "/connections?mail=connected"
     accounts = outlook_client.get("/api/v1/mail/accounts").json()["items"]
     assert [(a["kind"], a["address"], a["sender_name"]) for a in accounts] == [
         ("outlook", "lena@outlook.example", "Lena Vogt")
@@ -251,7 +251,7 @@ def test_connect_outlook_account(outlook_client: TestClient, microsoft: FakeMicr
     assert accounts[0]["incoming"] is None and accounts[0]["capabilities"]["send"] is True
 
     # Connecting the same mailbox again renews its tokens instead of adding a second account.
-    assert connect(outlook_client) == "/settings?mail=connected"
+    assert connect(outlook_client) == "/connections?mail=connected"
     assert len(outlook_client.get("/api/v1/mail/accounts").json()["items"]) == 1
 
 
@@ -446,4 +446,4 @@ def test_profile_without_address_fails(
     microsoft.handler = handler  # type: ignore[method-assign]
     service = outlook_client.app.state.work.mail  # type: ignore[attr-defined]
     service._http._transport = httpx.MockTransport(handler)
-    assert connect(outlook_client).startswith("/settings?mail=WORK-MAIL-101&ref=")
+    assert connect(outlook_client).startswith("/connections?mail=WORK-MAIL-101&ref=")

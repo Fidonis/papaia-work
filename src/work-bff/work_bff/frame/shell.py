@@ -101,6 +101,7 @@ def _nav(
     work = [{"label": texts["nav.analyses"], "href": "/analyses"}]
     if mail:
         work.append({"label": texts["nav.mail"], "href": "/mail"})
+    work.append({"label": texts["nav.connections"], "href": "/connections"})
     if settings_row:
         # Only without papaia Me: the workplace keeps its own settings page (concept §9.4).
         work.append({"label": texts["nav.settings"], "href": "/settings"})
@@ -116,9 +117,15 @@ def _nav(
 
 
 def _has_me(catalog: Mapping[str, Any] | None) -> bool:
+    """The catalogue names papaia Me: a `ui[]` item `me` of one of its services."""
     if not catalog:
         return False
-    return any(entry.get("id") == "me" for entry in catalog.get("ui") or [])
+    return any(
+        isinstance(ui, Mapping) and ui.get("id") == "me"
+        for service in catalog.get("services") or []
+        if isinstance(service, Mapping)
+        for ui in service.get("ui") or []
+    )
 
 
 def shell_input(

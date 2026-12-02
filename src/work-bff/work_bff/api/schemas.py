@@ -32,6 +32,13 @@ class McpInfo(BaseModel):
     warn_tools: int
 
 
+class MePages(BaseModel):
+    """papaia Me's pages that replace the workplace's own `/settings` and `/profile`."""
+
+    settings: str
+    profile: str
+
+
 class Me(BaseModel):
     sub: str
     name: str
@@ -42,6 +49,8 @@ class Me(BaseModel):
     settings: PersonalSettings
     # papaia Me, for settings across the suite; null when not configured.
     me_url: str | None
+    # With papaia Me in the platform catalogue: its pages for `/settings` and `/profile`.
+    me_pages: MePages | None = None
     mail: MailInfo
     # The person may approve MCP servers (*Verwaltung > Werkzeuge*).
     admin: bool = False

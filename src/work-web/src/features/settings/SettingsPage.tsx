@@ -1,28 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { IconDownload, IconExternalLink, IconTrash, IconUserCircle } from "@tabler/icons-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 
 import { ApiError, api } from "../../api/client";
 import { keys, useMe, useModels, useSaveSettings } from "../../api/queries";
 import type { PersonalSettings } from "../../api/types";
 import { SignOutForm } from "../../frame/parts";
-import { useI18n, type Locale, type MessageKey } from "../../i18n";
-import { failureParts, redirectFailure, useErrorText } from "../../lib/errors";
-import { MailAccounts } from "./MailAccounts";
-import { ToolSettings } from "./ToolSettings";
+import { useI18n, type MessageKey } from "../../i18n";
+import { useErrorText } from "../../lib/errors";
+import { Section } from "./Section";
 
 const NOTE_MAX = 2000;
-
-function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: ReactNode }) {
-  return (
-    <section className="card settings-section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
-      {lead ? <p className="muted">{lead}</p> : null}
-      {children}
-    </section>
-  );
-}
 
 function Switch({
   label,
@@ -47,42 +36,24 @@ function Switch({
   );
 }
 
-/** Back from the sign-in at Microsoft: `connected`, or the envelope code and its reference. */
-function oauthStatus(
-  t: (key: MessageKey) => string,
-  locale: Locale,
-  result: string,
-  ref: string | null,
-): { ok: boolean; text: string } {
-  if (result === "connected") return { ok: true, text: t("settings.mail.oauth.connected") };
-  return { ok: false, text: failureParts(redirectFailure(result, ref), locale, t).join(" ") };
-}
-
+/**
+ * The workplace's own settings, only where papaia Me is not installed (with papaia Me the
+ * route leaves for Me's page of the workplace). Mailboxes and tool sign-ins are on the page
+ * Verbindungen in both cases.
+ */
 export function SettingsPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
   const save = useSaveSettings();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const [params, setParams] = useSearchParams();
-  const mailResult = params.get("mail");
-  const mailRef = params.get("ref");
-  // Back from the sign-in at Microsoft: /settings?mail=connected, or the code and reference.
-  const [mailNotice] = useState(() => (mailResult ? oauthStatus(t, locale, mailResult, mailRef) : null));
 
   const settings = me.data?.settings;
   const partner = me.data?.partner_name ?? "papaia";
   const [about, setAbout] = useState(settings?.about_me ?? "");
   const [style, setStyle] = useState(settings?.answer_style ?? "");
-
-
-  useEffect(() => {
-    if (!mailResult) return;
-    setParams({}, { replace: true });
-    document.getElementById("mail")?.scrollIntoView({ block: "start" });
-  }, [mailResult, setParams]);
 
   if (!me.data || !settings) return null;
   const person = me.data;
@@ -203,13 +174,13 @@ export function SettingsPage() {
           </form>
         </Section>
 
-        {person.mail.enabled ? (
-          <MailAccounts mail={person.mail} personName={person.name} initialNotice={mailNotice} />
-        ) : null}
-
-        {person.mcp ? (
-          <Section id="tools" title={t("toolSettings.title")} lead={t("toolSettings.lead")}>
-            <ToolSettings credentials={person.mcp.credentials} />
+        {person.mail.enabled || person.mcp ? (
+          <Section id="s-connections" title={t("settings.connections")} lead={t("settings.connections.lead")}>
+            <div className="action-row">
+              <Link className="btn" to="/connections">
+                {t("settings.connections.open")}
+              </Link>
+            </div>
           </Section>
         ) : null}
 

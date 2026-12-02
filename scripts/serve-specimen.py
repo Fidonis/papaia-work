@@ -8,7 +8,9 @@ conversations and one analysis, the kit's reference catalogue with its test bran
 end's build (`npm run build`) under `/assets/` and the kit's files from the installed wheel. It
 writes a Playwright storage state with the person's session for the checks' `--storage-state`
 and, with `--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml` that need no
-neighbouring module, with their placeholders filled from the seeded data, one per line:
+neighbouring module, with their placeholders filled from the seeded data, one per line. The
+reference catalogue names papaia Me, so `/settings` and `/profile` answer `308` to Me's pages
+and are left out:
 
     npm run build
     uv run --frozen --project src/work-bff python scripts/serve-specimen.py 8411 \\
@@ -41,6 +43,7 @@ from work_bff.analysis.dataset import Limits, read_file
 from work_bff.analysis.views import default_view
 from work_bff.config import Settings
 from work_bff.db import Analysis, Conversation, Message, new_id, utcnow
+from work_bff.frame.routes import me_page
 from work_bff.main import create_app
 from work_bff.state import AppState
 
@@ -172,17 +175,19 @@ async def session(state: AppState) -> str:
     )
 
 
-def audit_pages(ids: dict[str, str], pages: Path = PAGES) -> list[str]:
+def audit_pages(
+    ids: dict[str, str], pages: Path = PAGES, *, elsewhere: frozenset[str] = frozenset()
+) -> list[str]:
     """The paths of the pages that need no neighbouring module, placeholders filled from `ids`.
 
     `ids` maps a path prefix with its placeholder (`/c/{id}`) to the value; states without a
-    path (no_access) are left out.
+    path (no_access) and the paths in `elsewhere` (pages another module took over) are left out.
     """
     part = yaml.safe_load(pages.read_text(encoding="utf-8"))
     paths = []
     for page in part["pages"]:
         path = page.get("path")
-        if path is None or page["needs_neighbours"]:
+        if path is None or page["needs_neighbours"] or path in elsewhere:
             continue
         for prefix, value in ids.items():
             if path.startswith(prefix):
@@ -234,7 +239,12 @@ def build_app(
             state: AppState = app.state.work
             ids = await seed(state)
             if pages is not None:
-                await write_file(pages, "".join(f"{path}\n" for path in audit_pages(ids)))
+                # Pages papaia Me took over are Me's: work-bff only answers 308 there.
+                elsewhere = frozenset(
+                    f"/{which}" for which in ("settings", "profile") if me_page(state, which)
+                )
+                paths = audit_pages(ids, elsewhere=elsewhere)
+                await write_file(pages, "".join(f"{path}\n" for path in paths))
             data = storage_state(state.settings.session_cookie_name, await session(state))
             await write_file(storage, json.dumps(data, indent=2) + "\n")
             yield

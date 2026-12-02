@@ -9,17 +9,16 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import ValidationError
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload, undefer
 
 from work_bff import dashboard, preferences
-from work_bff.api.schemas import DashboardOut, MailInfo, McpInfo, Me, Profile
+from work_bff.api.schemas import DashboardOut, MailInfo, McpInfo, Me, MePages, Profile
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.oidc import OIDCError, display_name, profile_claims
 from work_bff.dashboard import Dashboard
-from work_bff.db import Analysis, Conversation, MailAccount, as_utc
 from work_bff.engine.llm import LLMError
 from work_bff.errors import Path, Source, WorkError
+from work_bff.frame.routes import me_page
+from work_bff.me.data import export_document
 from work_bff.preferences import PersonalSettings, SettingsPatch
 from work_bff.state import AppState, get_state
 
@@ -42,6 +41,7 @@ async def me(principal: CurrentPrincipal, state: State) -> Me:
         partner_name=state.settings.partner_name,
         settings=await preferences.load(state.db.sessionmaker, principal.sub),
         me_url=state.settings.me_url or None,
+        me_pages=_me_pages(state),
         mail=MailInfo(
             enabled=state.mail is not None,
             outlook=state.mail is not None and state.mail.microsoft is not None,
@@ -56,6 +56,16 @@ async def me(principal: CurrentPrincipal, state: State) -> Me:
         if state.mcp is not None
         else None,
     )
+
+
+def _me_pages(state: AppState) -> MePages | None:
+    """papaia Me's pages for the workplace's settings and the profile, when the catalogue has
+    papaia Me; the front end then leaves `/settings` and `/profile` for them."""
+    settings_page = me_page(state, "settings")
+    profile_page = me_page(state, "profile")
+    if settings_page is None or profile_page is None:
+        return None
+    return MePages(settings=settings_page, profile=profile_page)
 
 
 def _visible_roles(roles: tuple[str, ...]) -> list[str]:
@@ -193,93 +203,12 @@ async def reset_dashboard(principal: CurrentPrincipal, state: State) -> Dashboar
 
 @router.get("/export")
 async def export(principal: CurrentPrincipal, state: State) -> Response:
-    """Everything the workplace stores about the person, as one JSON file."""
-    async with state.db.sessionmaker() as db:
-        conversations = list(
-            await db.scalars(
-                select(Conversation)
-                .where(Conversation.owner == principal.sub)
-                .options(selectinload(Conversation.messages))
-                .order_by(Conversation.created_at)
-            )
-        )
-        analyses = list(
-            await db.scalars(
-                select(Analysis)
-                .where(Analysis.owner == principal.sub)
-                .options(undefer(Analysis.rows))
-                .order_by(Analysis.created_at)
-            )
-        )
-        mail_accounts = list(
-            await db.scalars(
-                select(MailAccount)
-                .where(MailAccount.owner == principal.sub)
-                .order_by(MailAccount.created_at)
-            )
-        )
-    settings = await preferences.load(state.db.sessionmaker, principal.sub)
-    start_page = await dashboard.load(state.db.sessionmaker, principal.sub)
-    analysis_of = {a.conversation_id: a.id for a in analyses}
-    now = datetime.now(UTC)
-    document: dict[str, Any] = {
-        "format": "papaia.work-export/1",
-        "exported_at": now.isoformat(),
-        "person": {"sub": principal.sub, "name": principal.name, "email": principal.email},
-        "settings": settings.model_dump(),
-        # null: the default start page.
-        "dashboard": start_page.model_dump() if start_page is not None else None,
-        "conversations": [
-            {
-                "id": c.id,
-                "title": c.title,
-                "model": c.model,
-                "analysis_id": analysis_of.get(c.id),
-                "created_at": as_utc(c.created_at).isoformat(),
-                "updated_at": as_utc(c.updated_at).isoformat(),
-                "messages": [
-                    {
-                        "role": m.role,
-                        "content": m.content,
-                        "reasoning": m.reasoning,
-                        "status": m.status,
-                        "model": m.model,
-                        "created_at": as_utc(m.created_at).isoformat(),
-                    }
-                    for m in c.messages
-                ],
-            }
-            for c in conversations
-        ],
-        "analyses": [
-            {
-                "id": a.id,
-                "title": a.title,
-                "conversation_id": a.conversation_id,
-                "source": {"kind": a.source_kind, "name": a.source_name, **a.source_info},
-                "columns": [c["name"] for c in a.columns],
-                "rows": a.rows,
-                "view": a.view,
-                "created_at": as_utc(a.created_at).isoformat(),
-            }
-            for a in analyses
-        ],
-        # Servers and names only: passwords and tokens are never exported.
-        "mail_accounts": [
-            {
-                "id": m.id,
-                "kind": m.kind,
-                "label": m.label,
-                "address": m.address,
-                "sender_name": m.sender_name,
-                "settings": m.settings,
-                "created_at": as_utc(m.created_at).isoformat(),
-            }
-            for m in mail_accounts
-        ],
-    }
+    """Everything the workplace stores about the person, as one JSON file
+    (`papaia.work-export/1`, the same document papaia Me exports)."""
+    person = {"sub": principal.sub, "name": principal.name, "email": principal.email}
+    document = await export_document(state.db.sessionmaker, principal.sub, person=person)
     body = json.dumps(document, ensure_ascii=False, indent=2)
-    filename = f"papaia-work-export-{now.date().isoformat()}.json"
+    filename = f"papaia-work-export-{datetime.now(UTC).date().isoformat()}.json"
     return Response(
         content=body,
         media_type="application/json",

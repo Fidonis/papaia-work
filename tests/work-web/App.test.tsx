@@ -3,7 +3,10 @@ import { join, resolve } from "node:path";
 
 import { matchRoutes } from "react-router";
 
-import { appRoutes } from "@/App";
+import { LeaveFor, appRoutes } from "@/App";
+import { ProfilePage } from "@/features/profile/ProfilePage";
+import { ConnectionsPage } from "@/features/settings/ConnectionsPage";
+import { SettingsPage } from "@/features/settings/SettingsPage";
 import { NotFound } from "@/frame/parts";
 
 // Vitest runs in the workspace src/work-web.
@@ -44,6 +47,21 @@ describe("the pages of the front end", () => {
         concrete,
       ).toBe(true);
     }
+  });
+
+  it("leave the settings and the profile to papaia Me where it is installed", () => {
+    const element = (routes: ReturnType<typeof appRoutes>, path: string) =>
+      matchRoutes(routes, path)?.at(-1)?.route.element as { type?: unknown; props?: { href?: string } } | undefined;
+    const mePages = { settings: "https://me.example.test/groups/papaia-work", profile: "https://me.example.test/account" };
+    const withMe = appRoutes({ admin: false, mail: true, mePages });
+    expect(element(withMe, "/settings")?.type).toBe(LeaveFor);
+    expect(element(withMe, "/settings")?.props?.href).toBe(mePages.settings);
+    expect(element(withMe, "/profile")?.props?.href).toBe(mePages.profile);
+    // Mailboxes and sign-ins at tools stay in the workplace.
+    expect(element(withMe, "/connections")?.type).toBe(ConnectionsPage);
+    expect(element(routes, "/settings")?.type).toBe(SettingsPage);
+    expect(element(routes, "/profile")?.type).toBe(ProfilePage);
+    expect(element(routes, "/connections")?.type).toBe(ConnectionsPage);
   });
 
   it("are not found without their right, as work-bff answers them", () => {

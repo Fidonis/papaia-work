@@ -316,7 +316,7 @@ async def microsoft_callback(
     cookie = settings.mail_oauth_cookie_name
 
     def back(result: str) -> Response:
-        target = f"/settings?mail={quote(result)}"
+        target = f"/connections?mail={quote(result)}"
         if result != "connected":
             # A failure travels as its envelope code with the correlation id of this request.
             target += f"&ref={quote(request_correlation_id(request))}"
@@ -334,7 +334,7 @@ async def microsoft_callback(
 
     principal = await state.sessions.resolve(request.cookies.get(settings.session_cookie_name))
     if principal is None:
-        return RedirectResponse("/auth/login?next=/settings", status_code=303)
+        return RedirectResponse("/auth/login?next=/connections", status_code=303)
     service = state.mail
     if service is None or service.microsoft is None or settings.user_role not in principal.roles:
         return back(translate(Source.MAIL, "outlook_not_configured").code)

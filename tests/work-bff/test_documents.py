@@ -494,13 +494,19 @@ def _nav_rows(tags: _Tags) -> list[str | None]:
 def test_the_navigation_follows_role_and_mail(make_client: Callable[..., TestClient]) -> None:
     plain_client = make_client()
     plain_client.get("/auth/login", follow_redirects=False)
-    assert _nav_rows(_parse(plain_client.get("/").text)) == ["/", "/analyses", "/settings"]
+    assert _nav_rows(_parse(plain_client.get("/").text)) == [
+        "/",
+        "/analyses",
+        "/connections",
+        "/settings",
+    ]
     full = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
     full.get("/auth/login", follow_redirects=False)
     assert _nav_rows(_parse(full.get("/").text)) == [
         "/",
         "/analyses",
         "/mail",
+        "/connections",
         "/settings",
         "/verwaltung/werkzeuge",
     ]

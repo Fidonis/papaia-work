@@ -4,6 +4,7 @@ nav.work: Work
 nav.admin: Administration
 nav.analyses: Analyses
 nav.mail: Mail
+nav.connections: Connections
 nav.settings: Settings
 nav.integrations: Approve integrations
 page.start: Overview
@@ -15,6 +16,7 @@ page.analyses: Analyses
 page.analysis: Analysis
 page.mail: Mail
 page.settings: Settings
+page.connections: Connections
 page.profile: Profile
 page.integrations: Approve integrations
 page.integration: Integration

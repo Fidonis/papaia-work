@@ -183,7 +183,7 @@ export function MailPage() {
   if (!items.length) {
     return (
       <Centered title={t("mail.empty.title")} text={t("mail.empty.text")}>
-        <Link className="btn primary" to="/settings#s-mail">
+        <Link className="btn primary" to="/connections#s-mail">
           <IconSettings size={16} aria-hidden />
           {t("mail.empty.action")}
         </Link>

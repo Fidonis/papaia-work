@@ -4,6 +4,7 @@ nav.work: Arbeiten
 nav.admin: Verwaltung
 nav.analyses: Analysen
 nav.mail: Post
+nav.connections: Verbindungen
 nav.settings: Einstellungen
 nav.integrations: Anbindungen freischalten
 page.start: Übersicht
@@ -15,6 +16,7 @@ page.analyses: Analysen
 page.analysis: Analyse
 page.mail: Post
 page.settings: Einstellungen
+page.connections: Verbindungen
 page.profile: Profil
 page.integrations: Anbindungen freischalten
 page.integration: Anbindung

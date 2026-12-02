@@ -1,7 +1,9 @@
+import { useEffect } from "react";
 import { useRoutes, type RouteObject } from "react-router";
 
 import { ApiError } from "./api/client";
 import { useMe } from "./api/queries";
+import type { MePages } from "./api/types";
 import { ServerAdminPage } from "./features/admin/ServerAdminPage";
 import { ToolsAdminPage } from "./features/admin/ToolsAdminPage";
 import { AnalysesPage } from "./features/analysis/AnalysesPage";
@@ -12,6 +14,7 @@ import { TurnProvider } from "./features/chat/turns";
 import { HelpPage } from "./features/help/HelpPage";
 import { MailPage } from "./features/mail/MailPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
+import { ConnectionsPage } from "./features/settings/ConnectionsPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { StartPage } from "./features/start/StartPage";
 import { ConnectedPage } from "./features/tools/ConnectedPage";
@@ -19,12 +22,29 @@ import { FrameBridge } from "./frame/FrameBridge";
 import { Loading, NotFound } from "./frame/parts";
 import { useI18n } from "./i18n";
 
+/** A page that papaia Me took over: the browser goes there, as work-bff's 308 sends it. */
+export function LeaveFor({ href }: { href: string }) {
+  useEffect(() => {
+    window.location.replace(href);
+  }, [href]);
+  return <Loading />;
+}
+
 /**
  * The pages of the workplace: the same paths as work-bff's route table (`frame/pages.py`,
  * `ui/pages.yaml`). Pages of the administration need the role and those of mail the module;
- * without, they are not found, as work-bff answers them.
+ * without, they are not found, as work-bff answers them. With papaia Me (`mePages`) the
+ * settings and the profile are Me's pages.
  */
-export function appRoutes({ admin, mail }: { admin: boolean; mail: boolean }): RouteObject[] {
+export function appRoutes({
+  admin,
+  mail,
+  mePages = null,
+}: {
+  admin: boolean;
+  mail: boolean;
+  mePages?: MePages | null;
+}): RouteObject[] {
   const allowed = (when: boolean, element: React.ReactNode) => (when ? element : <NotFound />);
   return [
     { index: true, element: <StartPage /> },
@@ -35,8 +55,9 @@ export function appRoutes({ admin, mail }: { admin: boolean; mail: boolean }): R
     { path: "analyses", element: <AnalysesPage /> },
     { path: "analyses/:id", element: <AnalysisPage /> },
     { path: "mail/:accountId?/:folderId?/:messageId?", element: allowed(mail, <MailPage />) },
-    { path: "settings", element: <SettingsPage /> },
-    { path: "profile", element: <ProfilePage /> },
+    { path: "settings", element: mePages ? <LeaveFor href={mePages.settings} /> : <SettingsPage /> },
+    { path: "connections", element: <ConnectionsPage /> },
+    { path: "profile", element: mePages ? <LeaveFor href={mePages.profile} /> : <ProfilePage /> },
     { path: "verwaltung/werkzeuge", element: allowed(admin, <ToolsAdminPage />) },
     { path: "verwaltung/werkzeuge/:id", element: allowed(admin, <ServerAdminPage />) },
     { path: "help", element: <HelpPage /> },
@@ -48,8 +69,8 @@ export function appRoutes({ admin, mail }: { admin: boolean; mail: boolean }): R
   ];
 }
 
-function Pages({ admin, mail }: { admin: boolean; mail: boolean }) {
-  return useRoutes(appRoutes({ admin, mail }));
+function Pages({ admin, mail, mePages }: { admin: boolean; mail: boolean; mePages: MePages | null }) {
+  return useRoutes(appRoutes({ admin, mail, mePages }));
 }
 
 /** The content of every page; the kit's frame around it comes from work-bff. */
@@ -73,7 +94,7 @@ export function App() {
   return (
     <TurnProvider>
       <FrameBridge>
-        <Pages admin={Boolean(me.data.admin)} mail={me.data.mail.enabled} />
+        <Pages admin={Boolean(me.data.admin)} mail={me.data.mail.enabled} mePages={me.data.me_pages ?? null} />
       </FrameBridge>
     </TurnProvider>
   );

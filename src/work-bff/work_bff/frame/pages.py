@@ -64,6 +64,9 @@ PAGES: tuple[Page, ...] = (
     Page("/mail/{account}/{folder}", "page.mail", nav="/mail", mail=True),
     Page("/mail/{account}/{folder}/{message}", "page.mail", nav="/mail", mail=True),
     Page("/settings", "page.settings", nav="/settings"),
+    # Mailboxes and the sign-ins of tools: set up in the workplace, also where papaia Me is
+    # installed (concept D33).
+    Page("/connections", "page.connections", nav="/connections"),
     Page("/profile", "page.profile"),
     Page("/verwaltung/werkzeuge", "page.integrations", nav="/verwaltung/werkzeuge", admin=True),
     Page(

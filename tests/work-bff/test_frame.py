@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
@@ -203,8 +204,12 @@ def test_the_panel_row_of_a_conversation_page() -> None:
 
 def test_without_mail_and_with_me_the_rows_go() -> None:
     rows = lambda data: [i["href"] for i in data["nav"]["groups"][0]["items"]]  # noqa: E731
-    assert rows(_input("/")) == ["/analyses", "/mail", "/settings"]
-    assert rows(_input("/", mail=False)) == ["/analyses", "/settings"]
+    assert rows(_input("/")) == ["/analyses", "/mail", "/connections", "/settings"]
+    assert rows(_input("/", mail=False)) == ["/analyses", "/connections", "/settings"]
+    # With papaia Me in the catalogue the workplace's settings page is Me's (concept §9.4).
+    reference = files("papaia_kit") / "_data/contract/shell/inputs/panel-anna-de-light.json"
+    with_me = json.loads(reference.read_text(encoding="utf-8"))["catalog"]
+    assert rows(_input("/", catalog=with_me)) == ["/analyses", "/mail", "/connections"]
 
 
 def test_render_shell_renders_a_reference_input_of_the_kit(

@@ -55,7 +55,7 @@ from work_bff.correlation import request_correlation_id
 from work_bff.frame.pages import PAGES, match
 from work_bff.frame.panel import panel, recent_rows
 from work_bff.frame.preferences import Preferences
-from work_bff.frame.routes import SIDEBAR_COOKIE, SIDEBARS, catalog_branding
+from work_bff.frame.routes import SIDEBAR_COOKIE, SIDEBARS, catalog_branding, me_page
 from work_bff.frame.shell import (
     label,
     no_access_input,
@@ -287,8 +287,22 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
     return HTMLResponse(render(data, content), status_code=code, headers=NO_STORE)
 
 
+async def me_document(request: Request, state: State, preferences: Preferences) -> Response:
+    """`/settings` and `/profile`: `308` to papaia Me's page when the platform catalogue names
+    papaia Me (its group page of the workplace, its account page), else the workplace's own
+    page."""
+    target = me_page(state, "settings" if request.url.path == "/settings" else "profile")
+    if target is not None:
+        return RedirectResponse(
+            target, status_code=status.HTTP_308_PERMANENT_REDIRECT, headers=NO_STORE
+        )
+    return await document(request, state, preferences)
+
+
 # The route table's pages below a reserved prefix (the specimen page) are documents too.
 for _page in PAGES:
     if is_reserved(_page.path):
         router.add_api_route(_page.path, document, methods=["GET", "HEAD"])
+router.add_api_route("/settings", me_document, methods=["GET", "HEAD"])
+router.add_api_route("/profile", me_document, methods=["GET", "HEAD"])
 router.add_api_route("/{path:work_document}", document, methods=["GET", "HEAD"])

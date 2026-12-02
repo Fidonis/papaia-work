@@ -164,6 +164,20 @@ def _logo_type(data: bytes) -> str | None:
     return None
 
 
+# papaia Me's pages that take over `/settings` (the workplace's group page) and `/profile`.
+ME_PAGES: Final = {"settings": "/groups/papaia-work", "profile": "/account"}
+
+
+def me_page(state: AppState, which: str) -> str | None:
+    """papaia Me's page for the workplace's settings (`settings`) or the profile (`profile`),
+    when the platform catalogue names papaia Me (`ui[]` entry `me`); None otherwise."""
+    catalog = state.catalog.get() if state.catalog is not None else None
+    surface = catalog.surface("me") if catalog is not None else None
+    if surface is None:
+        return None
+    return surface.public_url.rstrip("/") + ME_PAGES[which]
+
+
 def catalog_branding(state: AppState) -> dict[str, object]:
     """`branding` of the platform catalogue (name, suffix, logo digest, contact), or empty."""
     catalog = state.catalog.get() if state.catalog is not None else None

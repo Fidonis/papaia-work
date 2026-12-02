@@ -32,7 +32,7 @@ export function ConnectedPage() {
       {connected ? <IconCircleCheck size={28} aria-hidden /> : <IconPlugOff size={28} aria-hidden />}
 
       <p>{connected ? t("connected.text") : <ErrorText failure={redirectFailure(result, ref)} />}</p>
-      <Link className="btn" to="/settings#tools">
+      <Link className="btn" to="/connections#tools">
         {t("connected.toSettings")}
       </Link>
     </div>

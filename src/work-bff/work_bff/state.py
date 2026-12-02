@@ -19,6 +19,7 @@ from work_bff.engine.turns import TurnLocks
 from work_bff.frame.assets import WebAssets
 from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
+from work_bff.me.access import MeGate
 from work_bff.security import Crypto
 
 
@@ -45,6 +46,8 @@ class AppState:
     # The platform catalogue (WORK_MCP_DIRECTORY_FILE) as the kit reads it: the MCP directory's
     # source and the branding of the frame; None without a catalogue path.
     catalog: ServicesReader | None = None
+    # The module API for papaia Me; None while it is off (no WORK_ME_ALLOWLIST_FILE).
+    me: MeGate | None = None
 
 
 def get_state(request: Request) -> AppState:

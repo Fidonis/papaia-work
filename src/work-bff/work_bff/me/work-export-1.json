@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "papaia.work-export/1",
+  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses and mail accounts without passwords or tokens. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "exported_at", "person", "settings", "dashboard", "conversations", "analyses", "mail_accounts"],
+  "properties": {
+    "format": {"const": "papaia.work-export/1"},
+    "exported_at": {"type": "string", "format": "date-time"},
+    "person": {
+      "description": "The person; name and address are null where the caller's token does not carry them (papaia Me).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sub", "name", "email"],
+      "properties": {
+        "sub": {"type": "string", "minLength": 1},
+        "name": {"type": ["string", "null"]},
+        "email": {"type": ["string", "null"]}
+      }
+    },
+    "settings": {
+      "description": "The personal settings of the workplace.",
+      "type": "object",
+      "required": ["default_model", "send_on_enter", "show_reasoning", "notes_enabled", "about_me", "answer_style"],
+      "properties": {
+        "locale": {"enum": ["auto", "de", "en"]},
+        "theme": {"enum": ["system", "light", "dark"]},
+        "default_model": {"type": ["string", "null"], "maxLength": 200},
+        "send_on_enter": {"type": "boolean"},
+        "show_reasoning": {"type": "boolean"},
+        "notes_enabled": {"type": "boolean"},
+        "about_me": {"type": "string", "maxLength": 2000},
+        "answer_style": {"type": "string", "maxLength": 2000}
+      }
+    },
+    "dashboard": {
+      "description": "The person's own start page; null while the default start page is kept.",
+      "type": ["object", "null"]
+    },
+    "conversations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "model", "analysis_id", "created_at", "updated_at", "messages"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "model": {"type": ["string", "null"]},
+          "analysis_id": {"type": ["string", "null"]},
+          "created_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"},
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["role", "content", "reasoning", "status", "model", "created_at"],
+              "properties": {
+                "role": {"enum": ["user", "assistant"]},
+                "content": {"type": "string"},
+                "reasoning": {"type": ["string", "null"]},
+                "status": {"enum": ["complete", "streaming", "stopped", "failed"]},
+                "model": {"type": ["string", "null"]},
+                "created_at": {"type": "string", "format": "date-time"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "analyses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "conversation_id", "source", "columns", "rows", "view", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "conversation_id": {"type": "string"},
+          "source": {
+            "type": "object",
+            "required": ["kind", "name"],
+            "properties": {"kind": {"type": "string"}, "name": {"type": "string"}}
+          },
+          "columns": {"type": "array", "items": {"type": "string"}},
+          "rows": {"type": "array", "items": {"type": "array"}},
+          "view": {"type": "object"},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
+    "mail_accounts": {
+      "description": "Servers and names only: passwords and tokens are never exported.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "label", "address", "sender_name", "settings", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"enum": ["imap", "pop3", "outlook"]},
+          "label": {"type": "string"},
+          "address": {"type": "string"},
+          "sender_name": {"type": "string"},
+          "settings": {"type": "object"},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    }
+  }
+}

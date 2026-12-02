@@ -47,7 +47,7 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
   } else if (accounts.isSuccess && all.length === 0) {
     body = (
       <WidgetNote>
-        {t("dash.mail.noAccount")} <Link to="/settings">{t("dash.mail.setup")}</Link>
+        {t("dash.mail.noAccount")} <Link to="/connections">{t("dash.mail.setup")}</Link>
       </WidgetNote>
     );
   } else if (accounts.isSuccess && !account) {

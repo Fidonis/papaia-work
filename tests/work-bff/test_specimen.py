@@ -162,13 +162,15 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
             f"/c/{conversation}/delete",
             "/analyses",
             f"/analyses/{analysis}",
-            "/settings",
-            "/profile",
+            "/connections",
             "/help",
             "/verbindung",
             "/_kit/specimen",
         ]
         assert all(client.get(path).status_code == 200 for path in paths)
+        # The reference catalogue names papaia Me, which takes over these two pages.
+        for path in ("/settings", "/profile"):
+            assert client.get(path, follow_redirects=False).status_code == 308
         turns = client.get(f"/api/v1/conversations/{conversation}").json()
         assert turns["title"] == "Angebot Musterfirma"
         assert [m["role"] for m in turns["messages"]] == ["user", "assistant"]
@@ -185,3 +187,8 @@ def test_the_audit_pages_are_those_without_neighbours() -> None:
     assert [p.replace("c1", "{id}").replace("a1", "{id}") for p in paths] == wanted
     with pytest.raises(ValueError, match="analyses"):
         server.audit_pages({"/c/{id}": "c1"})
+    taken = server.audit_pages(
+        {"/c/{id}": "c1", "/analyses/{id}": "a1"}, elsewhere=frozenset({"/settings", "/profile"})
+    )
+    assert taken == [p for p in paths if p not in {"/settings", "/profile"}]
+    assert len(taken) == len(paths) - 2

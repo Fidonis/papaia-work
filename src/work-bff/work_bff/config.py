@@ -183,6 +183,13 @@ class Settings(BaseSettings):
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
     me_url: str = ""
 
+    # --- papaia Me (personal-area contract, version 2) -----------------------
+    # The allow list of the realm sync (`azp-allowlist.json`, mounted read-only): which clients
+    # may call the module API for papaia Me under the audience papaia-work-me. Empty: the module
+    # API is off and its paths are not found. Tokens are checked against the realm keys of
+    # WORK_OIDC_ISSUER, which must then be an https URL.
+    me_allowlist_file: str = ""
+
     @field_validator(
         "public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url", "web_dev_url"
     )
@@ -232,6 +239,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 "WORK_OIDC_ISSUER and WORK_OIDC_CLIENT_SECRET are required "
                 "unless WORK_AUTH_MODE=dev"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_me(self) -> Settings:
+        if self.me_allowlist_file and not self.oidc_issuer.startswith("https://"):
+            raise ValueError(
+                "WORK_ME_ALLOWLIST_FILE needs WORK_OIDC_ISSUER as an https URL: papaia Me's "
+                "tokens are checked against the keys of that realm"
             )
         return self
 

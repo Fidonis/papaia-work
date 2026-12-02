@@ -1,4 +1,4 @@
-// "Werkzeuge und Verbindungen" on the settings page (concept W2 §10.5): the person's own
+// "Werkzeuge und Verbindungen" on the page Verbindungen (concept W2 §10.5): the person's own
 // defaults for new conversations, the providers they connected, and their personal keys.
 
 import { useQueryClient } from "@tanstack/react-query";
