@@ -30,11 +30,15 @@
   letter-spacing: -0.015em;
 }
 
-:where(#work-root) a {
+/* The next two rules leave out the kit's buttons and menu items inside the mount point (the
+   dialog of pattern 5, menus, link buttons): they keep the kit's font and colours, or the danger
+   button's text takes the page's colour on its red. The :where keeps the specificity of a bare
+   element selector. */
+:where(#work-root) a:where(:not(.pk-btn, .pk-menu-item)) {
   color: var(--color-primary-text);
 }
 
-:where(#work-root) :is(button, input, select, textarea) {
+:where(#work-root) :is(button, input, select, textarea):where(:not(.pk-btn, .pk-menu-item)) {
   font: inherit;
   color: inherit;
 }

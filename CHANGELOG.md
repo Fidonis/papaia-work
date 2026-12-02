@@ -82,7 +82,8 @@ The first version of the workplace, on its own conversation engine. See the
   a new conversation, a new title, a deletion and a new answer show without a new page; the
   person's own changes are announced in the frame's status region. Renaming and deleting load no
   new page; deleting asks with the kit's dialog of pattern 5, the focus on "Abbrechen".
-  Without script the rows written by work-bff stay.
+  Without script the rows written by work-bff stay. The kit's buttons and menu items inside the
+  content keep the kit's font and colours.
 - **"Kein Zugang" in the frame**: a session whose person lacks the workplace's role gets the
   kit's state in the frame (403) with the person's name, the account menu to sign out and no
   navigation of the workplace or panel, instead of a page of its own; still no session is
