@@ -433,8 +433,10 @@ personal_settings:
       operations: [delete]
 ```
 
-The text is a draft for the shape; the exact fields follow `schemas/me-contract.v2.schema.json`
-and its checks beyond the schema when the declaration is written.
+The text is a draft for the shape. The declaration is
+`src/work-bff/work_bff/me/personal-settings.yaml`, which follows
+`schemas/me-contract.v2.schema.json` and its checks beyond the schema
+([development.md](development.md#personal-settings-in-papaia-me)).
 
 ### 9.3 Module API
 
@@ -446,7 +448,8 @@ and its checks beyond the schema when the declaration is written.
   `Idempotency-Key`, delete an item of `mail_accounts`, undo within 15 s, the data summary, the
   export (today's `papaia.work-export/1` under the exit export schema) and the deletion of the
   categories with receipts. One audit row per write, naming group and keys, never values.
-- **Proof.** `papaia-kit conformance me-v2` against a test instance in CI.
+- **Proof.** The kit's suite `me-v2` runs in-process in the tests
+  (`tests/work-bff/test_me_conformance.py`).
 
 ### 9.4 Without papaia Me
 
@@ -478,6 +481,7 @@ settings page for that case only, without the group "Darstellung", reached throu
 | `/mail/…` | unchanged | `liste`, `formular` |
 | `/settings` | Me (`308`), or the fallback of §9.4 | `formular` |
 | `/profile` | Me (`308`, WORK-P28) | – |
+| – | `/connections` (mailboxes and sign-ins at tools, also with Me) | `formular` |
 | `/verwaltung/werkzeuge` | `/admin/integrations` (`308`) | `tabelle` |
 | `/verwaltung/werkzeuge/:id` | `/admin/integrations/:id` (`308`) | `formular`, `zerstörend` |
 | `/verbindung` | unchanged, outside the frame (the page a provider's sign-in returns to) | – |

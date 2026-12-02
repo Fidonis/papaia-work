@@ -60,6 +60,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /_kit/brand/logo` | the installation's logo (`brand-logo` next to the platform catalogue, checked against `branding.logo_sha256`); 404 otherwise |
 | `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` | the kit's stylesheets, scripts, fonts and symbols from the installed wheel (development and browser checks) |
 | `GET /me` | `303` to papaia Me (`WORK_ME_URL`), else to `/settings` |
+| `GET` · `HEAD /settings`, `/profile` | with papaia Me in the platform catalogue `308` to `<Me>/groups/papaia-work` and `<Me>/account`; otherwise the workplace's document |
 | `GET /api/v1/me` | the signed-in person and the CSRF token |
 | `GET /api/v1/frame` | the route table of the kit's frame for the front end, in the person's language: per page the pattern (`{name}` is one segment), title, navigation row, the path parameter of the conversation in the panel, primary action, "Weitere Aktionen" and `dialog` (a dialog of pattern 5, which keeps the focus) (only the pages the person may open); with the kit's texts for the state "not found", the menu name and an untitled conversation, the labels of the panel's row actions (`panel`) and the zone of its day groups (`time_zone`, `WORK_TIME_ZONE`) |
 | `GET /api/v1/me/profile` | the person's profile, read from the identity provider's userinfo endpoint (`fresh: false`: the copy from the sign-in or the last refresh), roles without the technical ones, the session's times and the account link |
@@ -81,7 +82,7 @@ uv run pytest                       # runs tests/work-bff
 | `PATCH /api/v1/mail/accounts/{id}` | change label and sender name |
 | `DELETE /api/v1/mail/accounts/{id}`, `DELETE /api/v1/mail/accounts` | remove one or all accounts |
 | `POST /api/v1/mail/oauth/microsoft` | start connecting outlook.com; returns the address to open |
-| `GET /api/v1/mail/oauth/microsoft/callback` | end of the sign-in at Microsoft; back to `/settings?mail=…` |
+| `GET /api/v1/mail/oauth/microsoft/callback` | end of the sign-in at Microsoft; back to `/connections?mail=…` |
 | `GET /api/v1/mail/accounts/{id}/folders` | folders with their counts |
 | `GET …/folders/{folder}/messages?page=&unread=&q=` | a page of messages, newest first |
 | `GET …/folders/{folder}/messages/{message}?mark_read=` | one message as text, with attachments |
@@ -108,6 +109,22 @@ uv run pytest                       # runs tests/work-bff
 | `PATCH …/{id}/tools` | approve or switch off tools, reading or writing (`{"items": [{"name", "enabled", "access"}]}`) |
 | `PUT …/{id}/key`, `DELETE …/{id}/connections`, `DELETE …/{id}` | the administrator's key; disconnect everyone; remove a server added by hand |
 | `GET /api/v1/admin/mcp/requests`, `POST …/requests/{id}` | requests from people; grant or decline |
+
+The module API for papaia Me (personal-area contract, version 2) is on with
+`WORK_ME_ALLOWLIST_FILE` only. It takes papaia Me's bearer token for the audience
+`papaia-work-me`, never the session cookie, and answers with the contract's error body (see
+[development.md](development.md#personal-settings-in-papaia-me)):
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/me/settings` | every group with ETag, options and values |
+| `PUT /api/me/settings/{group}` | replace a group (`If-Match`, `Idempotency-Key`); returns the new values, ETag, operation id and an undo token |
+| `POST /api/me/settings/undo` | undo a replacement within 15 s (`Idempotency-Key`) |
+| `GET /api/me/settings/mail_accounts/items?limit=&page_token=&q=` | a page of the person's mailboxes |
+| `POST /api/me/settings/mail_accounts/items/{id}/delete` | delete one mailbox (`If-Match` with its ETag, `Idempotency-Key`); returns a receipt |
+| `GET /api/me/data/summary` | the categories with their counts |
+| `GET /api/me/data/export` | all data as `papaia.work-export/1` (a recent sign-in) |
+| `POST /api/me/data/{conversations,analyses,mail-accounts}/erase` | delete a category (a recent sign-in, `Idempotency-Key`); returns a receipt |
 
 Changing requests of the API need the header `X-CSRF-Token`; the forms of the kit's frame carry
 the same token in the field `pk_csrf` and need no role of the workplace. Events of a step: `turn.started`,

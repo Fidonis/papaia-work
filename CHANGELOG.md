@@ -26,6 +26,18 @@ The first version of the workplace, on its own conversation engine. See the
 - **Personal settings**: language, colour scheme, default model, send key, reasoning
   shown, personal notes for the model; download of all data and deletion of all
   conversations or analyses; a link to papaia Me.
+- **Personal settings in papaia Me**: the module API of the personal-area contract, version 2,
+  for papaia Me (`/api/me/settings`, `/api/me/data`), on with `WORK_ME_ALLOWLIST_FILE`. The
+  declaration `personal-settings.yaml` names the groups conversation, notes and mailboxes and
+  the data categories conversations, analyses and mailboxes. Every request passes the kit's
+  check chain for the audience `papaia-work-me` (never the session cookie); groups carry ETags,
+  replacements need `If-Match` and `Idempotency-Key` and can be undone within 15 seconds;
+  mailboxes are deleted one at a time; summary, export (`papaia.work-export/1`) and erasure
+  with receipts, export and erasure after a recent sign-in; one audit row per write without
+  values; the platform halt before every write. The kit's suite `me-v2` passes in the tests.
+  With papaia Me in the platform catalogue `/settings` and `/profile` answer `308` to papaia
+  Me's pages. Mailboxes and the sign-ins at tools moved to the new page *Verbindungen*
+  (`/connections`), which stays in the workplace.
 - **Containers**: images for work-bff and work-web and a compose file with PostgreSQL.
 - **Sign-in and profile**: the session follows the identity provider (refresh of the access
   token with the current roles and names, sessions ended there end here, back-channel logout);

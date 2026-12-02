@@ -565,8 +565,9 @@ What the person sees per server in the menu:
 ### 10.2 Rules
 
 - **Starting selection.** A new conversation starts with the servers the administrator marked "on
-  in new conversations", changed by the person's own defaults (*Einstellungen › Werkzeuge*), or
-  with the selection of the preset it starts from (W1 §7.6).
+  in new conversations", changed by the person's own defaults (*Verbindungen › Werkzeuge und
+  Verbindungen*, or papaia Me's group *Gespräche*), or with the selection of the preset it starts
+  from (W1 §7.6).
 - **Storage.** The selection is stored per conversation and applies to every following turn. A
   regenerated answer uses the selection at that moment.
 - **Too many tools.** Above 40 active tools (configurable), the menu warns that answers may get
@@ -603,7 +604,7 @@ eine Anmeldung bei Atlassian nötig. Ihre Anfrage wurde nicht ausgeführt.", wit
 
 ### 10.5 Personal settings
 
-*Einstellungen › Werkzeuge und Verbindungen*:
+*Verbindungen › Werkzeuge und Verbindungen* (the defaults also in papaia Me's group *Gespräche*):
 
 - **Standard in neuen Gesprächen:** per server, "wie vorgegeben", "an" or "aus".
 - **Verbindungen:** each external server the person connected, with the account or site, "verbunden

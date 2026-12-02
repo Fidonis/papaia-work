@@ -27,7 +27,7 @@ The first version runs on papaia-work's own conversation engine and contains:
 - every page stands in the same frame as the other modules of the platform: the installation's
   name and logo at the top of the sidebar, the module switcher ("Arbeitsplatz" next to "Chat"
   and the other modules the person may use), the navigation (*Übersicht*, *Analysen*, *Post*
-  where mail is on, *Einstellungen* where papaia Me is missing, *Verwaltung* for
+  where mail is on, *Verbindungen*, *Einstellungen* where papaia Me is missing, *Verwaltung* for
   administrators), and a page header with the page's title and its actions;
 - *Gespräche* in the sidebar: the person's latest 50 conversations by day (*Heute*, *Gestern*,
   *Letzte 7 Tage*, *Älter*), the open one marked, each with "Weitere Aktionen" to rename or
@@ -103,8 +103,8 @@ tools and the token exchange and follow with them (§7).
 **Mail module** (concept §10.3, with the person's own accounts as the first source; after 0.1)
 
 - accounts over IMAP, POP3 (both sending through SMTP) and outlook.com (Microsoft Graph, connected
-  through the sign-in at Microsoft); configured per person in the workplace's settings for now, and
-  moving to papaia Me and the connection registry later (concept D11);
+  through the sign-in at Microsoft); configured per person on the page *Verbindungen*, also where
+  papaia Me lists and removes them, and moving to the connection registry later (concept D11);
 - the area *Post* with folders, message list and reading pane; search and "unread only", read
   marks (POP3's are kept by the workplace, nothing is deleted on the server), attachments as
   downloads;
@@ -148,7 +148,7 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 - reading tools run at once as the person and show as a line in the answer; writing tools wait
   for a confirmation card ("Ausführen" / "Ablehnen"); results reach the model framed as foreign
   content, and a server is not offered in a conversation whose results exceed its data class;
-- *Einstellungen › Werkzeuge und Verbindungen*: own defaults, connections with "Trennen",
+- *Verbindungen › Werkzeuge und Verbindungen*: own defaults, connections with "Trennen",
   personal keys.
 
 **Personal settings** (stored per person, on all devices)
@@ -158,7 +158,12 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 - personal notes ("what papaia should know about you", "how papaia should answer"), sent with
   every message while switched on;
 - download all data as JSON (including the start page), delete all conversations or all analyses;
-- a link to papaia Me for settings across the suite (`WORK_ME_URL`).
+- a link to papaia Me for settings across the suite (`WORK_ME_URL`);
+- in papaia Me: where the platform has papaia Me, people change these settings there, see their
+  mailboxes and remove them, and download or delete their conversations, analyses and mailboxes
+  with a receipt. work-bff serves the personal-area contract, version 2, for it
+  (`WORK_ME_ALLOWLIST_FILE`, see [development.md](docs/development.md#personal-settings-in-papaia-me)),
+  and the workplace's *Einstellungen* and *Profil* lead to papaia Me's pages.
 
 Not yet included: view modules and MCP Apps for tool results, document uploads in the chat, memory, presets, further view
 modules, the suite's services and the tasks on the start page, the suite switcher; in mail: forwarding,
