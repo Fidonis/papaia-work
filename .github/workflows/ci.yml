@@ -150,8 +150,12 @@ jobs:
       # and the folder for --kit-dir with the reference images kit.lock lists.
       - name: Browser tools of the kit
         run: scripts/browser-tools.sh
-      - name: pk-conform and pk-audit
+      # pk-conform, pk-audit and the CSP check under nginx's policy fail the job. The design
+      # review (pk-conform --design) reports only until the components are on the kit's markup;
+      # at the end of phase 5 (docs/kit-integration.md) PK_DESIGN_GATE=1 makes it a gate.
+      - name: pk-conform, pk-audit, CSP check and design review
         run: scripts/browser-check.sh 8411 browser-reports
+      # pk-conform.json, pk-audit.json, csp.json, pk-design.json and server.log.
       - name: Upload the reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -133,6 +133,13 @@ The first version of the workplace, on its own conversation engine. See the
   The test server answers with the Content Security Policy and Referrer-Policy of work-web's
   nginx, read from its template, wherever work-bff sets none of its own; a test fails when the
   two differ.
+- **Content Security Policy and design checks in the browser job**: `scripts/browser/csp-check.mjs`
+  opens the audited pages and the specimen page under the policy as served, light and dark, and
+  fails on every violation (`securitypolicyviolation` events and console errors that name the
+  policy), reported in `csp.json`. `pk-conform --design` checks the same pages against the kit's
+  design rules at 1440 × 900 and 390 × 844 and writes `pk-design.json`; it reports only until the
+  components are on the kit's markup (end of phase 5), and `PK_DESIGN_GATE=1` makes it a gate.
+  CI uploads both reports with the others.
 
 - **Writing tools under the platform's rules**: a writing tool of an MCP server, run after the
   person confirmed it, leaves one audit row as the calling side (`role: caller`, the server's

@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
-# Runs the kit's browser checks against the workplace (docs/development.md):
+# Runs the browser checks against the workplace (docs/development.md):
 # - pk-conform: /_kit/specimen against the kit (styles, tokens, landmarks, reflow) and the
 #   frame's zones against the kit's reference images of the module work, light and dark;
 # - pk-audit: axe-core over the pages of ui/pages.yaml that need no neighbouring module, light
-#   and dark, with the accepted findings of ui/a11y-known.yaml.
+#   and dark, with the accepted findings of ui/a11y-known.yaml;
+# - scripts/browser/csp-check.mjs: the same pages and /_kit/specimen, light and dark, under the
+#   Content Security Policy nginx sends in production (the kit's checks bypass it); any
+#   violation fails;
+# - pk-conform --design: the kit's design rules (contract/design-review.md) over the same pages
+#   at 1440 × 900 and 390 × 844 (and reflow at 320 × 640), light and dark. Report only until
+#   the components are on the kit's markup, the end of phase 5 of docs/kit-integration.md: its
+#   findings do not fail the run, a broken run (usage error, no report) does. PK_DESIGN_GATE=1
+#   makes every finding fail the run.
 #
 #   scripts/browser-check.sh PORT [REPORT_DIR]
 #
 # Starts scripts/serve-specimen.py on 127.0.0.1:PORT, stops it on every exit and writes
-# pk-conform.json, pk-audit.json and server.log to REPORT_DIR (default .pk/reports).
-# Needs `npm run build` and scripts/browser-tools.sh first.
+# pk-conform.json, pk-audit.json, csp.json, pk-design.json and server.log to REPORT_DIR
+# (default .pk/reports). Needs `npm run build` and scripts/browser-tools.sh first.
 #
 # The checks run with the Chromium of the Playwright image below. In CI the job runs in that
 # image. Locally, PK_CONTAINER=1 runs this script in it with Docker: server and checks share
@@ -35,6 +43,8 @@ port="$1"
 if [[ ! "$port" =~ ^[0-9]{4,5}$ ]] || ((port < 1024 || port > 65535)); then
   usage
 fi
+design_gate="${PK_DESIGN_GATE:-0}"
+[[ "$design_gate" == 0 || "$design_gate" == 1 ]] || fail "PK_DESIGN_GATE must be 0 or 1"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
@@ -54,6 +64,7 @@ if [[ "${PK_CONTAINER:-0}" == 1 ]]; then
   exec docker run --rm --init --shm-size=1g --user "$(id -u):$(id -g)" \
     --env HOME=/tmp --env UV_CACHE_DIR=/tmp/uv-cache --env UV_PROJECT_ENVIRONMENT=/tmp/venv \
     --env UV_PYTHON=python3.12 --env UV_PYTHON_DOWNLOADS=never \
+    --env "PK_DESIGN_GATE=${design_gate}" \
     --volume "${root}:${root}:ro" --volume "${root}/.pk:${root}/.pk" \
     --volume "${reports}:${reports}" --volume "${uv}:/usr/local/bin/uv:ro" \
     --workdir "$root" "$image" scripts/browser-check.sh "$port" "$reports"
@@ -62,7 +73,8 @@ fi
 state=.pk/storage-state.json
 pages=.pk/pages.txt
 base="http://127.0.0.1:${port}"
-rm -f "$state" "$pages" "$reports/pk-conform.json" "$reports/pk-audit.json"
+rm -f "$state" "$pages" "$reports/pk-conform.json" "$reports/pk-audit.json" \
+  "$reports/csp.json" "$reports/pk-design.json"
 
 listening() {
   (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null
@@ -108,5 +120,29 @@ node .pk/package/bin/pk-audit.ts --base-url "$base" "${audit_pages[@]}" \
   --known ui/a11y-known.yaml --kit-dir .pk/kit --themes light,dark --storage-state "$state" \
   --report "$reports/pk-audit.json" || audit=$?
 
-echo "browser-check: pk-conform exit ${conform}, pk-audit exit ${audit}; reports in ${reports}"
-((conform == 0 && audit == 0))
+# The same pages under the policy as served; the script adds /_kit/specimen where it is missing.
+csp=0
+node scripts/browser/csp-check.mjs --base-url "$base" "${audit_pages[@]}" --themes light,dark \
+  --storage-state "$state" --report "$reports/csp.json" || csp=$?
+
+design=0
+node .pk/package/bin/pk-conform.ts --design --base-url "$base" "${audit_pages[@]}" \
+  --known ui/a11y-known.yaml --kit-dir .pk/kit --themes light,dark --storage-state "$state" \
+  --report "$reports/pk-design.json" || design=$?
+
+# Report only: findings (exit 1 with the report written) leave the result alone; a usage error
+# or a run that ended without its report does not.
+if [[ "$design_gate" == 1 ]]; then
+  design_mode=gate
+  design_failed=$((design != 0))
+else
+  design_mode="report only"
+  design_failed=0
+  if ((design > 1)) || [[ ! -s "$reports/pk-design.json" ]]; then
+    design_failed=1
+  fi
+fi
+
+echo "browser-check: pk-conform exit ${conform}, pk-audit exit ${audit}, csp-check exit ${csp}," \
+  "pk-conform --design exit ${design} (${design_mode}); reports in ${reports}"
+((conform == 0 && audit == 0 && csp == 0 && design_failed == 0))
