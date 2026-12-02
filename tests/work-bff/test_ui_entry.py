@@ -42,7 +42,7 @@ def catalogue_item() -> dict[str, Any]:
 
 
 def _catalogue(*extra: dict[str, Any], states: dict[str, str] | None = None) -> Any:
-    work = ui_service("work.console", "papaia-work", [catalogue_item()])
+    work = ui_service("work", "papaia-work", [catalogue_item()])
     data = kit_catalogue(work, *extra, states=states)
     return parse_services(json.dumps(data).encode())
 

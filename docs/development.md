@@ -316,7 +316,7 @@ The core's profile of the workplace declares the user interface as an `exposes` 
 
 <!-- ui-entry -->
 ```yaml
-- id: work.console
+- id: work
   kind: ui
   title: {de: Arbeitsplatz, en: Workplace}
   identity: [person]

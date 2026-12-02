@@ -40,7 +40,7 @@ EXPOSES_ENTRY: Mapping[str, Any] = {
     "export": {"exit": {"format": EXPORT_FORMAT, "schema": EXPORT_SCHEMA_PATH}},
 }
 
-UI_ID = "work.console"
+UI_ID = "work"
 SURFACE_ID = "work"
 INTEGRATIONS_PATH = "/admin/integrations"
 # The entry of kind `ui` in the core profile's exposes.yaml: the workplace in the module switcher
