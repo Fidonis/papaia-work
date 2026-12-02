@@ -83,3 +83,5 @@ The first version of the workplace, on its own conversation engine. See the
   settings page (now the frame's), `theme-init.js` and the `localStorage` keys `work.theme`,
   `work.locale`, `work.nav.collapsed` and `work.size.nav`; the JSON variant of
   `POST /auth/logout` (signing out is the frame's form).
+- The font packages `@fontsource-variable/ibm-plex-sans`, `/manrope` and `/jetbrains-mono`:
+  the fonts come from the kit (IBM Plex Sans, Manrope, IBM Plex Mono under `/_kit/<version>/`).
