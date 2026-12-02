@@ -66,6 +66,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `license-exceptions.toml`, `words-baseline.toml` | Exceptions and verified entries for the kit's license check; places the kit's word check accepts, each with its reason |
 | `scripts/kit-ts.sh`, `src/work-web/tsconfig.kit.json`, `src/work-web/kit-probe.ts` | Type check of the kit's TypeScript sources with the front end's compiler and settings |
 | `scripts/serve-specimen.py` | Test server of the workplace for the kit's browser checks (specimen page and the pages of `ui/pages.yaml`) with a fixed person and synthetic data; local only |
+| `scripts/browser-tools.sh`, `scripts/browser-check.sh`, `scripts/browser/`, `ui/a11y-known.yaml` | The kit's browser checks `pk-conform` and `pk-audit` (see "Browser checks of the kit"): their tools in the pinned versions, the run against the test server, the accepted accessibility findings |
 | `tests/fixtures/` | Markup both test suites compare against: the panel body work-bff writes for fixed conversations, the kit's dialog of a deletion and its specimen content |
 | `docs/adr/` | Decision records of this repository |
 | `package.json`, `package-lock.json`, `eslint.config.js` | npm workspace root: ESLint for `src/work-web` and `tests/work-web`, the forwarding scripts (`npm run dev`, `build`, `typecheck`, `test`) and the `katex` override |
@@ -294,9 +295,14 @@ npm run build
 (cd vendor/papaia-kit/0.2.0 && sha256sum -c --ignore-missing SHA256SUMS)
 uv run --project src/work-bff papaia-kit repo words --baseline words-baseline.toml
 uv run --project src/work-bff papaia-kit repo commits HEAD
-uv run --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json
-uv run --project src/work-bff papaia-kit licenses render --python-project src/work-bff --npm-lock package-lock.json --output THIRD_PARTY_LICENSES.md --check
+uv run --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json
+uv run --project src/work-bff papaia-kit licenses render --python-project src/work-bff --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json --output THIRD_PARTY_LICENSES.md --check
 scripts/kit-ts.sh
+shellcheck --severity=style scripts/*.sh
+
+# The kit's browser checks, see "Browser checks of the kit" below
+scripts/browser-tools.sh
+PK_CONTAINER=1 scripts/browser-check.sh 8411
 ```
 
 Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv run pytest ../../tests/work-bff/test_turns.py`.
@@ -309,13 +315,36 @@ Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv
 
 ### CI runner
 
-Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node.
+Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node. The job `Browser checks` of `ci.yml` runs there in the Playwright image the kit pins, with its Node and Chromium.
 
 `THIRD_PARTY_LICENSES.md` is checked, not refreshed, by `license-check.yml`: a pull request that changes a dependency regenerates it with `papaia-kit licenses render` (see CONTRIBUTING.md).
 
 ### papaia-kit
 
 papaia-work builds on one pinned release of papaia-kit, the shared contract package of the platform ([kit-integration.md](kit-integration.md)). The release files are vendored unchanged; a pull request that moves to another kit release replaces the folder under `vendor/papaia-kit/`, `kit.lock`, `src/work-bff/pyproject.toml` and `uv.lock` together. The job `Kit` of `ci.yml` checks the files against the release's `SHA256SUMS`, runs the kit's word check (accepted places in `words-baseline.toml`) and its commit check (author, committer and `Signed-off-by` with the maintainers' address, no co-author lines, over the whole history), and type-checks the kit's TypeScript sources with the front end's compiler. Every commit is signed off (`git commit -s`).
+
+### Browser checks of the kit
+
+The job `Browser checks` of `ci.yml` runs the kit's browser checks against the workplace, in the Playwright image of the kit's `contract/specimen.yaml` (`tools`), pinned by digest in `ci.yml` and `scripts/browser-check.sh` alike; `tests/work-bff/test_ci_browser.py` keeps the image, the tool versions and the job in step with the kit.
+
+- `pk-conform --module work --images compare` checks `/_kit/specimen` against the kit (styles, tokens, landmarks, reflow at 320 px) and compares the frame's zones, the module panel included, with the kit's reference images of the module `work`, light and dark.
+- `pk-audit` runs axe-core over the pages of `ui/pages.yaml` that need no neighbouring module, light and dark, at rest, with every menu open and with the first dialog open. Findings of the impact `critical` or `serious` always fail; every other finding is fixed or listed in `ui/a11y-known.yaml` with an issue and a reason.
+
+The server they open is `scripts/serve-specimen.py`: work-bff on SQLite in a temporary folder, the development sign-in of the kit's reference person, synthetic conversations and one analysis, the kit's reference catalogue and the front end's build. It writes the Playwright storage state and the list of pages for `pk-audit`, placeholders filled with the seeded data. Whoever reaches its port acts as that person, so it binds to `127.0.0.1` only.
+
+Locally, with Docker:
+
+```bash
+npm ci && npm run build
+(cd src/work-bff && uv sync --locked)
+scripts/browser-tools.sh
+PK_CONTAINER=1 scripts/browser-check.sh 8411
+```
+
+- `scripts/browser-tools.sh` checks the kit's npm package against `kit.lock` and unpacks it to `.pk/package`, installs `playwright-core` and `axe-core` from `scripts/browser/package-lock.json` to `.pk/node_modules` (no install scripts) and builds `.pk/kit`, the folder for `--kit-dir`, from the installed wheel's `_data` and the reference image archive that `kit.lock` lists. While `kit.lock` lists none, the script stops, and so does the CI job; locally `PK_REFIMG_ARCHIVE=<file>` names a copy of the archive and `PK_REFIMG_SHA256` its sha256. `scripts/kit-ts.sh` replaces `.pk/package` with the package's sources only; run `scripts/browser-tools.sh` again after it.
+- `scripts/browser-check.sh PORT [REPORT_DIR]` starts the server on `127.0.0.1:PORT`, waits until it answers, runs both checks, stops the server on every exit and writes `pk-conform.json`, `pk-audit.json` and `server.log` to REPORT_DIR (default `.pk/reports`; CI uploads `browser-reports/` as an artifact). It exits non-zero when either check fails. `pk-conform` exits 0 (passed), 1 (deviation), 2 (usage) or 3 (reference images not checked), `pk-audit` 0, 1 or 2.
+- With `PK_CONTAINER=1` the script runs itself in the Playwright image: server and checks share the container's own network, so PORT is a port inside the container and nothing listens on the host. The repository is mounted read-only except `.pk/`, and the container installs work-bff's locked environment in its `/tmp` with the host's `uv` and the image's Python 3.12. Without it, as in CI, the script needs Node and the image's Chromium on the machine and binds PORT on the host's `127.0.0.1`.
+- The port: these docs use 8411, next to the development servers on 8400 and 5173. Any other free port from 1024 up works the same way; the script refuses a port that is already in use.
 
 ---
 

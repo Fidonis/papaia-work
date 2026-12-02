@@ -14,6 +14,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from papaia_kit.ui import specimen
 from papaia_kit.ui.specimen import (
@@ -128,9 +129,10 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
     assets.mkdir()
     (assets / "main-AbC123.js").write_text("export {};\n", encoding="utf-8")
     storage = tmp_path / "state" / "storage-state.json"
+    pages = tmp_path / "state" / "pages.txt"
     data = tmp_path / "data"
     data.mkdir()
-    app = _server().build_app(data, 8411, storage, manifest=manifest, assets=assets)
+    app = _server().build_app(data, 8411, storage, pages=pages, manifest=manifest, assets=assets)
     with TestClient(app) as client:
         state = json.loads(storage.read_text(encoding="utf-8"))
         (cookie,) = state["cookies"]
@@ -148,3 +150,38 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         assert "Vorlage Kundenanschreiben" in start
         assert client.get("/assets/main-AbC123.js").status_code == 200
         assert client.get("/_kit/0.2.0/css/papaia-kit.css").status_code == 200
+        # The pages for pk-audit, placeholders filled with the seeded conversation and analysis.
+        paths = pages.read_text(encoding="utf-8").splitlines()
+        conversation = paths[2].removeprefix("/c/")
+        analysis = paths[6].removeprefix("/analyses/")
+        assert paths == [
+            "/",
+            "/c",
+            f"/c/{conversation}",
+            f"/c/{conversation}/rename",
+            f"/c/{conversation}/delete",
+            "/analyses",
+            f"/analyses/{analysis}",
+            "/settings",
+            "/profile",
+            "/help",
+            "/verbindung",
+            "/_kit/specimen",
+        ]
+        assert all(client.get(path).status_code == 200 for path in paths)
+        turns = client.get(f"/api/v1/conversations/{conversation}").json()
+        assert turns["title"] == "Angebot Musterfirma"
+        assert [m["role"] for m in turns["messages"]] == ["user", "assistant"]
+        table = client.get(f"/api/v1/analyses/{analysis}").json()
+        assert table["title"] == "Umsatz nach Region"
+        assert table["row_count"] == 6
+
+
+def test_the_audit_pages_are_those_without_neighbours() -> None:
+    server = _server()
+    paths = server.audit_pages({"/c/{id}": "c1", "/analyses/{id}": "a1"})
+    part = yaml.safe_load((ROOT / "ui" / "pages.yaml").read_text(encoding="utf-8"))
+    wanted = [p["path"] for p in part["pages"] if "path" in p and not p["needs_neighbours"]]
+    assert [p.replace("c1", "{id}").replace("a1", "{id}") for p in paths] == wanted
+    with pytest.raises(ValueError, match="analyses"):
+        server.audit_pages({"/c/{id}": "c1"})

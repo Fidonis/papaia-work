@@ -92,6 +92,12 @@ The first version of the workplace, on its own conversation engine. See the
   kit's specimen panel and its reference content, in which work-web renders its own actions
   menu and dialog of a deletion under the same hooks; `scripts/serve-specimen.py` runs work-bff
   with a fixed person and synthetic data on a port of `127.0.0.1` for those checks.
+- **The kit's browser checks in CI** (job "Browser checks", in the Playwright image the kit pins):
+  `pk-conform` checks the specimen page and compares the frame's zones with the kit's reference
+  images of the module `work`; `pk-audit` runs axe-core over the pages of `ui/pages.yaml` that
+  need no other module, light and dark, with the accepted findings of `ui/a11y-known.yaml`.
+  `scripts/browser-tools.sh` and `scripts/browser-check.sh` run them locally; the test server
+  also seeds an analysis and writes the list of pages. The license check covers their tools.
 
 ### Removed
 

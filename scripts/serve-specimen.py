@@ -4,15 +4,18 @@
 The checks open `/_kit/specimen` and the pages of `ui/pages.yaml` in a browser. This script runs
 work-bff for them on 127.0.0.1 at the port given: SQLite in a temporary folder, the development
 sign-in of one fixed person (the kit's reference person "Anna Beispiel"), fixed synthetic
-conversations, the kit's reference catalogue with its test branding, the front end's build
-(`npm run build`) under `/assets/` and the kit's files from the installed wheel. It writes a
-Playwright storage state with the person's session for the checks' `--storage-state`:
+conversations and one analysis, the kit's reference catalogue with its test branding, the front
+end's build (`npm run build`) under `/assets/` and the kit's files from the installed wheel. It
+writes a Playwright storage state with the person's session for the checks' `--storage-state`
+and, with `--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml` that need no
+neighbouring module, with their placeholders filled from the seeded data, one per line:
 
     npm run build
     uv run --frozen --project src/work-bff python scripts/serve-specimen.py 8411 \\
-        --storage-state .pk/storage-state.json
+        --storage-state .pk/storage-state.json --pages .pk/pages.txt
 
-For local checks only: whoever reaches the port acts as that person.
+scripts/browser-check.sh starts it so. For local checks only: whoever reaches the port acts as
+that person.
 """
 
 from __future__ import annotations
@@ -30,16 +33,20 @@ from typing import Any
 
 import anyio
 import uvicorn
+import yaml
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from work_bff.analysis.dataset import Limits, read_file
+from work_bff.analysis.views import default_view
 from work_bff.config import Settings
-from work_bff.db import Conversation, utcnow
+from work_bff.db import Analysis, Conversation, Message, new_id, utcnow
 from work_bff.main import create_app
 from work_bff.state import AppState
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "src" / "work-web" / "dist"
+PAGES = ROOT / "ui" / "pages.yaml"
 HOST = "127.0.0.1"
 REFERENCE = files("papaia_kit") / "_data" / "contract" / "shell" / "inputs"
 # The person's conversations by age: one in each of the panel's day groups.
@@ -48,6 +55,23 @@ CONVERSATIONS = (
     ("Fragen zur Reisekostenabrechnung", timedelta(days=1)),
     ("Protokoll Teamrunde", timedelta(days=3)),
     ("Vorlage Kundenanschreiben", timedelta(days=30)),
+)
+# One question and answer in the newest conversation, the one `/c/{id}` shows.
+TURN = (
+    ("user", "Welche Positionen gehören in das Angebot an die Musterfirma?"),
+    (
+        "assistant",
+        "Für das Angebot an die **Musterfirma** bieten sich an:\n\n"
+        "| Position | Menge |\n| --- | --- |\n| Beratung | 3 Tage |\n| Schulung | 1 Tag |\n\n"
+        "Die Preise ergänzen Sie aus der aktuellen Preisliste.",
+    ),
+)
+# The analysis `/analyses/{id}` shows: a small synthetic table.
+TABLE = (
+    "Monat;Region;Umsatz\n"
+    "Januar;Nord;12500\nJanuar;Süd;9800\n"
+    "Februar;Nord;13100\nFebruar;Süd;10400\n"
+    "März;Nord;14250\nMärz;Süd;11020\n"
 )
 
 
@@ -87,20 +111,58 @@ def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
     )
 
 
-async def seed(state: AppState) -> str:
-    """The person's conversations; returns the cookie value of a new session of the person."""
-    settings = state.settings
+def analysis(owner: str) -> tuple[Conversation, Analysis]:
+    """The analysis of TABLE with its conversation, as an upload creates them."""
+    dataset = read_file(TABLE.encode(), Limits(), "de")
+    title = "Umsatz nach Region"
+    conversation = Conversation(id=new_id(), owner=owner, title=title)
+    return conversation, Analysis(
+        owner=owner,
+        title=title,
+        conversation_id=conversation.id,
+        source_kind="upload",
+        source_name="umsatz.csv",
+        source_size=len(TABLE.encode()),
+        source_info=dataset.info,
+        columns=dataset.columns,
+        row_count=len(dataset.rows),
+        rows=dataset.rows,
+        view=default_view(dataset.columns).model_dump(),
+    )
+
+
+async def seed(state: AppState) -> dict[str, str]:
+    """The person's conversations and analysis; returns the ids that fill the page paths."""
+    owner = state.settings.dev_user_sub
     now = utcnow()
+    conversations = [
+        Conversation(
+            id=new_id(), owner=owner, title=title, created_at=now - age, updated_at=now - age
+        )
+        for title, age in CONVERSATIONS
+    ]
+    newest = conversations[0]
+    table_conversation, table = analysis(owner)
     async with state.db.sessionmaker() as db, db.begin():
-        for title, age in CONVERSATIONS:
-            db.add(
-                Conversation(
-                    owner=settings.dev_user_sub,
-                    title=title,
-                    created_at=now - age,
-                    updated_at=now - age,
-                )
+        db.add_all([*conversations, table_conversation])
+        await db.flush()
+        db.add_all(
+            Message(
+                conversation_id=newest.id,
+                position=position,
+                role=role,
+                content=content,
+                created_at=newest.created_at,
             )
+            for position, (role, content) in enumerate(TURN)
+        )
+        db.add(table)
+    return {"/c/{id}": newest.id, "/analyses/{id}": table.id}
+
+
+async def session(state: AppState) -> str:
+    """The cookie value of a new session of the person."""
+    settings = state.settings
     return await state.sessions.create(
         sub=settings.dev_user_sub,
         name=settings.dev_user_name,
@@ -108,6 +170,27 @@ async def seed(state: AppState) -> str:
         roles=[settings.user_role, *settings.dev_role_list],
         tokens=None,
     )
+
+
+def audit_pages(ids: dict[str, str], pages: Path = PAGES) -> list[str]:
+    """The paths of the pages that need no neighbouring module, placeholders filled from `ids`.
+
+    `ids` maps a path prefix with its placeholder (`/c/{id}`) to the value; states without a
+    path (no_access) are left out.
+    """
+    part = yaml.safe_load(pages.read_text(encoding="utf-8"))
+    paths = []
+    for page in part["pages"]:
+        path = page.get("path")
+        if path is None or page["needs_neighbours"]:
+            continue
+        for prefix, value in ids.items():
+            if path.startswith(prefix):
+                path = value.join(path.split("{id}", 1))
+        if "{" in path:
+            raise ValueError(f"no value for the placeholder of {page['path']}")
+        paths.append(path)
+    return paths
 
 
 def storage_state(name: str, value: str) -> dict[str, Any]:
@@ -125,15 +208,23 @@ def storage_state(name: str, value: str) -> dict[str, Any]:
     return {"cookies": [cookie], "origins": []}
 
 
+async def write_file(path: Path, text: str) -> None:
+    target = anyio.Path(path)
+    await target.parent.mkdir(parents=True, exist_ok=True)
+    await target.write_text(text, encoding="utf-8")
+
+
 def build_app(
     folder: Path,
     port: int,
     storage: Path,
     *,
+    pages: Path | None = None,
     manifest: Path = DIST / ".vite" / "manifest.json",
     assets: Path = DIST / "assets",
 ) -> FastAPI:
-    """work-bff with the seeded person; the storage state is written once it has started."""
+    """work-bff with the seeded person; the storage state (and the page list) is written once
+    it has started."""
     app = create_app(server_settings(folder, port, manifest))
     started = app.router.lifespan_context
 
@@ -141,11 +232,11 @@ def build_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with started(app):
             state: AppState = app.state.work
-            cookie = await seed(state)
-            data = storage_state(state.settings.session_cookie_name, cookie)
-            target = anyio.Path(storage)
-            await target.parent.mkdir(parents=True, exist_ok=True)
-            await target.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            ids = await seed(state)
+            if pages is not None:
+                await write_file(pages, "".join(f"{path}\n" for path in audit_pages(ids)))
+            data = storage_state(state.settings.session_cookie_name, await session(state))
+            await write_file(storage, json.dumps(data, indent=2) + "\n")
             yield
 
     app.router.lifespan_context = lifespan
@@ -163,11 +254,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=ROOT / ".pk" / "storage-state.json",
         help="where to write the Playwright storage state",
     )
+    parser.add_argument(
+        "--pages",
+        type=Path,
+        help="where to write the paths of the pages for pk-audit, one per line",
+    )
     args = parser.parse_args(argv)
     if not 1024 <= args.port <= 65535:
         parser.error("the port must be between 1024 and 65535")
     with tempfile.TemporaryDirectory(prefix="work-specimen-") as folder:
-        app = build_app(Path(folder), args.port, args.storage_state)
+        app = build_app(Path(folder), args.port, args.storage_state, pages=args.pages)
         uvicorn.run(app, host=HOST, port=args.port, log_level="warning")
     return 0
 

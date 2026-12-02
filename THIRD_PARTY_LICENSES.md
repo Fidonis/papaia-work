@@ -312,6 +312,7 @@ None.
 | ansi-styles | 5.2.0 | MIT | permissive | build | JavaScript | package-lock |
 | aria-query | 5.3.0 | Apache-2.0 | permissive | build | JavaScript | package-lock |
 | assertion-error | 2.0.1 | MIT | permissive | build | JavaScript | package-lock |
+| axe-core | 4.14.1 | MPL-2.0 | weak | build | JavaScript | package-lock |
 | balanced-match | 4.0.4 | MIT | permissive | build | JavaScript | package-lock |
 | baseline-browser-mapping | 2.11.39 | Apache-2.0 | permissive | build | JavaScript | package-lock |
 | bcp-47 | 2.1.2 | MIT | permissive | build | JavaScript | package-lock |
@@ -411,6 +412,7 @@ None.
 | path-key | 3.1.1 | MIT | permissive | build | JavaScript | package-lock |
 | picocolors | 1.1.1 | ISC | permissive | build | JavaScript | package-lock |
 | picomatch | 4.0.7 | MIT | permissive | build | JavaScript | package-lock |
+| playwright-core | 1.65.1 | Apache-2.0 | permissive | build | JavaScript | package-lock |
 | postcss | 8.5.33 | MIT | permissive | build | JavaScript | package-lock |
 | prelude-ls | 1.2.1 | MIT | permissive | build | JavaScript | package-lock |
 | pretty-format | 27.5.1 | MIT | permissive | build | JavaScript | package-lock |

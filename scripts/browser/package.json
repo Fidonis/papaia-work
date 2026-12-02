@@ -1,0 +1,10 @@
+{
+  "name": "papaia-work-browser-checks",
+  "private": true,
+  "description": "Browser tools of the kit's checks pk-conform and pk-audit, in the versions papaia-kit pins (contract/specimen.yaml); installed by scripts/browser-tools.sh.",
+  "license": "MIT",
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright-core": "1.65.1"
+  }
+}

@@ -1,8 +1,9 @@
 name: License check
 
-# Licenses of every dependency of work-bff (src/work-bff/uv.lock) and work-web
-# (package-lock.json) against the shared license policy of the platform, which comes with
-# the vendored papaia-kit; exceptions and verified entries are in license-exceptions.toml.
+# Licenses of every dependency of work-bff (src/work-bff/uv.lock), work-web
+# (package-lock.json) and the browser checks (scripts/browser/package-lock.json, build scope)
+# against the shared license policy of the platform, which comes with the vendored
+# papaia-kit; exceptions and verified entries are in license-exceptions.toml.
 # THIRD_PARTY_LICENSES.md is rendered by the same tool and must match a fresh rendering.
 
 on:
@@ -28,8 +29,11 @@ jobs:
       - name: Install the back end's environment
         run: uv sync --frozen --project src/work-bff
       - name: Licenses against the policy
-        run: uv run --frozen --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json
+        run: >-
+          uv run --frozen --project src/work-bff papaia-kit licenses check --python-project src/work-bff
+          --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json
       - name: THIRD_PARTY_LICENSES.md is up to date
         run: >-
           uv run --frozen --project src/work-bff papaia-kit licenses render --python-project src/work-bff
-          --npm-lock package-lock.json --output THIRD_PARTY_LICENSES.md --check
+          --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json
+          --output THIRD_PARTY_LICENSES.md --check
