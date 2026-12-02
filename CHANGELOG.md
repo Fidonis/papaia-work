@@ -130,6 +130,9 @@ The first version of the workplace, on its own conversation engine. See the
   need no other module, light and dark, with the accepted findings of `ui/a11y-known.yaml`.
   `scripts/browser-tools.sh` and `scripts/browser-check.sh` run them locally; the test server
   also seeds an analysis and writes the list of pages. The license check covers their tools.
+  The test server answers with the Content Security Policy and Referrer-Policy of work-web's
+  nginx, read from its template, wherever work-bff sets none of its own; a test fails when the
+  two differ.
 
 - **Writing tools under the platform's rules**: a writing tool of an MCP server, run after the
   person confirmed it, leaves one audit row as the calling side (`role: caller`, the server's

@@ -1,5 +1,5 @@
 """The specimen page `/_kit/specimen` (papaia-kit contract/specimen.md) and the test server the
-kit's browser checks open it on (scripts/serve-specimen.py).
+browser checks open it on (scripts/serve-specimen.py), with the headers nginx adds in production.
 
 work-bff writes the kit's reference content with exactly the kit's panel; the front end renders
 some of its sections with its own components (tests/work-web/frame/SpecimenParts.test.tsx, on
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -26,6 +27,7 @@ from papaia_kit.ui.specimen import (
 
 from conftest import MANIFEST
 from test_documents import FOCUSABLE, KIT_CSS, ZONES, _head, _panel_rows, _parse
+from test_images import ISSUER, _map_value, _maps, _render
 from work_bff.frame import documents
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,7 +124,8 @@ def _server() -> ModuleType:
     return module
 
 
-def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> None:
+def _test_server(tmp_path: Path) -> tuple[Any, Path, Path]:
+    """The test server's app on a fake build, its storage state and its page list."""
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
     assets = tmp_path / "assets"
@@ -133,6 +136,22 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
     data = tmp_path / "data"
     data.mkdir()
     app = _server().build_app(data, 8411, storage, pages=pages, manifest=manifest, assets=assets)
+    return app, storage, pages
+
+
+def _nginx_policy(issuer: str) -> str:
+    """The Content-Security-Policy nginx in work-web sends with WORK_OIDC_ISSUER=`issuer` for an
+    answer of work-bff without a policy of its own (tests/work-bff/test_images.py)."""
+    conf = _render(issuer)
+    source, entries = _maps(conf)["$work_idp_origin"]
+    pattern = entries[0][0].removeprefix("~").replace("(?<origin>", "(?P<origin>")
+    found = re.search(pattern, source)
+    origin = found.group("origin") if found else ""
+    return _map_value(conf, "$work_csp", "").replace("$work_idp_origin", origin)
+
+
+def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> None:
+    app, storage, pages = _test_server(tmp_path)
     with TestClient(app) as client:
         state = json.loads(storage.read_text(encoding="utf-8"))
         (cookie,) = state["cookies"]
@@ -192,3 +211,61 @@ def test_the_audit_pages_are_those_without_neighbours() -> None:
     )
     assert taken == [p for p in paths if p not in {"/settings", "/profile"}]
     assert len(taken) == len(paths) - 2
+
+
+def test_the_test_server_sends_the_policy_nginx_sends(tmp_path: Path) -> None:
+    app, storage, _ = _test_server(tmp_path)
+    # Development sign-in: no identity provider, so form-action is the own origin only.
+    policy = _nginx_policy("")
+    directives = dict(part.strip().partition(" ")[::2] for part in policy.split(";"))
+    assert directives["form-action"] == "'self'"
+    assert directives["style-src"] == "'self'"
+    assert "'unsafe-inline'" not in policy
+    with TestClient(app) as client:
+        cookie = json.loads(storage.read_text(encoding="utf-8"))["cookies"][0]
+        client.cookies.set(cookie["name"], cookie["value"])
+        for path in (
+            PATH,
+            "/",
+            "/analyses",
+            "/assets/main-AbC123.js",
+            "/_kit/0.2.0/css/papaia-kit.css",
+            "/api/v1/nothing-here",
+        ):
+            response = client.get(path, follow_redirects=False)
+            assert response.headers.get_list("content-security-policy") == [policy], path
+            assert response.headers.get_list("referrer-policy") == ["same-origin"], path
+        # work-bff's own policy stands where it set one, as behind nginx.
+        signed_out = client.get("/_kit/signed-out")
+        assert signed_out.status_code == 200
+        (own,) = signed_out.headers.get_list("content-security-policy")
+        assert own.startswith("default-src 'none';")
+        assert signed_out.headers.get_list("referrer-policy") == ["no-referrer"]
+
+
+@pytest.mark.parametrize(
+    "issuer",
+    [
+        "",
+        ISSUER,
+        "http://localhost:8080/realms/papaia",
+        "https://id.example.org",
+        "https://id.example.org/'; script-src *",
+        "https://id.example.org'x/realms/a",
+        "javascript:alert(1)",
+    ],
+)
+def test_the_test_servers_policy_is_read_from_nginx(issuer: str) -> None:
+    headers = _server().nginx_headers(issuer)
+    assert headers == {
+        "Content-Security-Policy": _nginx_policy(issuer),
+        "Referrer-Policy": _map_value(_render(issuer), "$work_referrer_policy", ""),
+    }
+
+
+def test_a_policy_the_test_server_cannot_fill_stops_it(tmp_path: Path) -> None:
+    template = (ROOT / "docker" / "nginx" / "default.conf.template").read_text(encoding="utf-8")
+    changed = tmp_path / "default.conf.template"
+    changed.write_text(template.replace("object-src 'none'", "object-src $other"), "utf-8")
+    with pytest.raises(ValueError, match="no document policy"):
+        _server().nginx_headers("", changed)

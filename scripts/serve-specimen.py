@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test server of the workplace for the kit's browser checks (pk-conform, pk-audit).
+"""Test server of the workplace for the browser checks (pk-conform, pk-audit, the CSP check).
 
 The checks open `/_kit/specimen` and the pages of `ui/pages.yaml` in a browser. This script runs
 work-bff for them on 127.0.0.1 at the port given: SQLite in a temporary folder, the development
@@ -16,6 +16,10 @@ and are left out:
     uv run --frozen --project src/work-bff python scripts/serve-specimen.py 8411 \\
         --storage-state .pk/storage-state.json --pages .pk/pages.txt
 
+Every answer without a Content-Security-Policy or Referrer-Policy of its own gets the one nginx
+in work-web adds in production, read from its template (`docker/nginx/default.conf.template`),
+so the browser sees each page under the policy it is served with in the images.
+
 scripts/browser-check.sh starts it so. For local checks only: whoever reaches the port acts as
 that person.
 """
@@ -24,9 +28,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
+import shlex
 import tempfile
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from importlib.resources import files
@@ -38,6 +44,8 @@ import uvicorn
 import yaml
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import Message as ASGIMessage
 
 from work_bff.analysis.dataset import Limits, read_file
 from work_bff.analysis.views import default_view
@@ -50,6 +58,7 @@ from work_bff.state import AppState
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "src" / "work-web" / "dist"
 PAGES = ROOT / "ui" / "pages.yaml"
+NGINX = ROOT / "docker" / "nginx" / "default.conf.template"
 HOST = "127.0.0.1"
 REFERENCE = files("papaia_kit") / "_data" / "contract" / "shell" / "inputs"
 # The person's conversations by age: one in each of the panel's day groups.
@@ -219,6 +228,95 @@ async def write_file(path: Path, text: str) -> None:
     await target.write_text(text, encoding="utf-8")
 
 
+# --- the headers nginx adds in production ----------------------------------------------------
+
+
+def nginx_maps(template: str) -> dict[str, list[tuple[str, str]]]:
+    """The `map` blocks of an nginx configuration by the variable they set: their entries
+    (pattern, value) in order, quotes removed."""
+    maps: dict[str, list[tuple[str, str]]] = {}
+    for variable, body in re.findall(r"^map \S+ (\$\w+) \{\n(.*?)^\}$", template, re.M | re.S):
+        entries = []
+        for line in body.splitlines():
+            words = shlex.split(line, comments=True)
+            if words:
+                key, value = words
+                entries.append((key, value.removesuffix(";")))
+        maps[variable] = entries
+    return maps
+
+
+def nginx_value(entries: Sequence[tuple[str, str]], value: str) -> str:
+    """What an nginx `map` with `entries` sets for `value`: an exact entry first, then the
+    first regular expression that matches (its named groups filled into the result), else
+    `default`."""
+    for key, result in entries:
+        if key == value and key != "default" and not key.startswith("~"):
+            return result
+    for key, result in entries:
+        if not key.startswith("~"):
+            continue
+        flags = re.IGNORECASE if key.startswith("~*") else 0
+        # PCRE's (?<name>...) is (?P<name>...) in Python.
+        pattern = re.sub(r"\(\?<(\w+)>", r"(?P<\1>", key.removeprefix("~*").removeprefix("~"))
+        found = re.search(pattern, value, flags)
+        if found is not None:
+            return _fill_groups(result, found)
+    return dict(entries).get("default", "")
+
+
+def _fill_groups(result: str, found: re.Match[str]) -> str:
+    """`result` with the variables named like a group of `found` replaced by its text."""
+    groups = found.groupdict()
+    return re.sub(
+        r"\$(\w+)",
+        lambda name: (groups[name[1]] or "") if name[1] in groups else name[0],
+        result,
+    )
+
+
+def nginx_headers(issuer: str, template: Path = NGINX) -> dict[str, str]:
+    """The Content-Security-Policy and Referrer-Policy nginx in work-web adds to an answer that
+    carries none (the maps `$work_csp` and `$work_referrer_policy` for an empty upstream
+    header), with `$work_idp_origin` filled from `issuer` as nginx fills it from
+    WORK_OIDC_ISSUER."""
+    maps = nginx_maps(template.read_text(encoding="utf-8"))
+    origin = nginx_value(maps["$work_idp_origin"], issuer)
+    policy = nginx_value(maps["$work_csp"], "").replace("$work_idp_origin", origin)
+    referrer = nginx_value(maps["$work_referrer_policy"], "")
+    if not policy or not referrer or "$" in policy:
+        raise ValueError(f"{template}: no document policy without upstream headers")
+    return {"Content-Security-Policy": policy, "Referrer-Policy": referrer}
+
+
+class NginxHeaders:
+    """Adds `headers` to every answer that carries none of the same name, as nginx's
+    `add_header` with those maps does: work-bff's own policy (the page after signing out, the
+    logo) stands where it set one."""
+
+    def __init__(self, app: ASGIApp, headers: Mapping[str, str]) -> None:
+        self.app = app
+        self.headers = [
+            (name.lower().encode("latin-1"), value.encode("latin-1"))
+            for name, value in headers.items()
+        ]
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: ASGIMessage) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {bytes(name).lower() for name, _ in headers}
+                missing = [(name, value) for name, value in self.headers if name not in present]
+                message = {**message, "headers": [*headers, *missing]}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def build_app(
     folder: Path,
     port: int,
@@ -230,7 +328,8 @@ def build_app(
 ) -> FastAPI:
     """work-bff with the seeded person; the storage state (and the page list) is written once
     it has started."""
-    app = create_app(server_settings(folder, port, manifest))
+    settings = server_settings(folder, port, manifest)
+    app = create_app(settings)
     started = app.router.lifespan_context
 
     @asynccontextmanager
@@ -250,8 +349,9 @@ def build_app(
             yield
 
     app.router.lifespan_context = lifespan
-    # In the images nginx serves the build; here work-bff does.
+    # In the images nginx serves the build and adds the policy; here work-bff does.
     app.mount("/assets", StaticFiles(directory=assets), name="assets")
+    app.add_middleware(NginxHeaders, headers=nginx_headers(settings.oidc_issuer))
     return app
 
 
