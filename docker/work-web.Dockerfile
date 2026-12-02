@@ -2,7 +2,7 @@
 # document included, is forwarded to work-bff.
 # Build from the repository root:  docker build -f docker/work-web.Dockerfile .
 ARG NODE_IMAGE=node:22.23.5-alpine3.23@sha256:6868d4695b947ee120bffaa463fecd68cde370d7bfec92955e7c8ac576b4f475
-ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99
+ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.31.7-alpine3.24-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
 
 # --- web build: identical in work-web.Dockerfile and work-bff.Dockerfile ---
 # work-web serves the files of this build and work-bff links them from its manifest, so both
@@ -42,11 +42,59 @@ RUN set -eu; \
       cp -R "unpacked/papaia_kit/_data/dist/${folder}" "html/_kit/${version}/"; \
     done
 
+# Alpine security fixes the pinned nginx base does not carry yet: busybox, busybox-binsh and
+# ssl_client 1.37.0-r32 (CVE-2026-140044), libcrypto3 and libssl3 3.5.10-r0 (CVE-2026-107494,
+# CVE-2026-124709), musl and musl-utils 1.2.6-r3 (CVE-2026-107891) and zlib 1.4-r0
+# (CVE-2026-85091). The alpine-fixes stage runs on the build platform: apk fetches exactly
+# these versions for the target architecture from the Alpine repositories of the base, checks
+# them with the base's signing keys and installs them into a copy of the target base without
+# running any of their programs; only the files of the packages and the apk database reach
+# the final stage. A version the repositories no longer serve fails the build. Remove the two
+# stages and the COPY from alpine-fixes once the base digest carries these versions.
+FROM ${NGINX_IMAGE} AS alpine-base
+
+FROM --platform=$BUILDPLATFORM ${NGINX_IMAGE} AS alpine-fixes
+ARG TARGETARCH
+# Only this stage runs as root, to install into the copy of the base; the final stage keeps the
+# base's unprivileged user.
+# hadolint ignore=DL3002
+USER root
+COPY --from=alpine-base / /target/
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) arch=x86_64 ;; \
+        arm64) arch=aarch64 ;; \
+        *) echo "unsupported platform $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    test "$(cat /target/etc/apk/arch)" = "$arch"; \
+    apk add --root=/target --arch="$arch" --no-scripts --no-cache --no-interactive \
+        "busybox=1.37.0-r32" \
+        "busybox-binsh=1.37.0-r32" \
+        "ssl_client=1.37.0-r32" \
+        "libcrypto3=3.5.10-r0" \
+        "libssl3=3.5.10-r0" \
+        "musl=1.2.6-r3" \
+        "musl-utils=1.2.6-r3" \
+        "zlib=1.4-r0"; \
+    mkdir /out; \
+    for package in busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils zlib; do \
+        apk info --root=/target -L "$package" > "/tmp/$package.files"; \
+        { \
+            read -r _header; \
+            while read -r path; do \
+                if [ -n "$path" ]; then cp -a --parents "/target/$path" /out/; fi; \
+            done; \
+        } < "/tmp/$package.files"; \
+    done; \
+    cp -a --parents /target/lib/apk/db/installed /out/
+
 FROM ${NGINX_IMAGE}
 LABEL org.opencontainers.image.title="papaia-work-web" \
       org.opencontainers.image.description="papaia-work: the front end's build and the kit's files, in front of work-bff" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Fidonis GmbH and contributors"
+# The fixed Alpine packages (the alpine-fixes stage).
+COPY --from=alpine-fixes /out/target/ /
 COPY docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 # Only the files nginx serves: no manifest (.vite/), which work-bff carries.
 COPY --from=web /build/src/work-web/dist/assets/ /usr/share/nginx/html/assets/

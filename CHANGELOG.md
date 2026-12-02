@@ -122,3 +122,12 @@ The first version of the workplace, on its own conversation engine. See the
   `POST /auth/logout` (signing out is the frame's form).
 - The font packages `@fontsource-variable/ibm-plex-sans`, `/manrope` and `/jetbrains-mono`:
   the fonts come from the kit (IBM Plex Sans, Manrope, IBM Plex Mono under `/_kit/<version>/`).
+
+### Fixed
+
+- **Images**: work-web runs on nginx 1.31.7 (`nginxinc/nginx-unprivileged`, Alpine 3.24, slim)
+  instead of 1.29.3 and takes busybox, ssl_client, OpenSSL, musl and zlib in their fixed
+  versions from the Alpine repositories (CVE-2026-140044, CVE-2026-107494, CVE-2026-124709,
+  CVE-2026-107891, CVE-2026-85091); work-bff runs on the current digest of
+  `python:3.12-slim-bookworm` and takes PAM, zstd and zlib from bookworm-security
+  (CVE-2025-6020, CVE-2026-124851, CVE-2026-85091).
