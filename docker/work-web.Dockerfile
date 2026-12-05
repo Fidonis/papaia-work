@@ -58,7 +58,7 @@ ARG TARGETARCH
 # Only this stage runs as root, to install into the copy of the base; the final stage keeps the
 # base's unprivileged user.
 # hadolint ignore=DL3002
-USER root
+USER 0
 COPY --from=alpine-base / /target/
 RUN set -eu; \
     case "$TARGETARCH" in \
