@@ -321,7 +321,7 @@ None.
 | caniuse-lite | 1.0.30001826 | CC-BY-4.0 | attribution | build | JavaScript | package-lock |
 | chai | 6.3.0 | MIT | permissive | build | JavaScript | package-lock |
 | convert-source-map | 2.0.0 | MIT | permissive | build | JavaScript | package-lock |
-| cross-spawn | 7.0.6 | MIT | permissive | build | JavaScript | package-lock |
+| cross-spawn | 7.1.2 | MIT | permissive | build | JavaScript | package-lock |
 | css.escape | 1.5.1 | MIT | permissive | build | JavaScript | package-lock |
 | data-urls | 8.0.0 | MIT | permissive | build | JavaScript | package-lock |
 | decimal.js | 10.6.0 | MIT | permissive | build | JavaScript | package-lock |
@@ -397,7 +397,7 @@ None.
 | lz-string | 1.5.0 | MIT | permissive | build | JavaScript | package-lock |
 | magic-string | 1.4.5 | MIT | permissive | build | JavaScript | package-lock |
 | min-indent | 1.0.1 | MIT | permissive | build | JavaScript | package-lock |
-| minimatch | 11.0.9 | BlueOak-1.0.0 | permissive | build | JavaScript | package-lock |
+| minimatch | 11.0.10 | BlueOak-1.0.0 | permissive | build | JavaScript | package-lock |
 | nanoid | 3.3.20 | MIT | permissive | build | JavaScript | package-lock |
 | natural-compare | 1.4.0 | MIT | permissive | build | JavaScript | package-lock |
 | node-releases | 2.0.65 | MIT | permissive | build | JavaScript | package-lock |
