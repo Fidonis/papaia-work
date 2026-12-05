@@ -1,0 +1,35 @@
+// /help: where things are in the workplace, linked from the frame's account menu.
+
+import { Link } from "react-router";
+
+import { useMe } from "../../api/queries";
+import { useI18n, type MessageKey } from "../../i18n";
+
+const SECTIONS: { id: string; title: MessageKey; text: MessageKey; to?: string; mail?: boolean }[] = [
+  { id: "help-conversations", title: "help.conversations", text: "help.conversations.text", to: "/c" },
+  { id: "help-analyses", title: "help.analyses", text: "help.analyses.text", to: "/analyses" },
+  { id: "help-mail", title: "help.mail", text: "help.mail.text", to: "/mail", mail: true },
+  { id: "help-account", title: "help.account", text: "help.account.text" },
+];
+
+export function HelpPage() {
+  const { t } = useI18n();
+  const me = useMe();
+  const partner = me.data?.partner_name ?? "papaia";
+  const mail = Boolean(me.data?.mail.enabled);
+  return (
+    <section className="page">
+      <div className="page-inner narrow">
+        <p className="pk-lead">{t("help.lead", { partner })}</p>
+        {SECTIONS.filter((section) => mail || !section.mail).map((section) => (
+          <section key={section.id} className="pk-card" aria-labelledby={section.id}>
+            <div className="pk-card-head">
+              <h2 id={section.id}>{section.to ? <Link to={section.to}>{t(section.title)}</Link> : t(section.title)}</h2>
+            </div>
+            <p>{t(section.text, { partner })}</p>
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}

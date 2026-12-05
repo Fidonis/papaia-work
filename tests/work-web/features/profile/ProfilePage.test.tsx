@@ -36,7 +36,7 @@ const profile: Profile = {
 function setup(data: Profile) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(keys.profile, data);
-  client.setQueryData(keys.me, { name: data.name, email: data.email ?? "" } as Me);
+  client.setQueryData(keys.me, { name: data.name, email: data.email ?? "", csrf_token: "token-1" } as Me);
   render(
     <QueryClientProvider client={client}>
       <I18nProvider locale="de">
@@ -49,9 +49,18 @@ function setup(data: Profile) {
 }
 
 describe("ProfilePage", () => {
+  it("signs out with the form of the frame", () => {
+    setup(profile);
+    const form = screen.getByRole("button", { name: "Abmelden" }).closest("form");
+    expect(form).toHaveAttribute("method", "post");
+    expect(form).toHaveAttribute("action", "/auth/logout");
+    expect(form?.querySelector('input[type="hidden"][name="pk_csrf"]')).toHaveValue("token-1");
+  });
+
   it("shows the person as the identity provider knows them", () => {
     setup(profile);
-    expect(screen.getByRole("heading", { name: "Profil", level: 1 })).toBeInTheDocument();
+    // The title stands in the page header of the kit's frame.
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(screen.getByText(/aus dem Konto bei login\.example\.org/)).toBeInTheDocument();
 
     const person = screen.getByRole("region", { name: "Persönliche Angaben" });

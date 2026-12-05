@@ -3,8 +3,10 @@
 Every write, send and delete of work-bff asks `require_effect` first: it builds the kit's
 principal and request, refuses the effect while the platform is halted (one `denied` audit
 row, the envelope `PK-HALT-001`, HTTP 503) and returns what the effect's own audit row needs.
-Every model call asks `require_model`. Without `PAPAIA_HALT_DIR` the guard is off
-(stand-alone operation); with `PAPAIA_MODE=suite` the folder is required at start-up.
+A confirmed writing tool of an MCP server asks it too, under the server's catalogue entry
+(`work_bff.mcp.audit`). Every model call asks `require_model`, also each one inside a step's
+tool loop. Without `PAPAIA_HALT_DIR` the guard is off (stand-alone operation); with
+`PAPAIA_MODE=suite` the folder is required at start-up.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from papaia_kit.authz import Effect, Principal, Request
 from papaia_kit.correlation import new_correlation_id
 from papaia_kit.halt import Action, HaltGuard, PlatformHalted
 
-from work_bff.audit import WRITER, kit_principal, kit_request, operation_event
+from work_bff.audit import CATALOG_ID, WRITER, kit_principal, kit_request, operation_event
 from work_bff.auth.deps import current_principal
 from work_bff.auth.sessions import Principal as SessionPrincipal
 from work_bff.correlation import current_correlation_id
@@ -49,9 +51,18 @@ def _correlation_id() -> str:
 
 
 async def require_effect(
-    state: AppState, principal: SessionPrincipal, operation: str, effect: Effect
+    state: AppState,
+    principal: SessionPrincipal,
+    operation: str,
+    effect: Effect,
+    *,
+    catalog_id: str = CATALOG_ID,
 ) -> Acting:
-    """Refuse `effect` while the platform is halted; otherwise return the acting identity."""
+    """Refuse `effect` while the platform is halted; otherwise return the acting identity.
+
+    `catalog_id` names the catalogue entry the operation belongs to: `work` for the workplace's
+    own effects, a server's entry for a tool it runs.
+    """
     correlation_id = _correlation_id()
     tokens = await state.sessions.tokens(principal.session_id_hash)
     acting = Acting(
@@ -61,7 +72,9 @@ async def require_effect(
             client_id=state.settings.oidc_client_id or WRITER,
             correlation_id=correlation_id,
         ),
-        request=kit_request(operation, effect, correlation_id=correlation_id),
+        request=kit_request(
+            operation, effect, correlation_id=correlation_id, catalog_id=catalog_id
+        ),
     )
     try:
         state.halt.require(

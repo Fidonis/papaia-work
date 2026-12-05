@@ -1,11 +1,13 @@
-import { IconAlertTriangle, IconX } from "@tabler/icons-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useConversation, useMe, useSettings } from "../../api/queries";
+import { Button, IconButton, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
-import { MessageView, errorText, type ViewMessage } from "./MessageView";
+import { ErrorText, NETWORK } from "../../lib/errors";
+import { MessageView, type ViewMessage } from "./MessageView";
+import { ConversationModelSelect } from "./ModelSelect";
 import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 
@@ -26,7 +28,9 @@ export function merge(stored: ViewMessage[], live: LiveTurn | undefined): ViewMe
         content: live.text,
         reasoning: live.reasoning || null,
         status: live.status === "complete" ? "complete" : live.status,
-        error: live.error,
+        error: live.error?.code ?? null,
+        error_class: live.error?.errorClass ?? null,
+        correlation_id: live.error?.correlationId ?? null,
         model: live.model,
         tools: live.tools,
       },
@@ -115,16 +119,11 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
             <div className="conv-empty">
               {empty}
               {suggestions?.length ? (
-                <div className="chips">
+                <div className="pk-cluster">
                   {suggestions.map((text) => (
-                    <button
-                      key={text}
-                      type="button"
-                      className="chip"
-                      onClick={() => setPreset({ text, nonce: Date.now() })}
-                    >
+                    <Button key={text} size="sm" onClick={() => setPreset({ text, nonce: Date.now() })}>
                       {text}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               ) : null}
@@ -150,27 +149,21 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
             />
           ) : null}
           {unstoredFailure ? (
-            <div className="alert error" role="alert">
-              <IconAlertTriangle size={16} aria-hidden />
-              <span>{errorText(t, unstoredFailure.error)}</span>
-              {unstoredFailure.content ? (
-                <button
-                  type="button"
-                  className="btn ghost xs"
-                  onClick={() => send(unstoredFailure.content ?? "")}
-                >
-                  {t("app.retry")}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={t("nav.close")}
-                onClick={() => turns.dismiss(conversationId)}
-              >
-                <IconX size={14} aria-hidden />
-              </button>
-            </div>
+            <Notice
+              tone="error"
+              action={
+                <>
+                  {unstoredFailure.content ? (
+                    <Button variant="ghost" size="sm" onClick={() => send(unstoredFailure.content ?? "")}>
+                      {t("app.retry")}
+                    </Button>
+                  ) : null}
+                  <IconButton label={t("nav.close")} icon="close" onClick={() => turns.dismiss(conversationId)} />
+                </>
+              }
+            >
+              <ErrorText failure={unstoredFailure.error ?? { code: NETWORK }} />
+            </Notice>
           ) : null}
         </div>
       </div>
@@ -190,6 +183,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
             ) : undefined
           }
           above={toolsOn ? <ToolChips selection={toolSelection} /> : undefined}
+          partner={<ConversationModelSelect conversationId={conversationId} disabled={busy} />}
         />
         <p className="disclaimer">{t("chat.disclaimer", { partner })}</p>
       </div>

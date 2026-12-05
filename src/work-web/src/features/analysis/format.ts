@@ -1,49 +1,31 @@
+// The figures, keys and views of an analysis as a person reads them. Numbers and dates go
+// through the kit's formats (frame/formats.tsx, pattern 9) in the person's language.
+
+import { LANGUAGE_FORMATS } from "@papaia/kit";
+
 import type { Agg, ChartKind, ColumnInfo, ColumnType, FilterSpec, ViewSpec } from "../../api/types";
-import type { Locale, MessageKey } from "../../i18n";
+import { calendarDateText, monthText, type Formats } from "../../frame/formats";
+import type { MessageKey } from "../../i18n";
 
 type T = (key: MessageKey, params?: Record<string, string>) => string;
 
-const formats = new Map<string, Intl.NumberFormat>();
-
-function numberFormat(locale: Locale, options: Intl.NumberFormatOptions): Intl.NumberFormat {
-  const key = locale + JSON.stringify(options);
-  let format = formats.get(key);
-  if (!format) {
-    format = new Intl.NumberFormat(locale, options);
-    formats.set(key, format);
-  }
-  return format;
-}
+/** What the number formats of this module need: the kit's formats of the person. */
+export type NumberFormats = Pick<Formats, "lang" | "number" | "decimal" | "percent" | "compact">;
 
 /** How the values of a measure are shown: shares as percentages, everything else as numbers. */
 export type ValueFormat = "percent" | null | undefined;
 
-export function formatNumber(
-  locale: Locale,
-  value: number | null | undefined,
-  format?: ValueFormat,
-): string {
+export function formatNumber(f: NumberFormats, value: number | null | undefined, format?: ValueFormat): string {
   if (value === null || value === undefined) return "–";
-  if (format === "percent") {
-    return numberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(value);
-  }
-  const digits = Math.abs(value) >= 100 ? 0 : 2;
-  return numberFormat(locale, { maximumFractionDigits: digits }).format(value);
+  if (format === "percent") return f.percent(value, 1);
+  // Large values whole, small ones with up to two places.
+  return f.decimal(value, Math.abs(value) >= 100 ? 0 : 2);
 }
 
-/** Axis ticks: full numbers under 10,000, compact above; shares as percentages. */
-export function formatTick(
-  locale: Locale,
-  value: number,
-  compact: boolean,
-  format?: ValueFormat,
-): string {
-  if (format === "percent") {
-    return numberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(value);
-  }
-  return compact
-    ? numberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value)
-    : numberFormat(locale, { maximumFractionDigits: 2 }).format(value);
+/** Axis ticks: full numbers under 10,000, shortened above; shares as percentages. */
+export function formatTick(f: NumberFormats, value: number, compact: boolean, format?: ValueFormat): string {
+  if (format === "percent") return f.percent(value, 1);
+  return compact ? f.compact(value) : f.decimal(value, 2);
 }
 
 /** The format of the figures a view shows: percent for a share, unless rows are counted. */
@@ -52,26 +34,10 @@ export function measureFormat(columns: ColumnInfo[], view: Pick<ViewSpec, "measu
   return columns.find((c) => c.name === view.measure)?.format ?? null;
 }
 
-export function formatChange(locale: Locale, change: number | null): string {
+/** A change against the base as a signed percentage ("+12,5 %"). */
+export function formatChange(f: NumberFormats, change: number | null): string {
   if (change === null) return "–";
-  return numberFormat(locale, {
-    style: "percent",
-    maximumFractionDigits: 1,
-    signDisplay: "exceptZero",
-  }).format(change);
-}
-
-export function formatBytes(locale: Locale, bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${numberFormat(locale, { maximumFractionDigits: 0 }).format(kb)} KB`;
-  return `${numberFormat(locale, { maximumFractionDigits: 1 }).format(kb / 1024)} MB`;
-}
-
-export function formatDateTime(locale: Locale, iso: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(iso),
-  );
+  return f.percent(change, 1, true);
 }
 
 /** Clean axis steps (1, 2, 5 × 10^n) covering min..max, always including 0. */
@@ -105,19 +71,17 @@ export function keyKind(column: ColumnInfo | null | undefined): KeyKind | null {
 }
 
 /** A cell key for display: dates in the person's format, everything else as it is. */
-export function formatKey(locale: Locale, key: string, kind: KeyKind | null | undefined): string {
+export function formatKey(f: Pick<Formats, "lang">, key: string, kind: KeyKind | null | undefined): string {
   if (kind !== "date" && kind !== "month") return key;
   const match = ISO_DATE.exec(key);
   if (!match) return key;
   const [, y, m, d, hh, mm] = match;
-  const date = new Date(Number(y), Number(m) - 1, Number(d), Number(hh ?? 0), Number(mm ?? 0));
-  if (kind === "month" && hh === undefined) {
-    return new Intl.DateTimeFormat(locale, { month: "short", year: "numeric" }).format(date);
-  }
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    ...(hh !== undefined ? { timeStyle: "short" } : {}),
-  }).format(date);
+  const year = Number(y);
+  const month = Number(m);
+  if (kind === "month" && hh === undefined) return monthText(f.lang, year, month);
+  const date = calendarDateText(f.lang, year, month, Number(d));
+  // A key with a time of day keeps it as written: it has no time zone.
+  return hh === undefined ? date : `${date}${LANGUAGE_FORMATS[f.lang].date_time_separator}${hh}:${mm}`;
 }
 
 export function aggLabel(t: T, view: Pick<ViewSpec, "agg" | "measure">): string {

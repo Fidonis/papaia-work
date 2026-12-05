@@ -1,16 +1,8 @@
 // The kinds of widget a start page can hold: title, icon, sizes and the settings of a new one.
 // work-bff accepts the same closed set (src/work-bff/work_bff/dashboard.py).
 
-import {
-  IconChartBar,
-  IconHistory,
-  IconLayoutGrid,
-  IconMail,
-  IconNote,
-  IconPresentationAnalytics,
-} from "@tabler/icons-react";
-
 import type { Widget, WidgetOf, WidgetType } from "../../api/types";
+import type { SymbolName } from "../../frame/Icon";
 import type { MessageKey } from "../../i18n";
 import { firstFree, newId, type Placed, type Size } from "./grid";
 
@@ -18,7 +10,8 @@ type Settings<K extends WidgetType> = Omit<WidgetOf<K>, "id" | "x" | "y" | "w" |
 
 export interface WidgetKind<K extends WidgetType = WidgetType> {
   type: K;
-  icon: typeof IconMail;
+  /** A symbol of the kit's sprite. */
+  icon: SymbolName;
   title: MessageKey;
   description: MessageKey;
   /** Size of a new widget, and the smallest it may get. */
@@ -34,7 +27,7 @@ type Kinds = { [K in WidgetType]: WidgetKind<K> };
 export const KINDS: Kinds = {
   services: {
     type: "services",
-    icon: IconLayoutGrid,
+    icon: "layout-grid",
     title: "widget.services",
     description: "widget.services.desc",
     size: { w: 8, h: 4 },
@@ -43,7 +36,7 @@ export const KINDS: Kinds = {
   },
   recent: {
     type: "recent",
-    icon: IconHistory,
+    icon: "history",
     title: "widget.recent",
     description: "widget.recent.desc",
     size: { w: 4, h: 4 },
@@ -52,7 +45,7 @@ export const KINDS: Kinds = {
   },
   analyses: {
     type: "analyses",
-    icon: IconChartBar,
+    icon: "chart-column",
     title: "widget.analyses",
     description: "widget.analyses.desc",
     size: { w: 4, h: 4 },
@@ -61,7 +54,7 @@ export const KINDS: Kinds = {
   },
   analysis: {
     type: "analysis",
-    icon: IconPresentationAnalytics,
+    icon: "presentation",
     title: "widget.analysis",
     description: "widget.analysis.desc",
     size: { w: 6, h: 5 },
@@ -70,7 +63,7 @@ export const KINDS: Kinds = {
   },
   mail: {
     type: "mail",
-    icon: IconMail,
+    icon: "mail",
     title: "widget.mail",
     description: "widget.mail.desc",
     size: { w: 4, h: 4 },
@@ -80,7 +73,7 @@ export const KINDS: Kinds = {
   },
   note: {
     type: "note",
-    icon: IconNote,
+    icon: "sticky-note",
     title: "widget.note",
     description: "widget.note.desc",
     size: { w: 4, h: 3 },

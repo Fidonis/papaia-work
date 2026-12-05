@@ -26,13 +26,25 @@ The first version of the workplace, on its own conversation engine. See the
 - **Personal settings**: language, colour scheme, default model, send key, reasoning
   shown, personal notes for the model; download of all data and deletion of all
   conversations or analyses; a link to papaia Me.
+- **Personal settings in papaia Me**: the module API of the personal-area contract, version 2,
+  for papaia Me (`/api/me/settings`, `/api/me/data`), on with `WORK_ME_ALLOWLIST_FILE`. The
+  declaration `personal-settings.yaml` names the groups conversation, notes and mailboxes and
+  the data categories conversations, analyses and mailboxes. Every request passes the kit's
+  check chain for the audience `papaia-work-me` (never the session cookie); groups carry ETags,
+  replacements need `If-Match` and `Idempotency-Key` and can be undone within 15 seconds;
+  mailboxes are deleted one at a time; summary, export (`papaia.work-export/1`) and erasure
+  with receipts, export and erasure after a recent sign-in; one audit row per write without
+  values; the platform halt before every write. The kit's suite `me-v2` passes in the tests.
+  With papaia Me in the platform catalogue `/settings` and `/profile` answer `308` to papaia
+  Me's pages. Mailboxes and the sign-ins at tools moved to the new page *Konten und
+  Anmeldungen* / *Accounts and sign-ins* (`/connections`), which stays in the workplace.
 - **Containers**: images for work-bff and work-web and a compose file with PostgreSQL.
 - **Sign-in and profile**: the session follows the identity provider (refresh of the access
   token with the current roles and names, sessions ended there end here, back-channel logout);
   a profile page with the person's details from the identity provider's userinfo endpoint,
   their roles and groups, the session's times and a link to the account at the identity
   provider.
-- **papaia-kit**: the pinned release 0.1.0 of the platform's contract package, vendored with
+- **papaia-kit**: the pinned release 0.2.0 of the platform's contract package, vendored with
   `kit.lock`; licenses are checked against its shared policy and `THIRD_PARTY_LICENSES.md`
   is rendered by it; its word and commit checks run in CI.
 - **Platform contracts**: the correlation id of a request reaches LiteLLM and the MCP servers
@@ -40,3 +52,181 @@ The first version of the workplace, on its own conversation engine. See the
   administration leave an audit row (`papaia.audit/1`) in the outbox of work-db, delivered to
   papaia-audit with a client certificate; while the platform is halted, messages, sending,
   deletions and those changes are refused (`PK-HALT-001`).
+- **Error envelope**: every error answer is the kit's envelope (`application/problem+json`)
+  with a `PK-*` or `WORK-*` code, its class and the request's correlation id; internal codes
+  and the words of mail servers and the model service stay in the log. Stream events, stored
+  answers, tool lines and the returns from a sign-in carry the same codes. work-web rebuilds
+  the texts from code and class in the person's language and adds the reference ("Kennung").
+  A token refused by an integration answers 403, so it no longer ends the session in the
+  browser; a too long message or file and a stale page answer 422 and 409, the mail account
+  limit 429.
+- **Routes of the kit's frame** in work-bff: the forms `/_kit/sidebar` (cookie `pk_sidebar`),
+  `/_kit/appearance` and `/_kit/language` (stored with the personal settings) with `pk_csrf`,
+  each answering `303` back to the page of the workplace it came from; the page after signing
+  out `/_kit/signed-out` with the installation's name and logo; the checked logo
+  `/_kit/brand/logo` from the platform catalogue; the kit's files under `/_kit/0.2.0/` for
+  development; `/me` leading to papaia Me or the settings. `POST /auth/logout` also takes the
+  frame's form and returns through the identity provider to `/_kit/signed-out`, which its
+  client has to allow as post-logout redirect. New settings in use: `WORK_INSTALLATION_NAME`,
+  `WORK_TIME_ZONE`.
+- **Documents from work-bff**: every page is written by work-bff. Without a session it leads to
+  the sign-in and back to the page (`/auth/login?next=…`); a person who lost the workplace's
+  role sees "Kein Zugang" with the kit's texts and can sign out; otherwise the front end's
+  document links the build's files from the Vite manifest, without inline script. nginx in
+  work-web serves the build and the kit's files itself, forwards everything else (the kit's
+  routes and `/me` included) to work-bff, and adds `Referrer-Policy: same-origin` and the
+  identity provider's origin as `form-action`. Both images build the front end in one identical
+  stage. New settings: `WORK_WEB_MANIFEST` (required; set in the image), `WORK_WEB_DEV_URL`
+  (development with Vite), and `WORK_OIDC_ISSUER` for work-web.
+- **The kit's frame around every page**: work-bff renders each page in the frame of papaia-kit
+  (module switcher, navigation by role and module, the person's conversations by day in the
+  panel, footer with the sidebar, appearance and account menu, page header with the page's title
+  and actions); work-web renders only the content, mounted into `#work-root`, and keeps the
+  frame in step on every change of route (`pkShell.update`, the frame's links opened by the
+  router, the header actions of the open page). New: `GET /api/v1/frame`, the pages `/c` (all
+  conversations), `/c/{id}/rename`, `/c/{id}/delete` and `/help`, the text export
+  `GET /api/v1/conversations/{id}/export`, and "Nicht gefunden oder nicht erlaubt" in the frame
+  for unknown paths and pages without their right. The conversation partner and the model
+  choice moved into the composer.
+- **Conversations in the module panel**: once work-web has mounted it renders the panel's rows
+  itself with the kit's markup, grouped by day with the kit's `panelPeriod` in `WORK_TIME_ZONE`
+  (new in `GET /api/v1/frame`: `time_zone`, the row actions' labels and `dialog` per page), so
+  a new conversation, a new title, a deletion and a new answer show without a new page; the
+  person's own changes are announced in the frame's status region. Renaming and deleting load no
+  new page; deleting asks with the kit's dialog of pattern 5, the focus on "Abbrechen".
+  Without script the rows written by work-bff stay. The kit's buttons and menu items inside the
+  content keep the kit's font and colours.
+- **Pages and administration on the kit**: the approval of MCP servers is "Anbindungen
+  freischalten" / "Enable integrations" at `/admin/integrations` and `/admin/integrations/{id}`,
+  with the name and place of the kit's administration map, in the group *Verwaltung* for
+  `work-admin`, followed by "Audit-Log (in Manager)" where the platform catalogue names the
+  manager's audit log; the old paths `/verwaltung/werkzeuge` and `/verwaltung/werkzeuge/{id}`
+  (and the map's `/admin/connect`, `/admin/audit`) answer `308` with the query kept. A link from
+  another module with `?from=<module>:<target>:<key>` shows "Zurück zu <module>" in the
+  breadcrumb, resolved with the kit against the catalogue by work-bff and, after a change of
+  route, by work-web; other values are ignored. `ui/pages.yaml` lists every page with its kinds,
+  targets, primary actions and seven guided paths. The catalogue entry `work` with the targets
+  `conversation`, `analysis`, `mail` and `admin` is kept for the core's profile
+  (`UI_ENTRY`, see docs/development.md). `GET /api/v1/frame` carries the catalogue's user
+  interface entries (`catalog`).
+- **Symbols, tokens and styles on the kit**: every symbol comes from the kit's sprite under
+  `/_kit/<version>/`, through one component with the kit's markup; `@tabler/icons-react` is
+  gone. Colours, fonts and radii come only from the kit's tokens, which a test checks in every
+  source of the front end; chart series take the kit's seven chart colours, and the eighth and
+  every later series is drawn as "Andere" / "Other". The front end writes no style attribute
+  any more, so the Content Security Policy allows styles from the own origin only
+  (`style-src 'self'`); the conversation beside a view resizes in steps of 2rem.
+- **"Kein Zugang" in the frame**: a session whose person lacks the workplace's role gets the
+  kit's state in the frame (403) with the person's name, the account menu to sign out and no
+  navigation of the workplace or panel, instead of a page of its own; still no session is
+  created for people without the role.
+- **Specimen page** `/_kit/specimen` for the kit's browser checks: the frame with exactly the
+  kit's specimen panel and its reference content, in which work-web renders its own actions
+  menu and dialog of a deletion under the same hooks; `scripts/serve-specimen.py` runs work-bff
+  with a fixed person and synthetic data on a port of `127.0.0.1` for those checks.
+- **The kit's browser checks in CI** (job "Browser checks", in the Playwright image the kit pins):
+  `pk-conform` checks the specimen page and compares the frame's zones with the kit's reference
+  images of the module `work`; `pk-audit` runs axe-core over the pages of `ui/pages.yaml` that
+  need no other module, light and dark, with the accepted findings of `ui/a11y-known.yaml`.
+  `scripts/browser-tools.sh` and `scripts/browser-check.sh` run them locally; the test server
+  also seeds an analysis and writes the list of pages. The license check covers their tools.
+  The test server answers with the Content Security Policy and Referrer-Policy of work-web's
+  nginx, read from its template, wherever work-bff sets none of its own; a test fails when the
+  two differ.
+- **Content Security Policy and design checks in the browser job**: `scripts/browser/csp-check.mjs`
+  opens the audited pages and the specimen page under the policy as served, light and dark, and
+  fails on every violation (`securitypolicyviolation` events and console errors that name the
+  policy), reported in `csp.json`. `pk-conform --design` checks the same pages against the kit's
+  design rules at 1440 × 900 and 390 × 844 and writes `pk-design.json`; every finding fails the
+  job (`PK_DESIGN_GATE=0` reports only, for a local look at work in progress).
+  CI uploads both reports with the others.
+- **Controls, fields, messages and cards on the kit**: buttons, symbol buttons, fields, check
+  boxes, inline messages, badges and cards inside the pages are written in the kit's markup
+  (`pk-btn`, `pk-field`, `pk-alert`, `pk-badge`, `pk-card`) by one set of components
+  (`frame/controls.tsx`), and work-web's own rules for them are gone. Each field's label is tied
+  to its control, its hint and error are linked with `aria-describedby`, and a required field
+  says "(Pflicht)" / "(required)" in its label. Switches are the kit's check boxes, still
+  announced as switches; actions below a form stand left, the primary action first; the
+  symbol of a message follows its tone. The widget *Dienste* shows the kit's module tiles, whose
+  link names are the title alone. Controls stand at least 0.5rem apart, spacing follows the
+  4 px scale, and on a phone the title and subtitle of a tile, and a label and its field, no
+  longer stand 2 px apart.
+- **Menus, dialogs, toasts, states, tables and lists on the kit**: the rest of the front end is
+  written in the kit's markup with its fixed texts (`pk-menu`, `pk-dialog`, `pk-toast`,
+  `pk-empty`, `pk-loading`, `pk-skeleton`, `pk-error`, `pk-state-page`, `pk-table`, `pk-pager`,
+  `pk-list`), and work-web's own rules for them are gone. Every page has its title in the
+  frame's heading, at most one primary action and the rest under "Weitere Aktionen"; renaming
+  and deleting an analysis are pages of their own like those of a conversation, and its export
+  sits in "Weitere Aktionen" (in the person's language where the address names none). The
+  filter of an analysis and the tools of the composer open in the kit's menu; questions before
+  deleting, resetting or leaving unsaved changes are the kit's dialogs instead of the browser's,
+  and the focus returns to where it was. Confirmations of the person's own changes, a pinned
+  analysis, a sent mail and saved defaults of the tools appear as the kit's toasts. Loading
+  shows after 0.3 s and says so after 10 s when it takes longer; empty lists name what appears
+  there with at most one action ("Notiz schreiben" for an empty note); error messages carry the
+  request's reference with a copy button; the administration shows "Kein Zugang" to people
+  without the role, and switched-off mail the kit's state of a module that is not set up. The
+  list of all conversations can be sorted, is paged from 50 rows on and has row actions, like
+  the list of analyses; the rows of an analysis are paged from 50 rows on, the message list
+  pages in the kit's words, and the chart kind is a radio group. Dates, times and numbers follow
+  the kit's fixed formats in the installation's time zone, which a test checks in every source.
+  The specimen page shows the workplace's list, badges, date and number, toasts, inline messages
+  and states as well.
+
+- **Writing tools under the platform's rules**: a writing tool of an MCP server, run after the
+  person confirmed it, leaves one audit row as the calling side (`role: caller`, the server's
+  entry in the platform catalogue or `work`, the tool's name as operation, the server as object,
+  the result and the request's correlation id; no arguments, no token times). It is refused while
+  the platform is halted, with a `denied` row and `PK-HALT-001` on the tool line and no call to
+  the server, and every model call of a step, also after a tool, is checked against the halt.
+  Servers of the installation get the correlation id in `_meta` of `tools/call` as well.
+- **Token exchange from the kit**: the identity mode `exchange` takes its tokens from
+  papaia-kit's token exchange, exactly one audience per token with the scope `aud-<audience>`,
+  cached per person and audience no longer than the token lives and dropped when a session of the
+  person ends (sign-out, back-channel logout). A session token the identity provider no longer
+  accepts answers `PK-IDENTITY-001`.
+- **MCP servers from the platform catalogue as the kit defines it**: the server directory reads
+  `platform/services.json` with papaia-kit's catalogue reader (the reader of the frame), so an
+  invalid file keeps the last valid version and new entries appear within a minute. Every entry
+  of `kind: mcp` is reached by token exchange with its `audience` at its `address`; title and
+  description come from the entry, its operations are the proposal for the tool review (tools
+  are still approved one by one) and their highest data class the proposed maximum class. An
+  entry whose `azp` does not list the workplace's client, whose `identity` lacks `person` or
+  whose module is stopped is shown to administrators with that reason and offered to nobody,
+  without a token exchange (`WORK-MCP-003`, or `WORK-MCP-101` for a stopped module). An approval
+  binds to the entry's hash without its run state and without `azp`: a changed entry goes back to
+  review, a stopped and started module or a changed client pairing does not. A tool the entry does not declare is never offered. The origin of
+  a catalogue server is now `platform:<provider>/<id>@<version>`. `forward` and the other modes
+  stay for servers an administrator adds; for catalogue servers the administration refuses
+  another mode or audience.
+
+### Removed
+
+- Editing the title of a conversation or an analysis in place (now the pages to rename them),
+  the browser's confirmation questions (now the kit's dialogs) and work-web's own modal window.
+- The reading of the earlier draft of the catalogue format (`url`, `auth`, `token_exchange`,
+  `consumable`, `reason`, `suggested_tools`, `addon`, `max_class`): a catalogue in that form is
+  refused by the kit's reader and its servers stay as they were.
+
+- The field "Scope für den Tausch" of a server in mode `exchange`: the scope is always
+  `aud-<audience>`.
+- work-web's own top bar, sidebar and person menu, the language and appearance controls of the
+  settings page (now the frame's), `theme-init.js` and the `localStorage` keys `work.theme`,
+  `work.locale`, `work.nav.collapsed` and `work.size.nav`; the JSON variant of
+  `POST /auth/logout` (signing out is the frame's form).
+- The font packages `@fontsource-variable/ibm-plex-sans`, `/manrope` and `/jetbrains-mono`:
+  the fonts come from the kit (IBM Plex Sans, Manrope, IBM Plex Mono under `/_kit/<version>/`).
+
+### Fixed
+
+- **MCP directory**: reconciling no longer fails while a server removed from the catalogue is
+  kept for its 30 days (stored times without a zone were compared with the current time).
+- **Images**: work-web runs on nginx 1.31.7 (`nginxinc/nginx-unprivileged`, Alpine 3.24, slim)
+  instead of 1.29.3 and takes busybox, ssl_client, OpenSSL, musl and zlib in their fixed
+  versions from the Alpine repositories (CVE-2026-140044, CVE-2026-107494, CVE-2026-124709,
+  CVE-2026-107891, CVE-2026-85091); work-bff runs on the current digest of
+  `python:3.12-slim-bookworm` and takes PAM, zstd and zlib from bookworm-security
+  (CVE-2025-6020, CVE-2026-124851, CVE-2026-85091).
+- **Image scan**: `scripts/image-scan.sh` scans both images for fixable HIGH and CRITICAL
+  vulnerabilities and for secrets, with one exception bound to the test vectors of the vendored
+  papaia-kit (`security/trivy-secret.yaml`).

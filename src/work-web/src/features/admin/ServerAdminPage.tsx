@@ -1,18 +1,25 @@
-// One MCP server in Verwaltung > Werkzeuge (concept W2 §8.2, §8.3, §11.1): its approval, the
+// One MCP server in Verwaltung > Anbindungen freischalten (concept W2 §8.2, §8.3, §11.1): its approval, the
 // sign-in at an external provider, and the tools as the server last listed them.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconArrowLeft, IconChevronDown } from "@tabler/icons-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { ApiError, api } from "../../api/client";
+import { api } from "../../api/client";
 import { keys, useAdminServer, useMe } from "../../api/queries";
 import type { AdminServer, AdminTool, McpMode } from "../../api/types";
+import { Badge, Button, Check, Field, Notice } from "../../frame/controls";
+import { useFrameTitle } from "../../frame/FrameBridge";
+import { DestructiveDialog } from "../../frame/dialog";
+import { useFormats } from "../../frame/formats";
+import { Icon } from "../../frame/Icon";
+import { TableScroll } from "../../frame/lists";
+import { NoAccessPage } from "../../frame/parts";
+import { EmptyState, ErrorMessage, Loading } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
-import { toolErrorText } from "../chat/ToolLines";
-import { connectServer } from "../tools/connect";
-import { HEALTH_KEYS, SERVER_STATE_KEYS } from "./ToolsAdminPage";
+import { ErrorText, failureOf, redirectFailure, useErrorText } from "../../lib/errors";
+import { connectServer, type ConnectResult } from "../tools/connect";
+import { HEALTH_KEYS, SERVER_STATE_KEYS, stateTone } from "./ToolsAdminPage";
 
 const DATA_CLASSES = [
   "public",
@@ -31,7 +38,6 @@ type Patch = Partial<{
   description: string;
   mode: McpMode;
   audience: string;
-  exchange_scope: string;
   max_class: string;
   access: AdminServer["access"];
   roles: string[];
@@ -53,6 +59,8 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
   const set = <K extends keyof Patch>(key: K, next: Patch[K]) => setForm((old) => ({ ...old, [key]: next }));
   const mode = value("mode");
   const internalOnly = !(server.internal && server.internal_host);
+  // A catalogue entry is always reached by exchange with its own audience.
+  const fromCatalogue = server.catalogue !== null;
   const scopes = value("scopes");
 
   const submit = async (event: FormEvent) => {
@@ -62,137 +70,166 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
   };
 
   return (
-    <form className="card admin-form" onSubmit={submit}>
-      <h2>{t("admin.approval.title")}</h2>
+    <form className="pk-card" onSubmit={submit}>
+      <div className="pk-card-head">
+        <h2>{t("admin.approval.title")}</h2>
+      </div>
       <div className="admin-grid">
-        <label className="field">
-          <span>{t("admin.f.title")}</span>
-          <input className="input" value={value("title")} onChange={(e) => set("title", e.target.value)} />
-        </label>
-        <label className="field wide">
-          <span>{t("admin.f.description")}</span>
-          <textarea rows={2} value={value("description")} onChange={(e) => set("description", e.target.value)} />
-        </label>
-        <label className="field">
-          <span>{t("admin.f.mode")}</span>
-          <select value={mode} onChange={(e) => set("mode", e.target.value as McpMode)}>
-            {MODES.map((name) => (
-              <option key={name} value={name} disabled={internalOnly && (name === "forward" || name === "exchange")}>
-                {t(`admin.mode.${name}` as MessageKey)}
-              </option>
-            ))}
-          </select>
-          <small>{t(`admin.modeHelp.${mode}` as MessageKey)}</small>
-        </label>
-        <label className="field">
-          <span>{t("admin.f.maxClass")}</span>
-          <select value={value("max_class")} onChange={(e) => set("max_class", e.target.value)}>
-            {DATA_CLASSES.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <small>{server.internal ? t("admin.maxClassHelp") : t("admin.maxClassHelpExternal")}</small>
-        </label>
+        <Field label={t("admin.f.title")}>
+          {(control) => <input {...control} value={value("title")} onChange={(e) => set("title", e.target.value)} />}
+        </Field>
+        <Field label={t("admin.f.description")} className="wide">
+          {(control) => (
+            <textarea
+              {...control}
+              rows={2}
+              value={value("description")}
+              onChange={(e) => set("description", e.target.value)}
+            />
+          )}
+        </Field>
+        <Field
+          label={t("admin.f.mode")}
+          hint={t(fromCatalogue ? "admin.modeHelp.catalogue" : (`admin.modeHelp.${mode}` as MessageKey))}
+        >
+          {(control) => (
+            <select
+              {...control}
+              value={mode}
+              disabled={fromCatalogue}
+              onChange={(e) => set("mode", e.target.value as McpMode)}
+            >
+              {MODES.map((name) => (
+                <option key={name} value={name} disabled={internalOnly && (name === "forward" || name === "exchange")}>
+                  {t(`admin.mode.${name}` as MessageKey)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field
+          label={t("admin.f.maxClass")}
+          hint={server.internal ? t("admin.maxClassHelp") : t("admin.maxClassHelpExternal")}
+        >
+          {(control) => (
+            <select {...control} value={value("max_class")} onChange={(e) => set("max_class", e.target.value)}>
+              {DATA_CLASSES.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         {mode === "exchange" ? (
-          <>
-            <label className="field">
-              <span>{t("admin.f.audience")}</span>
-              <input className="input" value={value("audience")} onChange={(e) => set("audience", e.target.value)} />
-            </label>
-            <label className="field">
-              <span>{t("admin.f.exchangeScope")}</span>
+          <Field label={t("admin.f.audience")}>
+            {(control) => (
               <input
-                className="input"
-                value={value("exchange_scope")}
-                onChange={(e) => set("exchange_scope", e.target.value)}
+                {...control}
+                value={value("audience")}
+                readOnly={fromCatalogue}
+                onChange={(e) => set("audience", e.target.value)}
               />
-            </label>
-          </>
+            )}
+          </Field>
         ) : null}
         {mode === "none" && !internalOnly ? (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={Boolean(value("identity_headers"))}
-              onChange={(e) => set("identity_headers", e.target.checked)}
-            />
-            {t("admin.f.identityHeaders")}
-          </label>
+          <Check
+            label={t("admin.f.identityHeaders")}
+            checked={Boolean(value("identity_headers"))}
+            onChange={(e) => set("identity_headers", e.target.checked)}
+          />
         ) : null}
         {mode === "key" ? (
           <>
-            <label className="field">
-              <span>{t("admin.f.keyScope")}</span>
-              <select value={value("key_scope")} onChange={(e) => set("key_scope", e.target.value as "admin" | "personal")}>
-                <option value="admin">{t("admin.keyScope.admin")}</option>
-                <option value="personal">{t("admin.keyScope.personal")}</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>{t("admin.f.keyHeader")}</span>
-              <input className="input" value={value("key_header")} onChange={(e) => set("key_header", e.target.value)} />
-            </label>
-            <label className="field">
-              <span>{t("admin.f.keyScheme")}</span>
-              <select value={value("key_scheme")} onChange={(e) => set("key_scheme", e.target.value as "bearer" | "plain")}>
-                <option value="bearer">Bearer</option>
-                <option value="plain">{t("admin.keyScheme.plain")}</option>
-              </select>
-            </label>
+            <Field label={t("admin.f.keyScope")}>
+              {(control) => (
+                <select
+                  {...control}
+                  value={value("key_scope")}
+                  onChange={(e) => set("key_scope", e.target.value as "admin" | "personal")}
+                >
+                  <option value="admin">{t("admin.keyScope.admin")}</option>
+                  <option value="personal">{t("admin.keyScope.personal")}</option>
+                </select>
+              )}
+            </Field>
+            <Field label={t("admin.f.keyHeader")}>
+              {(control) => (
+                <input {...control} value={value("key_header")} onChange={(e) => set("key_header", e.target.value)} />
+              )}
+            </Field>
+            <Field label={t("admin.f.keyScheme")}>
+              {(control) => (
+                <select
+                  {...control}
+                  value={value("key_scheme")}
+                  onChange={(e) => set("key_scheme", e.target.value as "bearer" | "plain")}
+                >
+                  <option value="bearer">Bearer</option>
+                  <option value="plain">{t("admin.keyScheme.plain")}</option>
+                </select>
+              )}
+            </Field>
           </>
         ) : null}
-        <fieldset className="field wide">
-          <span>{t("admin.f.access")}</span>
+        <fieldset className="pk-field wide">
+          <legend>{t("admin.f.access")}</legend>
           {(["all", "roles", "request"] as const).map((name) => (
-            <label key={name} className="check">
+            <label key={name}>
               <input type="radio" name="access" checked={value("access") === name} onChange={() => set("access", name)} />
               {t(`admin.access.${name}` as MessageKey)}
             </label>
           ))}
         </fieldset>
         {value("access") === "roles" ? (
-          <label className="field wide">
-            <span>{t("admin.f.roles")}</span>
-            <input
-              className="input"
-              value={(form.roles ?? server.roles).join(", ")}
-              onChange={(e) => set("roles", e.target.value.split(",").map((r) => r.trim()))}
-            />
-          </label>
+          <Field label={t("admin.f.roles")} className="wide">
+            {(control) => (
+              <input
+                {...control}
+                value={(form.roles ?? server.roles).join(", ")}
+                onChange={(e) => set("roles", e.target.value.split(",").map((r) => r.trim()))}
+              />
+            )}
+          </Field>
         ) : null}
-        <label className="check wide">
-          <input type="checkbox" checked={Boolean(value("default_on"))} onChange={(e) => set("default_on", e.target.checked)} />
-          {t("admin.f.defaultOn")}
-        </label>
-        <label className="field">
-          <span>{t("admin.f.instructions")}</span>
-          <select
-            value={value("instructions_mode")}
-            onChange={(e) => set("instructions_mode", e.target.value as AdminServer["instructions_mode"])}
-          >
-            <option value="use">{t("admin.instructions.use")}</option>
-            <option value="ignore">{t("admin.instructions.ignore")}</option>
-            <option value="replace">{t("admin.instructions.replace")}</option>
-          </select>
-        </label>
+        <Check
+          label={t("admin.f.defaultOn")}
+          className="wide"
+          checked={Boolean(value("default_on"))}
+          onChange={(e) => set("default_on", e.target.checked)}
+        />
+        <Field label={t("admin.f.instructions")}>
+          {(control) => (
+            <select
+              {...control}
+              value={value("instructions_mode")}
+              onChange={(e) => set("instructions_mode", e.target.value as AdminServer["instructions_mode"])}
+            >
+              <option value="use">{t("admin.instructions.use")}</option>
+              <option value="ignore">{t("admin.instructions.ignore")}</option>
+              <option value="replace">{t("admin.instructions.replace")}</option>
+            </select>
+          )}
+        </Field>
         {value("instructions_mode") === "replace" ? (
-          <label className="field wide">
-            <span>{t("admin.f.instructionsText")}</span>
-            <textarea
-              rows={3}
-              value={value("instructions_text")}
-              onChange={(e) => set("instructions_text", e.target.value)}
-            />
-          </label>
+          <Field label={t("admin.f.instructionsText")} className="wide">
+            {(control) => (
+              <textarea
+                {...control}
+                rows={3}
+                value={value("instructions_text")}
+                onChange={(e) => set("instructions_text", e.target.value)}
+              />
+            )}
+          </Field>
         ) : null}
         {mode === "oauth" && server.oauth?.scopes_supported.length ? (
-          <fieldset className="field wide">
-            <span>{t("admin.f.scopes")}</span>
-            <div className="admin-scopes">
+          <fieldset className="pk-field wide">
+            <legend>{t("admin.f.scopes")}</legend>
+            <div className="pk-cluster">
               {server.oauth.scopes_supported.map((scope) => (
-                <label key={scope} className="check">
+                <label key={scope}>
                   <input
                     type="checkbox"
                     checked={scopes.includes(scope)}
@@ -207,10 +244,10 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
           </fieldset>
         ) : null}
       </div>
-      <div className="row-end">
-        <button type="submit" className="btn primary" disabled={!Object.keys(form).length}>
+      <div className="pk-form-actions">
+        <Button variant="primary" type="submit" disabled={!Object.keys(form).length}>
           {t("admin.save")}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -222,22 +259,24 @@ function SignIn({ server, run }: { server: AdminServer; run: (path: string, body
   const [kind, setKind] = useState<"auto" | "cimd" | "dcr" | "preregistered">("auto");
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<ConnectResult | null>(null);
   const oauth = server.oauth;
   const test = async () => {
     const outcome = await connectServer(server.id);
-    setResult(outcome.result);
+    setResult(outcome);
     await queryClient.invalidateQueries({ queryKey: keys.adminServer(server.id) });
   };
   return (
-    <section className="card" aria-labelledby="admin-signin">
-      <h2 id="admin-signin">{t("admin.signIn.title")}</h2>
+    <section className="pk-card" aria-labelledby="admin-signin">
+      <div className="pk-card-head">
+        <h2 id="admin-signin">{t("admin.signIn.title")}</h2>
+      </div>
       {!oauth ? (
         <>
           <p className="muted">{t("admin.signIn.lead")}</p>
-          <button type="button" className="btn" onClick={() => void run("sign-in/discover")}>
+          <Button onClick={() => void run("sign-in/discover")}>
             {t("admin.signIn.discover")}
-          </button>
+          </Button>
         </>
       ) : (
         <>
@@ -256,53 +295,62 @@ function SignIn({ server, run }: { server: AdminServer; run: (path: string, body
             <dd>{oauth.registration ? `${oauth.registration} · ${oauth.client_id}` : t("admin.signIn.none")}</dd>
           </dl>
           <div className="admin-grid">
-            <label className="field">
-              <span>{t("admin.signIn.kind")}</span>
-              <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-                <option value="auto">{t("admin.signIn.auto")}</option>
-                <option value="cimd">CIMD</option>
-                <option value="dcr">DCR</option>
-                <option value="preregistered">{t("admin.signIn.preregistered")}</option>
-              </select>
-            </label>
+            <Field label={t("admin.signIn.kind")}>
+              {(control) => (
+                <select {...control} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+                  <option value="auto">{t("admin.signIn.auto")}</option>
+                  <option value="cimd">CIMD</option>
+                  <option value="dcr">DCR</option>
+                  <option value="preregistered">{t("admin.signIn.preregistered")}</option>
+                </select>
+              )}
+            </Field>
             {kind === "preregistered" ? (
               <>
-                <label className="field">
-                  <span>Client ID</span>
-                  <input className="input" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-                </label>
-                <label className="field">
-                  <span>Client Secret</span>
-                  <input
-                    className="input"
-                    type="password"
-                    autoComplete="off"
-                    value={secret}
-                    onChange={(e) => setSecret(e.target.value)}
-                  />
-                </label>
+                <Field label="Client ID">
+                  {(control) => <input {...control} value={clientId} onChange={(e) => setClientId(e.target.value)} />}
+                </Field>
+                <Field label="Client Secret">
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="password"
+                      autoComplete="off"
+                      value={secret}
+                      onChange={(e) => setSecret(e.target.value)}
+                    />
+                  )}
+                </Field>
               </>
             ) : null}
           </div>
           <p className="muted">{t("admin.signIn.redirect")}</p>
-          <div className="row-end">
-            <button type="button" className="btn" onClick={() => void run("sign-in/discover")}>
+          <div className="pk-form-actions">
+            <Button variant="primary" disabled={!oauth.registration} onClick={() => void test()}>
+              {t("admin.signIn.test")}
+            </Button>
+            <Button onClick={() => void run("sign-in/discover")}>
               {t("admin.signIn.again")}
-            </button>
-            <button
-              type="button"
-              className="btn"
+            </Button>
+            <Button
               onClick={() =>
                 void run("sign-in/register", { kind, client_id: clientId, client_secret: secret }).then(() => setSecret(""))
               }
             >
               {t("admin.signIn.register")}
-            </button>
-            <button type="button" className="btn primary" disabled={!oauth.registration} onClick={() => void test()}>
-              {t("admin.signIn.test")}
-            </button>
+            </Button>
           </div>
-          {result ? <p className="muted">{result === "connected" ? t("connected.title") : toolErrorText(t, result)}</p> : null}
+          {result ? (
+            <p className="muted">
+              {result.result === "connected" ? (
+                t("connected.title")
+              ) : result.result === "closed" ? (
+                t("tools.error.closed")
+              ) : (
+                <ErrorText failure={redirectFailure(result.result, result.ref)} />
+              )}
+            </p>
+          ) : null}
         </>
       )}
     </section>
@@ -315,17 +363,17 @@ function ToolRow({ tool, onPatch }: { tool: AdminTool; onPatch: (patch: Partial<
   return (
     <tr className={`tool-${tool.state}`}>
       <th scope="row">
-        <details>
+        <details className="admin-tool">
           <summary>
             <code>{tool.name}</code> {tool.title && tool.title !== tool.name ? `· ${tool.title}` : ""}
-            <IconChevronDown size={12} aria-hidden />
+            <Icon name="chevron-down" size="sm" />
           </summary>
           <p>{tool.description}</p>
           <pre className="mono">{JSON.stringify(tool.input_schema, null, 2)}</pre>
         </details>
       </th>
       <td>
-        <span className={`tag state-${tool.state}`}>{t(`admin.tool.${tool.state}` as MessageKey)}</span>
+        <Badge tone={stateTone(tool.state)}>{t(`admin.tool.${tool.state}` as MessageKey)}</Badge>
       </td>
       <td>
         <select
@@ -341,37 +389,38 @@ function ToolRow({ tool, onPatch }: { tool: AdminTool; onPatch: (patch: Partial<
         ) : null}
       </td>
       <td>
-        <label className="switch-inline">
-          <input
-            type="checkbox"
-            role="switch"
-            aria-label={t("admin.tool.enabled", { tool: tool.name })}
-            checked={tool.enabled && tool.state !== "changed"}
-            onChange={(e) => onPatch({ enabled: e.target.checked })}
-          />
-          <i className="switch" aria-hidden />
-        </label>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label={t("admin.tool.enabled", { tool: tool.name })}
+          checked={tool.enabled && tool.state !== "changed" && tool.state !== "undeclared"}
+          disabled={tool.state === "undeclared"}
+          onChange={(e) => onPatch({ enabled: e.target.checked })}
+        />
       </td>
     </tr>
   );
 }
 
 export function ServerAdminPage() {
+  const errorText = useErrorText();
   const { id } = useParams<{ id: string }>();
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const me = useMe();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const server = useAdminServer(id);
   const [error, setError] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState("");
+  const [removing, setRemoving] = useState(false);
 
-  useEffect(() => {
-    if (server.data) document.title = `${server.data.title} · ${t("admin.title")}`;
-  }, [server.data, t]);
+  useFrameTitle(server.data?.title);
 
-  if (!me.data?.admin || !id) return null;
-  if (!server.data) return <section className="page"><p className="muted">{t("app.loading")}</p></section>;
+  if (!me.data?.admin) return <NoAccessPage />;
+  if (!id) return null;
+  if (server.isError) return <ErrorMessage failure={failureOf(server.error)} onRetry={() => void server.refetch()} />;
+  if (!server.data) return <Loading />;
   const data = server.data;
 
   const store = async (next: AdminServer) => {
@@ -385,7 +434,7 @@ export function ServerAdminPage() {
       if (next) await store(next);
       else await queryClient.invalidateQueries({ queryKey: keys.adminServer(id) });
     } catch (caught) {
-      setError(caught instanceof ApiError ? toolErrorText(t, caught.detail) : t("tools.error.unknown"));
+      setError(errorText(caught));
       throw caught;
     }
   };
@@ -393,71 +442,89 @@ export function ServerAdminPage() {
   const patchTools = (items: { name: string; enabled?: boolean; access?: string }[]) =>
     call("/tools", "PATCH", { items }).catch(() => undefined);
   const remove = async () => {
-    if (!window.confirm(t("admin.removeConfirm", { server: data.title }))) return;
+    setRemoving(false);
     await call("", "DELETE").catch(() => undefined);
     await queryClient.invalidateQueries({ queryKey: keys.adminServers });
-    void navigate("/verwaltung/werkzeuge");
+    void navigate("/admin/integrations");
   };
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const readable = data.tools.filter((tool) => tool.access === "read" && tool.state !== "offered");
 
   return (
-    <section className="page" aria-labelledby="server-title">
+    <section className="page">
       <div className="page-inner">
-        <Link to="/verwaltung/werkzeuge" className="btn ghost sm">
-          <IconArrowLeft size={14} aria-hidden />
+        <Link to="/admin/integrations" className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
+          <Icon name="arrow-left" size="sm" />
           {t("admin.title")}
         </Link>
-        <h1 id="server-title" className="page-title">
-          {data.title}
-        </h1>
         <p className="admin-head">
-          <span className={`tag state-${data.state}`}>{t(SERVER_STATE_KEYS[data.state])}</span>
-          <span className="tag subtle">{t(HEALTH_KEYS[data.health])}</span>
-          {!data.internal ? <span className="tag warn">{t("tools.external")}</span> : null}
+          <Badge tone={stateTone(data.state)}>{t(SERVER_STATE_KEYS[data.state])}</Badge>
+          <Badge>{t(HEALTH_KEYS[data.health])}</Badge>
+          {!data.internal ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
           <span className="mono">{data.url}</span>
           <span className="muted">{data.origin}</span>
         </p>
         {data.approved_at ? (
           <p className="muted">
-            {t("admin.approvedBy", { who: data.approved_by ?? "", date: date.format(new Date(data.approved_at)) })}
+            {t("admin.approvedBy", { who: data.approved_by ?? "", date: formats.dateTime(data.approved_at) })}
           </p>
         ) : null}
-        {data.instructions_changed ? <p className="alert error">{t("admin.instructionsChanged")}</p> : null}
-        {data.state === "review" ? <p className="alert error">{t("admin.reviewNote")}</p> : null}
-        {error ? <p className="alert error" role="alert">{error}</p> : null}
+        {data.instructions_changed ? (
+          <Notice tone="error" role="status">
+            {t("admin.instructionsChanged")}
+          </Notice>
+        ) : null}
+        {data.state === "review" ? (
+          <Notice tone="error" role="status">
+            {t("admin.reviewNote")}
+          </Notice>
+        ) : null}
+        {data.catalogue?.blocked ? (
+          <Notice tone="error" role="status">
+            {t("admin.blockedNote", { reason: t(`admin.blocked.${data.catalogue.blocked}` as MessageKey) })}
+          </Notice>
+        ) : null}
+        {error ? <Notice tone="error">{error}</Notice> : null}
 
-        <div className="admin-actions">
-          <button type="button" className="btn" onClick={() => void run("probe")}>
+        <div className="pk-cluster admin-actions">
+          <Button onClick={() => void run("probe")}>
             {t("admin.probe")}
-          </button>
-          <button type="button" className="btn" onClick={() => void run("discover")}>
+          </Button>
+          <Button onClick={() => void run("discover")}>
             {t("admin.discover")}
-          </button>
+          </Button>
           {data.state !== "approved" && data.state !== "paused" ? (
-            <button type="button" className="btn primary" disabled={!data.discovered} onClick={() => void run("approve")}>
+            <Button variant="primary" disabled={!data.discovered} onClick={() => void run("approve")}>
               {t("admin.approve")}
-            </button>
+            </Button>
           ) : null}
           {data.state === "approved" ? (
-            <button type="button" className="btn danger" onClick={() => void run("pause")}>
+            <Button variant="danger" onClick={() => void run("pause")}>
               {t("admin.pause")}
-            </button>
+            </Button>
           ) : null}
           {data.state === "paused" ? (
-            <button type="button" className="btn primary" onClick={() => void run("resume")}>
+            <Button variant="primary" onClick={() => void run("resume")}>
               {t("admin.resume")}
-            </button>
+            </Button>
           ) : null}
           {data.connected ? (
-            <button type="button" className="btn danger" onClick={() => void call("/connections", "DELETE").catch(() => undefined)}>
+            <Button variant="danger" onClick={() => void call("/connections", "DELETE").catch(() => undefined)}>
               {t("admin.disconnectAll", { n: String(data.connected) })}
-            </button>
+            </Button>
           ) : null}
           {data.origin === "manual" ? (
-            <button type="button" className="btn danger" onClick={() => void remove()}>
+            <Button variant="danger" onClick={() => setRemoving(true)}>
               {t("admin.remove")}
-            </button>
+            </Button>
+          ) : null}
+          {removing ? (
+              <DestructiveDialog
+                id="work-server-remove"
+                object={data.title}
+                modal
+                onCancel={() => setRemoving(false)}
+                onDelete={() => void remove()}
+              />
           ) : null}
         </div>
         {!data.discovered ? <p className="muted">{t("admin.discoverFirst")}</p> : null}
@@ -468,60 +535,73 @@ export function ServerAdminPage() {
 
         {data.mode === "key" && data.key_scope === "admin" ? (
           <form
-            className="card admin-key"
+            className="pk-card"
             onSubmit={(event) => {
               event.preventDefault();
               void call("/key", "PUT", { key: adminKey }).then(() => setAdminKey("")).catch(() => undefined);
             }}
           >
-            <h2>{t("admin.key.title")}</h2>
+            <div className="pk-card-head">
+              <h2>{t("admin.key.title")}</h2>
+            </div>
             <p className="muted">{data.admin_key_set ? t("admin.key.set") : t("admin.key.notSet")}</p>
-            <label className="field">
-              <span>{t("admin.key.label")}</span>
-              <input className="input" type="password" autoComplete="off" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} />
-            </label>
-            <div className="row-end">
-              <button type="submit" className="btn primary" disabled={!adminKey}>
+            <Field label={t("admin.key.label")}>
+              {(control) => (
+                <input
+                  {...control}
+                  type="password"
+                  autoComplete="off"
+                  value={adminKey}
+                  onChange={(e) => setAdminKey(e.target.value)}
+                />
+              )}
+            </Field>
+            <div className="pk-form-actions">
+              <Button variant="primary" type="submit" disabled={!adminKey}>
                 {t("admin.save")}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
 
-        <section className="card" aria-labelledby="admin-tools">
-          <h2 id="admin-tools">{t("admin.tools.title")}</h2>
+        <section className="pk-card" aria-labelledby="admin-tools">
+          <div className="pk-card-head">
+            <h2 id="admin-tools">{t("admin.tools.title")}</h2>
+          </div>
           <p className="muted">{t("admin.tools.lead")}</p>
           {data.tools.length ? (
             <>
-              <table className="admin-tools">
-                <thead>
-                  <tr>
-                    <th scope="col">{t("admin.tools.tool")}</th>
-                    <th scope="col">{t("admin.tools.state")}</th>
-                    <th scope="col">{t("admin.tools.access")}</th>
-                    <th scope="col">{t("admin.tools.offered")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.tools.map((tool) => (
-                    <ToolRow key={tool.name} tool={tool} onPatch={(patch) => void patchTools([{ name: tool.name, ...patch }])} />
-                  ))}
-                </tbody>
-              </table>
+              <TableScroll label={t("admin.tools.title")}>
+                <table className="pk-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("admin.tools.tool")}</th>
+                      <th scope="col">{t("admin.tools.state")}</th>
+                      <th scope="col">{t("admin.tools.access")}</th>
+                      <th scope="col">{t("admin.tools.offered")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.tools.map((tool) => (
+                      <ToolRow key={tool.name} tool={tool} onPatch={(patch) => void patchTools([{ name: tool.name, ...patch }])} />
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
               {readable.length ? (
-                <div className="row-end">
-                  <button
-                    type="button"
-                    className="btn"
+                <div className="pk-cluster">
+                  <Button
                     onClick={() => void patchTools(readable.map((tool) => ({ name: tool.name, enabled: true })))}
                   >
                     {t("admin.tools.approveRead", { n: String(readable.length) })}
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </>
           ) : (
-            <p className="muted">{t("admin.tools.none")}</p>
+            <EmptyState icon="plug" compact>
+              {t("admin.tools.none")}
+            </EmptyState>
           )}
           {data.seen_instructions ? (
             <details className="admin-instructions">

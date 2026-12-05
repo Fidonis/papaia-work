@@ -5,6 +5,12 @@ conversation.updated, turn.finished and turn.failed; with tools (concept W2 §13
 tool.started, tool.finished, confirm.requested, confirm.resolved and connection.required.
 The answer is stored when the step ends, also when the person stops it (status "stopped") or
 the model fails (status "failed").
+
+A failure carries the code and class of the kit's error envelope (turn.failed, tool.finished,
+connection.required) and the request's correlation id (turn.failed, tool.finished); the model
+service's own error text goes to the log only. Every model call of a step, the first and each
+one after a tool, is checked against the platform halt first (`check_model`); a refusal ends
+the step with turn.failed and `PK-HALT-001`.
 """
 
 from __future__ import annotations
@@ -13,17 +19,20 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 import anyio
+from papaia_kit.halt import HALTED_CODE, PlatformHalted
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from work_bff.correlation import current_correlation_id
 from work_bff.db import Conversation, Message, MessageTool, PendingAction, utcnow
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
+from work_bff.errors import Path, Source, class_of, shown_code, translate
 
 logger = logging.getLogger(__name__)
 
@@ -91,14 +100,22 @@ def sse(event: str, data: dict[str, Any]) -> bytes:
     return f"event: {event}\ndata: {payload}\n\n".encode()
 
 
+def message_error(message: Message) -> tuple[str | None, str | None]:
+    """Envelope code and class of a failed answer; every stored failure is a model call's."""
+    code = shown_code(Source.LLM, message.error)
+    return code, class_of(code) if code else None
+
+
 def message_dict(message: Message) -> dict[str, Any]:
+    code, error_class = message_error(message)
     return {
         "id": message.id,
         "role": message.role,
         "content": message.content,
         "reasoning": message.reasoning,
         "status": message.status,
-        "error": message.error,
+        "error": code,
+        "error_class": error_class,
         "model": message.model,
         "created_at": message.created_at.isoformat(),
     }
@@ -106,6 +123,11 @@ def message_dict(message: Message) -> dict[str, Any]:
 
 def tool_dict(row: MessageTool, action_id: str | None = None) -> dict[str, Any]:
     """A tool line as the browser shows it (event payload and stored message alike)."""
+    status, error = row.status, row.error
+    if error == "stopped":
+        # Lines stopped before the status "stopped" existed kept it as their error.
+        status, error = "stopped", None
+    code = shown_code(Source.MCP, error, Path.TOOL)
     return {
         "id": row.id,
         "server_id": row.server_id,
@@ -115,11 +137,42 @@ def tool_dict(row: MessageTool, action_id: str | None = None) -> dict[str, Any]:
         "access": row.access,
         "external": row.external,
         "data_class": row.data_class,
-        "status": row.status,
-        "error": row.error,
+        "status": status,
+        "error": code,
+        "error_class": class_of(code) if code else None,
         "arguments": row.arguments,
         "action_id": action_id,
     }
+
+
+def connection_required(ref: ToolRef, outcome: ToolOutcome) -> bytes:
+    """The event that opens the connection card, with the code of the refused call."""
+    code = outcome.error or "WORK-MCP-001"
+    return sse(
+        "connection.required",
+        {
+            "server_id": ref.server_id,
+            "server": ref.server_title,
+            "code": code,
+            "class": class_of(code),
+        },
+    )
+
+
+def tool_finished(row_id: str, outcome: ToolOutcome) -> bytes:
+    """The event of a finished tool call; a failure carries the request's correlation id."""
+    failed = outcome.error is not None
+    return sse(
+        "tool.finished",
+        {
+            "id": row_id,
+            "status": "failed" if failed else "done",
+            "error": outcome.error,
+            "error_class": class_of(outcome.error) if outcome.error else None,
+            "correlation_id": current_correlation_id() if failed else None,
+            "data_class": outcome.data_class,
+        },
+    )
 
 
 def derive_title(text: str) -> str:
@@ -321,10 +374,13 @@ async def stream_turn(
     llm: LLMClient,
     pseudonym: str,
     locks: TurnLocks,
+    check_model: Callable[[], None] | None = None,
 ) -> AsyncIterator[bytes]:
     """Streams one step. With tools, the model may call them up to `max_calls` times: reading
     tools run at once as the person; a writing tool stops the step with a confirmation card
-    (W1 §7.4), and `prepare_resume` continues it after the person's decision."""
+    (W1 §7.4), and `prepare_resume` continues it after the person's decision.
+
+    `check_model` runs before every model call and raises `PlatformHalted` to refuse it."""
     text_parts: list[str] = []
     current: list[str] = []
     reasoning: list[str] = []
@@ -350,8 +406,7 @@ async def stream_turn(
             for row_id in running:
                 row = await db.get(MessageTool, row_id)
                 if row is not None and row.status == "running":
-                    row.status = "failed"
-                    row.error = "stopped"
+                    row.status = "stopped"
             await db.execute(
                 update(Conversation)
                 .where(Conversation.id == turn.conversation_id)
@@ -397,20 +452,9 @@ async def stream_turn(
             raise RuntimeError("tool call without a toolbox")
         outcome = await turn.toolbox.run(ref, arguments, may_repeat=True)
         await finish_tool(row.id, outcome)
-        yield sse(
-            "tool.finished",
-            {
-                "id": row.id,
-                "status": "failed" if outcome.error else "done",
-                "error": outcome.error,
-                "data_class": outcome.data_class,
-            },
-        )
+        yield tool_finished(row.id, outcome)
         if outcome.sign_in:
-            yield sse(
-                "connection.required",
-                {"server_id": ref.server_id, "server": ref.server_title, "reason": "no_token"},
-            )
+            yield connection_required(ref, outcome)
         content = outcome.text if outcome.error else frame(ref, outcome.text, outcome.data_class)
         yield {"role": "tool", "tool_call_id": call_id, "content": content}
 
@@ -437,6 +481,7 @@ async def stream_turn(
         used_tools = False
         paused = False
         error: LLMError | None = None
+        halted = False
 
         resume = turn.resume
         if resume is not None:
@@ -446,24 +491,9 @@ async def stream_turn(
                 running.add(resume.message_tool_id)
                 outcome = await toolbox.run(resume.ref, resume.arguments, may_repeat=False)
                 await finish_tool(resume.message_tool_id, outcome)
-                yield sse(
-                    "tool.finished",
-                    {
-                        "id": resume.message_tool_id,
-                        "status": "failed" if outcome.error else "done",
-                        "error": outcome.error,
-                        "data_class": outcome.data_class,
-                    },
-                )
+                yield tool_finished(resume.message_tool_id, outcome)
                 if outcome.sign_in:
-                    yield sse(
-                        "connection.required",
-                        {
-                            "server_id": resume.ref.server_id,
-                            "server": resume.ref.server_title,
-                            "reason": "no_token",
-                        },
-                    )
+                    yield connection_required(resume.ref, outcome)
                 content = (
                     outcome.text
                     if outcome.error
@@ -483,6 +513,12 @@ async def stream_turn(
             calls: dict[int, dict[str, Any]] = {}
             current = []
             offer = bool(specs)
+            if check_model is not None:
+                try:
+                    check_model()
+                except PlatformHalted:
+                    halted = True
+                    break
             try:
                 async for chunk in llm.stream_chat(
                     model=turn.model,
@@ -511,7 +547,6 @@ async def stream_turn(
                         call["name"] += piece.get("name") or ""
                         call["arguments"] += piece.get("arguments") or ""
             except LLMError as exc:
-                logger.warning("model call failed: %s %s", exc.code, exc.detail)
                 error = exc
                 break
             step_text = "".join(current)
@@ -587,18 +622,32 @@ async def stream_turn(
                 paused = True
                 break
 
-        if error is None and not answer_text() and not used_tools:
+        if error is None and not halted and not answer_text() and not used_tools:
             error = LLMError("empty_answer", "the model returned no text")
 
-        message = await persist("failed" if error else "complete", error.code if error else None)
+        failure: str | None = None
+        if halted:
+            failure = HALTED_CODE
+        elif error is not None:
+            failure = translate(Source.LLM, error.code).code
+        message = await persist("failed" if failure else "complete", failure)
         persisted = True
-        if error is not None:
+        if failure is not None:
+            correlation_id = current_correlation_id()
+            if error is not None:
+                logger.warning(
+                    "model call failed: %s %s correlation_id=%s",
+                    error.code,
+                    error.detail[:300],
+                    correlation_id,
+                )
             yield sse(
                 "turn.failed",
                 {
                     "assistant_message_id": turn.assistant_id,
-                    "code": error.code,
-                    "detail": error.detail[:300],
+                    "code": failure,
+                    "class": class_of(failure),
+                    "correlation_id": correlation_id,
                 },
             )
             return

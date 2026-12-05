@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from papaia_kit.authz import Effect
 from sqlalchemy import delete, select
@@ -36,24 +37,28 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import (
     Analysis,
     Conversation,
-    MailConversation,
     Message,
     MessageTool,
     PendingAction,
     as_utc,
+    listed_conversations,
     utcnow,
 )
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import system_prompt
 from work_bff.engine.turns import (
     PreparedTurn,
-    TurnError,
+    message_error,
     prepare_resume,
     prepare_turn,
     stream_turn,
     tool_dict,
 )
+from work_bff.errors import Path, Source, WorkError
+from work_bff.frame.preferences import Preferences
+from work_bff.frame.texts import frame_texts
 from work_bff.guard import require_effect, require_model
+from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.model import class_rank
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -99,7 +104,7 @@ async def _resolve_model(
         models = await state.llm.models()
         default = await state.llm.default_model()
     except LLMError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.code) from exc
+        raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
     if requested:
         if requested not in models:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="model_not_allowed")
@@ -109,7 +114,7 @@ async def _resolve_model(
     if personal and personal in models:
         return personal
     if default is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="no_model")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no_model")
     return default
 
 
@@ -120,18 +125,46 @@ async def list_conversations(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> ConversationList:
     async with state.db.sessionmaker() as db:
-        rows = await db.scalars(
-            select(Conversation)
-            .where(
-                Conversation.owner == principal.sub,
-                # Conversations of an analysis or a mailbox are reached through those.
-                Conversation.id.not_in(select(Analysis.conversation_id)),
-                Conversation.id.not_in(select(MailConversation.conversation_id)),
-            )
-            .order_by(Conversation.updated_at.desc())
-            .limit(limit)
-        )
+        rows = await db.scalars(listed_conversations(principal.sub).limit(limit))
         return ConversationList(items=[_summary(c) for c in rows])
+
+
+@router.get("/{conversation_id}/export")
+async def export_conversation(
+    conversation_id: str,
+    request: Request,
+    principal: CurrentPrincipal,
+    state: State,
+    preferences: Preferences,
+) -> Response:
+    """The conversation as plain text, as a download (header action "Als Text exportieren")."""
+    async with state.db.sessionmaker() as db:
+        conversation = await db.scalar(
+            select(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.owner == principal.sub)
+            .options(selectinload(Conversation.messages))
+        )
+    if conversation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    current = await preferences.current(
+        principal, accept_language=request.headers.get("accept-language")
+    )
+    texts = frame_texts(current.lang)
+    title = conversation.title.strip() or texts["conversation.untitled"]
+    lines = [title, ""]
+    for message in conversation.messages:
+        if not message.content.strip():
+            continue
+        who = texts["export.user"] if message.role == "user" else state.settings.partner_name
+        lines += [f"{who}:", message.content.strip(), ""]
+    # The name of the file: the title in UTF-8 (RFC 6266), a fixed ASCII name before it.
+    name = quote(f"{title[:80]}.txt", safe="")
+    disposition = f"attachment; filename=\"conversation.txt\"; filename*=UTF-8''{name}"
+    return Response(
+        "\n".join(lines),
+        media_type="text/plain",
+        headers={"Content-Disposition": disposition, "Cache-Control": "no-store"},
+    )
 
 
 @router.delete("", response_model=DeletedCount)
@@ -187,20 +220,23 @@ async def get_conversation(
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         summary = _summary(conversation)
         tools = await _tool_lines(db, [m.id for m in conversation.messages])
-        messages = [
-            MessageOut(
-                id=m.id,
-                role=m.role,  # type: ignore[arg-type]  # stored values are user|assistant
-                content=m.content,
-                reasoning=m.reasoning,
-                status=m.status,
-                error=m.error,
-                model=m.model,
-                created_at=as_utc(m.created_at),
-                tools=tools.get(m.id, []),
+        messages = []
+        for m in conversation.messages:
+            error, error_class = message_error(m)
+            messages.append(
+                MessageOut(
+                    id=m.id,
+                    role=m.role,  # type: ignore[arg-type]  # stored values are user|assistant
+                    content=m.content,
+                    reasoning=m.reasoning,
+                    status=m.status,
+                    error=error,
+                    error_class=error_class,
+                    model=m.model,
+                    created_at=as_utc(m.created_at),
+                    tools=tools.get(m.id, []),
+                )
             )
-            for m in conversation.messages
-        ]
     return ConversationDetail(**summary.model_dump(), messages=messages)
 
 
@@ -279,7 +315,7 @@ async def post_message(
     conversation_id: str, body: MessageCreate, principal: CurrentPrincipal, state: State
 ) -> StreamingResponse:
     if len(body.content) > state.settings.max_message_chars:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail="message_too_long")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_too_long")
     if not body.content.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_empty")
     return await _run(
@@ -338,9 +374,6 @@ async def _run(
         )
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
-    except TurnError as exc:
-        state.turn_locks.release(conversation_id)
-        raise HTTPException(exc.status, detail=exc.code) from exc
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise
@@ -354,6 +387,8 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
         llm=state.llm,
         pseudonym=state.crypto.pseudonym(principal.sub),
         locks=state.turn_locks,
+        # Every model call of the step, also those after a tool, asks the platform halt.
+        check_model=lambda: require_model(state),
     )
     return StreamingResponse(events, media_type="text/event-stream", headers=_SSE_HEADERS)
 
@@ -388,7 +423,13 @@ async def _toolbox(
         offered, used = offered_tools(people, selection, conversation_class=conversation_class)
         offered = offered[: state.settings.mcp_max_tools]
         servers = [(p.server.title, p.instructions) for p in used]
-    toolbox = McpToolBox(mcp, principal, offered, result_chars=state.settings.mcp_result_chars)
+    toolbox = McpToolBox(
+        mcp,
+        principal,
+        offered,
+        result_chars=state.settings.mcp_result_chars,
+        writes=ToolAudit(state, principal),
+    )
     return toolbox, servers
 
 
@@ -400,9 +441,12 @@ async def decide(
     principal: CurrentPrincipal,
     state: State,
 ) -> StreamingResponse:
-    """The person's decision on a write: the step goes on with the write run or skipped."""
+    """The person's decision on a write: the step goes on with the write run or skipped.
+
+    No halt check of its own: the confirmed write and every model call of the step are checked
+    where they happen, so a write refused by the platform halt leaves its denied row and shows
+    as the tool line's error."""
     await _owned(state, principal, conversation_id)
-    require_model(state)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
@@ -417,9 +461,6 @@ async def decide(
         # the step offers what is switched on now.
         turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model)
         turn.max_calls = state.settings.mcp_max_calls
-    except TurnError as exc:
-        state.turn_locks.release(conversation_id)
-        raise HTTPException(exc.status, detail=exc.code) from exc
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise

@@ -1,10 +1,10 @@
-import { IconPlus } from "@tabler/icons-react";
-
 import type { WidgetType } from "../../api/types";
+import { Button, Notice } from "../../frame/controls";
+import { Dialog } from "../../frame/dialog";
+import { List, ListRow } from "../../frame/lists";
 import { useI18n } from "../../i18n";
 import { MAX_WIDGETS } from "./grid";
 import { KIND_ORDER, KINDS } from "./kinds";
-import { Modal } from "./Modal";
 
 export function WidgetCatalog({
   mail,
@@ -23,39 +23,39 @@ export function WidgetCatalog({
   const types = KIND_ORDER.filter((type) => mail || !KINDS[type].mail);
 
   return (
-    <Modal title={t("dash.catalog.title")} onClose={onClose}>
+    <Dialog id="work-catalog" title={t("dash.catalog.title")} onCancel={onClose}>
       {full ? (
-        <p className="alert error" role="status">
-          <span>{t("dash.full", { n: String(MAX_WIDGETS) })}</span>
-        </p>
+        <Notice tone="error" role="status">
+          {t("dash.full", { n: String(MAX_WIDGETS) })}
+        </Notice>
       ) : null}
-      <ul className="catalog">
+      <List label={t("dash.catalog.title")}>
         {types.map((type) => {
           const kind = KINDS[type];
-          const Icon = kind.icon;
           return (
-            <li key={type}>
-              <span className="catalog-icon">
-                <Icon size={20} aria-hidden />
-              </span>
-              <span className="catalog-text">
-                <b>{t(kind.title)}</b>
-                <small>{t(kind.description)}</small>
-              </span>
-              <button
-                type="button"
-                className="btn xs"
+            <ListRow
+              key={type}
+              symbol={kind.icon}
+              primary={t(kind.title)}
+              meta={t(kind.description)}
+              trail={
+              <Button
+                icon="plus"
+                size="sm"
                 disabled={full}
                 aria-label={`${t("dash.catalog.add")}: ${t(kind.title)}`}
                 onClick={() => onAdd(type)}
               >
-                <IconPlus size={14} aria-hidden />
                 {t("dash.catalog.add")}
-              </button>
-            </li>
+              </Button>
+              }
+            />
           );
         })}
-      </ul>
-    </Modal>
+      </List>
+      <div className="pk-dialog-actions">
+        <Button onClick={onClose}>{t("dash.close")}</Button>
+      </div>
+    </Dialog>
   );
 }

@@ -9,10 +9,12 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from papaia_kit.authz import KeyProvider
+from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 
 from work_bff import __version__
-from work_bff.api import analyses, conversations, mail, mcp, mcp_admin, me, meta
+from work_bff.api import analyses, conversations, frame, mail, mcp, mcp_admin, me, meta
 from work_bff.audit import WorkAudit
 from work_bff.auth import routes as auth_routes
 from work_bff.auth.keeper import SessionKeeper
@@ -23,11 +25,16 @@ from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
+from work_bff.error_handlers import install as install_error_handlers
+from work_bff.frame import documents
+from work_bff.frame import routes as frame_routes
+from work_bff.frame.assets import load_web_assets
 from work_bff.guard import make_guard
-from work_bff.mail.model import MailError
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
 from work_bff.mcp.service import McpService
+from work_bff.me import api as me_api
+from work_bff.me.access import MeGate
 from work_bff.security import Crypto
 from work_bff.state import AppState
 
@@ -42,7 +49,10 @@ def create_app(
     mail_transport: httpx.AsyncBaseTransport | None = None,
     mcp_transport: httpx.AsyncBaseTransport | None = None,
     mcp_resolver: Resolver | None = None,
+    exchange_transport: httpx.BaseTransport | None = None,
+    me_keys: KeyProvider | None = None,
 ) -> FastAPI:
+    """The application. `me_keys` replaces the realm keys of papaia Me's tokens (tests)."""
     settings = settings or get_settings()
     logging.basicConfig(
         level=settings.log_level.upper(), format="%(levelname)s %(name)s %(message)s"
@@ -52,6 +62,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Before anything else: without the front end's files no document can be written.
+        web = load_web_assets(settings)
         db = Database(settings.database_url)
         await db.create_schema()
         recovered = await recover_interrupted(db.sessionmaker)
@@ -102,6 +114,10 @@ def create_app(
             idle_timeout=settings.session_idle_timeout,
         )
         keeper = SessionKeeper(sessions, oidc) if oidc is not None else None
+        # One reader of the platform catalogue for the MCP directory and the frame.
+        catalog = (
+            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
+        )
         mcp_service = McpService(
             settings=settings,
             sessionmaker=db.sessionmaker,
@@ -110,8 +126,19 @@ def create_app(
             oidc=oidc,
             transport=mcp_transport,
             resolver=mcp_resolver,
+            exchange_transport=exchange_transport,
+            catalog=catalog,
         )
+        # A person's exchanged tokens and tool lists go with each session that ends.
+        sessions.on_end(mcp_service.signed_out)
         await mcp_service.start()
+        me_gate = None
+        if settings.me_allowlist_file:
+            me_gate = MeGate(
+                settings, audit=audit, sessionmaker=db.sessionmaker, halt=halt, keys=me_keys
+            )
+        else:
+            logger.info("module API for papaia Me off: WORK_ME_ALLOWLIST_FILE is not set")
         app.state.work = AppState(
             settings=settings,
             db=db,
@@ -122,9 +149,12 @@ def create_app(
             turn_locks=TurnLocks(max_age=settings.llm_timeout + 60),
             audit=audit,
             halt=halt,
+            web=web,
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
+            catalog=catalog,
+            me=me_gate,
         )
         try:
             yield
@@ -157,6 +187,12 @@ def create_app(
     app.include_router(mail.router)
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
+    me_api.install(app)
+    app.include_router(frame.router)
+    app.include_router(frame_routes.router)
+    # Last: every GET of a path no other route takes is a document.
+    app.include_router(documents.router)
+    install_error_handlers(app)
 
     @app.exception_handler(PlatformHalted)
     async def _halted(_request: Request, exc: PlatformHalted) -> JSONResponse:
@@ -167,11 +203,5 @@ def create_app(
             headers=exc.envelope.http_headers(),
             media_type="application/problem+json",
         )
-
-    @app.exception_handler(MailError)
-    async def _mail_error(_request: Request, exc: MailError) -> JSONResponse:
-        # `detail` is a code the front end translates; `message` is the server's own words.
-        body = {"detail": exc.code, "message": exc.detail} if exc.detail else {"detail": exc.code}
-        return JSONResponse(body, status_code=exc.status)
 
     return app

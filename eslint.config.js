@@ -1,5 +1,5 @@
-// ESLint for the front end (src/work-web) and its tests (tests/work-web). Run `npm run lint`
-// from the repository root.
+// ESLint for the front end (src/work-web), its tests (tests/work-web) and the browser checks'
+// own script (scripts/browser). Run `npm run lint` from the repository root.
 import js from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
@@ -13,7 +13,6 @@ export default tseslint.config(
       "**/.venv",
       "**/coverage",
       ".pk",
-      "src/work-web/public/theme-init.js",
     ],
   },
   js.configs.recommended,
@@ -24,6 +23,14 @@ export default tseslint.config(
     plugins: { "react-hooks": reactHooks },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+  {
+    // Node scripts that also hand functions to the page they open, and their tests.
+    files: ["scripts/browser/**/*.mjs", "tests/work-web/**/*.mjs"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },
   },

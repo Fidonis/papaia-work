@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Control, format, private-use, surrogate and line or paragraph separator characters.
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
 
 
 class Settings(BaseSettings):
@@ -134,6 +140,23 @@ class Settings(BaseSettings):
     # CA bundle for internal servers with a certificate of a private CA.
     mcp_ca_file: str | None = None
 
+    # The frame: the installation's name without a platform catalogue (also on the page after
+    # signing out), and the time zone of the panel's day groups until the core service prefs
+    # gives the person's own.
+    installation_name: str = "papaia"
+    time_zone: str = "Europe/Berlin"
+
+    # --- Front end (work-web) -------------------------------------------------
+    # work-bff writes every document. The Vite manifest of work-web's build names the files the
+    # document links (in the image /opt/work-web/manifest.json, from the same build as the
+    # files work-web serves). Start-up fails without it, unless WORK_WEB_DEV_URL is set.
+    web_manifest: str = ""
+    # Local development only: the address of Vite's dev server, which people open and which
+    # forwards documents, /api, /auth and /_kit to work-bff. Documents then load the modules
+    # from it (/@vite/client, /src/dev-preamble.ts, /src/main.tsx) instead of the manifest's
+    # files. It must be the origin of WORK_PUBLIC_URL.
+    web_dev_url: str = ""
+
     # Delivery of audit rows to papaia-audit over mutual TLS (client certificate of the
     # platform PKI). Without a certificate the rows stay in the outbox of work-db.
     audit_url: str = "https://papaia-audit:8443/v1/ingest"
@@ -160,7 +183,16 @@ class Settings(BaseSettings):
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
     me_url: str = ""
 
-    @field_validator("public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url")
+    # --- papaia Me (personal-area contract, version 2) -----------------------
+    # The allow list of the realm sync (`azp-allowlist.json`, mounted read-only): which clients
+    # may call the module API for papaia Me under the audience papaia-work-me. Empty: the module
+    # API is off and its paths are not found. Tokens are checked against the realm keys of
+    # WORK_OIDC_ISSUER, which must then be an https URL.
+    me_allowlist_file: str = ""
+
+    @field_validator(
+        "public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url", "web_dev_url"
+    )
     @classmethod
     def _strip_slash(cls, value: str) -> str:
         return value.rstrip("/")
@@ -183,12 +215,50 @@ class Settings(BaseSettings):
             raise ValueError("WORK_MAIL_MICROSOFT_TENANT is not a tenant name or id")
         return value
 
+    @field_validator("installation_name")
+    @classmethod
+    def _check_installation_name(cls, value: str) -> str:
+        # The limits of branding.name in the platform catalogue and of the kit's edge pages.
+        hidden = any(unicodedata.category(c) in _HIDDEN_CATEGORIES for c in value)
+        if not 0 < len(value) <= 60 or hidden:
+            raise ValueError("WORK_INSTALLATION_NAME needs 1 to 60 visible characters")
+        return value
+
+    @field_validator("time_zone")
+    @classmethod
+    def _check_time_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("WORK_TIME_ZONE is not a zone of the time zone database") from None
+        return value
+
     @model_validator(mode="after")
     def _check_oidc(self) -> Settings:
         if self.auth_mode == "oidc" and not (self.oidc_issuer and self.oidc_client_secret):
             raise ValueError(
                 "WORK_OIDC_ISSUER and WORK_OIDC_CLIENT_SECRET are required "
                 "unless WORK_AUTH_MODE=dev"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_me(self) -> Settings:
+        if self.me_allowlist_file and not self.oidc_issuer.startswith("https://"):
+            raise ValueError(
+                "WORK_ME_ALLOWLIST_FILE needs WORK_OIDC_ISSUER as an https URL: papaia Me's "
+                "tokens are checked against the keys of that realm"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_web_dev_url(self) -> Settings:
+        # The document links Vite's modules by path: the page must come from Vite's address.
+        origin = _origin(self.web_dev_url)
+        if self.web_dev_url and (origin is None or origin != _origin(self.public_url)):
+            raise ValueError(
+                "WORK_WEB_DEV_URL must be the origin of WORK_PUBLIC_URL (people open Vite's dev "
+                "server, which forwards documents and the API to work-bff)"
             )
         return self
 
@@ -276,6 +346,21 @@ class Settings(BaseSettings):
     @property
     def mcp_oauth_cookie_name(self) -> str:
         return "__Host-work_mcp_oauth" if self.cookie_secure else "work_mcp_oauth"
+
+
+def _origin(url: str) -> str | None:
+    """`scheme://host[:port]` of an http(s) URL without path, query or user; None otherwise."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
+        return None
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        return None
+    host = parts.hostname.lower()
+    return f"{parts.scheme}://{host}" + (f":{port}" if port is not None else "")
 
 
 @lru_cache(maxsize=1)

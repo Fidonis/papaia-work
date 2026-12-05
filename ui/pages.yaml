@@ -1,0 +1,73 @@
+# Pages of the workplace for the page list of the consistency audit
+# (papaia.pages-part/1, contract/pages.md of papaia-kit).
+#
+# Check with: uv run --project src/work-bff papaia-kit pages union ui/pages.yaml --out <file>,
+# or through tests/work-bff/test_frame.py, which also compares the paths with the route table of
+# work-bff (src/work-bff/work_bff/frame/pages.py), and tests/work-bff/test_ui_entry.py, which
+# compares the targets with the catalogue entry `work` (UI_ENTRY in
+# src/work-bff/work_bff/me/declaration.py) and the group "Verwaltung" with the kit's
+# administration map.
+#
+# Every page of the route table is listed with its kinds, the test person who sees it and whether
+# it needs another module (needs_neighbours); old paths that answer 308 are not pages. The pages
+# of the group "Verwaltung" (nav_group nav.admin) are those of the kit's administration map; the
+# page of one integration belongs to it without being a row of its own.
+#
+# signed_off_by: the product owner of the workplace replaces this entry with name and date
+# when signing the list off; until then it names the open sign-off instead of a person.
+format: papaia.pages-part/1
+module: work
+signed_off_by: {name: Sign-off by the product owner pending, date: "2026-12-01"}
+pages:
+  - {module: work, path: /, title_key: page.start, kinds: [liste], needs_neighbours: false, person: anna}
+  - {module: work, path: /c, title_key: page.conversations, primary_action_key: action.new_conversation, kinds: [tabelle], needs_neighbours: false, person: anna}
+  - {module: work, path: "/c/{id}", target: conversation, title_key: page.conversation, primary_action_key: action.new_conversation, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/c/{id}/rename", title_key: page.conversation_rename, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/c/{id}/delete", title_key: page.conversation_delete, kinds: [zerstörend], needs_neighbours: false, person: anna}
+  - {module: work, path: /analyses, title_key: page.analyses, nav_group: nav.work, kinds: [tabelle], needs_neighbours: false, person: anna}
+  - {module: work, path: "/analyses/{id}", target: analysis, title_key: page.analysis, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/analyses/{id}/rename", title_key: page.analysis_rename, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/analyses/{id}/delete", title_key: page.analysis_delete, nav_group: nav.work, kinds: [zerstörend], needs_neighbours: false, person: anna}
+  - {module: work, path: /mail, target: mail, title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
+  - {module: work, path: "/mail/{account}", title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
+  - {module: work, path: "/mail/{account}/{folder}", title_key: page.mail, nav_group: nav.work, kinds: [liste], needs_neighbours: true, person: anna}
+  - {module: work, path: "/mail/{account}/{folder}/{message}", title_key: page.mail, nav_group: nav.work, kinds: [formular], needs_neighbours: true, person: anna}
+  - {module: work, path: /settings, title_key: page.settings, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: /connections, title_key: page.connections, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: /profile, title_key: page.profile, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, path: /admin/integrations, target: admin, title_key: page.integrations, nav_group: nav.admin, kinds: [tabelle], needs_neighbours: true, person: anna}
+  - {module: work, path: "/admin/integrations/{id}", title_key: page.integration, kinds: [formular, zerstörend], needs_neighbours: true, person: anna}
+  - {module: work, path: /help, title_key: page.help, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, path: /verbindung, title_key: page.connected, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, path: /_kit/specimen, title_key: page.specimen, kinds: [zustand], needs_neighbours: false, person: anna}
+  - {module: work, state: no_access, title_key: pk.states.no_access.title, kinds: [zustand], needs_neighbours: false, person: carla}
+leitweg:
+  - name: start_a_conversation
+    steps:
+      - {step: 1, action: Auf der Übersicht eine Frage eingeben und senden, path: /}
+      - {step: 2, action: Die Antwort im Gespräch lesen und weiterfragen, path: "/c/{id}"}
+  - name: rename_a_conversation
+    steps:
+      - {step: 1, action: Im Bereich „Gespräche“ „Weitere Aktionen“ öffnen und „Umbenennen“ wählen, path: "/c/{id}"}
+      - {step: 2, action: Neuen Namen eingeben und speichern, path: "/c/{id}/rename"}
+  - name: delete_a_conversation
+    steps:
+      - {step: 1, action: Im Gespräch „Weitere Aktionen“ öffnen und „Löschen“ wählen, path: "/c/{id}"}
+      - {step: 2, action: Das Löschen im Dialog bestätigen, path: "/c/{id}/delete"}
+  - name: find_a_conversation
+    steps:
+      - {step: 1, action: Im Bereich „Gespräche“ „Alle“ wählen, path: /c}
+      - {step: 2, action: Das Gespräch in der Tabelle öffnen, path: "/c/{id}"}
+  - name: analyse_a_table
+    steps:
+      - {step: 1, action: „Analysen“ in der Navigation öffnen und eine Tabelle hochladen, path: /analyses}
+      - {step: 2, action: Ansicht wählen und im Gespräch daneben fragen, path: "/analyses/{id}"}
+  - name: answer_a_mail
+    steps:
+      - {step: 1, action: Unter „Konten und Anmeldungen“ ein Postfach einrichten, path: /connections}
+      - {step: 2, action: „Post“ in der Navigation öffnen, path: /mail}
+      - {step: 3, action: Eine E-Mail öffnen und „Antwort entwerfen“ wählen, path: "/mail/{account}/{folder}/{message}"}
+  - name: enable_an_integration
+    steps:
+      - {step: 1, action: Unter „Verwaltung“ „Anbindungen freischalten“ öffnen und einen Server wählen, path: /admin/integrations}
+      - {step: 2, action: "Werkzeuge abrufen, prüfen und den Server freigeben", path: "/admin/integrations/{id}"}

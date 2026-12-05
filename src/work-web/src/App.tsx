@@ -1,88 +1,133 @@
-import { IconLock, IconPlugOff } from "@tabler/icons-react";
 import { useEffect } from "react";
-import { Route, Routes } from "react-router";
+import { useRoutes, type RouteObject } from "react-router";
 
 import { ApiError } from "./api/client";
-import { useMe } from "./api/queries";
+import { useFrame, useMe } from "./api/queries";
+import type { MePages } from "./api/types";
 import { ServerAdminPage } from "./features/admin/ServerAdminPage";
 import { ToolsAdminPage } from "./features/admin/ToolsAdminPage";
 import { AnalysesPage } from "./features/analysis/AnalysesPage";
 import { AnalysisPage } from "./features/analysis/AnalysisPage";
 import { ChatPage } from "./features/chat/ChatPage";
-import { MailPage } from "./features/mail/MailPage";
-import { StartPage } from "./features/start/StartPage";
+import { AnalysisDeletePage, AnalysisRenamePage } from "./features/analysis/AnalysisPages";
+import { ConversationsPage, DeletePage, RenamePage } from "./features/chat/ConversationPages";
 import { TurnProvider } from "./features/chat/turns";
+import { HelpPage } from "./features/help/HelpPage";
+import { MailPage } from "./features/mail/MailPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
+import { ConnectionsPage } from "./features/settings/ConnectionsPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { StartPage } from "./features/start/StartPage";
 import { ConnectedPage } from "./features/tools/ConnectedPage";
+import { updateShell } from "./frame/bridge";
+import { Button } from "./frame/controls";
+import { DEFAULT_TIME_ZONE, TimeZoneProvider } from "./frame/formats";
+import { FrameBridge } from "./frame/FrameBridge";
+import { NotFound } from "./frame/parts";
+import { Loading, StateLine, StatePage, useStateTitle } from "./frame/states";
+import { ToastProvider } from "./frame/toasts";
 import { useI18n } from "./i18n";
-import { Logo, Shell } from "./layout/Shell";
-import { applyTheme } from "./lib/theme";
 
-function Splash({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="splash">
-      <div className="brand">
-        <Logo />
-        <span>papaia</span>
-      </div>
-      {children}
-    </div>
-  );
+/** A page that papaia Me took over: the browser goes there, as work-bff's 308 sends it. */
+export function LeaveFor({ href }: { href: string }) {
+  useEffect(() => {
+    window.location.replace(href);
+  }, [href]);
+  return <Loading />;
 }
 
+/**
+ * The pages of the workplace: the same paths as work-bff's route table (`frame/pages.py`,
+ * `ui/pages.yaml`). Pages of the administration need the role and those of mail the module;
+ * without, they are not found, as work-bff answers them. With papaia Me (`mePages`) the
+ * settings and the profile are Me's pages.
+ */
+export function appRoutes({
+  admin,
+  mail,
+  mePages = null,
+}: {
+  admin: boolean;
+  mail: boolean;
+  mePages?: MePages | null;
+}): RouteObject[] {
+  const allowed = (when: boolean, element: React.ReactNode) => (when ? element : <NotFound />);
+  return [
+    { index: true, element: <StartPage /> },
+    { path: "c", element: <ConversationsPage /> },
+    { path: "c/:id", element: <ChatPage /> },
+    { path: "c/:id/rename", element: <RenamePage /> },
+    { path: "c/:id/delete", element: <DeletePage /> },
+    { path: "analyses", element: <AnalysesPage /> },
+    { path: "analyses/:id", element: <AnalysisPage /> },
+    { path: "analyses/:id/rename", element: <AnalysisRenamePage /> },
+    { path: "analyses/:id/delete", element: <AnalysisDeletePage /> },
+    { path: "mail/:accountId?/:folderId?/:messageId?", element: allowed(mail, <MailPage />) },
+    { path: "settings", element: mePages ? <LeaveFor href={mePages.settings} /> : <SettingsPage /> },
+    { path: "connections", element: <ConnectionsPage /> },
+    { path: "profile", element: mePages ? <LeaveFor href={mePages.profile} /> : <ProfilePage /> },
+    // "Anbindungen freischalten", at the place of the kit's administration map; work-bff answers
+    // the old paths /verwaltung/werkzeuge… with 308.
+    { path: "admin/integrations", element: allowed(admin, <ToolsAdminPage />) },
+    { path: "admin/integrations/:id", element: allowed(admin, <ServerAdminPage />) },
+    { path: "help", element: <HelpPage /> },
+    { path: "verbindung", element: <ConnectedPage /> },
+    // The kit's specimen page: work-bff writes it, the front end only some of its sections
+    // (frame/SpecimenParts.tsx, mounted by main.tsx instead of the pages).
+    { path: "_kit/specimen", element: null },
+    { path: "*", element: <NotFound /> },
+  ];
+}
+
+function Pages({ admin, mail, mePages }: { admin: boolean; mail: boolean; mePages: MePages | null }) {
+  return useRoutes(appRoutes({ admin, mail, mePages }));
+}
+
+/** The state "Kein Zugang" of a person without the workplace's role; its title in the h1. */
+function NoAccess({ correlationId }: { correlationId: string | null }) {
+  const title = useStateTitle()("no_access");
+  useEffect(() => updateShell({ title, focus: false }), [title]);
+  return <StatePage kind="no_access" correlationId={correlationId} />;
+}
+
+/** Dates and times below in the installation's time zone, as the frame's route table says it. */
+function InstallationZone({ children }: { children: React.ReactNode }) {
+  const frame = useFrame();
+  return <TimeZoneProvider value={frame.data?.time_zone ?? DEFAULT_TIME_ZONE}>{children}</TimeZoneProvider>;
+}
+
+/** The content of every page; the kit's frame around it comes from work-bff. */
 export function App() {
-  const { t, applyChoice } = useI18n();
+  const { t } = useI18n();
   const me = useMe();
 
-  // Language and colour scheme are stored with the person, so they follow them across devices.
-  const locale = me.data?.settings.locale;
-  const theme = me.data?.settings.theme;
-  useEffect(() => {
-    if (locale) applyChoice(locale);
-  }, [locale, applyChoice]);
-  useEffect(() => {
-    if (theme) applyTheme(theme);
-  }, [theme]);
-
-  if (me.isPending) {
-    return (
-      <Splash>
-        <p className="muted">{t("app.loading")}</p>
-      </Splash>
-    );
-  }
+  // work-bff wrote the loading state into the mount point already: no second delay.
+  if (me.isPending) return <Loading delay={0} onRetry={() => void me.refetch()} />;
   if (me.isError) {
-    const noRole = me.error instanceof ApiError && me.error.status === 403;
+    if (me.error instanceof ApiError && me.error.status === 403) {
+      return <NoAccess correlationId={me.error.envelope.correlationId || null} />;
+    }
     return (
-      <Splash>
-        {noRole ? <IconLock size={28} aria-hidden /> : <IconPlugOff size={28} aria-hidden />}
-        <h1>{noRole ? t("app.noAccess.title") : t("app.error")}</h1>
-        {noRole ? <p>{t("app.noAccess.text")}</p> : null}
-        <button type="button" className="btn" onClick={() => void me.refetch()}>
-          {t("app.retry")}
-        </button>
-      </Splash>
+      <StateLine
+        kind="stopped"
+        action={
+          <Button size="sm" onClick={() => void me.refetch()}>
+            {t("app.retry")}
+          </Button>
+        }
+      />
     );
   }
 
   return (
-    <TurnProvider>
-      <Routes>
-        <Route path="verbindung" element={<ConnectedPage />} />
-        <Route element={<Shell me={me.data} />}>
-          <Route index element={<StartPage />} />
-          <Route path="c/:id" element={<ChatPage />} />
-          <Route path="analyses" element={<AnalysesPage />} />
-          <Route path="analyses/:id" element={<AnalysisPage />} />
-          <Route path="mail/:accountId?/:folderId?/:messageId?" element={<MailPage />} />
-          <Route path="profile" element={<ProfilePage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="verwaltung/werkzeuge" element={<ToolsAdminPage />} />
-          <Route path="verwaltung/werkzeuge/:id" element={<ServerAdminPage />} />
-          <Route path="*" element={<StartPage />} />
-        </Route>
-      </Routes>
-    </TurnProvider>
+    <InstallationZone>
+      <ToastProvider>
+        <TurnProvider>
+          <FrameBridge>
+            <Pages admin={Boolean(me.data.admin)} mail={me.data.mail.enabled} mePages={me.data.me_pages ?? null} />
+          </FrameBridge>
+        </TurnProvider>
+      </ToastProvider>
+    </InstallationZone>
   );
 }

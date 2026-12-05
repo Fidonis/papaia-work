@@ -4,15 +4,81 @@ import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from papaia_kit.authz import KeyProvider
+from papaia_kit.catalog import content_hash
+from papaia_kit.errors import class_for_code
 
 from work_bff.config import Settings
 from work_bff.main import create_app
 
 SECRET = "test-secret-key-with-at-least-32-characters"
+KIT_CATALOGUE = "_data/contract/examples/platform-services.example.json"
+# The manager's surface with the targets the kit's administration map links.
+MANAGER_UI: dict[str, Any] = {
+    "id": "manager",
+    "title": {"de": "Manager", "en": "Manager"},
+    "icon": "manager",
+    "order": 90,
+    "public_url": "https://manager.example.org/",
+    "visible_for_roles": ["papaia-admin", "papaia-auditor"],
+    "targets": {"audit": {"pattern": "/audit"}, "users": {"pattern": "/users"}},
+    "opens_in": "same_tab",
+}
+# A Vite manifest as the build writes it: the entry with its stylesheet and one shared chunk.
+MANIFEST: dict[str, Any] = {
+    "src/main.tsx": {
+        "file": "assets/main-AbC123.js",
+        "name": "main",
+        "src": "src/main.tsx",
+        "isEntry": True,
+        "imports": ["_vendor-XyZ789.js"],
+        "css": ["assets/main-Def456.css"],
+        "assets": ["assets/font-Gh1.woff2"],
+    },
+    "_vendor-XyZ789.js": {
+        "file": "assets/vendor-XyZ789.js",
+        "name": "vendor",
+        "css": ["assets/vendor-Jk2.css"],
+    },
+}
+
+
+def ui_service(entry_id: str, provider: str, ui: list[dict[str, Any]]) -> dict[str, Any]:
+    """A running catalogue entry of kind `ui` with the given surfaces."""
+    return {
+        "id": entry_id,
+        "provider": provider,
+        "version": "1.0.0",
+        "kind": "ui",
+        "state": "running",
+        "trust": "platform",
+        "title": dict(ui[0]["title"]),
+        "identity": ["person"],
+        "ui": ui,
+    }
+
+
+def kit_catalogue(
+    *services: dict[str, Any], states: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """The kit's example catalogue with further entries and changed run states; every entry's
+    content_hash is computed again."""
+    from importlib.resources import files
+
+    data: dict[str, Any] = json.loads(
+        (files("papaia_kit") / KIT_CATALOGUE).read_text(encoding="utf-8")
+    )
+    data["services"].extend(services)
+    for entry in data["services"]:
+        if states and entry["id"] in states:
+            entry["state"] = states[entry["id"]]
+        entry["content_hash"] = content_hash(entry)
+    return data
 
 
 def sse_body(*events: dict[str, Any] | str) -> bytes:
@@ -77,8 +143,11 @@ def fake_llm() -> FakeLiteLLM:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
     return Settings(
         secret_key=SECRET,
+        web_manifest=str(manifest),
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'work.db'}",
         auth_mode="dev",
         cookie_secure=False,
@@ -99,6 +168,9 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
         mail_transport: httpx.AsyncBaseTransport | None = None,
         mcp_transport: httpx.AsyncBaseTransport | None = None,
         mcp_resolver: Callable[[str, int], list[str]] | None = None,
+        exchange_transport: httpx.BaseTransport | None = None,
+        me_keys: KeyProvider | None = None,
+        raise_server_exceptions: bool = True,
         **overrides: Any,
     ) -> TestClient:
         app = create_app(
@@ -108,8 +180,10 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
             mail_transport=mail_transport,
             mcp_transport=mcp_transport,
             mcp_resolver=mcp_resolver,
+            exchange_transport=exchange_transport,
+            me_keys=me_keys,
         )
-        client = TestClient(app)
+        client = TestClient(app, raise_server_exceptions=raise_server_exceptions)
         client.__enter__()
         clients.append(client)
         return client
@@ -147,6 +221,28 @@ def read_events(response: httpx.Response) -> list[tuple[str, dict[str, Any]]]:
                 data = line[6:]
         events.append((name, json.loads(data)))
     return events
+
+
+def assert_envelope(response: httpx.Response, code: str, status: int) -> dict[str, Any]:
+    """The answer is the kit's error envelope with `code` and `status`, the class of the code and
+    the correlation id of the request; no internal code or received text travels with it."""
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"] == "application/problem+json"
+    body: dict[str, Any] = response.json()
+    assert (body["code"], body["status"]) == (code, status), body
+    assert body["class"] == class_for_code(code).value
+    assert body["correlation_id"] == response.headers["X-Papaia-Correlation-Id"]
+    assert "detail" not in body
+    return body
+
+
+def assert_redirect_failure(response: httpx.Response, param: str, code: str) -> None:
+    """A sign-in at a provider that did not complete returns to the workplace with the envelope
+    code in `param` and the request's correlation id in `ref`."""
+    assert response.status_code == 303
+    query = parse_qs(urlparse(response.headers["location"]).query)
+    assert query[param] == [code], response.headers["location"]
+    assert query["ref"] == [response.headers["X-Papaia-Correlation-Id"]]
 
 
 def audit_rows(client: TestClient) -> list[dict[str, Any]]:

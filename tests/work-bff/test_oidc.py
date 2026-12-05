@@ -20,7 +20,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from conftest import SECRET
+from conftest import SECRET, assert_envelope
 from work_bff.auth.oidc import profile_claims
 from work_bff.config import Settings
 from work_bff.db import utcnow
@@ -214,8 +214,10 @@ def test_sign_in_round_trip(oidc_client: TestClient, idp: FakeIdP) -> None:
     assert "token" not in json.dumps({k: v for k, v in me.items() if k != "csrf_token"})
     assert all("eyJ" not in str(v) for v in oidc_client.cookies.values())
 
-    oidc_client.headers["X-CSRF-Token"] = me["csrf_token"]
-    redirect = oidc_client.post("/auth/logout").json()["redirect"]
+    signed_out = oidc_client.post(
+        "/auth/logout", data={"pk_csrf": me["csrf_token"]}, follow_redirects=False
+    )
+    redirect = signed_out.headers["location"]
     assert redirect.startswith(f"{ISSUER}/protocol/openid-connect/logout?")
     assert "id_token_hint=" in redirect
 
@@ -389,11 +391,9 @@ def test_session_ended_at_the_identity_provider_ends_here(
     _run_out(oidc_client)
     idp.refresh_error = "invalid_grant"
 
-    response = oidc_client.get("/api/v1/me")
-    assert response.status_code == 401
-    assert response.json()["detail"] == "session_ended"
+    assert_envelope(oidc_client.get("/api/v1/me"), "PK-AUTH-001", 401)
     idp.refresh_error = ""
-    assert oidc_client.get("/api/v1/me").json()["detail"] == "not_signed_in"
+    assert_envelope(oidc_client.get("/api/v1/me"), "PK-AUTH-001", 401)
 
 
 def test_role_taken_away_at_the_identity_provider(oidc_client: TestClient, idp: FakeIdP) -> None:
@@ -401,9 +401,7 @@ def test_role_taken_away_at_the_identity_provider(oidc_client: TestClient, idp: 
     _run_out(oidc_client)
     idp.roles = ["offline_access"]
 
-    response = oidc_client.get("/api/v1/me")
-    assert response.status_code == 403
-    assert response.json()["detail"] == "missing_role"
+    assert_envelope(oidc_client.get("/api/v1/me"), "PK-ACCESS-001", 403)
 
 
 def test_unreachable_identity_provider_keeps_the_session(

@@ -4,10 +4,11 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
-import { errorFrom, headers, signIn } from "../../api/client";
-import { keys } from "../../api/queries";
+import { errorFrom, headers, newCorrelationId, signIn } from "../../api/client";
+import { keys, withConversation } from "../../api/queries";
 import { readEvents } from "../../api/sse";
 import type { Conversation, ConversationList, Message, ToolLine } from "../../api/types";
+import { NETWORK, failureOf, storedFailure, type Failure } from "../../lib/errors";
 
 export type LiveStatus = "streaming" | "stopped" | "failed" | "complete";
 
@@ -21,7 +22,7 @@ export interface LiveTurn {
   text: string;
   reasoning: string;
   status: LiveStatus;
-  error: string | null;
+  error: Failure | null;
   /** True once work-bff stored the step (turn.started). */
   stored: boolean;
   /** Tool calls of this answer, as they happen. */
@@ -159,30 +160,31 @@ export class TurnStore {
     const controller = new AbortController();
     this.controllers.set(conversationId, controller);
     let finished = false;
+    const correlationId = newCorrelationId();
     try {
       const response = await fetch(`/api/v1/conversations/${conversationId}/${path}`, {
         method: "POST",
         credentials: "same-origin",
-        headers: { ...headers("POST", true), Accept: "text/event-stream" },
+        headers: { ...headers("POST", true, correlationId), Accept: "text/event-stream" },
         body: JSON.stringify(body),
         signal: controller.signal,
       });
       if (response.status === 401) signIn();
       if (!response.ok || !response.body) {
-        const error = await errorFrom(response);
-        this.update(conversationId, { status: "failed", error: error.detail });
+        const error = await errorFrom(response, correlationId);
+        this.update(conversationId, { status: "failed", error: failureOf(error) });
         return;
       }
       for await (const { event, data } of readEvents(response.body)) {
         finished = this.apply(conversationId, event, data as Record<string, unknown>) || finished;
       }
-      if (!finished) this.update(conversationId, { status: "failed", error: "network" });
+      if (!finished) this.update(conversationId, { status: "failed", error: { code: NETWORK } });
     } catch (error) {
       if (controller.signal.aborted) {
         this.update(conversationId, { status: "stopped" });
       } else {
         console.warn("conversation step failed", error);
-        this.update(conversationId, { status: "failed", error: "network" });
+        this.update(conversationId, { status: "failed", error: { code: NETWORK } });
       }
     } finally {
       this.controllers.delete(conversationId);
@@ -202,6 +204,7 @@ export class TurnStore {
           userMessage: (data.user_message as Message | null) ?? turn.userMessage,
           model: (data.model as string) ?? turn.model,
         });
+        this.touchInCache(conversationId);
         return false;
       case "conversation.updated":
         this.renameInCache(conversationId, String(data.title ?? ""));
@@ -223,7 +226,9 @@ export class TurnStore {
       case "confirm.resolved":
         this.patchTool(conversationId, String(data.id), {
           status: data.status as ToolLine["status"],
-          ...(data.error !== undefined ? { error: (data.error as string | null) ?? null } : {}),
+          ...(data.error !== undefined ? { error: text(data.error) } : {}),
+          ...(data.error_class !== undefined ? { error_class: text(data.error_class) } : {}),
+          ...(data.correlation_id !== undefined ? { correlation_id: text(data.correlation_id) } : {}),
           ...(data.data_class ? { data_class: String(data.data_class) } : {}),
         });
         return false;
@@ -236,7 +241,11 @@ export class TurnStore {
         this.update(conversationId, { status: "complete" });
         return true;
       case "turn.failed":
-        this.update(conversationId, { status: "failed", error: String(data.code ?? "unknown") });
+        // The envelope's code and class with the correlation id of this request.
+        this.update(conversationId, {
+          status: "failed",
+          error: storedFailure(text(data.code), text(data.class), text(data.correlation_id)),
+        });
         return true;
       default:
         return false;
@@ -267,6 +276,14 @@ export class TurnStore {
     );
   }
 
+  /** A new step moves the conversation to the top of the list, in the panel to "Heute". */
+  private touchInCache(conversationId: string): void {
+    this.queryClient.setQueryData<ConversationList>(keys.conversations, (list) => {
+      const found = list?.items.find((c) => c.id === conversationId);
+      return found ? withConversation(list, { ...found, updated_at: new Date().toISOString() }) : list;
+    });
+  }
+
   private renameInCache(conversationId: string, title: string): void {
     this.queryClient.setQueryData<ConversationList>(keys.conversations, (list) =>
       list
@@ -293,6 +310,10 @@ export class TurnStore {
     ]);
     if (!this.isRunning(conversationId)) this.set(undefined, conversationId);
   }
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
 }
 
 const TurnContext = createContext<TurnStore | null>(null);

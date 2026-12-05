@@ -13,7 +13,7 @@ It has two components:
 - **work-web**, the browser front end (React 19, Vite, TypeScript, TanStack Query), served by nginx;
 - **work-bff**, the back end for the front end (Python 3.12, FastAPI, SQLAlchemy) with the conversation engine, the analysis computations and the connections to the person's mailboxes, on PostgreSQL (SQLite in development).
 
-The browser only ever talks to work-web. nginx forwards `/api` and `/auth` to work-bff, which signs people in, holds their tokens and calls LiteLLM.
+The browser only ever talks to work-web. nginx serves the front end's build and the kit's files and forwards everything else to work-bff, which writes every document, signs people in, holds their tokens and calls LiteLLM.
 
 ---
 
@@ -25,34 +25,41 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 |---|---|
 | `src/work-bff/work_bff/main.py` | App factory: routers, middleware, start-up |
 | `src/work-bff/work_bff/config.py` | All settings (`WORK_*` environment variables), pydantic-settings |
+| `src/work-bff/work_bff/errors.py`, `error_handlers.py` | Error answers: the table that translates internal codes into the kit's envelope codes, and the exception handlers |
 | `src/work-bff/work_bff/db.py` | Tables: conversations, messages, analyses, preferences, start pages, mail accounts, their conversations, POP3 read marks, sessions; MCP servers, their tools, grants and requests, people's credentials, OAuth registrations, the selection per conversation, people's defaults, tool lines of answers and writes waiting for a decision |
-| `src/work-bff/work_bff/auth/` | OIDC client (`oidc.py`: code flow with PKCE, refresh, userinfo, logout tokens), server-side sessions (`sessions.py`), keeping a session in step with the identity provider (`keeper.py`), CSRF dependency, dev sign-in, back-channel logout (`routes.py`) |
+| `src/work-bff/work_bff/auth/` | OIDC client (`oidc.py`: code flow with PKCE, refresh, userinfo, logout tokens), server-side sessions (`sessions.py`), keeping a session in step with the identity provider (`keeper.py`), the guards (`deps.py`: session, the API's role and CSRF header, the frame's forms with `pk_csrf`), dev sign-in, sign-out, back-channel logout (`routes.py`) |
+| `src/work-bff/work_bff/frame/` | The kit's frame: route table (`pages.py`), texts (`texts.py`, `messages/`), shell input (`shell.py`), module panel (`panel.py`), language, appearance and time zone (`preferences.py`), the routes the frame expects (`routes.py`), every document (`documents.py`) and the front end's files it links (`assets.py`: the Vite manifest or Vite's dev server) |
 | `src/work-bff/work_bff/engine/` | Conversation engine: system prompt, LiteLLM client (with tool calls), turns (context budget, streaming, stop, the tool loop, confirmation of writes and the step after the decision), the `ToolBox` protocol and the framing of tool results (`tools.py`) |
 | `src/work-bff/work_bff/mcp/` | MCP servers (concept `docs/mcp-servers.md`): types and fingerprints (`model.py`), the streamable-HTTP client (`client.py`), where traffic may go (`net.py`: internal hosts, `ExternalTransport` with public addresses only), the server directory and its reconciliation (`directory.py`), OAuth for servers with their own authorization server (`oauth.py`), people's credentials (`credentials.py`), the service with probe, warm-up, identity per mode, calls and sign-in (`service.py`), the tools of a conversation for work-engine (`toolbox.py`) |
 | `src/work-bff/work_bff/analysis/` | Reading uploads into `papaia.dataset/1` (`dataset.py`), views and KPIs (`views.py`), the text the model gets (`context.py`) |
 | `src/work-bff/work_bff/mail/` | Mail: `Mailbox` protocol and models (`model.py`), IMAP (`imap.py`), POP3 (`pop3.py`), SMTP (`smtp.py`), outlook.com through Graph (`graph.py`, sign-in in `microsoft.py`), network policy and pinned sockets (`net.py`), reading and building messages (`text.py`), accounts and token refresh (`service.py`), prompts for summary, reply draft and the mailbox conversation (`assist.py`) |
 | `src/work-bff/work_bff/api/` | REST and SSE routes: conversations, analyses, mail, MCP servers for people (`mcp.py`) and for administrators (`mcp_admin.py`), me and settings, meta; `schemas.py` and `mcp_schemas.py` hold the request and response models |
+| `src/work-bff/work_bff/me/` | The module API for papaia Me (personal-area contract, version 2): the declaration (`personal-settings.yaml`, `declaration.py`), the check chain and the error body (`access.py`), groups and values (`groups.py`), stored answers of `Idempotency-Key` (`idempotency.py`), undo (`undo.py`), summary, export and erasure (`data.py`, `work-export-1.json`), the routes (`api.py`) |
 | `src/work-bff/work_bff/preferences.py` | Personal settings: closed model, load and save |
 | `src/work-bff/work_bff/dashboard.py` | The start page: closed widget kinds with their places on the grid, the default layout, load and save |
 | `src/work-web/src/App.tsx` | Routes and the effects that apply language and colour scheme |
-| `src/work-web/src/api/` | Fetch client with CSRF, SSE reader, TanStack Query hooks, types |
+| `src/work-web/src/main.tsx`, `src/work-web/src/mount.tsx`, `src/work-web/src/dev-preamble.ts` | The build's entry, which loads the stylesheets and mounts the front end (`mountWork` in `mount.tsx`: into `#work-root`, which work-bff writes into the main region of the kit's frame, or the specimen page's sections); the React refresh preamble the document loads before it while developing with Vite |
+| `src/work-web/src/frame/` | The front end inside the kit's frame: matching a path against work-bff's route table, `pkShell.update` and the status region (`bridge.ts`), keeping the frame in step with the router, the takeover of the frame's links, the header actions of pages the router opened and the reaction to `pk:preferences` (`FrameBridge.tsx`), the rows of the module panel (`ConversationPanel.tsx`, `panel.ts`, taking over written children in `own.ts`), the kit's symbols (`Icon.tsx`: the kit's icon markup with the sprite as the frame serves it under `/_kit/<version>/`, and the list of symbols the workplace draws), the kit's loading and "not found" states, actions menu, dialog of a deletion and the sign-out form (`parts.tsx`) |
+| `src/work-web/src/api/` | Fetch client with CSRF, correlation id and the error envelope, SSE reader, TanStack Query hooks, types |
+| `src/work-web/src/lib/errors.tsx` | Failures as people read them: texts rebuilt from code and class, with the reference |
+| `src/work-web/src/lib/properties.ts` | Custom properties set through the CSSOM for values that change continuously (a widget's place on the start page, a chart's tooltip), instead of style attributes |
 | `src/work-web/src/features/start/` | Start page: greeting and prompt box, the widget grid (`DashboardGrid.tsx`: dragging, resizing, keyboard, stacked on narrow screens), the pure grid functions (`grid.ts`), the widget kinds (`kinds.ts`), the widgets (`widgets/`), catalogue and settings dialogs, saving and pinning (`store.ts`) |
 | `src/work-web/src/features/chat/` | Conversation view, composer, Markdown rendering; tool lines, confirmation and sign-in cards (`ToolLines.tsx`); the conversation panel beside a view (`ChatPanel.tsx`: open on the right, closed to a button in the bottom right corner) |
 | `src/work-web/src/features/analysis/` | Analyses list, analysis page, canvas (controls, KPIs, tables), SVG chart, formatting helpers |
 | `src/work-web/src/features/mail/` | Mail area: page with folders, message list, reading pane and the conversation beside them, compose with confirmation card, draft card, helpers (`mailText.ts`) |
-| `src/work-web/src/features/settings/` | Settings page, mail accounts (`MailAccounts.tsx`), tools and connections (`ToolSettings.tsx`) |
+| `src/work-web/src/features/settings/` | Settings page (without papaia Me), the page *Konten und Anmeldungen* (`/connections`, `ConnectionsPage.tsx`) with mail accounts (`MailAccounts.tsx`) and tools and sign-ins (`ToolSettings.tsx`) |
 | `src/work-web/src/features/tools/` | The tools menu and chips in the composer (`ToolsMenu.tsx`), the sign-in window at a provider (`connect.ts`) and the page it returns to (`ConnectedPage.tsx`, `/verbindung`) |
-| `src/work-web/src/features/admin/` | *Verwaltung › Werkzeuge*: servers, adding one, requests (`ToolsAdminPage.tsx`), one server with approval, sign-in and tools (`ServerAdminPage.tsx`) |
+| `src/work-web/src/features/admin/` | *Verwaltung › Anbindungen freischalten* (`/admin/integrations`): servers, adding one, requests (`ToolsAdminPage.tsx`), one server with approval, sign-in and tools (`ServerAdminPage.tsx`) |
 | `src/work-web/src/features/profile/` | Profile page: the person as the identity provider knows them |
-| `src/work-web/src/layout/` | Shell, sidebar (collapsible to icons), person menu, panels resized by dragging their edge (`ResizeHandle.tsx`; widths and states remembered per device) |
+| `src/work-web/src/layout/` | Panels resized by dragging their edge (`ResizeHandle.tsx`; widths remembered per device, in steps where the stylesheet holds a rule per width) |
 | `src/work-web/src/i18n/` | Texts in German (`de.ts`, the source) and English (`en.ts`) |
-| `src/work-web/src/styles/` | Design tokens (`tokens.css`, light and dark, chart series colours) and component styles |
+| `src/work-web/src/styles/` | Design tokens (`tokens.css`: the variables of version 0.1 on the kit's tokens) and component styles |
 | `src/work-bff/pyproject.toml`, `uv.lock` | The back end's uv project: dependencies, mypy and pytest settings (`testpaths` points at `tests/work-bff`) |
 | `src/work-web/package.json`, `vite.config.ts`, `tsconfig.json` | The front end's npm workspace: dependencies, Vite and Vitest (`test.dir` is `tests/work-web`), TypeScript (`@/` is `src/work-web/src/`) |
-| `tests/work-bff/` | pytest suite with a fake LiteLLM and a fake identity provider (`conftest.py`) and fake mail servers (`mailfakes.py`) |
+| `tests/work-bff/` | pytest suite with a fake LiteLLM (`conftest.py`), a fake identity provider (`test_oidc.py`) and fake mail servers (`mailfakes.py`) |
 | `tests/work-web/` | Vitest suite, laid out like `src/work-web/src/`; imports the modules as `@/…` |
-| `docker/work-bff.Dockerfile`, `docker/work-web.Dockerfile` | The two images, built from the repository root (`.dockerignore` at the root) |
-| `docker/nginx/` | nginx template of work-web: forwarding, Content Security Policy, upload limit |
+| `docker/work-bff.Dockerfile`, `docker/work-web.Dockerfile` | The two images, built from the repository root (`.dockerignore` at the root); both build the front end in the same stage `web` (checked by `tests/work-bff/test_images.py`): work-web serves its files, work-bff carries its manifest |
+| `docker/nginx/` | nginx template of work-web: the files it serves, forwarding to work-bff, Content Security Policy and the other headers, upload limit |
 | `docker/docker-compose.yml`, `docker/.env.example` | work-web, work-bff and PostgreSQL as containers |
 | `docker/docker-compose.papaia.yml` | Override for running beside a local papaia stack: joins `papaia-net`, mounts the stack's local CA |
 | `docker/platform/` | Standalone stand-in for `<PAPAIA_CONFIG_DIR>/platform`, where the core renders `services.json` |
@@ -60,6 +67,9 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `vendor/papaia-kit/<version>/`, `kit.lock` | The pinned release of papaia-kit: its wheel (a path source of work-bff), its npm package and the release's `SHA256SUMS`; `kit.lock` names version, commit and checksums (checked by `tests/work-bff/test_kit_lock.py`) |
 | `license-exceptions.toml`, `words-baseline.toml` | Exceptions and verified entries for the kit's license check; places the kit's word check accepts, each with its reason |
 | `scripts/kit-ts.sh`, `src/work-web/tsconfig.kit.json`, `src/work-web/kit-probe.ts` | Type check of the kit's TypeScript sources with the front end's compiler and settings |
+| `scripts/serve-specimen.py` | Test server of the workplace for the browser checks (specimen page and the pages of `ui/pages.yaml`) with a fixed person, synthetic data and the headers nginx adds in production; local only |
+| `scripts/browser-tools.sh`, `scripts/browser-check.sh`, `scripts/browser/`, `ui/a11y-known.yaml` | The browser checks (see "Browser checks of the kit"): the kit's `pk-conform`, `pk-audit` and design review and the Content Security Policy check `scripts/browser/csp-check.mjs`, their tools in the pinned versions, the run against the test server, the accepted accessibility findings |
+| `tests/fixtures/` | Markup and texts both test suites compare against: the panel body work-bff writes for fixed conversations, the kit's dialog of a deletion and its specimen content, the sources of the kit's fixed texts the front end copies (`kit-texts.json`) |
 | `docs/adr/` | Decision records of this repository |
 | `package.json`, `package-lock.json`, `eslint.config.js` | npm workspace root: ESLint for `src/work-web` and `tests/work-web`, the forwarding scripts (`npm run dev`, `build`, `typecheck`, `test`) and the `katex` override |
 | `ruff.toml` | ruff for all Python: `src/work-bff`, `tests/work-bff`, `scripts` |
@@ -70,13 +80,44 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 
 ### Request flow
 
-1. The browser loads the front end from work-web and asks `GET /api/v1/me`. Without a session it is sent to `/auth/login`.
-2. work-bff runs the OIDC code flow with PKCE, keeps the tokens in its session table and sets one session cookie. The response of `/api/v1/me` carries the CSRF token, the person's settings and the models on offer.
+1. The browser opens a page. nginx forwards it to work-bff, which writes the document (`frame/documents.py`). Without a session the answer is `303` to `/auth/login?next=<path and query>`.
+2. work-bff runs the OIDC code flow with PKCE, keeps the tokens in its session table, sets one session cookie and returns to `next`. The document links the front end's build; nginx serves those files itself. The front end asks `GET /api/v1/me`, whose response carries the CSRF token, the person's settings and the models on offer.
 3. Every request that changes something sends the CSRF token in `X-CSRF-Token`.
+
+### Documents and the front end's files
+
+work-bff answers `GET` and `HEAD` of every path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and of the route table's pages below `_kit/`) with a document, after every other route:
+
+- **No session**, or one the identity provider has ended: `303` to `/auth/login?next=<path and query>` (`Cache-Control: no-store`). `next` is the path exactly as sent, still encoded; one longer than 2048 characters or with anything but printable ASCII, and anything `auth/routes.py: safe_next` refuses (`//host`, a backslash, no leading slash), returns to `/` instead. The sign-in checks `next` again.
+- **A session without `WORK_USER_ROLE`**: the state "Kein Zugang" (403) in the kit's frame: the person's name and roles, the switcher of the catalogue, the footer and the account menu with *Abmelden*, no navigation row but the kit's own first one, no panel and no front end; the page's title and the kit's state pattern (`state_page`, with the request's correlation id) carry the kit's texts (`no_access_texts`, the module "Arbeitsplatz", the contact from the catalogue's `branding.contact.name`). Nothing is stored for it; the sign-in still refuses people without the role, so such a session only exists when the role was taken away during it.
+- **A page of the route table** (`frame/pages.py`, the same paths as `ui/pages.yaml`): the kit's frame, `render_shell` with the shell input of `frame/shell.py` (see "The kit's frame" below). Pages of the administration need `WORK_ADMIN_ROLE`, the pages of mail the mail module.
+- **Any other path**, and such a page without its right: the state "Nicht gefunden oder nicht erlaubt" in the frame (404) with the request's correlation id as reference, without the front end.
+- **An old path** (`frame/pages.py: moved_to`), before the session is looked at: `308` with `Cache-Control: no-store` to the new path, the parameter and the query taken over as sent (a query with anything but printable ASCII is dropped). `/verwaltung/werkzeuge` and `/verwaltung/werkzeuge/<id>` of version 0.1 move to `/admin/integrations` and `/admin/integrations/<id>`; of the old paths of the kit's administration map (`contract/admin-map.yaml`, `redirects`) `/admin/connect` moves to `/admin/integrations`, and `/admin/audit` to the manager's audit log filtered on the workplace while the catalogue names the manager's target `audit` (otherwise it is no page). The map's other old paths lead to places the workplace does not have and stay unknown paths.
+- No inline script and no inline style anywhere, so `script-src 'self'` and `style-src 'self'` hold. The front end writes no style attribute: what takes a few values is a class or a data attribute (the width of the conversation beside a view in steps of 2rem, folder depths, series colours), what changes continuously (a widget's place on the start page while it is dragged, a chart's tooltip) a custom property set through the CSSOM (`lib/properties.ts`). KaTeX's formulas and the alignment of Markdown tables reach the page the same way, through React.
+- **The build's files** (`frame/assets.py`) come from the Vite manifest (`build.manifest: true`, entry `src/main.tsx`): the entry's `file` as module script and the stylesheets of the chunks it imports and its own (`css`, at most four). work-bff reads `WORK_WEB_MANIFEST` once at start-up and does not start without it; every name must be a `.js` or `.css` file directly below `assets/`. They go into the frame's head through the shell input's `assets` (after the kit's own stylesheet and scripts, with the kit's `theme-sync.js`); the kit's head has no place for `modulepreload`, the entry imports its chunks itself.
+- **Images.** Both Dockerfiles build the front end in the same stage `web` (same base image digest, same commands, compared by `tests/work-bff/test_images.py`): work-web copies `assets/` and `favicon.svg`, work-bff only `.vite/manifest.json` to `/opt/work-web/manifest.json`. Build both images from the same commit and run them together; a work-bff of another build links files work-web does not have. work-web also carries the kit's `css`, `js`, `fonts` and `icons` from the vendored wheel under `/_kit/<version>/`, checked against the digest in `kit.lock` first.
+- **nginx** (`docker/nginx/default.conf.template`) serves `/assets/`, `/_kit/<version>/`, `/favicon.svg` and `/favicon.ico` (the same symbol; the kit's frame links none) itself (the first two cached as immutable) and forwards everything else to work-bff: documents, `/api` (streams unbuffered), `/auth`, the kit's routes below `/_kit/`, `/me`, `/help` and `/oauth/client-metadata.json`. It adds the security headers to every answer: the Content Security Policy (`form-action 'self'` and the origin of `WORK_OIDC_ISSUER`, because the sign-out form ends at the identity provider), `Referrer-Policy: same-origin` (the forms' `303` back reads `Referer`), `X-Content-Type-Options` and `Permissions-Policy`. Where work-bff sets its own policy or referrer policy (the page after signing out, the logo), nginx adds none.
+
+### Development with Vite
+
+Vite's dev server takes the place of nginx (`appType: "custom"` in `src/work-web/vite.config.ts`): people open Vite, which answers its own paths (`/@…`, `/src/`, `/node_modules/`, the files of `public/`) and forwards everything else to work-bff, documents included. work-bff then links Vite's modules instead of the manifest: `/@vite/client`, `/src/dev-preamble.ts` (the React refresh preamble as a file) and `/src/main.tsx`. The ports below are examples:
+
+```bash
+# Terminal 1: work-bff with src/work-bff/.env from .env.example
+# (WORK_LISTEN_PORT=8400, WORK_PUBLIC_URL and WORK_WEB_DEV_URL both http://localhost:5173)
+cd src/work-bff
+uv run papaia-work-bff
+
+# Terminal 2: Vite at the repository root, forwarding to WORK_BFF_URL
+# (default http://localhost:8400)
+npm run dev        # open http://localhost:5173
+```
+
+On other ports set `WORK_LISTEN_PORT`, `WORK_PUBLIC_URL` and `WORK_WEB_DEV_URL` for work-bff, and `WORK_BFF_URL` and `npm run dev -- --port <port>` for Vite. `WORK_WEB_DEV_URL` must be the origin of `WORK_PUBLIC_URL`: the browser opens Vite, so redirects and the sign-in's return address point there; work-bff refuses to start otherwise. The kit's files come from work-bff itself (`/_kit/0.2.0/…`). No Content Security Policy is sent in development; nginx in work-web adds it. A production build (`npm run build`, with `WORK_WEB_MANIFEST`) runs in the containers, where nginx serves its files.
 
 ### Sessions and the identity provider
 
-A session (`web_sessions`) holds the person's subject, name, address and roles in plain columns, the identity provider's session id (`sid`) and the time its access token runs out (`refresh_at`, 30 seconds early), and the tokens with the profile claims encrypted in `tokens`. When a request finds `refresh_at` passed, `auth/deps.py: current_principal` hands the session to `SessionKeeper`, which refreshes it once per session (a lock per session) and stores the new tokens, roles and names. A refused refresh token (`invalid_grant`) ends the session (401 `session_ended`); an unreachable identity provider keeps it and is asked again after a minute. `POST /auth/backchannel-logout` checks the logout token (signature, issuer, audience, event, no nonce) and deletes the sessions of its `sid`, or of its `sub` without one. `GET /api/v1/me/profile` reads the userinfo endpoint with the session's access token, checks its `sub`, keeps only the closed set of profile claims (`oidc.py: profile_claims`) and falls back to the stored copy when the identity provider does not answer.
+A session (`web_sessions`) holds the person's subject, name, address and roles in plain columns, the identity provider's session id (`sid`) and the time its access token runs out (`refresh_at`, 30 seconds early), and the tokens with the profile claims encrypted in `tokens`. When a request finds `refresh_at` passed, `auth/deps.py: session_principal` hands the session to `SessionKeeper`, which refreshes it once per session (a lock per session) and stores the new tokens, roles and names. A refused refresh token (`invalid_grant`) ends the session (401 `session_ended`); an unreachable identity provider keeps it and is asked again after a minute. `POST /auth/backchannel-logout` checks the logout token (signature, issuer, audience, event, no nonce) and deletes the sessions of its `sid`, or of its `sub` without one. Whenever a session ends here (signed out, back-channel logout, ended by the identity provider, expired), `SessionStore.on_end` tells `McpService`, which drops the person's exchanged tokens and tool lists. `GET /api/v1/me/profile` reads the userinfo endpoint with the session's access token, checks its `sub`, keeps only the closed set of profile claims (`oidc.py: profile_claims`) and falls back to the stored copy when the identity provider does not answer.
 
 ### A conversation turn
 
@@ -97,37 +138,74 @@ Each account has a conversation beside its mailbox (`mail_conversations`, create
 ### MCP servers
 
 The concept is `docs/mcp-servers.md` (W2). `McpService` (`mcp/service.py`) is created at start-up:
-it reconciles the server directory (`directory.py`: the platform services catalogue
-`platform/services.json` rendered by the core; papaia-work never reads LibreChat's
-configuration; servers an administrator adds live only in work-db) and then
-probes the approved servers without a token every minute, and reads the directory again every
-`WORK_MCP_RECONCILE_SECONDS`.
+it reconciles the server directory (`directory.py`; papaia-work never reads LibreChat's
+configuration; servers an administrator adds live only in work-db) and then probes the approved
+servers without a token every minute. It reconciles again within a minute of a new catalogue
+version and every `WORK_MCP_RECONCILE_SECONDS`.
 
+- **Directory.** The source is the platform services catalogue `platform/services.json`
+  (`WORK_MCP_DIRECTORY_FILE`), read only through the kit's `ServicesReader`, the one reader in
+  `AppState.catalog` that the frame uses too. The reader checks schema, size and every entry's
+  `content_hash` and keeps the last valid version while the file is invalid; with no valid
+  version since the start the directory is left as it is, and a file missing since the start
+  marks the catalogue's servers as removed. `read_catalogue` takes the entries of `kind: mcp`: `address`
+  is the URL, the mode is always `exchange` with the entry's `audience` (the administration
+  refuses another mode or audience for them with `PK-ACCESS-001`), title and description German
+  first, the origin `platform:<provider>/<id>@<version>`, the operations with `via: tools` as
+  the proposal for the tool review (`read` and `check` reading, the other effects writing) and
+  their highest `data_class_max` as the proposed maximum class. The entry is kept in
+  `McpServer.config["catalogue"]`.
+- **Entries that cannot be used** (`config["catalogue"]["blocked"]`): `not_approved` when `azp`
+  is present without `WORK_OIDC_CLIENT_ID`, `no_person` when `identity` lacks `person`, `stopped`
+  for `state: stopped`. The administration shows the reason; `McpService.offered` leaves such a
+  server out for people (menu, defaults, selection, tool calls), and `identity` refuses before any
+  exchange (`WORK-MCP-003`, or `WORK-MCP-101` with 503 for a stopped module). Without `azp` the
+  exchange is tried.
 - **Approval.** A server is offered to nobody until a `work-admin` lists its tools as themselves
   (`POST …/discover`, which stores what the server sent) and approves it; each tool is approved
-  on its own. `McpTool.fingerprint` is the approved definition, `seen_fingerprint` what the server
-  sent last; a tool is offered only while both match, and the model gets the approved text. The
-  server's instructions are pinned at approval (`instructions_hash`); a change sends the server
-  back to review.
+  on its own, also when the catalogue proposes it. `McpTool.fingerprint` is the approved
+  definition, `seen_fingerprint` what the server sent last; a tool is offered only while both
+  match, and the model gets the approved text. A tool of a catalogue server that its entry does
+  not declare is shown as `undeclared` and never offered. The server's instructions are pinned at
+  approval (`instructions_hash`); a change sends the server back to review. So does a changed
+  catalogue entry: the approval binds to `approval_hash`, the kit's `content_hash` of the entry
+  without `state` and `azp`, so that stopping and starting a module or a changed client pairing
+  does not suspend it (a pairing without the workplace's client still blocks the server). The
+  value is computed in `work_bff/mcp/directory.py` until papaia-kit 0.3.0 brings it as
+  `papaia_kit.catalog.approval_hash`.
 - **People.** `person_servers` lists the approved servers a person may use, with the tools listed
   as the person and cached per person and catalogue version for `WORK_MCP_IDLE_SECONDS`.
 - **Identity** (`McpService.identity`): `forward` sends the session's access token (refreshed
-  through `SessionKeeper` when due), `exchange` an exchanged token per audience (`OIDCClient.exchange`,
-  cached never beyond the subject token), `oauth` the person's provider token from the credential
-  store (refreshed under a lock per person and server), `key` the administrator's or the person's
-  key, `none` nothing or identity headers. `forward`, `exchange` and identity headers only go to
-  internal hosts (`net.is_internal_url`) and never to a server whose Protected Resource Metadata
-  names another issuer.
+  through `SessionKeeper` when due; only for servers added by hand), `exchange` a token for the
+  server's audience alone (see "Token exchange" below), `oauth` the person's provider token from
+  the credential store (refreshed under a lock per person and server), `key` the administrator's
+  or the person's key, `none` nothing or identity headers. `forward`, `exchange` and identity
+  headers only go to internal hosts (`net.is_internal_url`) and never to a server whose Protected
+  Resource Metadata names another issuer.
+- **Token exchange** (`auth/exchange.py`, the kit's `papaia_kit.exchange`): the kit builds every
+  request, RFC 8693 with exactly one audience per token (`audience=<server audience>`,
+  `scope=aud-<audience>`; there is no scope of the administrator's choosing any more), and checks
+  the issued token. The token endpoint is the one of the identity provider's discovery document.
+  Tokens are cached per person and audience, bound to the session's access token and never beyond
+  their own lifetime, and dropped when one of the person's sessions ends. A refusal because the
+  session's token is no longer active (`invalid_token`, `invalid_grant`) answers
+  `PK-IDENTITY-001` (class `identity_revoked`), an expired session token `PK-AUTH-001`, every
+  other refusal `WORK-AUTH-101`. The client authenticates with `WORK_OIDC_CLIENT_SECRET` as HTTP
+  Basic, the kit's fallback: `private_key_jwt` needs a signing key and its registration at the
+  identity provider, which work-bff does not have yet.
 - **Calls.** Every listing and call opens its own MCP session (`client.py`: initialize, request,
   close; JSON or event-stream answers up to `WORK_MCP_MAX_RESULT_BYTES`). External servers and
   their authorization servers go through `ExternalTransport`: HTTPS, public addresses only, pinned.
+  Servers of the installation get the request's correlation id as header and in `tools/call` also
+  as `_meta.correlation_id`.
 - **Conversations.** `conversation_servers` holds the selection; a new conversation gets the
   defaults. `_toolbox` in `api/conversations.py` builds the `McpToolBox` from the selected,
   connected servers the conversation's data class allows; the step's tool loop is in
   `engine/turns.py: stream_turn`. Reading tools run at once; the first writing tool of a step is
   stored as a `PendingAction` with the step's messages, and `POST …/actions/{id}` continues the
   step after the person's decision (`prepare_resume`). A waiting write expires when the person
-  sends another message.
+  sends another message. A confirmed write is checked against the platform halt and leaves a
+  caller row (see "Correlation id, audit rows and the platform halt").
 - **OAuth** (`oauth.py`): Protected Resource Metadata, authorization server metadata, registration
   keyed by issuer (`mcp_oauth_clients`), code flow with PKCE, `resource` and the `iss` check. The
   pending sign-in is an encrypted cookie bound to the browser session; the callback takes the
@@ -156,12 +234,139 @@ verfügbar" when the analysis or account is gone (concept §9.3). New kinds need
 These come from papaia-kit ([kit-integration.md](kit-integration.md) §8).
 
 - **Correlation id** (`correlation.py`): every request keeps a valid `X-Papaia-Correlation-Id` or gets a new one, returns it in the response and sends it on every call to LiteLLM and to MCP servers on the internal network.
-- **Audit rows** (`audit.py`): every write, send and delete leaves one `papaia.audit/1` row in the outbox table `audit_outbox` of work-db, in the transaction of the effect, naming the operation and the object, never contents. The kit's writer works through a small adapter on the SQLAlchemy connection, so work-db keeps its drivers. With `WORK_AUDIT_CERT_FILE` a loop delivers the outbox to papaia-audit.
-- **Platform halt** (`guard.py`): `require_effect` before every write, send and delete and `require_model` before every model call. Routes whose effect runs through a service (sending mail, deleting mail accounts, the administration of integrations) declare `audited(...)` as a dependency: the halt check before the route, one row after it succeeded. While the core's halt is active (or its file cannot be read) they refuse with the kit's envelope `PK-HALT-001` (HTTP 503); a refused write, send or delete leaves one `denied` row. Reading stays possible.
+- **Audit rows** (`audit.py`): every write, send and delete leaves one `papaia.audit/1` row in the outbox table `audit_outbox` of work-db, in the transaction of the effect, naming the operation and the object, never contents. The kit's writer works through a small adapter on the SQLAlchemy connection, so work-db keeps its drivers. With `WORK_AUDIT_CERT_FILE` a loop delivers the outbox to papaia-audit. The workplace's own effects are `role: server` rows (catalogue entry `work`).
+- **Caller rows** (`mcp/audit.py`): one operation produces a row at the calling module and one at the server. A writing tool of an MCP server, run after the person confirmed it, therefore leaves exactly one `role: caller` row, written after the call returned in a transaction of its own: `effect: write`, result `allowed`, or `error` with the tool line's envelope code; the person's identity without token times (those belong to server rows, so the row is built without `Principal.audit_fields()`); the request's correlation id; `object_ref` `{"type": "mcp_server", "id": <server id>}`. Neither arguments nor results reach the row, and reading tools leave none.
+  - `catalog_id` is the id of the server's entry in `platform/services.json`. A server an administrator added has no entry and is recorded under `work`, named by `object_ref`; so is an entry id the kit's request rule (`[a-z][a-z0-9_-]{0,62}`, up to four parts separated by dots) does not take.
+  - `operation` is the tool's name when it already follows the kit's rule `[a-z][a-z0-9_]{0,63}`, so the row names the operation as the server's own row does. Any other name becomes its lower-case form with each run of other characters as `_` (`t_` in front when it does not start with a letter), cut to 55 characters, followed by `_` and the first eight hex digits of the SHA-256 of the original name: `createPage` becomes `createpage_` plus eight digits, and different names stay apart. A result shaped like a credential (the schema's token rule) becomes `t_` and sixteen hex digits.
+- **Platform halt** (`guard.py`): `require_effect` before every write, send and delete and `require_model` before every model call. Routes whose effect runs through a service (sending mail, deleting mail accounts, the administration of integrations) declare `audited(...)` as a dependency: the halt check before the route, one row after it succeeded. While the core's halt is active (or its file cannot be read) they refuse with the kit's envelope `PK-HALT-001` (HTTP 503); a refused write, send or delete leaves one `denied` row. Reading stays possible. In a step, a confirmed writing tool asks `require_effect` under the server's catalogue entry before it runs: a refusal leaves the `denied` row and shows as the tool line's error `PK-HALT-001`, without a call to the server. Every model call of the step, also each one after a tool, asks `require_model` (`stream_turn(check_model=…)`); a refusal ends the step with `turn.failed` and `PK-HALT-001`. The decision on a write (`POST …/actions/{id}`) has no check of its own, so a refused write is recorded; reading tools are not checked.
 
-### Personal settings
+### Errors
 
-Settings are stored per person in `work-db` (`preferences`), validated by a closed pydantic model, and come with `/api/v1/me`. Settings across the suite belong to papaia Me, whose responsibilities are still being clarified (concept §6.2).
+Every error answer of work-bff is the kit's envelope `error.v1` (`application/problem+json`): a code (`PK-*` of the kit or `WORK-<AREA>-<NR>` of the workplace), its class, the status and the request's correlation id; title, message and hint come from the kit's catalogue in the language of `Accept-Language`, which work-web sets to the person's language.
+
+- **One translation table** (`errors.py`): routes, `MailError`, `McpError`, `LLMError`, `TurnError` and `DatasetError` keep their internal codes. `TABLE` translates source, internal code and path into envelope code and status; the handlers in `error_handlers.py` use it for every exception, for the framework's own answers (route not found `PK-ACCESS-001`, method not allowed and validation `PK-INPUT-001`) and for unexpected failures (`PK-INTERNAL-001`). Internal codes and details (a mail server's reply, the model service's error text) are logged with the correlation id and never sent.
+- **Path-dependent codes** are translated where the path is known (`WorkError.of(..., path=...)`): a mail connection failure while an account is saved (`WORK-MAIL-002`) or while it is used (`WORK-MAIL-101`), a model failing on the list (`WORK-CHAT-101`) or on a call (`WORK-CHAT-003`), a JSON-RPC error of a tool call (`WORK-MCP-004`) or of a listing (`WORK-MCP-101`), an issuer mismatch at discovery (`WORK-MCP-005`) or on the return from a sign-in (`WORK-AUTH-002`).
+- **Only the workplace's own session answers 401** (`PK-AUTH-001`). A token refused by an integration is `WORK-MCP-102` (403), so work-web does not start a new sign-in.
+- **The module API for papaia Me** (`/api/me/…`) answers with the error body of the personal-area contract instead (`status`, `code` such as `stale` or `step_up_required`, `correlation_id`, and where they apply `module_code` with the kit's code, `etag`, `max_age` and the field errors), since papaia Me reads it; see [Personal settings in papaia Me](#personal-settings-in-papaia-me).
+- **Streams, stored answers and redirects**: `turn.failed` carries `code`, `class` and `correlation_id`, `tool.finished` carries `error`, `error_class` and `correlation_id`, `connection.required` carries `code` and `class`; stored answers and tool lines carry code and class (rows from before the envelope hold internal codes and are translated when read). A sign-in at a provider that did not complete returns with the code and `ref=<correlation id>` (`/verbindung?result=…`, `/connections?mail=…`).
+- **work-web** (`api/client.ts`, `lib/errors.tsx`): every request carries `X-Papaia-Correlation-Id`; error bodies are checked with `parseEnvelope`, and an answer without an envelope (a proxy's page) gets the kit code of its status. Views show a failure only through `displayTextFor`: what happened with its consequence, what to do and, where the id is known, `Kennung: …`; received texts are never shown. A tool line shows the first part while collapsed and the whole message when open. Behaviour still follows the status (401: new sign-in, 403 on `/api/v1/me`: no access, 404: not found, below 500: no retry) and the event `connection.required`.
+
+### The kit's frame
+
+Every page stands in the frame of papaia-kit ([kit-integration.md](kit-integration.md) §6): work-bff writes it with the document, work-web renders only the content inside it. work-bff has the route table, the texts and the shell input (`frame/`), and the routes the frame expects (`frame/routes.py`); nginx and the Vite dev server forward `/_kit/` and `/me` to it.
+
+- **The shell input** (`frame/shell.py`, `papaia.shell-input/1`, checked by the kit before rendering): module `work` ("Arbeitsplatz" / "Workplace", symbol `work`); the platform catalogue from `AppState.catalog` (the kit's `ServicesReader` on `WORK_MCP_DIRECTORY_FILE`) as plain JSON, or none, in which case `WORK_INSTALLATION_NAME` is the branding (a catalogue the kit refuses is left out with a warning); the person's name and roles (control characters removed, labels cut at 200 characters, roles the shell cannot show left out); language, language setting and appearance from the `PreferenceSource`; the sidebar from the cookie `pk_sidebar`; the session's CSRF token in every form; title, primary action and "Weitere Aktionen" from the route table; the navigation (*Arbeiten*: *Analysen*, *Post* with mail, *Konten und Anmeldungen*, *Einstellungen* without papaia Me in the catalogue; *Verwaltung* for `WORK_ADMIN_ROLE`), whose current row is the page's own or none; and the panel.
+- **The group *Verwaltung*** has the entries and the wording of the kit's administration map (`contract/admin-map.yaml`, the same in every module; `tests/work-bff/test_frame.py` compares the texts): *Anbindungen freischalten* / *Enable integrations* at `/admin/integrations` (the page of one server below it, `/admin/integrations/<id>`, marks the same row), then *Audit-Log (in Manager)*, the manager's target `audit` of the catalogue with `?module=work` (the kit's `entry_url`); the kit adds "(in Manager)" and the manager's symbol, and the row is left out while the catalogue names no such target. The workplace has no emergency stop and no administration settings of its own, so the map's rows *Not-Aus* and *Einstellungen* do not appear.
+- **The way back** (`?from=<module>:<target>:<key>`, kit `contract/pages.md` §1). A link from another module names its object; work-bff resolves the value with the kit's `resolve_from` against the catalogue and puts `page.back` into the shell input, so the page header shows "Zurück zu <module>" in the kit's breadcrumb, linking the object in that module. A stopped module gets the same text without a link. Any other value (unknown module or target, a key the target's pattern does not take, a slash, an address) and every value without a catalogue are ignored: no breadcrumb, no message. Once the router opened another address, the front end does the same with the kit's `resolveFrom` (`src/work-web/src/frame/breadcrumb.ts`) on the user interface entries `GET /api/v1/frame` hands over (`catalog`, read again with the kit's `readCatalog`), and writes or removes the breadcrumb with the kit's markup.
+- **The page list** `ui/pages.yaml` (`papaia.pages-part/1`, kit `contract/pages.md` §3) lists every page of the route table with its kinds, the test person, whether it needs another module, its target and primary action, the state "Kein Zugang", and the guided paths (`leitweg`); `signed_off_by` names the product owner's sign-off, which is still open. `tests/work-bff/test_frame.py` checks it with the kit and against the route table, `tests/work-bff/test_ui_entry.py` its targets against the catalogue entry and its group *Verwaltung* against the administration map (`unmapped_admin_pages`).
+- **The panel** (`frame/panel.py`): the person's newest 50 conversations with the filter of the conversation list (`db.listed_conversations`: no conversations of analyses or mailboxes), grouped by the kit's `panel_period` in `WORK_TIME_ZONE`, each with the actions rename and delete (links to `/c/<id>/rename` and `/c/<id>/delete`, the dialog page of pattern 5), "Alle" linking `/c`; the row of the conversation the page shows is current. Without script these rows stay and every link works.
+- **The panel in the front end** (`src/work-web/src/frame/ConversationPanel.tsx`, `panel.ts`). Once the first list of conversations (`GET /api/v1/conversations`, the cached list every page shares) arrives, the front end owns the children of `[data-pk-panel-body]`: the rows work-bff wrote go in a layout effect, before the browser paints, and the front end renders the kit's markup there (`h3#pk-panel-g<n>` per group, rows with `aria-current`, the actions menu with `panelRowActionsLabel`), grouped with the kit's `panelPeriod` in the zone `GET /api/v1/frame` names (`time_zone`) and the labels of `panelGroupLabel`, at most 50 rows. A new conversation, a new title (the person's or the partner's), a deletion and a new answer (the conversation moves to *Heute*) change the cached list, and the panel follows without a new document; the groups follow midnight. `pkShell.update({panelCurrent})` and the front end mark the same row. `tests/fixtures/panel-body.de.html` is the body work-bff writes for the conversations of `panel-conversations.json`; the front end's rows for the same data must equal it (pytest and vitest).
+- **Announcements.** A change of the list is said in the frame's status region only when the person made it: the pages that create, rename or delete a conversation open the next page with an announcement in the router's state, which the bridge shows as a toast of tone `success` in `#pk-toasts [role=status]` after `pkShell.update` said the page's title (renaming and deleting an analysis do the same). Titles the partner gives, new answers and changes from another tab are not announced.
+- **Renaming and deleting** (`features/chat/ConversationPages.tsx`) load no new document: the cached list and conversation change, then the router opens the conversation or the start page. `/c/<id>/delete` is the kit's pattern 5 (`DestructiveDialog` in `frame/dialog.tsx`, the markup of `tests/fixtures/delete-dialog.de.html`); the route table marks it as `dialog`, so the bridge leaves the focus on "Abbrechen" instead of moving it to the title.
+- **The main region** holds `#work-root` with the kit's loading state (pattern 7, shown after 0.3 s); React mounts there (`mountWork` in `src/mount.tsx`, called by the entry `src/main.tsx`; each mount has a query cache of its own and takes it away again with its tree) and its first render replaces the loading state.
+- **The bridge** (`src/work-web/src/frame/`). `GET /api/v1/frame` gives the route table in the person's language; the front end matches a path against it as work-bff does (`{name}` is one segment). After each change of route it calls `window.pkShell.update({title, navCurrent, panelCurrent, focus})` (the kit's `shell.js`); a title that comes with the data (a conversation, an analysis, a server, the result of a provider's sign-in) follows through `useFrameTitle` without moving the focus. Plain clicks on links of the frame's navigation and panel to a page of the route table open in the router (no modifier, no other target; the switcher, brand, footer and account menu stay with the browser), and the drawer closes with `pkShell.closeDrawer({focus: false})`. Once the router opened another page, the front end owns `.pk-actions` of the page header and renders that page's primary action and "Weitere Aktionen" there with the kit's markup (a page of the route table as a router link, a download such as the text export as a plain link).
+- **The specimen page** `/_kit/specimen` (the kit's `contract/specimen.md`, checked in a browser by the kit's `pk-conform` and `pk-audit`). work-bff writes the frame with the workplace's navigation, exactly the kit's `specimen_panel(lang)` as the panel (the kit's reference images of a module with a panel compare it, so the person's conversations never appear there) and the kit's reference content `specimen_body(lang)`, followed by the hidden element `#work-specimen`; `check_specimen_markup` finds every hook once in that HTML (`tests/work-bff/test_specimen.py`). The contract asks a module to show its own components: where the workplace has them in the kit's markup, the front end renders them into the section under the same hook (`frame/SpecimenParts.tsx`: the actions menu in `menu-open`, the dialog of a deletion in `dialog-destructive`, a list of conversations in `list`, the badges, a date and a number of pattern 9 in `datetime` and `number`, the four toasts and the inline messages, and the states empty, loading, skeleton and error); `mountWork` renders that tree synchronously, so the sections are the front end's before the page has loaded, which is when the browser check reads it. The toast with an undo action keeps the kit's markup, since the workplace offers no undo; buttons, fields, cards, tiles, the count, the description list and the other dialogs stay the kit's, since no component of the workplace sets them apart (`tests/work-web/frame/SpecimenParts.test.tsx`, on `tests/fixtures/specimen-body.de.html`). `scripts/serve-specimen.py PORT` runs work-bff for the browser checks on `127.0.0.1` (SQLite in a temporary folder, the development sign-in of the kit's reference person, synthetic conversations, the kit's reference catalogue and test branding, the build under `/assets/`) and writes a Playwright storage state with the session.
+- **One `h1`.** The page header carries the only `h1`; headings inside the pages start at `h2` (`tests/work-web/App.test.tsx` checks the sources).
+- **Language and appearance** change through the frame's forms only. `theme-sync.js` (`assets.theme_sync`) switches the appearance without reload; a language change answers `303` back and the next document is in the new language, whose `<html lang>` the front end reads at start. The event `pk:preferences` (another module changed the setting, read from the cookie `pk_ui` once the core service `prefs` is in use) makes the front end take the language and load `/api/v1/me` and the route table again.
+- **Styles.** The kit's stylesheet comes first and lives in cascade layers; work-web's stylesheets are not layered and win, so their rules on elements are scoped to `:where(#work-root)` and their class names are none the kit uses. `tokens.css` maps every colour, font and radius of version 0.1 onto the kit's tokens, and the stylesheets use no other (§15 of the concept); `tests/work-web/tokens.test.ts` scans `src/work-web/src` for colour, font and radius literals and style attributes, with an allow list that gives a reason for each entry (only the pill radius `999px`, the value of the kit's own pills). Symbols come only from the kit's sprite, through `Icon` (`frame/Icon.tsx`): the kit's `svg.pk-icon` with `aria-hidden`, the sizes `sm`, `md` and `lg` (`data-pk-size`), `spin` for the turning symbol and `label` for a symbol that stands alone; `tests/work-bff/test_web_symbols.py` checks every name against the sprite of the pinned kit. `#work-root` fills the room below the page header, so the pages of version 0.1 keep scrolling inside it.
+
+- **Forms of the footer and the account menu.** `POST /_kit/sidebar` (`pinned`, `collapsed`) sets the cookie `pk_sidebar` (one year, HttpOnly, SameSite=Lax, Secure with `WORK_COOKIE_SECURE`). `POST /_kit/appearance` (`light`, `dark`) and `POST /_kit/language` (`browser`, `de`, `en`) store the person's choice. Each form is `application/x-www-form-urlencoded` and carries `pk_csrf`, the session's CSRF token (`auth/deps.py: form_principal`: compared in constant time, no further fields, no role needed). A missing or wrong token answers `WORK-AUTH-001` (409), a field or value the form does not have `PK-INPUT-001` (400), no session `PK-AUTH-001`.
+- **The `303` back.** To the `Referer` when it is a page of the origin of `WORK_PUBLIC_URL`, else to `/`; never to another origin (`//host`, another host, port or scheme, a backslash). Over HTTPS the kit decides (`return_target`); plain HTTP in development gets the same rules in `frame/routes.py: back_target`.
+- **Preferences** (`frame/preferences.py`). The routes ask a `PreferenceSource`. `LocalPreferences` reads and writes `locale` and `theme` of the personal settings (the frame's `browser` is `auto` there), resolves `browser` from `Accept-Language` and takes the zone from `WORK_TIME_ZONE`. A source on the core service `prefs` replaces it later behind the same interface.
+- **Signing out.** The account menu (and the button on the profile and settings pages, the same form) posts `POST /auth/logout` with `pk_csrf`: the session ends and the answer is `303` to the identity provider's end-session endpoint with `post_logout_redirect_uri=<WORK_PUBLIC_URL>/_kit/signed-out`, or to `/_kit/signed-out` without identity provider or endpoint. The identity provider's client must allow `<WORK_PUBLIC_URL>/_kit/signed-out` as post-logout redirect. A post without the form ends nothing (`PK-INPUT-001`).
+- **The page after signing out.** `GET /_kit/signed-out` needs no session: the kit's page in the language of `Accept-Language`, filled with the installation's name (the catalogue's `branding.name`, else `WORK_INSTALLATION_NAME`) and the checked logo up to 256 KiB, under `default-src 'none'` with the hash of its one stylesheet (`csp_style_source`), `img-src data:` and `form-action 'none'`.
+- **Logo.** `GET /_kit/brand/logo` serves `brand-logo` next to the catalogue (`WORK_MCP_DIRECTORY_FILE`, read with the kit's `ServicesReader`) only while its SHA-256 equals `branding.logo_sha256`, it has at most 512 KiB and is PNG or SVG without script; otherwise, and always without a catalogue, 404. Its own CSP keeps an SVG from running anything.
+- **The kit's files.** `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` serves the stylesheets, scripts, fonts and symbols of the installed wheel (`ui_dist_dir()`), only names on the list built from that folder, cached as immutable. It serves local development and the browser checks; in the images nginx serves them.
+- **`GET /me`** ("Mein Bereich" without a catalogue): `303` to `WORK_ME_URL`, else to `/settings`.
+- **`/settings` and `/profile`** with papaia Me in the catalogue (a `ui[]` item `me` of one of its services): `308` to Me's page of the workplace (`<Me>/groups/papaia-work`) and to Me's account page (`<Me>/account`), `Cache-Control: no-store`; `/api/v1/me` names both as `me_pages`, so the front end leaves for them as well. Without papaia Me both stay the workplace's pages.
+
+### Front-end components
+
+The kit ships markup and classes, no React components. work-web writes its controls, fields, messages, cards, menus, dialogs, toasts, states, tables and lists in that markup, with the class names from `classes` of `@papaia/kit` and the kit's fixed texts; its own stylesheets only place and size them (the tests of `tests/work-web/frame/` check the markup by role and name).
+
+- **`Button`** (`frame/controls.tsx`): `button.pk-btn` with `data-pk-variant` (`primary`, `secondary` by default, `ghost`, `danger`; one primary action per view) and `data-pk-size="sm"` for the small button. `icon` puts a symbol of the sprite before the label; `type` is `button` unless given, so a button in a form never submits it by accident; `busy` disables it and sets `aria-busy`. A router link that looks like a button takes the same class and attributes.
+- **`IconButton`**: a symbol alone (`data-pk-icon-only`), ghost and small unless said otherwise, named by `aria-label` (`label`).
+- **`Field`**: a field of the kit's pattern 2, `div.pk-field` with the label above the control and tied to it by `id`, then the hint and the error as paragraphs whose ids the control's `aria-describedby` names (the error first, which also sets `aria-invalid`). A required field says "(Pflicht)" / "(required)" in its label and gets `required` and `aria-required`. The control is a render function that receives these attributes, so the field fits an `input`, a `select` and a `textarea` alike.
+- **`Check`**: a check box inside its label in a field of its own, the hint below it and linked; a setting that is on or off keeps `role="switch"` on the same box.
+- **`Notice`**: the inline message `div.pk-alert` with `data-pk-tone` (`info`, `success`, `warning`, `error`), the tone's symbol, the text and at most one or two buttons after it. An error is announced at once (`role="alert"`), the other tones politely (`role="status"`); a result line the page shows after an action of its own passes `role="status"` also in red.
+- **`Badge`**: `span.pk-badge` with a tone (`neutral` by default) and an optional symbol, for states such as "Verifiziert" or the state of an MCP server (`stateTone` in `features/admin/ToolsAdminPage.tsx`).
+- **Cards.** A card is `.pk-card`; its heading and one action sit in `.pk-card-head`, the content of a widget in `.pk-card-body`. The sections of the settings, the profile and the help, the forms of the administration, the parts of an analysis and the widgets of the start page are cards. The widgets keep their place on the free grid of the start page (`DashboardGrid`).
+- **Tiles.** The widget *Dienste* lists the modules as the kit's tiles (`ul.pk-tiles`, `li.pk-tile` with `.pk-tile-symbol`, the link `.pk-tile-link` in `h3.pk-tile-name`, `.pk-tile-go` and `p.pk-tile-purpose`); the link's name is the title alone, and a tile that opens a new tab says so in `.pk-tile-hint`. "Neues Gespräch" moves the focus into the prompt box, so a button stands in the place of its link.
+- **Layout.** Rows and columns of controls use the kit's utilities: `.pk-form-actions` below a form (the primary action first, left, Cancel next to it), `.pk-cluster` for a wrapping row 0.5rem apart, `.pk-stack` for a column 1rem apart, `.pk-lead` for the line below a page's heading and `.pk-sr-only` for text only assistive technology reads. Spacing follows the 4 px scale (`--space-*`), and no two controls stand closer than 8 px. Where a field sits in a row or grid with a gap of its own, one rule of that container sets the field's bottom margin to 0.
+- **Page header.** Every page has its title in the frame's `h1`, the breadcrumb where the page has a way back, at most one primary action and the other actions of the page under "Weitere Aktionen" (`ActionsMenu`), all from the route table (`frame/pages.py`) and the bridge. Renaming and deleting a conversation or an analysis are pages of their own (`/c/<id>/rename`, `/c/<id>/delete`, `/analyses/<id>/rename`, `/analyses/<id>/delete`), the export of an analysis an entry of its "Weitere Aktionen"; no page edits its title in place.
+- **Menus and popovers** (`frame/parts.tsx`). `ActionsMenu` is the kit's `details.pk-menu`: a ghost symbol button as `summary`, then `ul.pk-menu-panel` with `.pk-menu-item` links, buttons in forms that post with `pk_csrf`, or buttons of the page (`onSelect`, which closes the menu first); `data-pk-destructive` marks the red entry. It serves "Weitere Aktionen" and the row actions of lists and tables. `Popover` puts a small form into the same menu instead of entries (the filter of an analysis, the tools of the composer): its panel `div.pk-menu-panel` is a group named by `panelLabel`, exists only while open and gets `close` for its own buttons. The kit's `shell.js` closes every `details.pk-menu` on Escape, on a click and on the focus outside and returns the focus to the summary; `Popover` does the same on Escape where `shell.js` has not.
+- **Dialogs** (`frame/dialog.tsx`, patterns 2 and 5): `dialog.pk-dialog` with the question as heading, one sentence on what follows and the buttons in `.pk-dialog-actions`, the safe one first with the focus. `DestructiveDialog` deletes one object ("Abbrechen", "Löschen"), `ConfirmDialog` asks before an action on more than one object or a reset, `DiscardDialog` before unsaved changes are left ("Weiter bearbeiten", "Verwerfen"). Over a page a dialog opens modal, Escape and a click on the backdrop cancel it, and the focus returns to the control that opened it. A page that is itself a dialog (pattern 5 on its own address) shows it in place. The front end asks no question with `window.confirm`.
+- **Toasts** (`frame/toasts.tsx`): `useToast()(tone, text)` below `ToastProvider` writes the kit's toast (the tone's symbol, `p.pk-message-text`, "Meldung schließen") into the frame's region `#pk-toasts`, a confirmation into `[role=status]`, an error into `[role=alert]`. A confirmation stands 6 s, longer while the pointer or the focus is inside it; an error stays until it is closed. The span `[data-pk-announce]` the kit keeps in the same region stays untouched. Results of an action that leaves the page (a pin, a sent mail, saved defaults of the tools, an announcement after a change of the conversation list) are toasts; a result that belongs to a form stays its inline message.
+- **States** (`frame/states.tsx`, patterns 6, 7 and 8 and the kit's five states). `Loading`: nothing for 0.3 s, then the turning symbol and "Wird geladen …", after 10 s also "Das dauert länger als üblich.", after 30 s the failed load with "Erneut versuchen" (`onRetry`); `delay={0}` where work-bff showed the loading state already. `Skeleton` stands in for lists and cards. `EmptyState`: a symbol, one sentence, at most one action as a secondary button; `compact` in cards and widgets. `ErrorMessage`: what happened and its consequence, what to do (or "Erneut versuchen"), and "Kennung" with the request's correlation id and its copy button. `StatePage` writes "Kein Zugang" and "Nicht gefunden oder nicht erlaubt" as the page (title in the frame's `h1`, through `NotFound` and `NoAccessPage` in `frame/parts.tsx`), `StateLine` the states without a page of their own (not set up, not reachable, session expired) as a line in the page.
+- **Tables and lists** (`frame/lists.tsx`, pattern 1 and the component list). A table is `table.pk-table` in `TableScroll` (`div.pk-table-scroll`, focusable and named); `HeadCell` gives a sortable column its sort button and `aria-sort` (`useSorting`), numbers stand in `td.pk-num`, the row actions in the last column (`ActionsHead`, `ActionsMenu`), and from 50 rows on `Pager` shows the range in the kit's words ("1–50 von 120") with "Vorherige Seite" and "Nächste Seite". `List` and `ListRow` write `ul.pk-list` of `li.pk-list-row`: symbol, primary line, meta line, and a badge or one action at the end; a `pk-list-link` in the primary line makes the whole row one link. A choice of a few options shown at once is the kit's radio group (`fieldset.pk-field` with `role="radiogroup"`, the legend, labelled radio buttons), as the chart kind of an analysis.
+- **Formats** (`frame/formats.tsx`, pattern 9). Every date, time and number goes through the kit's `formatMoment` and `formatNumber`, in the person's language and the installation's time zone (`time_zone` of `GET /api/v1/frame`): `useFormats()` for text, `Moment` for the markup (`<time datetime>` with the zone's offset, `span[data-pk-weekday]` before it where the kind carries a weekday), `Num` for `<data value>`. `tests/work-web/frame/formats.test.tsx` fails on every source in `src/work-web/src` that uses `Intl` or a `toLocale…` method, apart from an allow list with a reason per entry; it holds `src/lib/person.ts`, whose `Intl.DisplayNames` names a language and formats no date, time or number.
+- **The kit's fixed texts.** The texts of the patterns and states the components show ("Abbrechen", "Löschen", "Wird geladen …", "Kennung", the five states, the pager's words and others) are copies in `i18n/de.ts` and `en.ts`. `tests/fixtures/kit-texts.json` names the kit's source of each copy; `tests/work-bff/test_kit_texts.py` compares it with the kit, `tests/work-web/frame/kitTexts.test.ts` the message files with it.
+- **Own classes that stay**, because the kit has no class for what they do; each places or sizes the kit's components or styles content the kit does not cover:
+  - text and spacing: `muted`, `small`, `spacer`, `ellipsis`, `mono`, `status` (the result line next to a button, `status error` in red);
+  - the two popovers: `filter-pop` and `tools-panel` (wider than the kit's menu panel; the tools open above the composer, `below` where there is no room), `tools-menu` (its place in the composer), `tools-label` (the word hidden on narrow panes, still read by screen readers);
+  - the analysis: the filter chips (`fchip`, `fchip-main`, `fchip-x`, `filter-row`, `filter-values`), `chart-kind` (the radio group in one row), the key figures (`kpis`, `kpi`), the cards of chart, table and rows (`chart-card`, `table-card`, `rows-card`), the chart itself (`chart*`, `series-*`, `axis`, `legend`, `tooltip*`), the canvas beside the conversation (`canvas*`, `analysis-split`, `view-controls`) and the upload area (`dropzone`);
+  - the mail: the rows of the message list and the mail widget (`mail-item` with `unread` and `active`: the sender in normal weight once read and the open mail marked, which the kit's list has no state for), the folder tree (`mail-folder-list`, `nav-item`), the reader, the composer and the account forms (`mail-*`);
+  - the start page: the free grid of widgets (`dash*`, `widget*`, `widget-table` for the small table of a widget) and the note (`note-field`, `note-text`);
+  - the conversation: messages, the composer, reasoning, code and formulas (`msg*`, `composer*`, `reasoning*`, `code*`, `md`, `katex-display`), tool lines and confirmation cards in answers (`tool-*`);
+  - settings and administration: the table of the tools (`tool-settings`), the facts, fields and tool details of a server (`admin-*`).
+
+### The workplace in the platform catalogue
+
+The core's profile of the workplace declares the user interface as an `exposes` entry of kind `ui`; the core renders it into the platform catalogue with the public address of the host key `work` (`public_url`) and the run state. The entry is kept as data in `work_bff/me/declaration.py: UI_ENTRY`, next to the entry of the module API for papaia Me; `tests/work-bff/test_ui_entry.py` checks it against the kit's `exposes.v1` schema and, with `public_url`, against the schema of `ui[]` items of `platform-services.v1`, compares its targets with `ui/pages.yaml` and the route table, and resolves every target with `resolve_from`. The block below is the copy for the core profile's `exposes.yaml`, compared with `UI_ENTRY` by the same test:
+
+<!-- ui-entry -->
+```yaml
+- id: work
+  kind: ui
+  title: {de: Arbeitsplatz, en: Workplace}
+  identity: [person]
+  ui:
+    - id: work
+      title: {de: Arbeitsplatz, en: Workplace}
+      summary: {de: "Gespräche, Analysen und Post an einem Ort", en: "Conversations, analyses and mail in one place"}
+      icon: work
+      order: 15
+      host_key: work
+      path: /
+      visible_for_roles: [work-user, work-admin]
+      targets:
+        conversation: {pattern: "/c/{id}"}
+        analysis: {pattern: "/analyses/{id}"}
+        mail: {pattern: /mail}
+        admin: {pattern: /admin/integrations}
+      admin_url: /admin/integrations
+      opens_in: same_tab
+```
+<!-- ui-entry -->
+
+- **Targets.** Other modules link the workplace with the kit's `target_url`: `work:conversation:<id>` (`/c/<id>`), `work:analysis:<id>` (`/analyses/<id>`), `work:mail:-` (`/mail`) and `work:admin:-` (`/admin/integrations`, also the administration overview `admin_url`). Each is a page of `ui/pages.yaml` with the same `target`; a changed pattern keeps a `308` from the old one.
+- **Roles.** `visible_for_roles` only decides whether the switcher shows the workplace; with other role names than the defaults (`WORK_USER_ROLE`, `WORK_ADMIN_ROLE`) the profile names those. work-bff checks the roles on every request.
+
+### Personal settings in papaia Me
+
+Settings are stored per person in `work-db` (`preferences`), validated by a closed pydantic model, and come with `/api/v1/me`. Where papaia Me is installed, people change them there: work-bff serves the module API of the personal-area contract, version 2 (the kit's `contract/me-contract.md`; [kit-integration.md](kit-integration.md) §9), and papaia Me shows the workplace's groups on its page `/groups/papaia-work`. Without papaia Me the workplace's settings page stays.
+
+- **The declaration** (`work_bff/me/personal-settings.yaml`) names the groups *Gespräche* (default model, send key, reasoning shown, default tools), *Hinweise für papaia* (switch and the two notes, marked as content) and *Postfächer* (the person's mailboxes, a collection whose items can be deleted), and the data categories `conversations`, `analyses` and `mail_accounts` with summary, export and erasure. The options of models and tools are marked `runtime` and come with every read. Language and appearance are not declared: they belong to the core service `prefs`. `tests/work-bff/test_me_declaration.py` checks the file against the kit's schema and the checks beyond it (unique keys and values, defaults among the options, no instruction to a model in a text, the categories of the summary).
+- **What the core's profile of the workplace provides.**
+  - A copy of `personal-settings.yaml` in the profile's directory.
+  - The `exposes` entry (`work_bff/me/declaration.py: EXPOSES_ENTRY`, checked against the kit's `exposes.v1` schema):
+
+    ```json
+    {"id": "work.me", "kind": "me", "title": {"de": "Arbeitsplatz", "en": "Workplace"},
+     "address": {"service": "papaia-work-bff", "port": 8000, "scheme": "http", "path": "/api/me/settings"},
+     "audience": "papaia-work-me", "identity": ["person"],
+     "export": {"exit": {"format": "papaia.work-export/1",
+                         "schema": "src/work-bff/work_bff/me/work-export-1.json"}}}
+    ```
+
+  - The audience `papaia-work-me` with an allow list that releases papaia Me's client `papaia-me` for `read`, `write` and `delete`, written by the realm sync to `<PAPAIA_CONFIG_DIR>/security/addon-azp/papaia-work-me/azp-allowlist.json`.
+  - For work-bff: that folder as `WORK_ME_AZP_DIR` (mounted read only at `/run/papaia/security/azp`), `WORK_ME_ALLOWLIST_FILE=/run/papaia/security/azp/azp-allowlist.json` and `WORK_OIDC_ISSUER` as an https URL; the catalogue's `ui[]` item `me` moves `/settings` and `/profile` to papaia Me.
+- **Access** (`access.py`). The module API is on only with `WORK_ME_ALLOWLIST_FILE`; without it its paths are not found. Every request goes through the kit's `CheckChain`: the signature against the realm keys of `WORK_OIDC_ISSUER`, the audience `papaia-work-me`, `azp` and effect in the allow list (read again when the file changes; a file that cannot be read refuses everyone), a person's token, and `WORK_USER_ROLE` for the settings groups (summary, export and erasure of the person's own data need no role). The session cookie is never read on these paths. Writes check the platform halt first (`503`, `maintenance`).
+- **Settings.** Reading answers every group with its ETag, options and values. Replacing a group needs `If-Match` (`428` without it, `*` refused, `412` with the current ETag when stale) and an `Idempotency-Key` (a UUID): the first answer is kept for 24 hours without content values (table `me_requests`), the same request again gets it, another body under the same key `409`. Field errors answer `422` with a pointer per field. A replacement returns an undo token for 15 seconds (`undo.py`): in the memory of the one work-bff process, used once, only by the same person and only while the group still has the ETag of the replacement.
+- **Mailboxes.** Listed page by page and deleted one at a time (`…/items/{id}/delete`) with the item's ETag; the answer is a receipt. Adding a mailbox stays in the workplace, on the page *Konten und Anmeldungen* (`/connections`), since servers, passwords and the sign-in at Microsoft are entered there.
+- **Data** (`data.py`). The summary counts the categories. The export is `papaia.work-export/1` (`work-export-1.json`, the same document as `/api/v1/me/export`), and the export and every erasure need a sign-in no older than 5 minutes (`403`, `step_up_required`, `max_age` 300). An erasure deletes the category and answers a receipt (table `me_receipts`).
+- **Audit.** Every write leaves one `papaia.audit/1` row in the transaction of the effect (`replace_settings`, `undo_settings`, `delete_mail_account`, `erase_<category>`), naming the group and its keys or the count, never values. Every answer carries `Cache-Control: no-store`.
+- **Proof.** `tests/work-bff/test_me_conformance.py` runs the kit's suite `me-v2` in-process against the app, with tokens of a test realm; `tests/work-bff/test_me_api.py` covers the rest.
 
 ---
 
@@ -219,31 +424,68 @@ npm test
 npm run build
 
 # papaia-kit (the vendored release in vendor/papaia-kit, see kit.lock)
-(cd vendor/papaia-kit/0.1.0 && sha256sum -c --ignore-missing SHA256SUMS)
+(cd vendor/papaia-kit/0.2.0 && sha256sum -c --ignore-missing SHA256SUMS)
 uv run --project src/work-bff papaia-kit repo words --baseline words-baseline.toml
 uv run --project src/work-bff papaia-kit repo commits HEAD
-uv run --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json
-uv run --project src/work-bff papaia-kit licenses render --python-project src/work-bff --npm-lock package-lock.json --output THIRD_PARTY_LICENSES.md --check
+uv run --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json
+uv run --project src/work-bff papaia-kit licenses render --python-project src/work-bff --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json --output THIRD_PARTY_LICENSES.md --check
 scripts/kit-ts.sh
+shellcheck --severity=style scripts/*.sh
+
+# The browser checks, see "Browser checks of the kit" below
+scripts/browser-tools.sh
+PK_CONTAINER=1 scripts/browser-check.sh 8411
 ```
 
 Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv run pytest ../../tests/work-bff/test_turns.py`.
 
 - **Python**: ruff (E, W, F, I, B, UP, S, ASYNC, RUF), line length 100, formatted with `ruff format`; mypy strict; absolute imports (`from work_bff.config import Settings`).
 - **TypeScript**: strict `tsc`, ESLint with the React hooks rules; texts only through `useI18n()`, never inline. The `katex` override is in the root `package.json`, because npm reads overrides only there; `katex` is also a root dependency there, so that `$katex` follows its version. Keep it at the front end's version.
-- **Charts**: drawn as SVG in `Chart.tsx`; colours from the `--series-*` tokens, text in text colours only, every value also in a table.
-- **Dockerfiles**: hadolint clean; the images run as `999:999`.
+- **Charts**: drawn as SVG in `Chart.tsx`; series colours are the kit's `--pk-chart-0` to `--pk-chart-6`, the eighth and every later series `--pk-chart-other` under one legend entry "Andere" / "Other" (classes `.series-*`); text in text colours only, every value also in a table.
+- **Styles in TypeScript**: no `style` attribute and no colour, font or radius; symbols only through `Icon` from the kit's sprite.
+- **Dockerfiles**: hadolint clean; the images run as `999:999` (work-web as nginx's unprivileged user). The stage `web` stays identical in both Dockerfiles.
 - **Line endings**: LF everywhere (`.gitattributes`).
+
+### Image scan
+
+`scripts/image-scan.sh IMAGE …` scans built images with the pinned Trivy image: HIGH and CRITICAL vulnerabilities that have a fix fail the scan, and so does every secret. The one exception is in `security/trivy-secret.yaml`: the test vectors of the vendored papaia-kit (`papaia_kit/_data/vectors/` in the work-bff image) hold token-shaped placeholders on purpose; the rule is bound to that folder only and goes away when the kit moves the vectors out of its runtime wheel. `tests/work-bff/test_image_scan.py` keeps the rule that narrow. Fixes of the base images' packages come from their own distribution in the Dockerfiles (`alpine-fixes` in work-web, `--only-upgrade` in work-bff), never from a scan exception.
 
 ### CI runner
 
-Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node.
+Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node. The job `Browser checks` of `ci.yml` runs there in the Playwright image the kit pins, with its Node and Chromium.
 
 `THIRD_PARTY_LICENSES.md` is checked, not refreshed, by `license-check.yml`: a pull request that changes a dependency regenerates it with `papaia-kit licenses render` (see CONTRIBUTING.md).
 
 ### papaia-kit
 
 papaia-work builds on one pinned release of papaia-kit, the shared contract package of the platform ([kit-integration.md](kit-integration.md)). The release files are vendored unchanged; a pull request that moves to another kit release replaces the folder under `vendor/papaia-kit/`, `kit.lock`, `src/work-bff/pyproject.toml` and `uv.lock` together. The job `Kit` of `ci.yml` checks the files against the release's `SHA256SUMS`, runs the kit's word check (accepted places in `words-baseline.toml`) and its commit check (author, committer and `Signed-off-by` with the maintainers' address, no co-author lines, over the whole history), and type-checks the kit's TypeScript sources with the front end's compiler. Every commit is signed off (`git commit -s`).
+
+### Browser checks of the kit
+
+The job `Browser checks` of `ci.yml` runs the browser checks against the workplace, in the Playwright image of the kit's `contract/specimen.yaml` (`tools`), pinned by digest in `ci.yml` and `scripts/browser-check.sh` alike; `tests/work-bff/test_ci_browser.py` keeps the image, the tool versions and the job in step with the kit.
+
+- `pk-conform --module work --images compare` checks `/_kit/specimen` against the kit (styles, tokens, landmarks, reflow at 320 px) and compares the frame's zones, the module panel included, with the kit's reference images of the module `work`, light and dark.
+- `pk-audit` runs axe-core over the pages of `ui/pages.yaml` that need no neighbouring module (without `/settings` and `/profile`, which papaia Me of the kit's reference catalogue takes over), light and dark, at rest, with every menu open and with the first dialog open. Findings of the impact `critical` or `serious` always fail; every other finding is fixed or listed in `ui/a11y-known.yaml` with an issue and a reason.
+- `scripts/browser/csp-check.mjs` opens the same pages and `/_kit/specimen` in Chromium, light and dark, under the Content Security Policy as served. `pk-conform` and `pk-audit` bypass the policy to inject axe-core, so this check is the one that sees a blocked style, script, font or image. An init script records every `securitypolicyviolation` event before the page's own scripts run, and every console error that names a Content Security Policy counts as well. Any violation fails, and so does a page that does not answer 200, comes without a policy or has no listener. `csp.json` (`papaia-work.csp-check/1`) lists each violation with page, theme, directive, blocked URI and source. The script uses the `playwright-core` of `scripts/browser/package.json` from `.pk/node_modules` and no other package; `tests/work-web/browser-checks/csp-check.test.mjs` runs it against a stand-in for Chromium.
+- `pk-conform --design` checks the same pages against the kit's design rules (`contract/design-review.md`: fonts, spacing scale, gaps between targets, one primary action, line length, narrow text, label of the appearance switch, outlines without focus) at 1440 × 900 and 390 × 844 and for reflow at 320 × 640, light and dark, runs axe-core with `ui/a11y-known.yaml` and writes `pk-design.json` (`papaia.pk-design/1`). Every finding fails the run, in the job `Browser checks` and locally: the components are on the kit's markup and every page of `ui/pages.yaml` reachable without neighbours passes ([kit-integration.md](kit-integration.md) §15). `PK_DESIGN_GATE=0` reports only, for a local look at work in progress: findings do not fail the run then, but a usage error or a run that ends without its report still does. The job does not set the variable (`tests/work-bff/test_ci_browser.py`).
+
+The server they open is `scripts/serve-specimen.py`: work-bff on SQLite in a temporary folder, the development sign-in of the kit's reference person, synthetic conversations and one analysis, the kit's reference catalogue and the front end's build. It writes the Playwright storage state and the list of pages for `pk-audit`, placeholders filled with the seeded data. Every answer without a policy of its own carries the `Content-Security-Policy` and `Referrer-Policy` that nginx in work-web adds in production, read from `docker/nginx/default.conf.template` with the identity provider's origin of `form-action` filled as nginx fills it (none for the development sign-in, so `form-action 'self'`); work-bff's own policies (the page after signing out, the logo) stand, as behind nginx. `tests/work-bff/test_specimen.py` fails when the server's headers and nginx's differ. Whoever reaches its port acts as that person, so it binds to `127.0.0.1` only.
+
+Locally, with Docker:
+
+```bash
+npm ci && npm run build
+(cd src/work-bff && uv sync --locked)
+scripts/browser-tools.sh
+PK_CONTAINER=1 scripts/browser-check.sh 8411
+# the design review as a report only, while components change
+PK_CONTAINER=1 PK_DESIGN_GATE=0 scripts/browser-check.sh 8411
+```
+
+- `scripts/browser-tools.sh` checks the kit's npm package against `kit.lock` and unpacks it to `.pk/package`, installs `playwright-core` and `axe-core` from `scripts/browser/package-lock.json` to `.pk/node_modules` (no install scripts) and builds `.pk/kit`, the folder for `--kit-dir`, from the installed wheel's `_data` and the reference image archive that `kit.lock` lists. While `kit.lock` lists none, the script stops, and so does the CI job; locally `PK_REFIMG_ARCHIVE=<file>` names a copy of the archive and `PK_REFIMG_SHA256` its sha256. `scripts/kit-ts.sh` replaces `.pk/package` with the package's sources only; run `scripts/browser-tools.sh` again after it.
+- `scripts/browser-check.sh PORT [REPORT_DIR]` starts the server on `127.0.0.1:PORT`, waits until it answers, runs `pk-conform`, `pk-audit`, the CSP check and the design review in this order, stops the server on every exit and writes `pk-conform.json`, `pk-audit.json`, `csp.json`, `pk-design.json` and `server.log` to REPORT_DIR (default `.pk/reports`; CI uploads `browser-reports/` as an artifact). It prints the exit code of each step and exits non-zero when `pk-conform`, `pk-audit` or the CSP check fails, and for the design review as described above. `pk-conform` exits 0 (passed), 1 (deviation), 2 (usage) or 3 (reference images not checked); `pk-audit`, the CSP check and `pk-conform --design` 0, 1 or 2. `PK_DESIGN_GATE` takes `0` (the default) or `1`.
+- With `PK_CONTAINER=1` the script runs itself in the Playwright image, with `PK_DESIGN_GATE` passed on: server and checks share the container's own network, so PORT is a port inside the container and nothing listens on the host. The repository is mounted read-only except `.pk/`, and the container installs work-bff's locked environment in its `/tmp` with the host's `uv` and the image's Python 3.12. Without it, as in CI, the script needs Node and the image's Chromium on the machine and binds PORT on the host's `127.0.0.1`.
+- The port: these docs use 8411, next to the development servers on 8400 and 5173. Any other free port from 1024 up works the same way; the script refuses a port that is already in use.
 
 ---
 
@@ -256,7 +498,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_SECRET_KEY` | Signs the session and login cookies |
 | `WORK_PUBLIC_URL` | Public base URL of the workplace; the OIDC redirect URI is `<WORK_PUBLIC_URL>/auth/callback` |
 | `WORK_AUTH_MODE` | `oidc` (default) or `dev` (one fixed person, local development only) |
-| `WORK_OIDC_ISSUER`, `WORK_OIDC_CLIENT_ID`, `WORK_OIDC_CLIENT_SECRET` | The confidential client `papaia-work` at the identity provider |
+| `WORK_OIDC_ISSUER`, `WORK_OIDC_CLIENT_ID`, `WORK_OIDC_CLIENT_SECRET` | The confidential client `papaia-work` at the identity provider; the secret also authenticates the token exchange |
 | `WORK_OIDC_CA_FILE` | CA bundle for an identity provider with a certificate of a private CA |
 | `WORK_OIDC_ACCOUNT_URL` | The account page linked from the profile (default for Keycloak: `<issuer>/account`) |
 | `WORK_USER_ROLE` | Realm role needed to sign in (default `work-user`) |
@@ -264,20 +506,27 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_LITELLM_URL`, `WORK_LITELLM_API_KEY` | LiteLLM and the module's own key |
 | `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |
 | `WORK_ANALYSIS_MAX_BYTES`, `WORK_ANALYSIS_MAX_ROWS` | Limits of an uploaded table |
-| `WORK_ME_URL` | Link to papaia Me on the settings page (empty: no link) |
+| `WORK_ME_URL` | Link to papaia Me on the settings page and the target of `/me` (empty: no link, `/me` leads to `/settings`) |
+| `WORK_ME_ALLOWLIST_FILE` | The allow list of the audience `papaia-work-me` (`azp-allowlist.json`, mounted read only from `WORK_ME_AZP_DIR`); switches on the module API for papaia Me and needs an https `WORK_OIDC_ISSUER`. Empty: off |
+| `WORK_INSTALLATION_NAME` | The installation's name without a platform catalogue (1 to 60 characters, default `papaia`), also on the page after signing out |
+| `WORK_TIME_ZONE` | Time zone of the day groups in the conversation panel (default `Europe/Berlin`) |
+| `WORK_WEB_MANIFEST` | The Vite manifest of the front end's build, read once at start-up; the documents link its files (image: `/opt/work-web/manifest.json`). Required unless `WORK_WEB_DEV_URL` is set |
+| `WORK_WEB_DEV_URL` | Local development only: Vite's dev server, the origin of `WORK_PUBLIC_URL`; documents load the modules from it |
 | `WORK_MAIL_CREDENTIALS_KEY` | Switches the mail module on and encrypts the mail accounts' passwords and tokens; comma-separated for rotation |
 | `WORK_MAIL_PORTS`, `WORK_MAIL_HOSTS` | Ports and (optionally) servers people may enter |
 | `WORK_MAIL_ALLOW_PRIVATE_HOSTS`, `WORK_MAIL_ALLOW_PLAINTEXT` | Mail servers in private networks, connections without TLS (both off by default) |
 | `WORK_MAIL_CA_FILE` | CA bundle for mail servers with a certificate of a private CA |
 | `WORK_MAIL_MICROSOFT_CLIENT_ID`, `WORK_MAIL_MICROSOFT_CLIENT_SECRET`, `WORK_MAIL_MICROSOFT_TENANT` | App registration for outlook.com (tenant `consumers`) |
-| `WORK_ADMIN_ROLE` | Realm role for *Verwaltung › Werkzeuge* (default `work-admin`) |
-| `WORK_MCP_DIRECTORY_FILE` | The server directory: the platform services catalogue (`<PAPAIA_CONFIG_DIR>/platform/services.json`) |
+| `WORK_ADMIN_ROLE` | Realm role for the group *Verwaltung* (*Anbindungen freischalten*, default `work-admin`) |
+| `WORK_MCP_DIRECTORY_FILE` | The server directory: the platform services catalogue (`<PAPAIA_CONFIG_DIR>/platform/services.json`); its branding and the `brand-logo` next to it brand the frame |
 | `WORK_MCP_INTERNAL_HOSTS` | Hosts besides container names where the person's papaia token may go |
 | `WORK_MCP_ALLOW_EXTERNAL` | Allows external servers |
 | `WORK_MCP_CREDENTIALS_KEY` | Encrypts provider tokens, personal keys and client secrets; without it no sign-in at providers and no keys |
 | `WORK_MCP_MAX_TOOLS`, `WORK_MCP_MAX_CALLS`, `WORK_MCP_RESULT_CHARS` | Active tools per conversation, tool calls per step, characters of a result sent to the model |
 | `PAPAIA_HALT_DIR`, `PAPAIA_MODE` | The core's folder `state/`, mounted read-only, with the platform halt; empty: halt off (stand-alone). With `PAPAIA_MODE=suite` the folder is required |
 | `WORK_AUDIT_URL`, `WORK_AUDIT_CERT_FILE`, `WORK_AUDIT_KEY_FILE`, `WORK_AUDIT_CA_FILE` | Delivery of audit rows to papaia-audit over mutual TLS; without a certificate the rows stay in the outbox of work-db |
+
+work-web (nginx) reads two variables, both with defaults in the image: `WORK_BFF_UPSTREAM`, work-bff's address (`http://work-bff:8000`), and `WORK_OIDC_ISSUER`, the same issuer as work-bff's, whose origin (scheme, host and port) the Content Security Policy allows as `form-action` for signing out; empty allows the own origin only. `docker/docker-compose.yml` passes `WORK_OIDC_ISSUER` from `docker/.env` to both containers. In development `WORK_BFF_URL` tells Vite where work-bff listens (default `http://localhost:8400`).
 
 ---
 

@@ -3,26 +3,21 @@
 // needs the person to sign in at its provider (W2 §10.4).
 
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  IconAlertTriangle,
-  IconCheck,
-  IconChevronDown,
-  IconCircleX,
-  IconLoader2,
-  IconPlug,
-  IconShieldCheck,
-} from "@tabler/icons-react";
 import { useState } from "react";
 
 import { keys } from "../../api/queries";
 import type { ToolLine } from "../../api/types";
+import { Badge, Button, Notice } from "../../frame/controls";
+import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
+import { ErrorText, failureParts, storedFailure } from "../../lib/errors";
 import { connectServer } from "../tools/connect";
 
 const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
   running: "toolLine.running",
   done: "toolLine.done",
   failed: "toolLine.failed",
+  stopped: "toolLine.stopped",
   pending: "toolLine.pending",
   confirmed: "toolLine.confirmed",
   declined: "toolLine.declined",
@@ -30,10 +25,12 @@ const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
 };
 
 function StatusIcon({ status }: { status: ToolLine["status"] }) {
-  if (status === "running") return <IconLoader2 size={14} className="spin" aria-hidden />;
-  if (status === "failed") return <IconAlertTriangle size={14} aria-hidden />;
-  if (status === "declined" || status === "expired") return <IconCircleX size={14} aria-hidden />;
-  return <IconCheck size={14} aria-hidden />;
+  if (status === "running") return <Icon name="loader" size="sm" spin />;
+  if (status === "failed") return <Icon name="warning" size="sm" />;
+  if (status === "declined" || status === "expired" || status === "stopped") {
+    return <Icon name="circle-x" size="sm" />;
+  }
+  return <Icon name="check" size="sm" />;
 }
 
 function Arguments({ values }: { values: Record<string, unknown> }) {
@@ -65,33 +62,30 @@ export function ConfirmCard({
   return (
     <div className="tool-confirm" role="group" aria-labelledby={id}>
       <h3 id={id}>
-        <IconShieldCheck size={16} aria-hidden />
+        <Icon name="shield-check" size="sm" />
         {t("toolLine.confirmTitle")}
       </h3>
       <p>{t("toolLine.confirmText", { server: line.server, tool: line.title })}</p>
       <p className="tool-meta">
-        <span className="tag subtle">{line.data_class}</span>
-        {line.external ? <span className="tag warn">{t("tools.external")}</span> : null}
+        <Badge>{line.data_class}</Badge>
+        {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
       </p>
       {line.external ? <p className="muted">{t("toolLine.externalNote")}</p> : null}
       <Arguments values={line.arguments} />
-      <div className="row-end">
-        <button
-          type="button"
-          className="btn"
-          disabled={busy || !line.action_id}
-          onClick={() => line.action_id && onDecide(line.action_id, "decline")}
-        >
-          {t("toolLine.decline")}
-        </button>
-        <button
-          type="button"
-          className="btn primary"
+      <div className="pk-form-actions">
+        <Button
+          variant="primary"
           disabled={busy || !line.action_id}
           onClick={() => line.action_id && onDecide(line.action_id, "confirm")}
         >
           {t("toolLine.confirm")}
-        </button>
+        </Button>
+        <Button
+          disabled={busy || !line.action_id}
+          onClick={() => line.action_id && onDecide(line.action_id, "decline")}
+        >
+          {t("toolLine.decline")}
+        </Button>
       </div>
     </div>
   );
@@ -106,12 +100,16 @@ export function ToolLines({
   busy: boolean;
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (!tools.length) return null;
+  // A failed call shows what happened while the line is collapsed, the whole message when open.
+  const failure = (line: ToolLine) =>
+    line.error ? storedFailure(line.error, line.error_class, line.correlation_id) : null;
   return (
     <ul className="tool-lines">
-      {tools.map((line) =>
-        line.status === "pending" && line.action_id && onDecide ? (
+      {tools.map((line) => {
+        const failed = failure(line);
+        return line.status === "pending" && line.action_id && onDecide ? (
           <li key={line.id}>
             <ConfirmCard line={line} busy={busy} onDecide={onDecide} />
           </li>
@@ -123,25 +121,24 @@ export function ToolLines({
                 <span className="ellipsis">
                   {t("toolLine.label")}: {line.server} · {line.title}
                 </span>
-                <span className="tag subtle">{line.data_class}</span>
-                {line.external ? <span className="tag warn">{t("tools.external")}</span> : null}
+                <Badge>{line.data_class}</Badge>
+                {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
-                <IconChevronDown size={14} aria-hidden />
+                {failed ? <span className="tool-error-short">{failureParts(failed, locale, t)[0]}</span> : null}
+                <Icon name="chevron-down" size="sm" />
               </summary>
-              {line.error ? <p className="muted">{toolErrorText(t, line.error)}</p> : null}
+              {failed ? (
+                <p className="muted">
+                  <ErrorText failure={failed} />
+                </p>
+              ) : null}
               <Arguments values={line.arguments} />
             </details>
           </li>
-        ),
-      )}
+        );
+      })}
     </ul>
   );
-}
-
-export function toolErrorText(t: (key: MessageKey) => string, code: string): string {
-  const key = `tools.error.${code}` as MessageKey;
-  const text = t(key);
-  return text === key ? t("tools.error.unknown") : text;
 }
 
 export function ConnectionCard({
@@ -167,23 +164,27 @@ export function ConnectionCard({
     }
   };
   return (
-    <div className="alert info tool-connect" role="status">
-      <IconPlug size={16} aria-hidden />
-      <span>
-        {state === "connected"
-          ? t("toolLine.connected", { server })
-          : state === "failed"
-            ? t("tools.connectFailed")
-            : t("toolLine.signIn", { server })}
-      </span>
-      {state !== "connected" ? (
-        <button type="button" className="btn xs primary" onClick={() => void connect()}>
-          {t("tools.connect")}
-        </button>
-      ) : null}
-      <button type="button" className="btn ghost xs" onClick={onDismiss}>
-        {state === "connected" ? t("nav.close") : t("toolLine.without")}
-      </button>
-    </div>
+    <Notice
+      tone="info"
+      className="tool-connect"
+      action={
+        <>
+          {state !== "connected" ? (
+            <Button variant="primary" size="sm" onClick={() => void connect()}>
+              {t("tools.connect")}
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={onDismiss}>
+            {state === "connected" ? t("nav.close") : t("toolLine.without")}
+          </Button>
+        </>
+      }
+    >
+      {state === "connected"
+        ? t("toolLine.connected", { server })
+        : state === "failed"
+          ? t("tools.connectFailed")
+          : t("toolLine.signIn", { server })}
+    </Notice>
   );
 }

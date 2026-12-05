@@ -231,6 +231,7 @@ class FakeSMTP:
 @dataclass
 class FakeStore:
     check_error: MailError | None = None
+    read_error: MailError | None = None
     sent: list[tuple[Outgoing, tuple[str, str] | None]] = field(default_factory=list)
     read: list[tuple[str, str, bool]] = field(default_factory=list)
     unread_marks: list[tuple[str, str, bool]] = field(default_factory=list)
@@ -249,6 +250,8 @@ class FakeMailbox:
             raise self.store.check_error
 
     async def folders(self) -> list[Folder]:
+        if self.store.read_error is not None:
+            raise self.store.read_error
         return [
             Folder(id="INBOX", name="INBOX", role="inbox", unread=1, total=2),
             Folder(id="Projekte/Neubau Halle 3", name="Neubau Halle 3", depth=1, total=0),

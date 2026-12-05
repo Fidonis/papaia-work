@@ -1,7 +1,28 @@
-# work-bff: back end for the front end of papaia-work, with work-engine.
+# work-bff: back end for the front end of papaia-work, with work-engine. It writes every
+# document and links the front end's files from the Vite manifest of the build work-web serves.
 # Build from the repository root:  docker build -f docker/work-bff.Dockerfile .
-ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+ARG NODE_IMAGE=node:22.23.5-alpine3.23@sha256:6868d4695b947ee120bffaa463fecd68cde370d7bfec92955e7c8ac576b4f475
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.28@sha256:0f36cb9361a3346885ca3677e3767016687b5a170c1a6b88465ec14aefec90aa
+
+# --- web build: identical in work-web.Dockerfile and work-bff.Dockerfile ---
+# work-web serves the files of this build and work-bff links them from its manifest, so both
+# images build the front end the same way (tests/work-bff/test_images.py compares the stages).
+FROM ${NODE_IMAGE} AS web
+WORKDIR /build
+ENV CI=true \
+    npm_config_fund=false \
+    npm_config_audit=false \
+    npm_config_update_notifier=false
+# The lock file belongs to the npm workspace at the repository root; only the front end's
+# dependencies are installed, @papaia/kit from the vendored package.
+COPY package.json package-lock.json ./
+COPY src/work-web/package.json src/work-web/
+COPY vendor/papaia-kit/ vendor/papaia-kit/
+RUN npm ci --ignore-scripts --workspace src/work-web
+COPY src/work-web/ src/work-web/
+RUN npm run build --workspace src/work-web
+# --- end of the web build ---
 
 FROM ${UV_IMAGE} AS uv
 
@@ -22,17 +43,36 @@ RUN uv sync --locked --no-dev --no-editable
 
 FROM ${PYTHON_IMAGE}
 LABEL org.opencontainers.image.title="papaia-work-bff" \
-      org.opencontainers.image.description="papaia-work: sign-in, sessions, conversations and the conversation engine" \
+      org.opencontainers.image.description="papaia-work: sign-in, sessions, documents, conversations and the conversation engine" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Fidonis GmbH and contributors" \
-      de.fidonis.platform-kit="0.1.0"
+      de.fidonis.platform-kit="0.2.0"
+# Debian security fixes the pinned base does not carry yet: libpam-modules, libpam-modules-bin,
+# libpam-runtime and libpam0g 1.5.2-6+deb12u3 (CVE-2025-6020), libzstd1 1.5.4+dfsg2-5+deb12u1
+# (CVE-2026-124851) and zlib1g 1:1.2.13.dfsg-1+deb12u1 (CVE-2026-85091), all from
+# bookworm-security. The step upgrades exactly these packages; a version the archive no longer
+# serves fails the build. It removes the package lists, logs and caches apt and dpkg write, so
+# builds of one commit stay alike. Remove it once the base digest carries these versions.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade \
+    libpam-modules=1.5.2-6+deb12u3 \
+    libpam-modules-bin=1.5.2-6+deb12u3 \
+    libpam-runtime=1.5.2-6+deb12u3 \
+    libpam0g=1.5.2-6+deb12u3 \
+    libzstd1=1.5.4+dfsg2-5+deb12u1 \
+    zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt /var/log/dpkg.log \
+    /var/cache/debconf/*-old /var/lib/dpkg/*-old /var/cache/ldconfig/aux-cache
 RUN groupadd --system --gid 999 work \
  && useradd --system --uid 999 --gid work --no-create-home --shell /usr/sbin/nologin work
 COPY --from=build /opt/venv /opt/venv
+COPY --from=web /build/src/work-web/dist/.vite/manifest.json /opt/work-web/manifest.json
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    WORK_LISTEN_PORT=8000
+    WORK_LISTEN_PORT=8000 \
+    WORK_WEB_MANIFEST=/opt/work-web/manifest.json
 USER 999:999
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \

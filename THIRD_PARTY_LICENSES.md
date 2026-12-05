@@ -32,7 +32,7 @@ file with a fresh rendering.
 | markupsafe | 3.0.4 | BSD-3-Clause | permissive | runtime | Python | License-Expression; files: LICENSE.txt |
 | openpyxl | 3.1.5 | MIT | permissive | runtime | Python | License; files: LICENCE.rst |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | permissive | runtime | Python | License-Expression; files: LICENSE |
-| papaia-kit | 0.1.0 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE, THIRD_PARTY_LICENSES.md |
+| papaia-kit | 0.2.0 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE, THIRD_PARTY_LICENSES.md |
 | pycparser | 3.12 | BSD-3-Clause | permissive | runtime | Python | License-Expression; files: LICENSE |
 | pydantic | 2.14.4 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE |
 | pydantic-core | 2.50.5 | MIT | permissive | runtime | Python | License-Expression; files: LICENSE |
@@ -55,12 +55,8 @@ file with a fresh rendering.
 
 | Package | Version | License | Class | Scope | Ecosystem | Source |
 |---|---|---|---|---|---|---|
-| @fontsource-variable/ibm-plex-sans | 5.3.0 | OFL-1.1 | fonts | runtime | JavaScript | package-lock |
-| @fontsource-variable/jetbrains-mono | 5.3.0 | OFL-1.1 | fonts | runtime | JavaScript | package-lock |
-| @fontsource-variable/manrope | 5.3.0 | OFL-1.1 | fonts | runtime | JavaScript | package-lock |
+| @papaia/kit | 0.2.0 | MIT | permissive | runtime | JavaScript | package-lock |
 | @remix-run/route-pattern | 0.22.1 | MIT | permissive | runtime | JavaScript | package-lock |
-| @tabler/icons | 3.52.0 | MIT | permissive | runtime | JavaScript | package-lock |
-| @tabler/icons-react | 3.52.0 | MIT | permissive | runtime | JavaScript | package-lock |
 | @tanstack/query-core | 5.108.2 | MIT | permissive | runtime | JavaScript | package-lock |
 | @tanstack/react-query | 5.108.2 | MIT | permissive | runtime | JavaScript | package-lock |
 | @types/debug | 4.1.13 | MIT | permissive | runtime | JavaScript | package-lock |
@@ -314,6 +310,7 @@ None.
 | ansi-styles | 5.2.0 | MIT | permissive | build | JavaScript | package-lock |
 | aria-query | 5.3.0 | Apache-2.0 | permissive | build | JavaScript | package-lock |
 | assertion-error | 2.0.1 | MIT | permissive | build | JavaScript | package-lock |
+| axe-core | 4.14.1 | MPL-2.0 | weak | build | JavaScript | package-lock |
 | balanced-match | 4.0.4 | MIT | permissive | build | JavaScript | package-lock |
 | baseline-browser-mapping | 2.11.39 | Apache-2.0 | permissive | build | JavaScript | package-lock |
 | bcp-47 | 2.1.2 | MIT | permissive | build | JavaScript | package-lock |
@@ -413,6 +410,7 @@ None.
 | path-key | 3.1.1 | MIT | permissive | build | JavaScript | package-lock |
 | picocolors | 1.1.1 | ISC | permissive | build | JavaScript | package-lock |
 | picomatch | 4.0.7 | MIT | permissive | build | JavaScript | package-lock |
+| playwright-core | 1.65.1 | Apache-2.0 | permissive | build | JavaScript | package-lock |
 | postcss | 8.5.33 | MIT | permissive | build | JavaScript | package-lock |
 | prelude-ls | 1.2.1 | MIT | permissive | build | JavaScript | package-lock |
 | pretty-format | 27.5.1 | MIT | permissive | build | JavaScript | package-lock |
@@ -476,6 +474,7 @@ None.
 | respx | 0.23.1 | BSD-3-Clause | permissive | build | Python | License; files: LICENSE.md |
 | ruff | 0.17.6 | MIT | permissive | build | Python | License-Expression; files: LICENSE |
 | types-openpyxl | 3.1.5.20261017 | Apache-2.0 | permissive | build | Python | License-Expression; files: LICENSE |
+| types-pyyaml | 6.0.12.20261122 | Apache-2.0 | permissive | build | Python | License-Expression; files: LICENSE |
 
 ## Exceptions
 

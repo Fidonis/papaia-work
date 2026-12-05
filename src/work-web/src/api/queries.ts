@@ -1,17 +1,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
-import { applyTheme } from "../lib/theme";
+import { useI18n } from "../i18n";
 import { api, setCsrfToken } from "./client";
 import type {
   Analysis,
   AnalysisList,
   Conversation,
   ConversationList,
+  ConversationSummary,
   AccessRequest,
   AdminServer,
   AdminServerList,
   Dashboard,
+  Frame,
   McpConnection,
   McpServerList,
   Selection,
@@ -27,6 +29,7 @@ import type {
 
 export const keys = {
   me: ["me"] as const,
+  frame: (locale: string) => ["frame", locale] as const,
   profile: ["profile"] as const,
   models: ["models"] as const,
   conversations: ["conversations"] as const,
@@ -68,11 +71,20 @@ export function useMe() {
     queryFn: async () => {
       const me = await api<Me>("/api/v1/me");
       setCsrfToken(me.csrf_token);
-      applyTheme(me.settings.theme);
       return me;
     },
     staleTime: 5 * 60_000,
     retry: false,
+  });
+}
+
+/** The route table of the kit's frame in the page's language (GET /api/v1/frame). */
+export function useFrame() {
+  const { locale } = useI18n();
+  return useQuery({
+    queryKey: keys.frame(locale),
+    queryFn: () => api<Frame>("/api/v1/frame"),
+    staleTime: Infinity,
   });
 }
 
@@ -99,6 +111,25 @@ export function useConversations() {
     queryKey: keys.conversations,
     queryFn: () => api<ConversationList>("/api/v1/conversations"),
   });
+}
+
+/**
+ * The list with `summary` in place of the conversation of the same id, newest first; a
+ * conversation the list does not show (one of an analysis or a mailbox) is added only with `add`.
+ */
+export function withConversation(
+  list: ConversationList | undefined,
+  summary: ConversationSummary,
+  add = false,
+): ConversationList | undefined {
+  if (!list || (!add && !list.items.some((c) => c.id === summary.id))) return list;
+  const items = [summary, ...list.items.filter((c) => c.id !== summary.id)];
+  return { items: items.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)) };
+}
+
+/** The list without the conversation `id`. */
+export function withoutConversation(list: ConversationList | undefined, id: string): ConversationList | undefined {
+  return list ? { items: list.items.filter((c) => c.id !== id) } : list;
 }
 
 export function useConversation(id: string | undefined) {

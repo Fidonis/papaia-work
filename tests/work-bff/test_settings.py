@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from conftest import FakeLiteLLM, read_events
+from conftest import FakeLiteLLM, assert_envelope, read_events
 
 
 def test_defaults_come_with_me(signed_in: TestClient) -> None:
@@ -41,9 +41,9 @@ def test_invalid_settings_are_refused(signed_in: TestClient) -> None:
     assert signed_in.patch("/api/v1/me/settings", json={"about_me": "x" * 2001}).status_code == 422
     assert signed_in.patch("/api/v1/me/settings", json={"unknown": 1}).status_code == 422
     nulled = signed_in.patch("/api/v1/me/settings", json={"send_on_enter": None})
-    assert (nulled.status_code, nulled.json()["detail"]) == (422, "invalid_settings")
+    assert_envelope(nulled, "PK-INPUT-001", 422)
     model = signed_in.patch("/api/v1/me/settings", json={"default_model": "not-offered"})
-    assert (model.status_code, model.json()["detail"]) == (422, "model_not_allowed")
+    assert_envelope(model, "WORK-CHAT-001", 422)
 
 
 def test_default_model_and_notes_reach_the_model(

@@ -1,11 +1,14 @@
 """The MCP servers of the workplace as one service (W2 §6).
 
-- **Installation level**: at start-up and then periodically the directory is reconciled and
-  each approved server is probed without a token (§9.4, steps 1 and 2).
+- **Installation level**: at start-up the directory is reconciled with the platform catalogue
+  (`directory.py`, read through the kit's `ServicesReader`), again within a minute of a new
+  catalogue version and every `WORK_MCP_RECONCILE_SECONDS`; each approved server is probed
+  without a token (§9.4, steps 1 and 2).
 - **Person level**: the first time a person's servers are asked for, and again after
   `WORK_MCP_IDLE_SECONDS` without use, the tools are listed as the person and checked against
   the approved fingerprints (step 3).
-- **Calls** run as the person with the identity of the server's mode (§9.1).
+- **Calls** run as the person with the identity of the server's mode (§9.1); `exchange` takes its
+  tokens from the kit's token exchange (`auth/exchange.py`).
 - **OAuth**: sign-in, refresh and disconnect for servers with their own authorization server.
 """
 
@@ -23,14 +26,19 @@ from urllib.parse import urlsplit
 
 import anyio
 import httpx
+from papaia_kit.catalog import ServicesReader
+from papaia_kit.correlation import mcp_meta
+from papaia_kit.errors import ErrorClass
+from papaia_kit.exchange import ExchangeError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from work_bff.auth.exchange import TokenExchange
 from work_bff.auth.keeper import SessionKeeper
-from work_bff.auth.oidc import OIDCClient, OIDCError
+from work_bff.auth.oidc import OIDCClient
 from work_bff.auth.sessions import Principal, SessionStore
 from work_bff.config import Settings
-from work_bff.correlation import add_correlation_header
+from work_bff.correlation import add_correlation_header, current_correlation_id
 from work_bff.db import (
     ConversationServer,
     McpAccessGrant,
@@ -69,6 +77,13 @@ logger = logging.getLogger(__name__)
 PROBE_EVERY = 300.0
 LOOP_EVERY = 60.0
 _REFRESH_BEFORE = 60.0
+# Refusals of the token exchange with an internal code of their own; any other is
+# `exchange_failed`. `identity_revoked`: the identity provider no longer accepts the session's
+# token; `session_ended`: that token has run out.
+_EXCHANGE_REFUSALS: dict[ErrorClass, str] = {
+    ErrorClass.IDENTITY_REVOKED: "identity_revoked",
+    ErrorClass.UNAUTHENTICATED: "session_ended",
+}
 
 
 class SignInRequired(McpError):
@@ -135,9 +150,14 @@ class McpService:
         oidc: OIDCClient | None,
         transport: httpx.AsyncBaseTransport | None = None,
         resolver: Resolver | None = None,
+        exchange_transport: httpx.BaseTransport | None = None,
+        catalog: ServicesReader | None = None,
     ) -> None:
         self.settings = settings
         self._sessionmaker = sessionmaker
+        # The platform catalogue (WORK_MCP_DIRECTORY_FILE); None: no servers of the installation.
+        self._catalog = catalog
+        self._catalog_digest: str | None = None
         self._sessions = sessions
         self._keeper = keeper
         self._oidc = oidc
@@ -173,7 +193,18 @@ class McpService:
         )
         self.version = 0
         self._cache: dict[tuple[str, str], _Cached] = {}
-        self._exchanged: dict[tuple[str, str], tuple[str, float]] = {}
+        # Mode `exchange`: the kit's token exchange, which needs the identity provider.
+        self.exchange = (
+            TokenExchange(
+                oidc,
+                client_id=settings.oidc_client_id,
+                client_secret=settings.oidc_client_secret,
+                ca_file=settings.oidc_ca_file,
+                transport=exchange_transport,
+            )
+            if oidc is not None
+            else None
+        )
         self._locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
@@ -193,21 +224,40 @@ class McpService:
                 await self._task
         await self.internal_http.aclose()
         await self.external_http.aclose()
+        if self.exchange is not None:
+            self.exchange.close()
 
     def changed(self) -> None:
         """An approval or the directory changed: every person's tool list is read again."""
         self.version += 1
 
     async def reconcile(self) -> int:
-        settings = self.settings
-        entries = await anyio.to_thread.run_sync(
-            lambda: directory.read_sources(directory_file=settings.mcp_directory_file)
-        )
-        changes = await directory.reconcile(self._sessionmaker, entries)
+        """Brings the directory in line with the catalogue's MCP entries.
+
+        The kit's reader keeps the last valid catalogue while the file is invalid. Without any
+        valid version since the start (an invalid file, not a missing one) the directory stays
+        as it is instead of losing every server of the catalogue."""
+        reader = self._catalog
+        catalog = await anyio.to_thread.run_sync(reader.refresh) if reader is not None else None
         self._reconciled_at = time.monotonic()
+        if reader is not None and catalog is None and not reader.status.absent:
+            logger.warning("MCP directory unchanged: the platform catalogue is not valid")
+            return 0
+        self._catalog_digest = catalog.digest if catalog is not None else None
+        entries = directory.read_catalogue(catalog, client_id=self.settings.oidc_client_id)
+        changes = await directory.reconcile(self._sessionmaker, entries)
         if changes:
             self.changed()
         return changes
+
+    async def _catalogue_changed(self) -> bool:
+        """A new catalogue version since the last reconciliation (the reader checks the file
+        at most every 30 s), so that new entries appear within a minute."""
+        reader = self._catalog
+        if reader is None:
+            return False
+        catalog = await anyio.to_thread.run_sync(reader.get)
+        return catalog is not None and catalog.digest != self._catalog_digest
 
     async def _loop(self) -> None:
         while True:
@@ -216,11 +266,12 @@ class McpService:
             except Exception:
                 logger.exception("probing MCP servers failed")
             await asyncio.sleep(LOOP_EVERY)
-            if time.monotonic() - self._reconciled_at >= self.settings.mcp_reconcile_seconds:
-                try:
+            try:
+                due = time.monotonic() - self._reconciled_at >= self.settings.mcp_reconcile_seconds
+                if due or await self._catalogue_changed():
                     await self.reconcile()
-                except Exception:
-                    logger.exception("reading the MCP directory failed")
+            except Exception:
+                logger.exception("reading the MCP directory failed")
 
     # --- installation level -------------------------------------------------------------------
 
@@ -311,6 +362,11 @@ class McpService:
         return grants, requested
 
     @staticmethod
+    def offered(server: McpServer) -> bool:
+        """Approved, and its catalogue entry (if it has one) can be used now."""
+        return server.state == "approved" and directory.blocked(server) is None
+
+    @staticmethod
     def allowed(server: McpServer, roles: Sequence[str], granted: set[str]) -> bool:
         if server.access == "all":
             return True
@@ -321,13 +377,13 @@ class McpService:
     async def person_servers(
         self, principal: Principal, *, refresh: bool = False
     ) -> list[PersonServer]:
-        """The approved servers the person may use or ask for, with their state (§9.4)."""
+        """The approved servers the person may use or ask for, with their state (§9.4). A
+        server whose catalogue entry cannot be used now is not among them."""
         async with self._sessionmaker() as db:
-            servers = list(
-                await db.scalars(
-                    select(McpServer).where(McpServer.state == "approved").order_by(McpServer.title)
-                )
+            approved = await db.scalars(
+                select(McpServer).where(McpServer.state == "approved").order_by(McpServer.title)
             )
+            servers = [s for s in approved if self.offered(s)]
         granted, requested = await self.granted(principal.sub)
         results: list[PersonServer] = []
         to_warm: list[McpServer] = []
@@ -375,6 +431,12 @@ class McpService:
         ]:
             self._cache.pop(key, None)
 
+    def signed_out(self, sub: str) -> None:
+        """A session of the person ended: drop the exchanged tokens and the tool lists (§9.4)."""
+        if self.exchange is not None:
+            self.exchange.forget(sub)
+        self.forget(sub)
+
     async def _warm(
         self, principal: Principal, server: McpServer
     ) -> tuple[str, str, list[Offered], str]:
@@ -416,6 +478,8 @@ class McpService:
         live = {t.name: t for t in tools}
         offered: list[Offered] = []
         suggested = dict((server.config or {}).get("suggested_access") or {})
+        # A catalogue server's tools that its entry does not declare are never offered.
+        declared = directory.declared(server)
         async with self._sessionmaker() as db, db.begin():
             row = await db.get(McpServer, server.id)
             if row is None:
@@ -443,8 +507,13 @@ class McpService:
             for name, info in live.items():
                 tool = existing.get(name)
                 if tool is None:
+                    # The catalogue's operations are the proposal; for a server added by hand
+                    # the server's own hint.
                     hint = info.read_only_hint
-                    access = suggested.get(name) or ("read" if hint is True else "write")
+                    if declared is not None:
+                        access = suggested.get(name) or "write"
+                    else:
+                        access = suggested.get(name) or ("read" if hint is True else "write")
                     tool = McpTool(server_id=server.id, name=name, access=access, enabled=False)
                     db.add(tool)
                 fp = info.fingerprint
@@ -454,7 +523,11 @@ class McpService:
                     if tool.fingerprint and tool.fingerprint != fp:
                         logger.warning("MCP tool %s/%s changed; not offered", row.slug, name)
                 tool.seen_at = now
-                if tool.enabled and tool.fingerprint == fp:
+                if (
+                    tool.enabled
+                    and tool.fingerprint == fp
+                    and (declared is None or name in declared)
+                ):
                     offered.append(
                         Offered(
                             server_id=row.id,
@@ -530,8 +603,20 @@ class McpService:
 
     # --- identity -----------------------------------------------------------------------------
 
+    @staticmethod
+    def _refuse_blocked(server: McpServer) -> None:
+        """A catalogue entry that cannot be used gets no call and no exchanged token."""
+        reason = directory.blocked(server)
+        if reason == directory.NOT_APPROVED:
+            raise McpError("not_approved", "azp does not name the workplace's client", 409)
+        if reason == directory.NO_PERSON:
+            raise McpError("no_person", "identity does not contain person", 409)
+        if reason is not None:
+            raise McpError("stopped", "the providing module is stopped", 503)
+
     async def identity(self, server: McpServer, principal: Principal) -> dict[str, str]:
         """The headers that carry the person's identity to this server (§9.1)."""
+        self._refuse_blocked(server)
         mode = server.mode
         config = server.config or {}
         identity_headers = mode == "none" and bool(config.get("identity_headers"))
@@ -571,28 +656,20 @@ class McpService:
         return str(token)
 
     async def _exchanged_token(self, server: McpServer, principal: Principal) -> str:
-        if self._oidc is None or not server.audience:
+        """A token for the server's audience alone (§9.3); the kit caches it per person and
+        audience, bound to the session's access token."""
+        if self.exchange is None or not server.audience:
             raise McpError("no_token", "token exchange needs the identity provider", 409)
-        key = (principal.session_id_hash, server.audience)
-        cached = self._exchanged.get(key)
-        if cached and cached[1] - time.time() > 15:
-            return cached[0]
         subject = await self._session_token(principal)
-        tokens = await self._sessions.tokens(principal.session_id_hash)
-        subject_expiry = float(tokens.get("access_expires_at") or 0)
         try:
-            token, expires = await self._oidc.exchange(
-                subject_token=subject,
-                audience=server.audience,
-                scope=str((server.config or {}).get("exchange_scope") or ""),
+            token = await self.exchange.token(
+                subject, server.audience, correlation_id=current_correlation_id()
             )
-        except OIDCError as exc:
-            raise McpError("exchange_failed", str(exc)[:200], 502) from exc
-        # Never beyond the subject token, whatever lifetime the identity provider gave it.
-        if subject_expiry:
-            expires = min(expires, subject_expiry)
-        self._exchanged[key] = (token, expires)
-        return token
+        except ExchangeError as exc:
+            # `reason` is one of the kit's fixed words, never a text of the identity provider.
+            code = _EXCHANGE_REFUSALS.get(exc.error_class, "exchange_failed")
+            raise McpError(code, exc.reason, exc.status) from None
+        return token.access_token
 
     def _lock(self, key: tuple[str, str]) -> asyncio.Lock:
         lock = self._locks.get(key)
@@ -757,7 +834,10 @@ class McpService:
         may_repeat: bool,
     ) -> ToolResult:
         """Runs one tool as the person. A reading call is repeated once after a refused
-        token; a writing call never is (§9.2)."""
+        token; a writing call never is (§9.2). Servers of the installation also get the
+        request's correlation id in `_meta` (papaia-kit)."""
+        correlation_id = current_correlation_id()
+        meta = mcp_meta(correlation_id) if server.internal and correlation_id else None
         for attempt in (1, 2):
             headers = await self.identity(server, principal)
             session = McpSession(
@@ -770,13 +850,15 @@ class McpService:
             try:
                 async with session:
                     result = await session.call_tool(
-                        tool, arguments, seconds=self.settings.mcp_call_timeout
+                        tool, arguments, seconds=self.settings.mcp_call_timeout, meta=meta
                     )
             except McpAuthRequired:
                 if server.mode == "oauth":
                     raise SignInRequired("token_rejected") from None
                 if attempt == 1 and may_repeat and server.mode in INTERNAL_ONLY:
-                    self._exchanged.pop((principal.session_id_hash, server.audience or ""), None)
+                    if server.mode == "exchange" and self.exchange is not None:
+                        # The repeat exchanges again instead of taking the refused token.
+                        self.exchange.forget(principal.sub)
                     continue
                 raise
             if self.credentials is not None and server.mode in ("oauth", "key"):
@@ -826,7 +908,9 @@ class McpService:
         chosen: dict[str, list[str] | None] = {
             s.id: None
             for s in servers
-            if self.allowed(s, principal.roles, granted) and own.get(s.id, s.default_on)
+            if self.offered(s)
+            and self.allowed(s, principal.roles, granted)
+            and own.get(s.id, s.default_on)
         }
         if chosen:
             await self.set_selection(conversation_id, chosen)

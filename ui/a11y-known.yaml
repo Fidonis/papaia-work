@@ -1,0 +1,15 @@
+# Accepted accessibility findings of the workplace for pk-audit (papaia-kit, contract/specimen.md).
+#
+# scripts/browser-check.sh passes this file with --known. Findings of the impact critical or
+# serious always block and can never be listed here. Every other finding pk-audit reports must
+# be fixed or listed with exactly these fields, one entry per rule and page (the path as audited,
+# placeholders filled), plain or double-quoted values:
+#
+# - rule: <axe rule id>
+#   page: <path>
+#   ticket: Fidonis/papaia-work#<issue>
+#   reason: <why it cannot be fixed yet, at least ten characters>
+#
+# An entry no finding uses any more is reported as stale; remove it then.
+#
+# No accepted findings.

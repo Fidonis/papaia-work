@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import Request
+from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import HaltGuard
 
 from work_bff.audit import WorkAudit
@@ -15,8 +16,10 @@ from work_bff.config import Settings
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks
+from work_bff.frame.assets import WebAssets
 from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
+from work_bff.me.access import MeGate
 from work_bff.security import Crypto
 
 
@@ -32,12 +35,19 @@ class AppState:
     # The outbox of audit rows (papaia-kit) and the reader of the platform halt.
     audit: WorkAudit
     halt: HaltGuard
+    # The front end's files every document links (the Vite manifest, or Vite's dev server).
+    web: WebAssets
     # Refreshes sessions with the identity provider; None with the dev sign-in.
     keeper: SessionKeeper | None = None
     # None while the mail module is off (no WORK_MAIL_CREDENTIALS_KEY).
     mail: MailService | None = None
     # MCP servers of the installation and external servers (concept W2).
     mcp: McpService | None = None
+    # The platform catalogue (WORK_MCP_DIRECTORY_FILE) as the kit reads it: the MCP directory's
+    # source and the branding of the frame; None without a catalogue path.
+    catalog: ServicesReader | None = None
+    # The module API for papaia Me; None while it is off (no WORK_ME_ALLOWLIST_FILE).
+    me: MeGate | None = None
 
 
 def get_state(request: Request) -> AppState:

@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from conftest import FakeLiteLLM, read_events
+from conftest import FakeLiteLLM, assert_envelope, read_events
 
 CSV = ("Region;Quartal;Umsatz\nNord;Q2;1.200,50\nNord;Q3;1.500\nSüd;Q2;900\nSüd;Q3;800\n").encode()
 
@@ -37,17 +37,15 @@ def test_upload_creates_analysis_with_default_view(signed_in: TestClient) -> Non
 
 def test_upload_needs_csrf_and_refuses_bad_files(signed_in: TestClient, make_client: Any) -> None:
     token = signed_in.headers.pop("X-CSRF-Token")
-    assert upload(signed_in).status_code == 403
+    assert_envelope(upload(signed_in), "WORK-AUTH-001", 409)
     signed_in.headers["X-CSRF-Token"] = token
-    refused = upload(signed_in, b"\xd0\xcf\x11\xe0xls")
-    assert (refused.status_code, refused.json()["detail"]) == (422, "unsupported_format")
-    assert upload(signed_in, b"").json()["detail"] == "file_empty"
+    assert_envelope(upload(signed_in, b"\xd0\xcf\x11\xe0xls"), "WORK-ANALYSIS-002", 422)
+    assert_envelope(upload(signed_in, b""), "WORK-ANALYSIS-003", 422)
 
     small = make_client(analysis_max_bytes=10)
     small.get("/auth/login")
     small.headers["X-CSRF-Token"] = small.get("/api/v1/me").json()["csrf_token"]
-    too_big = upload(small)
-    assert (too_big.status_code, too_big.json()["detail"]) == (413, "file_too_large")
+    assert_envelope(upload(small), "WORK-ANALYSIS-001", 422)
 
 
 def test_view_change_rows_and_export(signed_in: TestClient) -> None:
@@ -81,6 +79,14 @@ def test_view_change_rows_and_export(signed_in: TestClient) -> None:
         f"/api/v1/analyses/{aid}/export.csv", params={"scope": "rows", "locale": "en"}
     )
     assert raw.text.lstrip("﻿").splitlines()[1] == "Nord,Q2,1200.5"
+    # The page header's links carry no locale: the person's language decides.
+    english = signed_in.get(
+        f"/api/v1/analyses/{aid}/export.csv",
+        params={"scope": "view"},
+        headers={"Accept-Language": "en-GB,en;q=0.9"},
+    )
+    assert english.headers["content-disposition"].startswith('attachment; filename="Umsatz-view-')
+    assert english.text.lstrip("﻿").splitlines()[1] == "Nord,1200.5,1500,2700.5"
 
 
 def test_shares_keep_their_format_in_api_and_export(signed_in: TestClient) -> None:

@@ -1,18 +1,23 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { IconCircleCheck, IconExternalLink, IconLogout, IconRefresh } from "@tabler/icons-react";
 import { useEffect, type ReactNode } from "react";
 
-import { signOut } from "../../api/client";
 import { keys, useMe, useProfile } from "../../api/queries";
 import type { Profile } from "../../api/types";
+import { Badge, Button } from "../../frame/controls";
+import { Icon } from "../../frame/Icon";
+import { List, ListRow } from "../../frame/lists";
+import { SignOutForm } from "../../frame/parts";
+import { EmptyState } from "../../frame/states";
 import { useI18n } from "../../i18n";
 import { initials, issuerHost, languageName } from "../../lib/person";
-import { formatDateTime } from "../analysis/format";
+import { useFormats } from "../../frame/formats";
 
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: ReactNode }) {
   return (
-    <section className="card settings-section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+    <section className="pk-card" aria-labelledby={id}>
+      <div className="pk-card-head">
+        <h2 id={id}>{title}</h2>
+      </div>
       {lead ? <p className="muted">{lead}</p> : null}
       {children}
     </section>
@@ -34,31 +39,31 @@ function Verified({ value }: { value: boolean | null }) {
   const { t } = useI18n();
   if (value === null) return null;
   return value ? (
-    <span className="tag verified">
-      <IconCircleCheck size={12} aria-hidden />
+    <Badge tone="success" icon="circle-check">
       {t("profile.verified")}
-    </span>
+    </Badge>
   ) : (
-    <span className="tag warn">{t("profile.unverified")}</span>
+    <Badge tone="warning">{t("profile.unverified")}</Badge>
   );
 }
 
 function ProfileView({ profile }: { profile: Profile }) {
   const { t, locale } = useI18n();
-  const when = (iso: string | null) => (iso ? formatDateTime(locale, iso) : null);
+  const formats = useFormats();
+  const when = (iso: string | null) => (iso ? formats.dateTime(iso) : null);
   const idp = issuerHost(profile.issuer);
   const dev = profile.source === "dev";
 
   return (
     <>
-      <p className="lead">{dev ? t("profile.lead.dev") : t("profile.lead", { idp })}</p>
+      <p className="pk-lead">{dev ? t("profile.lead.dev") : t("profile.lead", { idp })}</p>
       {profile.fresh ? null : (
         <p className="status error" role="status">
           {t("profile.stale")}
         </p>
       )}
 
-      <section className="card profile-head" aria-label={t("profile.title")}>
+      <section className="pk-card profile-head" aria-label={t("profile.title")}>
         <span className="avatar profile-avatar" aria-hidden>
           {initials(profile.name)}
         </span>
@@ -100,27 +105,23 @@ function ProfileView({ profile }: { profile: Profile }) {
 
       <Section id="p-access" title={t("profile.access")} lead={t("profile.access.lead")}>
         {profile.roles.length ? (
-          <ul className="tag-list" aria-label={t("profile.roles")}>
+          <List label={t("profile.roles")} density="compact">
             {profile.roles.map((role) => (
-              <li key={role} className={role === profile.work_role ? "tag verified" : "tag subtle"}>
-                {role}
-              </li>
+              <ListRow key={role} primary={<Badge tone={role === profile.work_role ? "success" : "neutral"}>{role}</Badge>} />
             ))}
-          </ul>
+          </List>
         ) : (
-          <p className="muted">{t("profile.roles.none")}</p>
+          <EmptyState compact>{t("profile.roles.none")}</EmptyState>
         )}
         <small className="muted">{t("profile.workRole", { role: profile.work_role })}</small>
         {profile.groups.length ? (
           <>
             <h3 className="profile-sub">{t("profile.groups")}</h3>
-            <ul className="tag-list" aria-label={t("profile.groups")}>
+            <List label={t("profile.groups")} density="compact">
               {profile.groups.map((group) => (
-                <li key={group} className="tag subtle">
-                  {group}
-                </li>
+                <ListRow key={group} primary={<Badge>{group}</Badge>} />
               ))}
-            </ul>
+            </List>
           </>
         ) : null}
       </Section>
@@ -141,17 +142,14 @@ function ProfileView({ profile }: { profile: Profile }) {
             <code>{profile.sub}</code>
           </Row>
         </dl>
-        <div className="action-row">
+        <div className="pk-cluster">
           {profile.account_url ? (
-            <a className="btn" href={profile.account_url} target="_blank" rel="noopener noreferrer">
-              <IconExternalLink size={16} aria-hidden />
+            <a className="pk-btn" data-pk-variant="secondary" href={profile.account_url} target="_blank" rel="noopener noreferrer">
+              <Icon name="external-link" size="sm" />
               {t("profile.manage")}
             </a>
           ) : null}
-          <button type="button" className="btn ghost" onClick={() => void signOut()}>
-            <IconLogout size={16} aria-hidden />
-            {t("menu.logout")}
-          </button>
+          <SignOutForm />
         </div>
         {profile.account_url ? <small className="muted">{t("profile.manage.help", { idp })}</small> : null}
       </Section>
@@ -165,10 +163,6 @@ export function ProfilePage() {
   const profile = useProfile();
   const queryClient = useQueryClient();
 
-  useEffect(() => {
-    document.title = `${t("profile.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
-
   // A name or address changed at the identity provider: the menu and the greeting follow.
   const fresh = profile.data?.fresh ? profile.data : null;
   const known = me.data;
@@ -180,21 +174,17 @@ export function ProfilePage() {
   }, [fresh, known, queryClient]);
 
   return (
-    <section className="page" aria-labelledby="profile-title">
+    <section className="page">
       <div className="page-inner narrow">
-        <h1 id="profile-title" className="page-title">
-          {t("profile.title")}
-        </h1>
         {profile.isPending ? <p className="muted">{t("app.loading")}</p> : null}
         {profile.isError ? (
-          <div className="action-row">
+          <div className="pk-cluster">
             <p className="status error" role="status">
               {t("profile.error")}
             </p>
-            <button type="button" className="btn" onClick={() => void profile.refetch()}>
-              <IconRefresh size={16} aria-hidden />
+            <Button icon="refresh-cw" onClick={() => void profile.refetch()}>
               {t("app.retry")}
-            </button>
+            </Button>
           </div>
         ) : null}
         {profile.data ? <ProfileView profile={profile.data} /> : null}

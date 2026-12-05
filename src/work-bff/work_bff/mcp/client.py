@@ -108,11 +108,18 @@ class McpSession:
         return tools[:_MAX_TOOLS]
 
     async def call_tool(
-        self, name: str, arguments: dict[str, Any], *, seconds: float | None = None
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        *,
+        seconds: float | None = None,
+        meta: dict[str, str] | None = None,
     ) -> ToolResult:
-        result = await self._request(
-            "tools/call", {"name": name, "arguments": arguments}, seconds=seconds
-        )
+        """`meta` goes into the request's `_meta` (the correlation id for internal servers)."""
+        params: dict[str, Any] = {"name": name, "arguments": arguments}
+        if meta:
+            params["_meta"] = dict(meta)
+        result = await self._request("tools/call", params, seconds=seconds)
         content = [c for c in result.get("content") or [] if isinstance(c, dict)]
         structured = result.get("structuredContent")
         meta = result.get("_meta") if isinstance(result.get("_meta"), dict) else {}

@@ -11,7 +11,18 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, event
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Select,
+    String,
+    Text,
+    event,
+    select,
+)
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -358,8 +369,9 @@ class MessageTool(Base):
     """One tool call of an answer, shown as a line in the conversation and as a
     confirmation card while a write waits for the person.
 
-    `status`: done | failed | pending | confirmed | declined. Arguments are kept for the
-    person's own view; results are not stored.
+    `status`: done | failed | stopped | pending | confirmed | declined. `error` holds the code
+    of the kit's error envelope (rows written before it: the internal code, translated when
+    read). Arguments are kept for the person's own view; results are not stored.
     """
 
     __tablename__ = "message_tools"
@@ -435,6 +447,45 @@ class WebSession(Base):
     expires_at: Mapped[datetime] = mapped_column()
 
 
+# --- papaia Me (personal-area contract, version 2) ------------------------------------------
+
+
+class MeRequest(Base):
+    """A write of papaia Me by its `Idempotency-Key`, kept 24 hours per person, method and path.
+
+    `done` False: the first request still runs. `response` holds the first answer for a repeat,
+    without the values of content fields (`work_bff.me.idempotency`).
+    """
+
+    __tablename__ = "me_requests"
+
+    sub: Mapped[str] = mapped_column(String(255), primary_key=True)
+    method: Mapped[str] = mapped_column(String(8), primary_key=True)
+    path: Mapped[str] = mapped_column(String(255), primary_key=True)
+    key: Mapped[str] = mapped_column(String(36), primary_key=True)
+    body_hash: Mapped[str] = mapped_column(String(64))
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[int | None] = mapped_column(Integer, default=None)
+    response: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+
+
+class MeReceipt(Base):
+    """The receipt of a deletion through papaia Me: the person's proof, never the content."""
+
+    __tablename__ = "me_receipts"
+
+    receipt_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sub: Mapped[str] = mapped_column(String(255), index=True)
+    operation_id: Mapped[str] = mapped_column(String(64))
+    # delete (one item of a collection) | erase (a data category)
+    kind: Mapped[str] = mapped_column(String(16))
+    # The group and item, or the category.
+    target: Mapped[str] = mapped_column(String(128))
+    deleted: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Database:
     def __init__(self, url: str) -> None:
         kwargs: dict[str, Any] = {}
@@ -471,3 +522,19 @@ def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
 def as_utc(value: datetime) -> datetime:
     """SQLite returns naive datetimes; treat them as UTC."""
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def listed_conversations(owner: str) -> Select[Conversation]:
+    """The person's conversations as the list and the frame's panel show them, newest first.
+
+    Conversations of an analysis or a mailbox are reached through those and left out.
+    """
+    return (
+        select(Conversation)
+        .where(
+            Conversation.owner == owner,
+            Conversation.id.not_in(select(Analysis.conversation_id)),
+            Conversation.id.not_in(select(MailConversation.conversation_id)),
+        )
+        .order_by(Conversation.updated_at.desc())
+    )

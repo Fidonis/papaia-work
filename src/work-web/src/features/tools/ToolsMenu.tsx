@@ -7,12 +7,16 @@
 // the selection is sent along when it is created.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconAlertTriangle, IconChevronDown, IconPlug, IconX } from "@tabler/icons-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { keys, useMcpServers, useMe, useModels, useSelection } from "../../api/queries";
 import type { McpServer, Selection, SelectionItem } from "../../api/types";
+import { Badge, Button, IconButton, Notice } from "../../frame/controls";
+import { Icon } from "../../frame/Icon";
+import { List, ListRow } from "../../frame/lists";
+import { Popover } from "../../frame/parts";
+import { useToast } from "../../frame/toasts";
 import { useI18n, type MessageKey } from "../../i18n";
 import { connectServer } from "./connect";
 
@@ -115,18 +119,16 @@ export function ToolChips({ selection }: { selection: ToolSelection }) {
   return (
     <ul className="tool-chips" aria-label={t("tools.active")}>
       {active.map((server) => (
-        <li key={server.id} className={server.state === "connected" ? "tag subtle" : "tag warn"}>
-          <IconPlug size={12} aria-hidden />
-          {server.title}
-          {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
-          <button
-            type="button"
-            className="icon-btn xs"
-            aria-label={t("tools.remove", { server: server.title })}
+        <li key={server.id}>
+          <Badge tone={server.state === "connected" ? "neutral" : "warning"} icon="plug">
+            {server.title}
+            {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
+          </Badge>
+          <IconButton
+            label={t("tools.remove", { server: server.title })}
+            icon="close"
             onClick={() => void save(items.filter((i) => i.server_id !== server.id))}
-          >
-            <IconX size={12} aria-hidden />
-          </button>
+          />
         </li>
       ))}
     </ul>
@@ -144,34 +146,18 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
   const [single, setSingle] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [below, setBelow] = useState(false);
+  const toast = useToast();
   const root = useRef<HTMLDivElement>(null);
-  const popover = useRef<HTMLDivElement>(null);
 
   // Measured before the browser paints, so the menu never flashes on the clipped side.
   useLayoutEffect(() => {
-    const menu = popover.current;
-    const anchor = root.current?.querySelector("button");
+    const menu = root.current?.querySelector<HTMLElement>(".pk-menu-panel");
+    const anchor = root.current?.querySelector("summary");
     if (!open || !menu || !anchor) return;
     const parent = root.current ? clippingParent(root.current) : null;
     const area = parent?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
     setBelow(opensBelow(anchor.getBoundingClientRect(), area, menu.offsetHeight));
   }, [open, single]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   const list = servers.data;
   if (!list?.items.length) return null;
@@ -224,47 +210,61 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
     for (const server of list.items) body[server.id] = isOn(server.id);
     await api("/api/v1/me/mcp-defaults", { method: "PUT", body: { items: body } });
     await queryClient.invalidateQueries({ queryKey: keys.mcpServers });
-    setNotice(t("tools.defaultsSaved"));
+    toast("success", t("tools.defaultsSaved"));
   };
+
+  const summary = (
+    <>
+      <Icon name="plug" />
+      <span className="tools-label">{t("tools.button")}</span>
+      {count ? <span className="pk-count">{count}</span> : null}
+      <Icon name="chevron-down" />
+    </>
+  );
+  if (noTools) {
+    return (
+      <div className="tools-menu">
+        <button type="button" className="pk-btn" data-pk-variant="ghost" data-pk-size="sm" disabled title={t("tools.noTools")}>
+          {summary}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="tools-menu" ref={root}>
-      <button
-        type="button"
-        className={count ? "btn ghost sm tools-btn on" : "btn ghost sm tools-btn"}
-        aria-haspopup="true"
-        aria-expanded={open}
-        disabled={noTools}
-        title={noTools ? t("tools.noTools") : t("tools.title")}
-        onClick={() => setOpen((value) => !value)}
+      <Popover
+        summary={summary}
+        title={t("tools.title")}
+        panelClass={below ? "tools-panel below" : "tools-panel"}
+        panelLabel={t("tools.title")}
+        onOpenChange={setOpen}
       >
-        <IconPlug size={16} aria-hidden />
-        <span className="tools-label">{t("tools.button")}</span>
-        {count ? <span className="tools-count">{count}</span> : null}
-        <IconChevronDown size={14} aria-hidden />
-      </button>
-      {open ? (
-        <div
-          ref={popover}
-          className={below ? "popover tools-popover below" : "popover tools-popover"}
-          role="dialog"
-          aria-label={t("tools.title")}
-        >
-          <p className="tools-lead">{t("tools.lead", { partner: me.data?.partner_name ?? "papaia" })}</p>
-          <ul className="tools-list">
-            {list.items.map((server) => {
-              const on = isOn(server.id);
-              const usable = server.state === "connected";
-              return (
-                <li key={server.id}>
-                  <div className="tools-row">
-                    <span className="tools-name">
-                      <b>{server.title}</b>
-                      {server.external ? <span className="tag warn">{t("tools.external")}</span> : null}
-                      <small className={`tools-state ${server.state}`}>{t(STATE_KEYS[server.state])}</small>
-                    </span>
-                    {usable ? (
-                      <label className="switch-inline">
+        {() => (
+          <>
+            <p>{t("tools.lead", { partner: me.data?.partner_name ?? "papaia" })}</p>
+            <List label={t("tools.title")} density="compact">
+              {list.items.map((server) => {
+                const on = isOn(server.id);
+                const usable = server.state === "connected";
+                return (
+                  <ListRow
+                    key={server.id}
+                    symbol="plug"
+                    primary={
+                      <>
+                        {server.title}
+                        {server.external ? (
+                          <>
+                            {" "}
+                            <Badge tone="warning">{t("tools.external")}</Badge>
+                          </>
+                        ) : null}
+                      </>
+                    }
+                    meta={t(STATE_KEYS[server.state])}
+                    trail={
+                      usable ? (
                         <input
                           type="checkbox"
                           role="switch"
@@ -272,56 +272,70 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
                           aria-label={server.title}
                           onChange={() => toggle(server)}
                         />
-                        <i className="switch" aria-hidden />
-                      </label>
-                    ) : server.state === "sign_in" && server.mode === "oauth" ? (
-                      <button type="button" className="btn xs" onClick={() => void connect(server)}>
-                        {t("tools.connect")}
-                      </button>
-                    ) : server.state === "request" ? (
-                      <button type="button" className="btn xs" onClick={() => void requestAccess(server)}>
-                        {t("tools.requestAccess")}
-                      </button>
+                      ) : server.state === "sign_in" && server.mode === "oauth" ? (
+                        <Button size="sm" onClick={() => void connect(server)}>
+                          {t("tools.connect")}
+                        </Button>
+                      ) : server.state === "request" ? (
+                        <Button size="sm" onClick={() => void requestAccess(server)}>
+                          {t("tools.requestAccess")}
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    {single && on && usable ? (
+                      <SingleTools server={server} items={items} onToggle={(name) => toggleTool(server, name)} />
                     ) : null}
-                  </div>
-                  {single && on && usable ? (
-                    <ul className="tools-single">
-                      {server.tools.map((tool) => {
-                        const item = items.find((i) => i.server_id === server.id);
-                        const checked = !item?.tools || item.tools.includes(tool.name);
-                        return (
-                          <li key={tool.name}>
-                            <label>
-                              <input type="checkbox" checked={checked} onChange={() => toggleTool(server, tool.name)} />
-                              {tool.title || tool.name}
-                              {tool.access === "write" ? <span className="tag subtle">{t("tools.writes")}</span> : null}
-                            </label>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          {count > list.warn_tools ? (
-            <p className="alert error">
-              <IconAlertTriangle size={14} aria-hidden />
-              <span>{t("tools.tooMany", { count: String(count) })}</span>
-            </p>
-          ) : null}
-          {notice ? <p className="tools-notice">{notice}</p> : null}
-          <div className="tools-foot">
-            <button type="button" className="btn ghost xs" onClick={() => setSingle((value) => !value)}>
-              {single ? t("tools.singleOff") : t("tools.single")}
-            </button>
-            <button type="button" className="btn ghost xs" onClick={() => void saveDefaults()}>
-              {t("tools.saveDefaults")}
-            </button>
-          </div>
-        </div>
-      ) : null}
+                  </ListRow>
+                );
+              })}
+            </List>
+            {count > list.warn_tools ? (
+              <Notice tone="warning">{t("tools.tooMany", { count: String(count) })}</Notice>
+            ) : null}
+            {notice ? <Notice tone="error">{notice}</Notice> : null}
+            <div className="pk-cluster">
+              <Button variant="ghost" size="sm" onClick={() => setSingle((value) => !value)}>
+                {single ? t("tools.singleOff") : t("tools.single")}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => void saveDefaults()}>
+                {t("tools.saveDefaults")}
+              </Button>
+            </div>
+          </>
+        )}
+      </Popover>
     </div>
+  );
+}
+
+/** The tools of one server, each switched on or off: the kit's checkbox group. */
+function SingleTools({
+  server,
+  items,
+  onToggle,
+}: {
+  server: McpServer;
+  items: SelectionItem[];
+  onToggle: (name: string) => void;
+}) {
+  const { t } = useI18n();
+  const item = items.find((i) => i.server_id === server.id);
+  return (
+    <fieldset className="pk-field">
+      <legend className="pk-sr-only">{server.title}</legend>
+      {server.tools.map((tool) => (
+        <label key={tool.name}>
+          <input type="checkbox" checked={!item?.tools || item.tools.includes(tool.name)} onChange={() => onToggle(tool.name)} />{" "}
+          {tool.title || tool.name}
+          {tool.access === "write" ? (
+            <>
+              {" "}
+              <Badge>{t("tools.writes")}</Badge>
+            </>
+          ) : null}
+        </label>
+      ))}
+    </fieldset>
   );
 }

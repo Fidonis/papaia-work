@@ -14,6 +14,12 @@ const notes: Widget[] = [
   { id: "b", type: "note", title: "", x: 4, y: 0, w: 4, h: 2, text: "" },
 ];
 
+/** The place start.css reads: custom properties set through the CSSOM, no style attribute in markup. */
+function placeOf(element: HTMLElement) {
+  const value = (name: string) => element.style.getPropertyValue(name);
+  return { col: value("--col"), row: value("--row"), w: value("--w"), h: value("--h") };
+}
+
 function setup(editing: boolean, widgets = notes) {
   const handlers = {
     onLayout: vi.fn(),
@@ -37,7 +43,9 @@ describe("DashboardGrid", () => {
   it("places widgets on the grid and offers no tools outside editing", () => {
     setup(false);
     const first = screen.getByRole("article", { name: "Einkauf" });
-    expect(first).toHaveStyle({ gridColumn: "1 / span 4", gridRow: "1 / span 2" });
+    expect(placeOf(first)).toEqual({ col: "1", row: "1", w: "4", h: "2" });
+    expect(placeOf(screen.getByRole("article", { name: "Notiz" }))).toEqual({ col: "5", row: "1", w: "4", h: "2" });
+    expect((first.closest(".dash") as HTMLElement).style.getPropertyValue("--dash-rows")).toBe("2");
     expect(screen.getByRole("article", { name: "Notiz" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Einkauf verschieben" })).not.toBeInTheDocument();
     expect(within(first).getByText("Angebot Weber")).toBeInTheDocument();
@@ -76,7 +84,7 @@ describe("DashboardGrid", () => {
 
   it("saves a note written in place", async () => {
     const { onWidgetChange } = setup(false);
-    await userEvent.click(screen.getByRole("button", { name: /Noch leer/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Notiz schreiben" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Notiz" }), "Rückruf Kühn{Control>}{Enter}{/Control}");
     expect(onWidgetChange).toHaveBeenCalledWith("b", { text: "Rückruf Kühn" });
   });

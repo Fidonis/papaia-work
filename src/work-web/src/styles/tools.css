@@ -14,15 +14,17 @@
 .tool-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: var(--space-2);
   margin: 0;
   padding: 0 var(--space-1) var(--space-1);
   list-style: none;
 }
 
-.tool-chips .tag {
+/* A server switched on: its badge and the button that switches it off again. */
+.tool-chips > li {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-1);
-  padding-right: 2px;
 }
 
 .tool-ext {
@@ -35,20 +37,51 @@
   align-self: flex-end;
 }
 
-.tools-btn {
-  min-height: var(--control-md);
-  gap: var(--space-1);
+/* The tools in the kit's menu (details.pk-menu): the panel opens above the button, wider than
+   the kit's menu panel. */
+.pk-menu-panel.tools-panel {
+  inset-block-start: auto;
+  inset-block-end: calc(100% + var(--space-2));
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(26rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: min(32rem, 70vh);
+  padding: var(--space-3);
+  overflow: auto;
 }
 
-.tools-btn.on {
-  color: var(--color-primary-text);
+/* Not enough room above the button (the composer at the top of the start page): open below. */
+.pk-menu-panel.tools-panel.below {
+  inset-block-start: calc(100% + var(--space-2));
+  inset-block-end: auto;
 }
 
 /* In the conversation beside an analysis or the mailbox the panel is narrow: the button shows
-   its icon only, and the menu spans the composer instead of hanging off the button. */
+   its icon only (the word stays for screen readers), and the menu spans the composer instead of
+   hanging off the button. */
 .analysis-conv .tools-label,
 .mail-conv .tools-label {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .tools-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .analysis-conv .composer,
@@ -57,151 +90,16 @@
 }
 
 .analysis-conv .tools-menu,
-.mail-conv .tools-menu {
+.mail-conv .tools-menu,
+.analysis-conv .tools-menu .pk-menu,
+.mail-conv .tools-menu .pk-menu {
   position: static;
 }
 
-.analysis-conv .tools-popover,
-.mail-conv .tools-popover {
-  left: 0;
-  right: 0;
+.analysis-conv .pk-menu-panel.tools-panel,
+.mail-conv .pk-menu-panel.tools-panel {
+  inset-inline: 0;
   width: auto;
-}
-
-@media (max-width: 767px) {
-  .tools-label {
-    display: none;
-  }
-}
-
-.tools-count {
-  min-width: 1.25rem;
-  border-radius: var(--radius-full);
-  background: var(--color-primary);
-  color: var(--color-on-primary, #fff);
-  font-size: var(--text-xs);
-  line-height: 1.25rem;
-  text-align: center;
-}
-
-.tools-popover {
-  left: 0;
-  right: auto;
-  bottom: calc(100% + var(--space-2));
-  top: auto;
-  width: min(26rem, calc(100vw - 2rem));
-  max-height: min(32rem, 70vh);
-  overflow: auto;
-}
-
-/* Not enough room above the button (the composer at the top of the start page): open below. */
-.tools-popover.below {
-  top: calc(100% + var(--space-2));
-  bottom: auto;
-}
-
-.tools-lead {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-
-.tools-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tools-list > li {
-  border-top: 1px solid var(--color-border);
-  padding: var(--space-2) 0;
-}
-
-.tools-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.tools-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-width: 0;
-}
-
-.tools-name b {
-  font-weight: 500;
-}
-
-.tools-state {
-  flex-basis: 100%;
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.tools-state.connected {
-  color: var(--color-success, var(--color-text-muted));
-}
-
-.tools-state.unreachable,
-.tools-state.error {
-  color: var(--color-danger);
-}
-
-.switch-inline {
-  position: relative;
-  display: inline-flex;
-  cursor: pointer;
-}
-
-.switch-inline input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.switch-inline input:checked + .switch {
-  background: var(--color-primary);
-}
-
-.switch-inline input:checked + .switch::after {
-  transform: translateX(1.125rem);
-}
-
-.switch-inline input:focus-visible + .switch {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
-.tools-single {
-  margin: var(--space-2) 0 0;
-  padding: 0 0 0 var(--space-3);
-  list-style: none;
-  font-size: var(--text-sm);
-}
-
-.tools-single label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 2px 0;
-}
-
-.tools-notice {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-
-.tools-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-2);
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-2);
 }
 
 /* Tool lines and cards in answers ------------------------------------------ */
@@ -239,6 +137,22 @@
   min-width: 0;
 }
 
+/* Part 1 of a failure on a line of its own while the line is collapsed; open, the whole
+   message below takes its place. */
+.tool-line summary {
+  flex-wrap: wrap;
+}
+
+.tool-error-short {
+  order: 1;
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+}
+
+.tool-line[open] .tool-error-short {
+  display: none;
+}
+
 .tool-line[open] summary > svg:last-child {
   transform: rotate(180deg);
 }
@@ -273,7 +187,7 @@
 
 .tool-args dt {
   color: var(--color-text-muted);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .tool-args dd {
@@ -313,63 +227,15 @@
   flex-wrap: wrap;
 }
 
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
-  }
-}
-
 /* Settings ------------------------------------------------------------------ */
-.tool-settings table,
-.admin-servers,
-.admin-tools {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
 
-.tool-settings th,
-.tool-settings td,
-.admin-servers th,
-.admin-servers td,
-.admin-tools th,
-.admin-tools td {
-  border-top: 1px solid var(--color-border);
-  padding: var(--space-2);
-  text-align: left;
-  vertical-align: top;
-}
-
-.tool-settings thead th,
-.admin-servers thead th,
-.admin-tools thead th {
-  border-top: 0;
-  color: var(--color-text-muted);
-  font-weight: 500;
-  font-size: var(--text-xs);
-}
-
-.tool-settings tbody th .tag,
-.admin-servers tbody th .tag {
-  margin-left: var(--space-2);
-}
-
-.tool-settings td .btn {
+.tool-settings tbody th .pk-badge,
+.tool-settings td .pk-btn {
   margin-left: var(--space-2);
 }
 
 .tool-settings select,
-.admin-tools select {
+.pk-table select {
   min-height: var(--control-sm);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
@@ -384,37 +250,6 @@
   font-size: var(--text-base);
 }
 
-.tool-connections,
-.admin-requests {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tool-connections li,
-.admin-requests li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.tool-connections li > span,
-.admin-requests li > span {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.tool-connections small,
-.admin-requests small {
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-}
-
 .tool-key {
   display: flex;
   align-items: flex-end;
@@ -422,49 +257,16 @@
   margin-top: var(--space-3);
 }
 
-.tool-key .field {
+.tool-key .pk-field {
   flex: 1;
+  margin-block-end: 0;
 }
 
 /* Administration ------------------------------------------------------------ */
 .mono {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
-}
-
-.admin-servers small.mono {
-  display: block;
-  color: var(--color-text-muted);
-}
-
-.page-inner > .card + .card,
-.page-inner > .card + form,
-.page-inner > form + .card,
-.page-inner > form + section,
-.page-inner > section + .card {
-  margin-top: var(--space-4);
-}
-
-.tag.state-approved,
-.tag.state-offered {
-  background: var(--color-primary-subtle, var(--color-surface-strong));
-  color: var(--color-primary-text);
-}
-
-.tag.state-new,
-.tag.state-off {
-  background: var(--color-surface-strong);
-  color: var(--color-text-muted);
-}
-
-.tag.state-paused,
-.tag.state-review,
-.tag.state-changed,
-.tag.state-removed,
-.tag.state-gone {
-  background: var(--color-danger-subtle);
-  color: var(--color-text);
 }
 
 .admin-head {
@@ -475,9 +277,6 @@
 }
 
 .admin-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
   margin: var(--space-3) 0;
 }
 
@@ -488,8 +287,9 @@
   gap: var(--space-2);
 }
 
-.admin-add-row .field {
+.admin-add-row .pk-field {
   flex: 1 1 14rem;
+  margin-block-end: 0;
 }
 
 .admin-grid {
@@ -503,23 +303,9 @@
   grid-column: 1 / -1;
 }
 
-.admin-grid fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-}
-
-.admin-grid fieldset > span {
-  flex-basis: 100%;
-}
-
-.admin-scopes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+/* The fields of the approval: the grid's gap spaces them. */
+.admin-grid > .pk-field {
+  margin-block-end: 0;
 }
 
 .admin-facts {
@@ -537,11 +323,11 @@
   margin: 0;
 }
 
-.admin-tools details summary {
+.admin-tool summary {
   cursor: pointer;
 }
 
-.admin-tools pre,
+.admin-tool pre,
 .admin-instructions pre {
   max-height: 16rem;
   overflow: auto;
@@ -556,10 +342,6 @@
 }
 
 @media (max-width: 767px) {
-  .admin-servers thead,
-  .admin-servers td:nth-child(2) {
-    display: none;
-  }
 
   .admin-facts {
     grid-template-columns: minmax(0, 1fr);

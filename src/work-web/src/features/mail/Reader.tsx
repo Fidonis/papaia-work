@@ -1,34 +1,23 @@
-import {
-  IconArrowBackUp,
-  IconArrowBackUpDouble,
-  IconArrowLeft,
-  IconDownload,
-  IconInfoCircle,
-  IconListDetails,
-  IconMail,
-  IconMailOpened,
-  IconMessages,
-  IconPaperclip,
-  IconSparkles,
-} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { keys, mailPath, useMailMessage, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAddress, MailAssistResult, MailMessage, MailPage } from "../../api/types";
+import { Badge, Button, Notice } from "../../frame/controls";
+import { Moment, useFormats } from "../../frame/formats";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
+import { failureOf, useErrorText } from "../../lib/errors";
+import { ErrorMessage, Loading } from "../../frame/states";
 import { Markdown } from "../chat/Markdown";
 import type { ComposeDraft } from "./Compose";
 import {
   displayName,
   formatAddress,
-  formatDateTime,
-  formatSize,
   initials,
   isExternal,
   linkify,
-  mailErrorText,
   quoteBody,
   replyRecipients,
   replySubject,
@@ -61,7 +50,7 @@ function AddressList({ label, items, account }: { label: string; items: MailAddr
         <span key={`${address.email}-${index}`}>
           <span title={address.email}>{displayName(address)}</span>
           {address.email && isExternal(address.email, account.address) ? (
-            <span className="tag warn">{t("mail.external")}</span>
+            <Badge tone="warning">{t("mail.external")}</Badge>
           ) : null}
           {index < items.length - 1 ? ", " : ""}
         </span>
@@ -82,6 +71,8 @@ interface Props {
 
 export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk }: Props) {
   const { t, locale } = useI18n();
+  const formats = useFormats();
+  const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
   const queryClient = useQueryClient();
@@ -112,18 +103,15 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
   }, [loadedId, account.id, folderId, queryClient]);
 
   if (message.isPending) {
-    return <p className="muted mail-reader-note">{t("mail.reader.loading")}</p>;
+    return <Loading />;
   }
   if (message.isError) {
     return (
       <div className="mail-read">
-        <button type="button" className="btn ghost mail-back" onClick={onBack}>
-          <IconArrowLeft size={16} aria-hidden />
+        <Button icon="arrow-left" variant="ghost" className="mail-back" onClick={onBack}>
           {t("mail.reader.back")}
-        </button>
-        <p className="alert error" role="alert">
-          <span>{mailErrorText(t, message.error)}</span>
-        </p>
+        </Button>
+        <ErrorMessage failure={failureOf(message.error)} onRetry={() => void message.refetch()} />
       </div>
     );
   }
@@ -132,7 +120,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
 
   const reply = (all: boolean, drafted?: string) => {
     const { to, cc } = replyRecipients(mail, account.address, all);
-    const quote = quoteBody(mail, t, locale);
+    const quote = quoteBody(mail, t, formats);
     onCompose({
       mode: all ? "replyAll" : "reply",
       to: to.join(", "),
@@ -157,7 +145,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       });
       reply(false, result.text);
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -171,7 +159,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         await api<MailAssistResult>(`${path}/assist`, { method: "POST", body: { task: "summary", locale } }),
       );
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -182,7 +170,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
     try {
       await api(path, { method: "PATCH", body: { unread } });
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
       return;
     }
     queryClient.setQueryData<MailMessage>(keys.mailMessage(account.id, folderId, messageId), (old) =>
@@ -199,10 +187,9 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
 
   return (
     <article className="mail-read" aria-labelledby="mail-subject">
-      <button type="button" className="btn ghost mail-back" onClick={onBack}>
-        <IconArrowLeft size={16} aria-hidden />
+      <Button icon="arrow-left" variant="ghost" className="mail-back" onClick={onBack}>
         {t("mail.reader.back")}
-      </button>
+      </Button>
       <h2 id="mail-subject" className="mail-subject">
         {mail.subject || t("mail.noSubject")}
       </h2>
@@ -213,11 +200,11 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         <div className="mail-head-text">
           <div>
             <b>{displayName(sender) || t("mail.unknownSender")}</b>{" "}
-            {external ? <span className="tag warn">{t("mail.external")}</span> : null}
+            {external ? <Badge tone="warning">{t("mail.external")}</Badge> : null}
           </div>
           <div className="muted small">
             {sender?.email && sender.name ? `${sender.email} · ` : ""}
-            {mail.date ? formatDateTime(locale, mail.date) : ""}
+            <Moment value={mail.date} />
           </div>
           <AddressList label={t("mail.to")} items={mail.to} account={account} />
           <AddressList label={t("mail.cc")} items={mail.cc} account={account} />
@@ -232,45 +219,36 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       <div className="mail-actions" role="toolbar" aria-label={t("mail.title")}>
         {account.capabilities.send ? (
           <>
-            <button type="button" className="btn" onClick={() => reply(false)}>
-              <IconArrowBackUp size={16} aria-hidden />
+            <Button icon="undo-2" onClick={() => reply(false)}>
               {t("mail.reply")}
-            </button>
-            <button type="button" className="btn" onClick={() => reply(true)}>
-              <IconArrowBackUpDouble size={16} aria-hidden />
+            </Button>
+            <Button icon="reply-all" onClick={() => reply(true)}>
               {t("mail.replyAll")}
-            </button>
+            </Button>
             {canAssist && !mail.too_large ? (
-              <button type="button" className="btn" disabled={busy} onClick={() => void draftReply()}>
-                <IconSparkles size={16} aria-hidden />
+              <Button icon="sparkles" disabled={busy} onClick={() => void draftReply()}>
                 {t("mail.draftReply")}
-              </button>
+              </Button>
             ) : null}
           </>
         ) : null}
         {canAssist && !mail.too_large ? (
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => void summarize()}>
-            <IconListDetails size={16} aria-hidden />
+          <Button icon="list" variant="ghost" disabled={busy} onClick={() => void summarize()}>
             {t("mail.summarize")}
-          </button>
+          </Button>
         ) : null}
         {canAssist ? (
-          <button type="button" className="btn ghost" onClick={onTalk}>
-            <IconMessages size={16} aria-hidden />
+          <Button icon="messages-square" variant="ghost" onClick={onTalk}>
             {t("mail.conv.talk", { partner })}
-          </button>
+          </Button>
         ) : null}
-        <button type="button" className="btn ghost" onClick={() => void toggleUnread()}>
-          {mail.unread ? <IconMailOpened size={16} aria-hidden /> : <IconMail size={16} aria-hidden />}
+        <Button variant="ghost" onClick={() => void toggleUnread()}>
+          {mail.unread ? <Icon name="mail-open" size="sm" /> : <Icon name="mail" size="sm" />}
           {mail.unread ? t("mail.markRead") : t("mail.markUnread")}
-        </button>
+        </Button>
       </div>
 
-      {error ? (
-        <p className="alert error" role="alert">
-          <span>{error}</span>
-        </p>
-      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       {busy ? (
         <p className="muted" role="status">
           {t("mail.assist.working", { partner })}
@@ -279,7 +257,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       {summary ? (
         <section className="mail-assist" aria-label={t("mail.summary.title", { partner })}>
           <h3>
-            <IconSparkles size={16} aria-hidden />
+            <Icon name="sparkles" size="sm" />
             {t("mail.summary.title", { partner })}
             <small className="muted"> · {t("mail.assist.only")}</small>
           </h3>
@@ -288,10 +266,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       ) : null}
 
       {mail.too_large ? (
-        <p className="alert info">
-          <IconInfoCircle size={16} aria-hidden />
-          <span>{t("mail.body.tooLarge")}</span>
-        </p>
+        <Notice tone="info">{t("mail.body.tooLarge")}</Notice>
       ) : mail.body ? (
         <MailBody text={mail.body} />
       ) : (
@@ -303,21 +278,22 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       {mail.attachments.length ? (
         <section className="mail-attachments" aria-labelledby="mail-attachments">
           <h3 id="mail-attachments">
-            <IconPaperclip size={16} aria-hidden />
+            <Icon name="paperclip" size="sm" />
             {t("mail.attachments")}
           </h3>
           <ul>
             {mail.attachments.map((file) => (
               <li key={file.id}>
                 <a
-                  className="btn ghost"
+                  className="pk-btn"
+                  data-pk-variant="ghost"
                   href={`${path}/attachments/${file.id}`}
                   download={file.name}
                   aria-label={t("mail.download", { name: file.name })}
                 >
-                  <IconDownload size={16} aria-hidden />
+                  <Icon name="download" size="sm" />
                   <span className="ellipsis">{file.name}</span>
-                  <small className="muted">{formatSize(locale, file.size)}</small>
+                  <small className="muted">{file.size === null || file.size === undefined ? "" : formats.size(file.size)}</small>
                 </a>
               </li>
             ))}

@@ -24,8 +24,7 @@
   margin-top: var(--space-1);
 }
 
-.lead {
-  color: var(--color-text-muted);
+.start-hero > .pk-lead {
   margin: var(--space-1) 0 var(--space-4);
 }
 
@@ -36,58 +35,12 @@
   margin-top: var(--space-3);
 }
 
-.chips {
-  flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.chip {
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  border-radius: var(--radius-full);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: pointer;
-}
-
-.chip:hover {
-  border-color: var(--color-border-strong);
-}
-
 /* Conversation -------------------------------------------------------------- */
 .chat {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-.chat.empty-state {
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  color: var(--color-text-muted);
-  text-align: center;
-  padding: var(--space-4);
-}
-
-.chat-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  min-height: 3rem;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.chat-head h1 {
-  flex: 1;
-  font-size: var(--text-base);
-  font-weight: 700;
 }
 
 .model-select select {
@@ -136,7 +89,7 @@
 .msg.me .bubble {
   max-width: min(85%, 38rem);
   background: var(--color-primary-subtle);
-  border-radius: 12px 12px 2px 12px;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);
   padding: var(--space-2) var(--space-3);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -148,7 +101,7 @@
   gap: var(--space-2);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
 }
 
 .model-tag {
@@ -203,8 +156,6 @@
 }
 
 .acts {
-  display: flex;
-  gap: 2px;
   margin-top: var(--space-1);
   margin-left: calc(-1 * var(--space-1));
 }
@@ -408,6 +359,24 @@
   color: var(--color-text-muted);
 }
 
+/* The conversation partner and the choice of its model, in a row below the input. */
+.composer-partner {
+  flex-basis: 100%;
+  order: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.composer-partner-name {
+  flex: 1;
+  min-width: 0;
+}
+
 @media (max-width: 767px) {
   .start-row {
     flex-direction: column;
@@ -464,33 +433,16 @@
   right: var(--space-4);
   bottom: var(--space-4);
   z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 3rem;
   height: 3rem;
-  border: 0;
   border-radius: var(--radius-full);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
   box-shadow: var(--shadow-popover);
-  cursor: pointer;
-}
-
-.chat-launcher:hover {
-  filter: brightness(1.05);
-}
-
-.chat-launcher:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 3px;
 }
 
 .chat-launcher .live-dot {
   position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  background: var(--color-primary);
+  top: var(--space-1);
+  right: var(--space-1);
 }
 
 .chat-panel-head .model-select select {

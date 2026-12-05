@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -11,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.db import WebSession, as_utc, utcnow
 from work_bff.security import Crypto, hash_token, new_token
+
+logger = logging.getLogger(__name__)
 
 # last_seen_at is written at most this often, so reads do not turn into writes.
 _TOUCH_INTERVAL = timedelta(minutes=1)
@@ -48,6 +52,20 @@ class SessionStore:
         self._crypto = crypto
         self._max_age = timedelta(seconds=max_age)
         self._idle = timedelta(seconds=idle_timeout)
+        self._on_end: list[Callable[[str], None]] = []
+
+    def on_end(self, listener: Callable[[str], None]) -> None:
+        """Call `listener` with the subject whenever one of a person's sessions ends here:
+        signed out, ended by back-channel logout or by the identity provider, or expired."""
+        self._on_end.append(listener)
+
+    def _ended(self, subs: Iterable[str]) -> None:
+        for sub in sorted(set(subs)):
+            for listener in self._on_end:
+                try:
+                    listener(sub)
+                except Exception:
+                    logger.exception("a listener for ended sessions failed")
 
     async def create(
         self,
@@ -90,26 +108,32 @@ class SessionStore:
     async def load(self, id_hash: str, *, touch: bool = False) -> Principal | None:
         """The session with this hash while it is valid; an expired one is deleted."""
         now = utcnow()
+        expired: str | None = None
+        principal: Principal | None = None
         async with self._sessionmaker() as db, db.begin():
             row = await db.get(WebSession, id_hash)
             if row is None:
                 return None
             if as_utc(row.expires_at) <= now or as_utc(row.last_seen_at) + self._idle <= now:
+                expired = row.sub
                 await db.delete(row)
-                return None
-            if touch and now - as_utc(row.last_seen_at) > _TOUCH_INTERVAL:
-                row.last_seen_at = now
-            return Principal(
-                session_id_hash=row.id_hash,
-                sub=row.sub,
-                name=row.name,
-                email=row.email,
-                roles=tuple(row.roles or ()),
-                csrf_token=row.csrf_token,
-                created_at=as_utc(row.created_at),
-                expires_at=as_utc(row.expires_at),
-                refresh_at=as_utc(row.refresh_at) if row.refresh_at else None,
-            )
+            else:
+                if touch and now - as_utc(row.last_seen_at) > _TOUCH_INTERVAL:
+                    row.last_seen_at = now
+                principal = Principal(
+                    session_id_hash=row.id_hash,
+                    sub=row.sub,
+                    name=row.name,
+                    email=row.email,
+                    roles=tuple(row.roles or ()),
+                    csrf_token=row.csrf_token,
+                    created_at=as_utc(row.created_at),
+                    expires_at=as_utc(row.expires_at),
+                    refresh_at=as_utc(row.refresh_at) if row.refresh_at else None,
+                )
+        if expired is not None:
+            self._ended([expired])
+        return principal
 
     async def tokens(self, session_id_hash: str) -> dict[str, Any]:
         async with self._sessionmaker() as db:
@@ -172,21 +196,25 @@ class SessionStore:
                 setattr(row, key, value)
 
     async def destroy(self, session_id_hash: str) -> None:
+        match = WebSession.id_hash == session_id_hash
         async with self._sessionmaker() as db, db.begin():
-            await db.execute(delete(WebSession).where(WebSession.id_hash == session_id_hash))
+            subs = list(await db.scalars(select(WebSession.sub).where(match)))
+            await db.execute(delete(WebSession).where(match))
+        self._ended(subs)
 
     async def end_for_logout(self, *, sub: str | None, sid: str | None) -> int:
         """Back-channel logout: end the sessions of the identity provider's session `sid`, or
         every session of `sub` when the logout token names no session. Returns how many."""
-        query = delete(WebSession)
         if sid:
-            query = query.where(WebSession.sid == sid)
+            conditions = [WebSession.sid == sid]
             if sub:
-                query = query.where(WebSession.sub == sub)
+                conditions.append(WebSession.sub == sub)
         elif sub:
-            query = query.where(WebSession.sub == sub)
+            conditions = [WebSession.sub == sub]
         else:
             return 0
         async with self._sessionmaker() as db, db.begin():
-            result = await db.execute(query)
+            subs = list(await db.scalars(select(WebSession.sub).where(*conditions)))
+            result = await db.execute(delete(WebSession).where(*conditions))
+        self._ended(subs)
         return int(getattr(result, "rowcount", 0) or 0)

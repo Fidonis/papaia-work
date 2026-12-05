@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""Test server of the workplace for the browser checks (pk-conform, pk-audit, the CSP check).
+
+The checks open `/_kit/specimen` and the pages of `ui/pages.yaml` in a browser. This script runs
+work-bff for them on 127.0.0.1 at the port given: SQLite in a temporary folder, the development
+sign-in of one fixed person (the kit's reference person "Anna Beispiel"), fixed synthetic
+conversations and one analysis, the kit's reference catalogue with its test branding, the front
+end's build (`npm run build`) under `/assets/` and the kit's files from the installed wheel. It
+writes a Playwright storage state with the person's session for the checks' `--storage-state`
+and, with `--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml` that need no
+neighbouring module, with their placeholders filled from the seeded data, one per line. The
+reference catalogue names papaia Me, so `/settings` and `/profile` answer `308` to Me's pages
+and are left out:
+
+    npm run build
+    uv run --frozen --project src/work-bff python scripts/serve-specimen.py 8411 \\
+        --storage-state .pk/storage-state.json --pages .pk/pages.txt
+
+Every answer without a Content-Security-Policy or Referrer-Policy of its own gets the one nginx
+in work-web adds in production, read from its template (`docker/nginx/default.conf.template`),
+so the browser sees each page under the policy it is served with in the images.
+
+scripts/browser-check.sh starts it so. For local checks only: whoever reaches the port acts as
+that person.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import secrets
+import shlex
+import tempfile
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import anyio
+import uvicorn
+import yaml
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import Message as ASGIMessage
+
+from work_bff.analysis.dataset import Limits, read_file
+from work_bff.analysis.views import default_view
+from work_bff.config import Settings
+from work_bff.db import Analysis, Conversation, Message, new_id, utcnow
+from work_bff.frame.routes import me_page
+from work_bff.main import create_app
+from work_bff.state import AppState
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "src" / "work-web" / "dist"
+PAGES = ROOT / "ui" / "pages.yaml"
+NGINX = ROOT / "docker" / "nginx" / "default.conf.template"
+HOST = "127.0.0.1"
+REFERENCE = files("papaia_kit") / "_data" / "contract" / "shell" / "inputs"
+# The person's conversations by age: one in each of the panel's day groups.
+CONVERSATIONS = (
+    ("Angebot Musterfirma", timedelta(minutes=5)),
+    ("Fragen zur Reisekostenabrechnung", timedelta(days=1)),
+    ("Protokoll Teamrunde", timedelta(days=3)),
+    ("Vorlage Kundenanschreiben", timedelta(days=30)),
+)
+# One question and answer in the newest conversation, the one `/c/{id}` shows.
+TURN = (
+    ("user", "Welche Positionen gehören in das Angebot an die Musterfirma?"),
+    (
+        "assistant",
+        "Für das Angebot an die **Musterfirma** bieten sich an:\n\n"
+        "| Position | Menge |\n| --- | --- |\n| Beratung | 3 Tage |\n| Schulung | 1 Tag |\n\n"
+        "Die Preise ergänzen Sie aus der aktuellen Preisliste.",
+    ),
+)
+# The analysis `/analyses/{id}` shows: a small synthetic table.
+TABLE = (
+    "Monat;Region;Umsatz\n"
+    "Januar;Nord;12500\nJanuar;Süd;9800\n"
+    "Februar;Nord;13100\nFebruar;Süd;10400\n"
+    "März;Nord;14250\nMärz;Süd;11020\n"
+)
+
+
+def reference_input() -> dict[str, Any]:
+    """The kit's reference shell input: catalogue, test branding and person."""
+    data: dict[str, Any] = json.loads(
+        (REFERENCE / "rs-anna-de-light.json").read_text(encoding="utf-8")
+    )
+    return data
+
+
+def write_catalogue(folder: Path) -> Path:
+    """The reference catalogue with its logo, where work-bff reads the platform's."""
+    services = folder / "services.json"
+    services.write_text(json.dumps(reference_input()["catalog"]), encoding="utf-8")
+    (folder / "brand-logo").write_bytes((REFERENCE / "branding" / "logo.svg").read_bytes())
+    return services
+
+
+def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
+    person = reference_input()["person"]
+    return Settings(
+        secret_key=secrets.token_urlsafe(48),
+        auth_mode="dev",
+        dev_user_sub="specimen-anna",
+        dev_user_name=person["display_name"],
+        dev_user_email="anna@musterfirma.example",
+        dev_user_roles=",".join(person["roles"]),
+        database_url=f"sqlite+aiosqlite:///{folder / 'work.db'}",
+        cookie_secure=False,
+        public_url=f"http://{HOST}:{port}",
+        web_manifest=str(manifest),
+        mcp_directory_file=str(write_catalogue(folder)),
+        # No model service: the checked pages ask none.
+        litellm_url="http://127.0.0.1:9",
+        litellm_api_key="none",
+    )
+
+
+def analysis(owner: str) -> tuple[Conversation, Analysis]:
+    """The analysis of TABLE with its conversation, as an upload creates them."""
+    dataset = read_file(TABLE.encode(), Limits(), "de")
+    title = "Umsatz nach Region"
+    conversation = Conversation(id=new_id(), owner=owner, title=title)
+    return conversation, Analysis(
+        owner=owner,
+        title=title,
+        conversation_id=conversation.id,
+        source_kind="upload",
+        source_name="umsatz.csv",
+        source_size=len(TABLE.encode()),
+        source_info=dataset.info,
+        columns=dataset.columns,
+        row_count=len(dataset.rows),
+        rows=dataset.rows,
+        view=default_view(dataset.columns).model_dump(),
+    )
+
+
+async def seed(state: AppState) -> dict[str, str]:
+    """The person's conversations and analysis; returns the ids that fill the page paths."""
+    owner = state.settings.dev_user_sub
+    now = utcnow()
+    conversations = [
+        Conversation(
+            id=new_id(), owner=owner, title=title, created_at=now - age, updated_at=now - age
+        )
+        for title, age in CONVERSATIONS
+    ]
+    newest = conversations[0]
+    table_conversation, table = analysis(owner)
+    async with state.db.sessionmaker() as db, db.begin():
+        db.add_all([*conversations, table_conversation])
+        await db.flush()
+        db.add_all(
+            Message(
+                conversation_id=newest.id,
+                position=position,
+                role=role,
+                content=content,
+                created_at=newest.created_at,
+            )
+            for position, (role, content) in enumerate(TURN)
+        )
+        db.add(table)
+    return {"/c/{id}": newest.id, "/analyses/{id}": table.id}
+
+
+async def session(state: AppState) -> str:
+    """The cookie value of a new session of the person."""
+    settings = state.settings
+    return await state.sessions.create(
+        sub=settings.dev_user_sub,
+        name=settings.dev_user_name,
+        email=settings.dev_user_email,
+        roles=[settings.user_role, *settings.dev_role_list],
+        tokens=None,
+    )
+
+
+def audit_pages(
+    ids: dict[str, str], pages: Path = PAGES, *, elsewhere: frozenset[str] = frozenset()
+) -> list[str]:
+    """The paths of the pages that need no neighbouring module, placeholders filled from `ids`.
+
+    `ids` maps a path prefix with its placeholder (`/c/{id}`) to the value; states without a
+    path (no_access) and the paths in `elsewhere` (pages another module took over) are left out.
+    """
+    part = yaml.safe_load(pages.read_text(encoding="utf-8"))
+    paths = []
+    for page in part["pages"]:
+        path = page.get("path")
+        if path is None or page["needs_neighbours"] or path in elsewhere:
+            continue
+        for prefix, value in ids.items():
+            if path.startswith(prefix):
+                path = value.join(path.split("{id}", 1))
+        if "{" in path:
+            raise ValueError(f"no value for the placeholder of {page['path']}")
+        paths.append(path)
+    return paths
+
+
+def storage_state(name: str, value: str) -> dict[str, Any]:
+    """A Playwright storage state that carries the session cookie for HOST."""
+    cookie = {
+        "name": name,
+        "value": value,
+        "domain": HOST,
+        "path": "/",
+        "expires": -1,
+        "httpOnly": True,
+        "secure": False,
+        "sameSite": "Lax",
+    }
+    return {"cookies": [cookie], "origins": []}
+
+
+async def write_file(path: Path, text: str) -> None:
+    target = anyio.Path(path)
+    await target.parent.mkdir(parents=True, exist_ok=True)
+    await target.write_text(text, encoding="utf-8")
+
+
+# --- the headers nginx adds in production ----------------------------------------------------
+
+
+def nginx_maps(template: str) -> dict[str, list[tuple[str, str]]]:
+    """The `map` blocks of an nginx configuration by the variable they set: their entries
+    (pattern, value) in order, quotes removed."""
+    maps: dict[str, list[tuple[str, str]]] = {}
+    for variable, body in re.findall(r"^map \S+ (\$\w+) \{\n(.*?)^\}$", template, re.M | re.S):
+        entries = []
+        for line in body.splitlines():
+            words = shlex.split(line, comments=True)
+            if words:
+                key, value = words
+                entries.append((key, value.removesuffix(";")))
+        maps[variable] = entries
+    return maps
+
+
+def nginx_value(entries: Sequence[tuple[str, str]], value: str) -> str:
+    """What an nginx `map` with `entries` sets for `value`: an exact entry first, then the
+    first regular expression that matches (its named groups filled into the result), else
+    `default`."""
+    for key, result in entries:
+        if key == value and key != "default" and not key.startswith("~"):
+            return result
+    for key, result in entries:
+        if not key.startswith("~"):
+            continue
+        flags = re.IGNORECASE if key.startswith("~*") else 0
+        # PCRE's (?<name>...) is (?P<name>...) in Python.
+        pattern = re.sub(r"\(\?<(\w+)>", r"(?P<\1>", key.removeprefix("~*").removeprefix("~"))
+        found = re.search(pattern, value, flags)
+        if found is not None:
+            return _fill_groups(result, found)
+    return dict(entries).get("default", "")
+
+
+def _fill_groups(result: str, found: re.Match[str]) -> str:
+    """`result` with the variables named like a group of `found` replaced by its text."""
+    groups = found.groupdict()
+    return re.sub(
+        r"\$(\w+)",
+        lambda name: (groups[name[1]] or "") if name[1] in groups else name[0],
+        result,
+    )
+
+
+def nginx_headers(issuer: str, template: Path = NGINX) -> dict[str, str]:
+    """The Content-Security-Policy and Referrer-Policy nginx in work-web adds to an answer that
+    carries none (the maps `$work_csp` and `$work_referrer_policy` for an empty upstream
+    header), with `$work_idp_origin` filled from `issuer` as nginx fills it from
+    WORK_OIDC_ISSUER."""
+    maps = nginx_maps(template.read_text(encoding="utf-8"))
+    origin = nginx_value(maps["$work_idp_origin"], issuer)
+    policy = nginx_value(maps["$work_csp"], "").replace("$work_idp_origin", origin)
+    referrer = nginx_value(maps["$work_referrer_policy"], "")
+    if not policy or not referrer or "$" in policy:
+        raise ValueError(f"{template}: no document policy without upstream headers")
+    return {"Content-Security-Policy": policy, "Referrer-Policy": referrer}
+
+
+class NginxHeaders:
+    """Adds `headers` to every answer that carries none of the same name, as nginx's
+    `add_header` with those maps does: work-bff's own policy (the page after signing out, the
+    logo) stands where it set one."""
+
+    def __init__(self, app: ASGIApp, headers: Mapping[str, str]) -> None:
+        self.app = app
+        self.headers = [
+            (name.lower().encode("latin-1"), value.encode("latin-1"))
+            for name, value in headers.items()
+        ]
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: ASGIMessage) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {bytes(name).lower() for name, _ in headers}
+                missing = [(name, value) for name, value in self.headers if name not in present]
+                message = {**message, "headers": [*headers, *missing]}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+def build_app(
+    folder: Path,
+    port: int,
+    storage: Path,
+    *,
+    pages: Path | None = None,
+    manifest: Path = DIST / ".vite" / "manifest.json",
+    assets: Path = DIST / "assets",
+) -> FastAPI:
+    """work-bff with the seeded person; the storage state (and the page list) is written once
+    it has started."""
+    settings = server_settings(folder, port, manifest)
+    app = create_app(settings)
+    started = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with started(app):
+            state: AppState = app.state.work
+            ids = await seed(state)
+            if pages is not None:
+                # Pages papaia Me took over are Me's: work-bff only answers 308 there.
+                elsewhere = frozenset(
+                    f"/{which}" for which in ("settings", "profile") if me_page(state, which)
+                )
+                paths = audit_pages(ids, elsewhere=elsewhere)
+                await write_file(pages, "".join(f"{path}\n" for path in paths))
+            data = storage_state(state.settings.session_cookie_name, await session(state))
+            await write_file(storage, json.dumps(data, indent=2) + "\n")
+            yield
+
+    app.router.lifespan_context = lifespan
+    # In the images nginx serves the build and adds the policy; here work-bff does.
+    app.mount("/assets", StaticFiles(directory=assets), name="assets")
+    app.add_middleware(NginxHeaders, headers=nginx_headers(settings.oidc_issuer))
+    return app
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("port", type=int, help="the port on 127.0.0.1 (1024 to 65535)")
+    parser.add_argument(
+        "--storage-state",
+        type=Path,
+        default=ROOT / ".pk" / "storage-state.json",
+        help="where to write the Playwright storage state",
+    )
+    parser.add_argument(
+        "--pages",
+        type=Path,
+        help="where to write the paths of the pages for pk-audit, one per line",
+    )
+    args = parser.parse_args(argv)
+    if not 1024 <= args.port <= 65535:
+        parser.error("the port must be between 1024 and 65535")
+    with tempfile.TemporaryDirectory(prefix="work-specimen-") as folder:
+        app = build_app(Path(folder), args.port, args.storage_state, pages=args.pages)
+        uvicorn.run(app, host=HOST, port=args.port, log_level="warning")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

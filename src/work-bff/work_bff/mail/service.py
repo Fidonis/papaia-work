@@ -95,6 +95,26 @@ class SeenStore:
                 )
 
 
+async def remove_accounts(db: AsyncSession, owner: str, account_ids: list[str]) -> int:
+    """Remove mail accounts of `owner` in the open transaction; the conversations beside the
+    mailboxes go with them. Returns the number of accounts removed."""
+    if not account_ids:
+        return 0
+    conversation_ids = list(
+        await db.scalars(
+            select(MailConversation.conversation_id).where(
+                MailConversation.account_id.in_(account_ids), MailConversation.owner == owner
+            )
+        )
+    )
+    if conversation_ids:
+        await db.execute(delete(Conversation).where(Conversation.id.in_(conversation_ids)))
+    result = await db.execute(
+        delete(MailAccount).where(MailAccount.id.in_(account_ids), MailAccount.owner == owner)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 class MailService:
     def __init__(
         self,
@@ -187,7 +207,7 @@ class MailService:
         check: bool = True,
     ) -> MailAccount:
         if await self._count(owner) >= self.settings.mail_max_accounts:
-            raise MailError("too_many_accounts", str(self.settings.mail_max_accounts), status=409)
+            raise MailError("too_many_accounts", str(self.settings.mail_max_accounts), status=429)
         account = MailAccount(
             id=new_id(),
             owner=owner,
@@ -261,35 +281,24 @@ class MailService:
 
     async def remove(self, owner: str, account_id: str) -> None:
         async with self._db() as db, db.begin():
-            await self._remove_conversations(db, owner, [account_id])
-            result = await db.execute(
-                delete(MailAccount).where(MailAccount.id == account_id, MailAccount.owner == owner)
-            )
-        if not getattr(result, "rowcount", 0):
+            removed = await remove_accounts(db, owner, [account_id])
+        if not removed:
             raise MailError("not_found", status=404)
-        self._refresh_locks.pop(account_id, None)
+        self.forget([account_id])
         logger.info("mail account %s removed", account_id)
 
     async def remove_all(self, owner: str) -> int:
         async with self._db() as db, db.begin():
             ids = list(await db.scalars(select(MailAccount.id).where(MailAccount.owner == owner)))
-            if ids:
-                await self._remove_conversations(db, owner, ids)
-                await db.execute(delete(MailAccount).where(MailAccount.id.in_(ids)))
+            await remove_accounts(db, owner, ids)
+        self.forget(ids)
         return len(ids)
 
-    @staticmethod
-    async def _remove_conversations(db: AsyncSession, owner: str, account_ids: list[str]) -> None:
-        """The conversations beside the mailboxes go with their accounts."""
-        conversation_ids = list(
-            await db.scalars(
-                select(MailConversation.conversation_id).where(
-                    MailConversation.account_id.in_(account_ids), MailConversation.owner == owner
-                )
-            )
-        )
-        if conversation_ids:
-            await db.execute(delete(Conversation).where(Conversation.id.in_(conversation_ids)))
+    def forget(self, account_ids: list[str]) -> None:
+        """Drop what is kept in memory for removed accounts (also after a removal through
+        papaia Me, which works on the tables alone)."""
+        for account_id in account_ids:
+            self._refresh_locks.pop(account_id, None)
 
     # --- the conversation beside the mailbox ------------------------------------------------
 

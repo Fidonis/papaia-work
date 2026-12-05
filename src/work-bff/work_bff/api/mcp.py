@@ -27,7 +27,9 @@ from work_bff.api.mcp_schemas import (
 )
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
+from work_bff.correlation import request_correlation_id
 from work_bff.db import Conversation, McpAccessRequest, McpPersonDefault, McpServer
+from work_bff.errors import Path, Source, WorkError, translate
 from work_bff.mcp.model import McpError
 from work_bff.mcp.service import McpService
 from work_bff.state import AppState, get_state
@@ -59,13 +61,15 @@ async def usable_server(state: AppState, principal: Principal, server_id: str) -
     if is_admin(state, principal):
         return server
     granted, _ = await mcp.granted(principal.sub)
-    if server.state != "approved" or not mcp.allowed(server, principal.roles, granted):
+    if not mcp.offered(server) or not mcp.allowed(server, principal.roles, granted):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return server
 
 
-def mcp_error(exc: McpError) -> HTTPException:
-    return HTTPException(exc.status if 400 <= exc.status < 600 else 502, detail=exc.code)
+def mcp_error(exc: McpError) -> WorkError:
+    """An integration's failure as an answer. A token the integration refused is a 403
+    (WORK-MCP-102), never a 401: work-web reads a 401 as the end of the workplace's session."""
+    return WorkError.of(Source.MCP, exc.code, detail=exc.detail, status=exc.status)
 
 
 # --- servers ----------------------------------------------------------------------------------
@@ -113,7 +117,7 @@ async def request_access(
 ) -> Response:
     mcp = service(state)
     server = await mcp.server(server_id)
-    if server is None or server.state != "approved" or server.access != "request":
+    if server is None or not mcp.offered(server) or server.access != "request":
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     async with state.db.sessionmaker() as db, db.begin():
         open_request = await db.scalar(
@@ -285,25 +289,36 @@ async def callback(
 
     def back(result: str) -> Response:
         target = f"/verbindung?result={quote(result)}&server={quote(server_id)}"
+        if result != "connected":
+            # A failure travels as its envelope code with the correlation id of this request.
+            target += f"&ref={quote(request_correlation_id(request))}"
         response = RedirectResponse(target, status_code=303)
         response.delete_cookie(cookie, path="/")
         return response
+
+    def not_completed(reason: str) -> Response:
+        logger.info(
+            "MCP sign-in not completed: %s correlation_id=%s",
+            reason,
+            request_correlation_id(request),
+        )
+        return back(translate(Source.HTTP, reason).code)
 
     principal = await state.sessions.resolve(request.cookies.get(settings.session_cookie_name))
     if principal is None:
         return RedirectResponse("/auth/login?next=/verbindung", status_code=303)
     if state.mcp is None or settings.user_role not in principal.roles:
-        return back("unavailable")
+        return not_completed("unavailable")
     if error:
         logger.info("MCP sign-in returned error=%s", error)
-        return back("cancelled")
+        return not_completed("cancelled")
     returned_state = request.query_params.get("state")
     if not pending or not code or not returned_state:
-        return back("expired")
+        return not_completed("expired")
     if not secrets.compare_digest(str(pending.get("state", "")), returned_state):
-        return back("invalid")
+        return not_completed("invalid")
     if not secrets.compare_digest(str(pending.get("session", "")), principal.session_id_hash):
-        return back("invalid")
+        return not_completed("invalid")
     try:
         # The server comes from the pending sign-in, never from the request (W2 T19).
         server = await usable_server(state, principal, server_id)
@@ -311,10 +326,15 @@ async def callback(
             principal, server, code=code, verifier=str(pending.get("verifier", "")), iss=iss
         )
     except HTTPException:
-        return back("unavailable")
+        return not_completed("unavailable")
     except McpError as exc:
-        logger.info("MCP server could not be connected: %s", exc.code)
-        return back(exc.code)
+        logger.info(
+            "MCP server could not be connected: %s %s correlation_id=%s",
+            exc.code,
+            exc.detail,
+            request_correlation_id(request),
+        )
+        return back(translate(Source.MCP, exc.code, Path.CALLBACK).code)
     return back("connected")
 
 

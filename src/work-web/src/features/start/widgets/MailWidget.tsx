@@ -1,9 +1,12 @@
-import { IconPaperclip } from "@tabler/icons-react";
 import { Link } from "react-router";
 
 import { useMailAccounts, useMailFolders, useMailMessages, useMe } from "../../../api/queries";
+import { Icon } from "../../../frame/Icon";
 import { useI18n } from "../../../i18n";
-import { accountName, displayName, folderName, formatListDate, mailErrorText } from "../../mail/mailText";
+import { useErrorText } from "../../../lib/errors";
+import { Moment } from "../../../frame/formats";
+import { List, ListRow } from "../../../frame/lists";
+import { accountName, displayName, folderName } from "../../mail/mailText";
 import { WidgetBody, WidgetHead, WidgetNote, useWidgetTitle, type WidgetProps } from "../parts";
 
 /**
@@ -11,7 +14,8 @@ import { WidgetBody, WidgetHead, WidgetNote, useWidgetTitle, type WidgetProps } 
  * (and sharing its cache). Opening a message does not happen here: a click goes to *Post*.
  */
 export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mail">) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const errorText = useErrorText();
   const me = useMe();
   const enabled = Boolean(me.data?.mail.enabled);
   const accounts = useMailAccounts(enabled);
@@ -41,46 +45,48 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
   if (!enabled) {
     body = <WidgetNote>{t("dash.mail.off")}</WidgetNote>;
   } else if (accounts.isError) {
-    body = <WidgetNote>{mailErrorText(t, accounts.error)}</WidgetNote>;
+    body = <WidgetNote>{errorText(accounts.error)}</WidgetNote>;
   } else if (accounts.isSuccess && all.length === 0) {
     body = (
       <WidgetNote>
-        {t("dash.mail.noAccount")} <Link to="/settings">{t("dash.mail.setup")}</Link>
+        {t("dash.mail.noAccount")} <Link to="/connections">{t("dash.mail.setup")}</Link>
       </WidgetNote>
     );
   } else if (accounts.isSuccess && !account) {
     body = <WidgetNote>{t("dash.unavailable")}</WidgetNote>;
   } else if (folders.isError) {
-    body = <WidgetNote>{mailErrorText(t, folders.error)}</WidgetNote>;
+    body = <WidgetNote>{errorText(folders.error)}</WidgetNote>;
   } else if (folders.isSuccess && !folder) {
     body = <WidgetNote>{t("dash.unavailable")}</WidgetNote>;
   } else if (messages.isError) {
-    body = <WidgetNote>{mailErrorText(t, messages.error)}</WidgetNote>;
+    body = <WidgetNote>{errorText(messages.error)}</WidgetNote>;
   } else if (messages.isSuccess && items.length === 0) {
     body = <WidgetNote>{widget.unread_only ? t("dash.mail.emptyUnread") : t("dash.mail.empty")}</WidgetNote>;
   } else {
     body = (
-      <ul className="widget-list">
+      <List label={title} density="compact">
         {items.map((m) => (
-          <li key={m.id}>
-            <Link
-              to={`/mail/${account?.id ?? ""}/${folder?.id ?? ""}/${m.id}`}
-              className={m.unread ? "widget-row two-line unread" : "widget-row two-line"}
-            >
-              <span className="unread-dot" aria-hidden />
-              <span className="widget-row-text">
-                <span className="ellipsis">
-                  {m.unread ? <span className="sr-only">{t("mail.unread")} </span> : null}
-                  {displayName(m.sender) || t("mail.unknownSender")}
-                </span>
-                <small className="ellipsis">{m.subject || t("mail.noSubject")}</small>
-              </span>
-              {m.has_attachments ? <IconPaperclip size={13} aria-hidden className="muted" /> : null}
-              <time dateTime={m.date ?? undefined}>{formatListDate(locale, m.date)}</time>
-            </Link>
-          </li>
+          <ListRow
+            key={m.id}
+            linked
+            symbol={m.unread ? "mail" : "mail-open"}
+            className={m.unread ? "mail-item unread" : "mail-item"}
+            primary={
+              <Link to={`/mail/${account?.id ?? ""}/${folder?.id ?? ""}/${m.id}`} className="pk-list-link">
+                {m.unread ? <span className="pk-sr-only">{t("mail.unread")} </span> : null}
+                {displayName(m.sender) || t("mail.unknownSender")}
+              </Link>
+            }
+            meta={m.subject || t("mail.noSubject")}
+            trail={
+              <>
+                {m.has_attachments ? <Icon name="paperclip" size="sm" label={t("mail.attachment")} /> : null}
+                <Moment value={m.date} show="list" />
+              </>
+            }
+          />
         ))}
-      </ul>
+      </List>
     );
   }
 
@@ -94,7 +100,7 @@ export function MailWidget({ widget, titleId, editing, tools }: WidgetProps<"mai
         tools={tools}
         action={
           account && folder ? (
-            <Link className="btn ghost xs" to={`/mail/${account.id}/${folder.id}`}>
+            <Link className="pk-btn" data-pk-variant="ghost" data-pk-size="sm" to={`/mail/${account.id}/${folder.id}`}>
               {t("dash.open")}
             </Link>
           ) : null

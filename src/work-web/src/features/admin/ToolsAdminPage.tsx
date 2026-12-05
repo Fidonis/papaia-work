@@ -1,16 +1,22 @@
-// Verwaltung > Werkzeuge (concept W2 §8.4): the MCP servers of the directory and those added
+// Verwaltung > Anbindungen freischalten (concept W2 §8.4, D35): the MCP servers of the directory and those added
 // by hand, their approval state and health, adding an external server, requests from people.
 
+import { panelRowActionsLabel } from "@papaia/kit";
 import { useQueryClient } from "@tanstack/react-query";
-import { IconPlus, IconServer2 } from "@tabler/icons-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError, api } from "../../api/client";
+import { api } from "../../api/client";
 import { keys, useAccessRequests, useAdminServers, useMe } from "../../api/queries";
-import type { AdminServer } from "../../api/types";
+import type { AdminServer, AdminTool } from "../../api/types";
+import { Badge, Button, Field, Notice, type Tone } from "../../frame/controls";
+import { Moment } from "../../frame/formats";
+import { Icon, SPRITE } from "../../frame/Icon";
+import { List, ListRow, TableScroll } from "../../frame/lists";
+import { ActionsMenu, NoAccessPage } from "../../frame/parts";
+import { EmptyState, ErrorMessage, Skeleton } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
-import { toolErrorText } from "../chat/ToolLines";
+import { failureOf, useErrorText } from "../../lib/errors";
 
 export const SERVER_STATE_KEYS: Record<AdminServer["state"], MessageKey> = {
   new: "admin.state.new",
@@ -19,6 +25,26 @@ export const SERVER_STATE_KEYS: Record<AdminServer["state"], MessageKey> = {
   review: "admin.state.review",
   removed: "admin.state.removed",
 };
+
+/**
+ * The badge tone of a server's or a tool's state: approved or offered, waiting for a look
+ * (paused, under review, changed, removed, gone), or neither.
+ */
+export function stateTone(state: AdminServer["state"] | AdminTool["state"]): Tone | "neutral" {
+  switch (state) {
+    case "approved":
+    case "offered":
+      return "success";
+    case "paused":
+    case "review":
+    case "changed":
+    case "removed":
+    case "gone":
+      return "error";
+    default:
+      return "neutral";
+  }
+}
 
 export const HEALTH_KEYS: Record<AdminServer["health"], MessageKey> = {
   unknown: "admin.health.unknown",
@@ -29,6 +55,7 @@ export const HEALTH_KEYS: Record<AdminServer["health"], MessageKey> = {
 
 function AddServer({ external }: { external: boolean }) {
   const { t } = useI18n();
+  const errorText = useErrorText();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
@@ -43,43 +70,43 @@ function AddServer({ external }: { external: boolean }) {
         body: { url: url.trim(), title: title.trim() },
       });
       await queryClient.invalidateQueries({ queryKey: keys.adminServers });
-      void navigate(`/verwaltung/werkzeuge/${server.id}`);
+      void navigate(`/admin/integrations/${server.id}`);
     } catch (caught) {
-      setError(caught instanceof ApiError ? toolErrorText(t, caught.detail) : t("tools.error.unknown"));
+      setError(errorText(caught));
     }
   };
   return (
-    <form className="card admin-add" onSubmit={submit}>
-      <h2>{t("admin.add.title")}</h2>
+    <form className="pk-card" onSubmit={submit}>
+      <div className="pk-card-head">
+        <h2>{t("admin.add.title")}</h2>
+      </div>
       <p className="muted">{external ? t("admin.add.lead") : t("admin.add.leadInternal")}</p>
       <div className="admin-add-row">
-        <label className="field">
-          <span>{t("admin.add.url")}</span>
-          <input
-            className="input"
-            type="url"
-            required
-            placeholder="https://mcp.example.org/mcp"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>{t("admin.add.name")}</span>
-          <input className="input" required value={title} onChange={(event) => setTitle(event.target.value)} />
-        </label>
-        <button type="submit" className="btn primary" disabled={!url.trim() || !title.trim()}>
-          <IconPlus size={16} aria-hidden />
+        <Field label={t("admin.add.url")} required>
+          {(control) => (
+            <input
+              {...control}
+              type="url"
+              placeholder="https://mcp.example.org/mcp"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field label={t("admin.add.name")} required>
+          {(control) => <input {...control} value={title} onChange={(event) => setTitle(event.target.value)} />}
+        </Field>
+        <Button icon="plus" variant="primary" type="submit" disabled={!url.trim() || !title.trim()}>
           {t("admin.add.submit")}
-        </button>
+        </Button>
       </div>
-      {error ? <p className="alert error">{error}</p> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
     </form>
   );
 }
 
 function Requests() {
-  const { t, locale } = useI18n();
+  const { t , locale } = useI18n();
   const queryClient = useQueryClient();
   const requests = useAccessRequests();
   if (!requests.data?.length) return null;
@@ -90,29 +117,52 @@ function Requests() {
       queryClient.invalidateQueries({ queryKey: keys.adminServers }),
     ]);
   };
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   return (
-    <section className="card" aria-labelledby="admin-requests">
-      <h2 id="admin-requests">{t("admin.requests.title")}</h2>
-      <ul className="admin-requests">
-        {requests.data.map((request) => (
-          <li key={request.id}>
-            <span>
-              <b>{request.name || request.sub}</b> · {request.server_title}
-              <small>
-                {date.format(new Date(request.created_at))}
-                {request.reason ? ` · ${request.reason}` : ""}
-              </small>
-            </span>
-            <button type="button" className="btn sm" onClick={() => void decide(request.id, "decline")}>
-              {t("admin.requests.decline")}
-            </button>
-            <button type="button" className="btn sm primary" onClick={() => void decide(request.id, "grant")}>
-              {t("admin.requests.grant")}
-            </button>
-          </li>
-        ))}
-      </ul>
+    <section className="pk-card" aria-labelledby="admin-requests">
+      <div className="pk-card-head">
+        <h2 id="admin-requests">{t("admin.requests.title")}</h2>
+      </div>
+      <List label={t("admin.requests.title")}>
+        {requests.data.map((request) => {
+          const who = request.name || request.sub;
+          return (
+            <ListRow
+              key={request.id}
+              symbol="me"
+              primary={
+                <>
+                  <b>{who}</b> · {request.server_title}
+                </>
+              }
+              meta={
+                <>
+                  <Moment value={request.created_at} show="date" />
+                  {request.reason ? ` · ${request.reason}` : ""}
+                </>
+              }
+              trail={
+                <>
+                  <Button variant="primary" size="sm" onClick={() => void decide(request.id, "grant")}>
+                    {t("admin.requests.grant")}
+                  </Button>
+                  <ActionsMenu
+                    label={panelRowActionsLabel(`${who} · ${request.server_title}`, locale)}
+                    sprite={SPRITE}
+                    size="sm"
+                    items={[
+                      {
+                        label: t("admin.requests.decline"),
+                        href: "",
+                        onSelect: () => void decide(request.id, "decline"),
+                      },
+                    ]}
+                  />
+                </>
+              }
+            />
+          );
+        })}
+      </List>
     </section>
   );
 }
@@ -122,35 +172,24 @@ export function ToolsAdminPage() {
   const me = useMe();
   const servers = useAdminServers();
 
-  useEffect(() => {
-    document.title = `${t("admin.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
-
-  if (!me.data?.admin) {
-    return (
-      <section className="page">
-        <div className="page-inner narrow">
-          <p className="muted">{t("admin.noAccess")}</p>
-        </div>
-      </section>
-    );
-  }
+  if (!me.data?.admin) return <NoAccessPage />;
 
   const items = servers.data?.items ?? [];
   return (
-    <section className="page" aria-labelledby="admin-title">
+    <section className="page">
       <div className="page-inner">
-        <h1 id="admin-title" className="page-title">
-          {t("admin.title")}
-        </h1>
-        <p className="lead">{t("admin.lead")}</p>
+        <p className="pk-lead">{t("admin.lead")}</p>
         {servers.data && !servers.data.credentials ? (
-          <p className="alert info">{t("admin.noCredentials")}</p>
+          <Notice tone="info">{t("admin.noCredentials")}</Notice>
         ) : null}
         <Requests />
-        <div className="card">
-          {items.length ? (
-            <table className="admin-servers">
+        {servers.isPending ? (
+          <Skeleton lines={3} />
+        ) : servers.isError ? (
+          <ErrorMessage failure={failureOf(servers.error)} onRetry={() => void servers.refetch()} />
+        ) : items.length ? (
+          <TableScroll label={t("admin.title")}>
+            <table className="pk-table">
               <thead>
                 <tr>
                   <th scope="col">{t("admin.col.server")}</th>
@@ -164,26 +203,29 @@ export function ToolsAdminPage() {
                 {items.map((server) => (
                   <tr key={server.id}>
                     <th scope="row">
-                      <Link to={`/verwaltung/werkzeuge/${server.id}`}>
-                        <IconServer2 size={14} aria-hidden /> {server.title}
+                      <Link to={`/admin/integrations/${server.id}`}>
+                        <Icon name="server" size="sm" /> {server.title}
                       </Link>
-                      {!server.internal ? <span className="tag warn">{t("tools.external")}</span> : null}
+                      {!server.internal ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                       <small className="mono">{server.url}</small>
                     </th>
                     <td>{server.origin}</td>
                     <td>{t(`admin.mode.${server.mode}` as MessageKey)}</td>
                     <td>
-                      <span className={`tag state-${server.state}`}>{t(SERVER_STATE_KEYS[server.state])}</span>
+                      <Badge tone={stateTone(server.state)}>{t(SERVER_STATE_KEYS[server.state])}</Badge>
+                      {server.catalogue?.blocked ? (
+                        <Badge tone="warning">{t(`admin.blocked.${server.catalogue.blocked}` as MessageKey)}</Badge>
+                      ) : null}
                     </td>
                     <td>{t(HEALTH_KEYS[server.health])}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          ) : (
-            <p className="muted">{servers.isPending ? t("app.loading") : t("admin.empty")}</p>
-          )}
-        </div>
+          </TableScroll>
+        ) : (
+          <EmptyState icon="server">{t("admin.empty")}</EmptyState>
+        )}
         <AddServer external={Boolean(servers.data?.allow_external)} />
       </div>
     </section>

@@ -108,14 +108,15 @@ side by side; change both.
 
 ## Update the license list
 
-`THIRD_PARTY_LICENSES.md` lists the dependencies of both components with their licenses,
-checked against the shared license policy of papaia-kit. CI fails when it no longer matches
-the lock files; a pull request that changes a dependency regenerates it from the repository
-root with
+`THIRD_PARTY_LICENSES.md` lists the dependencies of both components and of the browser
+checks (`scripts/browser/package-lock.json`) with their licenses, checked against the shared
+license policy of papaia-kit. CI fails when it no longer matches the lock files; a pull
+request that changes a dependency regenerates it from the repository root with
 
 ```bash
 uv run --project src/work-bff papaia-kit licenses render --python-project src/work-bff \
-  --npm-lock package-lock.json --output THIRD_PARTY_LICENSES.md
+  --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json \
+  --output THIRD_PARTY_LICENSES.md
 ```
 
 A package whose license is allowed only with an exception, or whose metadata is empty or

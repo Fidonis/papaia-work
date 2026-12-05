@@ -1,7 +1,8 @@
 """Personal settings of the workplace, stored per person in work-db.
 
 Closed field types only. Settings across the suite (notifications, deputies, own data) stay
-in papaia Me; the workplace links there (concept §6.2).
+in papaia Me; the workplace links there (concept §6.2). papaia Me also shows and changes the
+workplace's own settings through the module API (`work_bff.me`), with the same rows.
 """
 
 from __future__ import annotations
@@ -55,9 +56,9 @@ class SettingsPatch(BaseModel):
     answer_style: str | None = Field(default=None, max_length=NOTE_MAX)
 
 
-async def load(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> PersonalSettings:
-    async with sessionmaker() as db:
-        row = await db.get(Preference, sub)
+async def stored(db: AsyncSession, sub: str) -> PersonalSettings:
+    """The person's settings, read in the session `db`."""
+    row = await db.get(Preference, sub)
     if row is None:
         return PersonalSettings()
     try:
@@ -67,16 +68,26 @@ async def load(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> Pers
         return PersonalSettings()
 
 
+async def store(db: AsyncSession, sub: str, settings: PersonalSettings) -> None:
+    """Keep the person's settings in the open transaction of `db`."""
+    row = await db.get(Preference, sub)
+    if row is None:
+        db.add(Preference(sub=sub, data=settings.model_dump(), updated_at=utcnow()))
+    else:
+        row.data = settings.model_dump()
+        row.updated_at = utcnow()
+
+
+async def load(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> PersonalSettings:
+    async with sessionmaker() as db:
+        return await stored(db, sub)
+
+
 async def save(
     sessionmaker: async_sessionmaker[AsyncSession], sub: str, settings: PersonalSettings
 ) -> None:
     async with sessionmaker() as db, db.begin():
-        row = await db.get(Preference, sub)
-        if row is None:
-            db.add(Preference(sub=sub, data=settings.model_dump(), updated_at=utcnow()))
-        else:
-            row.data = settings.model_dump()
-            row.updated_at = utcnow()
+        await store(db, sub, settings)
 
 
 async def delete(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> None:

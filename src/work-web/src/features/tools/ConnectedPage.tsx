@@ -2,12 +2,13 @@
 // window of the workplace, it reports the result to it and closes; opened on its own, it says
 // what happened.
 
-import { IconCircleCheck, IconPlugOff } from "@tabler/icons-react";
 import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 
+import { useFrameTitle } from "../../frame/FrameBridge";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
-import { toolErrorText } from "../chat/ToolLines";
+import { ErrorText, redirectFailure } from "../../lib/errors";
 import { CONNECT_MESSAGE } from "./connect";
 
 export function ConnectedPage() {
@@ -15,21 +16,23 @@ export function ConnectedPage() {
   const [params] = useSearchParams();
   const result = params.get("result") ?? "";
   const server = params.get("server") ?? "";
+  const ref = params.get("ref") ?? "";
   const connected = result === "connected";
+  useFrameTitle(connected ? t("connected.title") : t("connected.failedTitle"));
 
   useEffect(() => {
     const opener = window.opener as Window | null;
     if (!opener) return;
-    opener.postMessage({ type: CONNECT_MESSAGE, result, server }, window.location.origin);
+    opener.postMessage({ type: CONNECT_MESSAGE, result, server, ref }, window.location.origin);
     window.close();
-  }, [result, server]);
+  }, [result, server, ref]);
 
   return (
     <div className="splash">
-      {connected ? <IconCircleCheck size={28} aria-hidden /> : <IconPlugOff size={28} aria-hidden />}
-      <h1>{connected ? t("connected.title") : t("connected.failedTitle")}</h1>
-      <p>{connected ? t("connected.text") : toolErrorText(t, result)}</p>
-      <Link className="btn" to="/settings#tools">
+      {connected ? <Icon name="circle-check" size="lg" /> : <Icon name="unplug" size="lg" />}
+
+      <p>{connected ? t("connected.text") : <ErrorText failure={redirectFailure(result, ref)} />}</p>
+      <Link className="pk-btn" data-pk-variant="secondary" to="/connections#tools">
         {t("connected.toSettings")}
       </Link>
     </div>

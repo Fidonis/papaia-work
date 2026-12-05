@@ -1,0 +1,174 @@
+{
+  "texts": {
+    "app.loading": {
+      "kit": "patterns:loading",
+      "de": "Wird geladen …",
+      "en": "Loading …"
+    },
+    "app.retry": {
+      "kit": "patterns:retry",
+      "de": "Erneut versuchen",
+      "en": "Try again"
+    },
+    "dialog.cancel": {
+      "kit": "patterns:cancel",
+      "de": "Abbrechen",
+      "en": "Cancel"
+    },
+    "dialog.delete": {
+      "kit": "patterns:delete",
+      "de": "Löschen",
+      "en": "Delete"
+    },
+    "dialog.deleteTitle": {
+      "kit": "patterns:destructive_title",
+      "de": "„{object}“ löschen?",
+      "en": "Delete “{object}”?"
+    },
+    "dialog.deleteFinal": {
+      "kit": "patterns:destructive_final",
+      "de": "„{object}“ wird endgültig gelöscht.",
+      "en": "“{object}” will be deleted permanently."
+    },
+    "form.required": {
+      "kit": "patterns:required",
+      "de": "(Pflicht)",
+      "en": "(required)"
+    },
+    "tile.newTab": {
+      "kit": "patterns:new_tab",
+      "de": "(öffnet in neuem Tab)",
+      "en": "(opens in new tab)"
+    },
+    "dialog.discardTitle": {
+      "kit": "patterns:discard_title",
+      "de": "Änderungen verwerfen?",
+      "en": "Discard changes?"
+    },
+    "dialog.discardText": {
+      "kit": "patterns:discard_text",
+      "de": "Ihre Änderungen auf dieser Seite gehen verloren.",
+      "en": "Your changes on this page will be lost."
+    },
+    "dialog.keepEditing": {
+      "kit": "patterns:keep_editing",
+      "de": "Weiter bearbeiten",
+      "en": "Keep editing"
+    },
+    "dialog.discard": {
+      "kit": "patterns:discard",
+      "de": "Verwerfen",
+      "en": "Discard"
+    },
+    "state.loadingSlow": {
+      "kit": "patterns:loading_slow",
+      "de": "Das dauert länger als üblich.",
+      "en": "This is taking longer than usual."
+    },
+    "state.loadingFailed": {
+      "kit": "patterns:loading_failed",
+      "de": "Die Daten konnten nicht geladen werden.",
+      "en": "The data could not be loaded."
+    },
+    "state.notChanged": {
+      "kit": "consequences:not_changed",
+      "de": "Es wurde nichts geändert.",
+      "en": "Nothing was changed."
+    },
+    "state.notInstalled.text": {
+      "kit": "states:not_installed.text",
+      "de": "{module} ist in dieser Installation nicht eingerichtet.",
+      "en": "{module} is not set up in this installation."
+    },
+    "state.stopped.text": {
+      "kit": "states:stopped.text",
+      "de": "{module} ist gerade nicht erreichbar.",
+      "en": "{module} is currently not reachable."
+    },
+    "state.noAccess.title": {
+      "kit": "states:no_access.title",
+      "de": "Kein Zugang",
+      "en": "No access"
+    },
+    "state.noAccess.text": {
+      "kit": "states:no_access.text",
+      "de": "Sie haben keinen Zugang zu {module}.",
+      "en": "You have no access to {module}."
+    },
+    "state.noAccess.todo": {
+      "kit": "states:no_access.todo",
+      "de": "Zugang erhalten Sie über {contact}.",
+      "en": "You can get access through {contact}."
+    },
+    "state.noAccess.todoWithoutContact": {
+      "kit": "states:no_access.todo_without_contact",
+      "de": "Ansprechstelle nicht hinterlegt.",
+      "en": "No contact point has been set."
+    },
+    "state.notFound.title": {
+      "kit": "states:not_found.title",
+      "de": "Nicht gefunden oder nicht erlaubt",
+      "en": "Not found or not permitted"
+    },
+    "state.notFound.text": {
+      "kit": "states:not_found.text",
+      "de": "Diese Seite gibt es nicht, oder Sie dürfen sie nicht sehen.",
+      "en": "This page does not exist, or you are not allowed to see it."
+    },
+    "state.notFound.todo": {
+      "kit": "states:not_found.todo",
+      "de": "Prüfen Sie den Verweis oder fragen Sie die Person, die ihn geschickt hat.",
+      "en": "Check the link or ask the person who sent it."
+    },
+    "state.sessionExpired.text": {
+      "kit": "states:session_expired.text",
+      "de": "Ihre Sitzung war abgelaufen. Ihre Eingaben sind erhalten. Prüfen Sie sie und senden Sie erneut.",
+      "en": "Your session had expired. Your entries are kept. Check them and send them again."
+    },
+    "error.reference": {
+      "kit": "codes:reference_label",
+      "de": "Kennung",
+      "en": "Reference"
+    },
+    "error.copyReference": {
+      "kit": "patterns:copy_reference",
+      "de": "Kennung kopieren",
+      "en": "Copy reference"
+    },
+    "toast.close": {
+      "kit": "patterns:close_message",
+      "de": "Meldung schließen",
+      "en": "Close message"
+    },
+    "table.range": {
+      "kit": "patterns:table_range",
+      "de": "{from}–{to} von {total}",
+      "en": "{from}–{to} of {total}"
+    },
+    "table.previous": {
+      "kit": "patterns:table_previous",
+      "de": "Vorherige Seite",
+      "en": "Previous page"
+    },
+    "table.next": {
+      "kit": "patterns:table_next",
+      "de": "Nächste Seite",
+      "en": "Next page"
+    },
+    "table.moreActions": {
+      "kit": "patterns:row_actions",
+      "de": "Weitere Aktionen",
+      "en": "More actions"
+    },
+    "specimen.menu": {
+      "kit": "patterns:row_actions",
+      "de": "Weitere Aktionen",
+      "en": "More actions"
+    },
+    "specimen.saved": {
+      "kit": "patterns:saved",
+      "de": "Gespeichert.",
+      "en": "Saved."
+    }
+  }
+}

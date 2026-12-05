@@ -41,9 +41,11 @@ from work_bff.api.schemas import (
 )
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
+from work_bff.correlation import request_correlation_id
 from work_bff.db import MailAccount, as_utc, utcnow
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import PersonalNotes, system_prompt
+from work_bff.errors import Path, Source, WorkError, translate
 from work_bff.guard import audited, require_model
 from work_bff.mail import assist
 from work_bff.mail.model import (
@@ -187,22 +189,30 @@ def _configure(
     return settings, AccountSecrets(password=password, outgoing_password=outgoing_password)
 
 
+def _setup_failed(exc: MailError) -> WorkError:
+    """While an account is saved, a connection failure means the server details are wrong."""
+    return WorkError.of(Source.MAIL, exc.code, Path.SETUP, detail=exc.detail, status=exc.status)
+
+
 @router.post("/accounts", response_model=MailAccountOut, status_code=status.HTTP_201_CREATED)
 async def create_account(
     body: MailAccountIn, principal: CurrentPrincipal, state: State
 ) -> MailAccountOut:
     """Signs in to the servers first; an account that cannot sign in is not stored."""
     service = _service(state)
-    settings, secrets_ = _configure(service, body)
-    account = await service.create(
-        owner=principal.sub,
-        kind=body.kind,
-        label=body.label,
-        address=body.address,
-        sender_name=body.sender_name or principal.name,
-        settings=settings,
-        secrets=secrets_,
-    )
+    try:
+        settings, secrets_ = _configure(service, body)
+        account = await service.create(
+            owner=principal.sub,
+            kind=body.kind,
+            label=body.label,
+            address=body.address,
+            sender_name=body.sender_name or principal.name,
+            settings=settings,
+            secrets=secrets_,
+        )
+    except MailError as exc:
+        raise _setup_failed(exc) from exc
     return _out(account)
 
 
@@ -219,15 +229,18 @@ async def replace_account(
     except MailError:
         stored = None
     previous = AccountSettings.model_validate(account.settings)
-    settings, secrets_ = _configure(service, body, stored, previous)
-    updated = await service.replace(
-        account,
-        label=body.label,
-        address=body.address,
-        sender_name=body.sender_name or principal.name,
-        settings=settings,
-        secrets=secrets_,
-    )
+    try:
+        settings, secrets_ = _configure(service, body, stored, previous)
+        updated = await service.replace(
+            account,
+            label=body.label,
+            address=body.address,
+            sender_name=body.sender_name or principal.name,
+            settings=settings,
+            secrets=secrets_,
+        )
+    except MailError as exc:
+        raise _setup_failed(exc) from exc
     return _out(updated)
 
 
@@ -303,35 +316,52 @@ async def microsoft_callback(
     cookie = settings.mail_oauth_cookie_name
 
     def back(result: str) -> Response:
-        response = RedirectResponse(f"/settings?mail={quote(result)}", status_code=303)
+        target = f"/connections?mail={quote(result)}"
+        if result != "connected":
+            # A failure travels as its envelope code with the correlation id of this request.
+            target += f"&ref={quote(request_correlation_id(request))}"
+        response = RedirectResponse(target, status_code=303)
         response.delete_cookie(cookie, path="/")
         return response
 
+    def not_completed(reason: str) -> Response:
+        logger.info(
+            "outlook.com sign-in not completed: %s correlation_id=%s",
+            reason,
+            request_correlation_id(request),
+        )
+        return back(translate(Source.HTTP, reason).code)
+
     principal = await state.sessions.resolve(request.cookies.get(settings.session_cookie_name))
     if principal is None:
-        return RedirectResponse("/auth/login?next=/settings", status_code=303)
+        return RedirectResponse("/auth/login?next=/connections", status_code=303)
     service = state.mail
     if service is None or service.microsoft is None or settings.user_role not in principal.roles:
-        return back("outlook_not_configured")
+        return back(translate(Source.MAIL, "outlook_not_configured").code)
     if error:
         logger.info("outlook.com sign-in returned error=%s", error)
-        return back("cancelled")
+        return not_completed("cancelled")
     raw = request.cookies.get(cookie)
     pending = state.crypto.decrypt_json(raw, ttl=_OAUTH_TTL) if raw else None
     returned_state = request.query_params.get("state")
     if not pending or not code or not returned_state:
-        return back("expired")
+        return not_completed("expired")
     if not secrets.compare_digest(str(pending.get("state", "")), returned_state):
-        return back("invalid")
+        return not_completed("invalid")
     if not secrets.compare_digest(str(pending.get("session", "")), principal.session_id_hash):
-        return back("invalid")
+        return not_completed("invalid")
     try:
         tokens = await service.microsoft.exchange(code, str(pending.get("verifier", "")))
         profile = await service.microsoft.profile(tokens.access_token)
         await service.connect_microsoft(principal.sub, tokens, profile)
     except MailError as exc:
-        logger.info("outlook.com account could not be connected: %s", exc.code)
-        return back(exc.code)
+        logger.info(
+            "outlook.com account could not be connected: %s %s correlation_id=%s",
+            exc.code,
+            exc.detail,
+            request_correlation_id(request),
+        )
+        return back(translate(Source.MAIL, exc.code).code)
     return back("connected")
 
 
@@ -517,9 +547,9 @@ async def assist_message(
             else await state.llm.default_model()
         )
     except LLMError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.code) from exc
+        raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
     if not model:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="no_model")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no_model")
 
     notes = personal.notes()
     if body.task == "reply" and notes is not None:
@@ -549,10 +579,10 @@ async def assist_message(
         ):
             parts.append(chunk.content)
     except LLMError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=exc.code) from exc
+        raise WorkError.of(Source.LLM, exc.code, detail=exc.detail[:300]) from exc
     text = "".join(parts).strip()
     if not text:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail="model_empty")
+        raise WorkError.of(Source.LLM, "model_empty")
     return MailAssistOut(text=text, model=model)
 
 

@@ -1,9 +1,11 @@
-import { IconAlertTriangle, IconCheck, IconChevronDown, IconCopy, IconRefresh } from "@tabler/icons-react";
 import { useState } from "react";
 
 import type { MessageStatus, ToolLine } from "../../api/types";
-import { useI18n, type MessageKey } from "../../i18n";
+import { IconButton, Notice } from "../../frame/controls";
+import { Icon } from "../../frame/Icon";
+import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
+import { ErrorText, storedFailure } from "../../lib/errors";
 import { Markdown } from "./Markdown";
 import { ToolLines } from "./ToolLines";
 
@@ -13,7 +15,10 @@ export interface ViewMessage {
   content: string;
   reasoning: string | null;
   status: MessageStatus;
+  /** Envelope code and class of a failed answer; the correlation id only while it is live. */
   error: string | null;
+  error_class?: string | null;
+  correlation_id?: string | null;
   model: string | null;
   tools?: ToolLine[];
 }
@@ -28,12 +33,6 @@ interface Props {
   onRegenerate?: () => void;
   /** The person's decision on a write waiting in this answer. */
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
-}
-
-export function errorText(t: (key: MessageKey) => string, code: string | null): string {
-  const key = `error.${code ?? "unknown"}` as MessageKey;
-  const text = t(key);
-  return text === key ? t("error.unknown") : text;
 }
 
 export function MessageView({
@@ -51,7 +50,7 @@ export function MessageView({
   if (message.role === "user") {
     return (
       <div className="msg me">
-        <span className="sr-only">{t("chat.you")}:</span>
+        <span className="pk-sr-only">{t("chat.you")}:</span>
         <div className="bubble">{message.content}</div>
       </div>
     );
@@ -76,7 +75,7 @@ export function MessageView({
         {message.reasoning ? (
           <details className="reasoning" open={waiting || showReasoning}>
             <summary>
-              <IconChevronDown size={14} aria-hidden />
+              <Icon name="chevron-down" size="sm" />
               {t("chat.reasoning")}
             </summary>
             <div className="reasoning-text">{message.reasoning}</div>
@@ -99,20 +98,16 @@ export function MessageView({
         {streaming && message.content ? <span className="caret" aria-hidden /> : null}
         {message.status === "stopped" ? <p className="note">{t("chat.stopped")}</p> : null}
         {message.status === "failed" ? (
-          <p className="alert error" role="alert">
-            <IconAlertTriangle size={16} aria-hidden />
-            <span>
-              {t("chat.failed")} {errorText(t, message.error)}
-            </span>
-          </p>
+          <Notice tone="error">
+            {t("chat.failed")} <ErrorText failure={storedFailure(message.error, message.error_class, message.correlation_id)} />
+          </Notice>
         ) : null}
         {!streaming ? (
-          <div className="acts">
+          <div className="pk-cluster acts">
             {message.content ? (
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={copied ? t("chat.copied") : t("chat.copy")}
+              <IconButton
+                label={copied ? t("chat.copied") : t("chat.copy")}
+                icon={copied ? "check" : "copy"}
                 title={copied ? t("chat.copied") : t("chat.copy")}
                 onClick={async () => {
                   if (await copyText(message.content)) {
@@ -120,21 +115,16 @@ export function MessageView({
                     setTimeout(() => setCopied(false), 1500);
                   }
                 }}
-              >
-                {copied ? <IconCheck size={16} aria-hidden /> : <IconCopy size={16} aria-hidden />}
-              </button>
+              />
             ) : null}
             {isLast && onRegenerate ? (
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={t("chat.regenerate")}
+              <IconButton
+                label={t("chat.regenerate")}
+                icon="refresh-cw"
                 title={t("chat.regenerate")}
                 disabled={busy}
                 onClick={onRegenerate}
-              >
-                <IconRefresh size={16} aria-hidden />
-              </button>
+              />
             ) : null}
           </div>
         ) : null}

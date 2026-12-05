@@ -3,20 +3,8 @@
 // the open folder and mail with every question (like the conversation of an analysis).
 // Narrower screens move the folders into a select and show fewer panes at a time.
 
-import {
-  IconAlertOctagon,
-  IconArchive,
-  IconFileText,
-  IconFolder,
-  IconInbox,
-  IconMail,
-  IconPencilPlus,
-  IconSend,
-  IconSettings,
-  IconTrash,
-} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
 import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router";
 
 import {
@@ -30,10 +18,17 @@ import {
   type MailFilter,
 } from "../../api/queries";
 import type { FolderRole, MailAccount, MailFolder, MailMessage, MailSendResult } from "../../api/types";
+import { Button, Field } from "../../frame/controls";
+import { useFormats } from "../../frame/formats";
+import { Icon, type SymbolName } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
+import { failureOf } from "../../lib/errors";
+import { EmptyState, ErrorMessage, Loading, StateLine } from "../../frame/states";
+import { useToast } from "../../frame/toasts";
 import {
   ChatLauncher,
   ChatPanelHead,
+  chatRem,
   ChatResizeHandle,
   mediaMatches,
   useChatPanel,
@@ -41,14 +36,13 @@ import {
 } from "../chat/ChatPanel";
 import { ConversationView } from "../chat/ConversationView";
 import { CodeRenderersProvider, type CodeRenderers } from "../chat/Markdown";
-import { ConversationModelSelect } from "../chat/ModelSelect";
+
 import { useIsRunning } from "../chat/turns";
 import { Compose, type ComposeDraft } from "./Compose";
 import { MailDraftCard } from "./MailDraftCard";
 import {
   accountName,
   folderName,
-  mailErrorText,
   parseMailDraft,
   quoteBody,
   replyRecipients,
@@ -61,29 +55,14 @@ import { Reader } from "./Reader";
 const WIDE = "(min-width: 1440px)";
 const TWO_PANES = "(min-width: 1100px)";
 
-const ROLE_ICONS: Record<FolderRole, typeof IconInbox> = {
-  inbox: IconInbox,
-  drafts: IconFileText,
-  sent: IconSend,
-  archive: IconArchive,
-  junk: IconAlertOctagon,
-  trash: IconTrash,
+const ROLE_ICONS: Record<FolderRole, SymbolName> = {
+  inbox: "inbox",
+  drafts: "file-text",
+  sent: "send",
+  archive: "archive",
+  junk: "octagon-alert",
+  trash: "trash-2",
 };
-
-function Centered({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
-  return (
-    <section className="page" aria-labelledby="mail-title">
-      <div className="page-inner narrow mail-empty">
-        <IconMail size={32} aria-hidden />
-        <h1 id="mail-title" className="page-title">
-          {title}
-        </h1>
-        <p className="lead">{text}</p>
-        {children}
-      </div>
-    </section>
-  );
-}
 
 function FolderList({
   account,
@@ -100,22 +79,22 @@ function FolderList({
   return (
     <ul className="mail-folder-list">
       {folders.map((folder) => {
-        const Icon = folder.role ? ROLE_ICONS[folder.role] : IconFolder;
+        const symbol = folder.role ? ROLE_ICONS[folder.role] : "folder";
         const name = folderName(t, folder);
         const content = (
           <>
-            <Icon size={16} aria-hidden />
+            <Icon name={symbol} size="sm" />
             <span className="ellipsis">{name}</span>
             {folder.unread ? (
-              <span className="count" title={t("mail.folder.unread", { n: String(folder.unread) })}>
+              <span className="pk-count" title={t("mail.folder.unread", { n: String(folder.unread) })}>
                 {folder.unread}
-                <span className="sr-only"> {t("mail.unread")}</span>
+                <span className="pk-sr-only"> {t("mail.unread")}</span>
               </span>
             ) : null}
           </>
         );
         return (
-          <li key={folder.id} style={{ paddingLeft: `${Math.min(folder.depth, 6) * 0.75}rem` }}>
+          <li key={folder.id} data-depth={Math.min(folder.depth, 6) || undefined}>
             {folder.selectable ? (
               <NavLink
                 to={`/mail/${account.id}/${folder.id}`}
@@ -136,7 +115,9 @@ function FolderList({
 }
 
 export function MailPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
+  const toast = useToast();
   const me = useMe();
   const enabled = Boolean(me.data?.mail.enabled);
   const accounts = useMailAccounts(enabled);
@@ -146,7 +127,6 @@ export function MailPage() {
   const [filterState, setFilterState] = useState<MailFilter & { folder?: string }>({ page: 0, unread: false, q: "" });
   const [compose, setCompose] = useState<ComposeDraft | null>(null);
   const [composeKey, setComposeKey] = useState(0);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   // The conversation starts open where there is room for it.
   const [talking, setTalking] = useChatPanel("mail", WIDE);
 
@@ -160,36 +140,28 @@ export function MailPage() {
   const openMessage = useMailMessage(account?.id, folderId, messageId);
   const partner = me.data?.partner_name ?? "papaia";
 
-  useEffect(() => {
-    document.title = `${t("mail.title")} · ${t("app.name")} ${t("app.area")}`;
-  }, [t]);
-
   // A different folder starts with a fresh filter.
   const filter: MailFilter =
     filterState.folder === folderId ? filterState : { page: 0, unread: false, q: "" };
   const setFilter = (next: MailFilter) => setFilterState({ ...next, folder: folderId });
 
   if (!me.data) return null;
-  if (!enabled) return <Centered title={t("mail.off.title")} text={t("mail.off.text")} />;
-  if (accounts.isPending) return <Centered title={t("mail.title")} text={t("mail.list.loading")} />;
-  if (accounts.isError) {
-    return (
-      <Centered title={t("mail.title")} text={mailErrorText(t, accounts.error)}>
-        <button type="button" className="btn" onClick={() => void accounts.refetch()}>
-          {t("app.retry")}
-        </button>
-      </Centered>
-    );
-  }
+  if (!enabled) return <StateLine kind="not_installed" module={t("mail.title")} />;
+  if (accounts.isPending) return <Loading />;
+  if (accounts.isError) return <ErrorMessage failure={failureOf(accounts.error)} onRetry={() => void accounts.refetch()} />;
   const items = accounts.data.items;
   if (!items.length) {
     return (
-      <Centered title={t("mail.empty.title")} text={t("mail.empty.text")}>
-        <Link className="btn primary" to="/settings#s-mail">
-          <IconSettings size={16} aria-hidden />
-          {t("mail.empty.action")}
-        </Link>
-      </Centered>
+      <EmptyState
+        icon="mail"
+        action={
+          <Link className="pk-btn" data-pk-variant="secondary" to="/connections#s-mail">
+            {t("mail.empty.action")}
+          </Link>
+        }
+      >
+        {t("mail.empty.text")}
+      </EmptyState>
     );
   }
   if (!account) return <Navigate to={`/mail/${items[0]?.id ?? ""}`} replace />;
@@ -203,7 +175,6 @@ export function MailPage() {
   const showReader = Boolean(messageId || compose);
 
   const openCompose = (draft: ComposeDraft) => {
-    setNotice(null);
     setCompose(draft);
     setComposeKey((n) => n + 1);
     // Where the conversation takes the reading pane's place, the editor needs it back.
@@ -211,12 +182,9 @@ export function MailPage() {
   };
 
   const onSent = (result: MailSendResult, draft: ComposeDraft) => {
-    const time = new Date(result.sent_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-    setNotice(
-      result.refused.length
-        ? { ok: false, text: t("mail.sentRefused", { time, list: result.refused.join(", ") }) }
-        : { ok: true, text: t("mail.sent", { time, n: String(result.recipients) }) },
-    );
+    const time = formats.time(result.sent_at);
+    if (result.refused.length) toast("error", t("mail.sentRefused", { time, list: result.refused.join(", ") }));
+    else toast("success", t("mail.sent", { time, n: String(result.recipients) }));
     setCompose(null);
     void queryClient.invalidateQueries({ queryKey: keys.mailMessages(account.id) });
     void queryClient.invalidateQueries({ queryKey: keys.mailFolders(account.id) });
@@ -248,46 +216,44 @@ export function MailPage() {
       openMessage={openMessage.data}
       canTalk={canTalk}
     >
-      <h1 id="mail-title" className="sr-only">
-        {t("mail.title")}
-      </h1>
+
       <aside className="mail-folders" aria-label={t("mail.folders")}>
-        <button
-          type="button"
-          className="btn primary mail-new"
+        <Button
+          icon="square-pen"
+          variant="primary"
+          className="mail-new"
           disabled={!account.capabilities.send}
           title={account.capabilities.send ? undefined : t("mail.compose.readOnly")}
           onClick={() => openCompose({ mode: "new", to: "", cc: "", bcc: "", subject: "", body: "", replyTo: null })}
         >
-          <IconPencilPlus size={16} aria-hidden />
           {t("mail.new")}
-        </button>
+        </Button>
         {items.length > 1 ? (
-          <label className="field wide">
-            <span>{t("mail.account")}</span>
-            <select
-              value={account.id}
-              onChange={(event) => {
-                setCompose(null);
-                navigate(`/mail/${event.target.value}`);
-              }}
-            >
-              {items.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {accountName(a)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Field label={t("mail.account")}>
+            {(control) => (
+              <select
+                {...control}
+                value={account.id}
+                onChange={(event) => {
+                  setCompose(null);
+                  navigate(`/mail/${event.target.value}`);
+                }}
+              >
+                {items.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {accountName(a)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
         ) : (
           <p className="mail-account ellipsis" title={account.address}>
             {accountName(account)}
           </p>
         )}
         {folders.isError ? (
-          <p className="alert error" role="alert">
-            <span>{mailErrorText(t, folders.error)}</span>
-          </p>
+          <ErrorMessage failure={failureOf(folders.error)} onRetry={() => void folders.refetch()} />
         ) : (
           <FolderList account={account} folders={folderItems} folderId={folderId} onNavigate={() => setCompose(null)} />
         )}
@@ -307,11 +273,6 @@ export function MailPage() {
       />
 
       <div className="mail-reader">
-        {notice ? (
-          <p className={notice.ok ? "alert ok" : "alert error"} role="status">
-            <span>{notice.text}</span>
-          </p>
-        ) : null}
         {compose ? (
           <Compose
             key={composeKey}
@@ -331,10 +292,7 @@ export function MailPage() {
             onTalk={() => setTalking(true)}
           />
         ) : (
-          <div className="mail-placeholder">
-            <IconMail size={28} aria-hidden />
-            <p className="muted">{t("mail.reader.empty")}</p>
-          </div>
+          <EmptyState icon="mail-open">{t("mail.reader.empty")}</EmptyState>
         )}
       </div>
     </MailLayout>
@@ -375,13 +333,14 @@ function MailLayout({
   canTalk,
   children,
 }: LayoutProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const chatWidth = useChatWidth("mail", 384);
 
   // A draft of the model becomes the editor's content; a reply threads to the open mail.
   const takeDraft = (draft: MailDraft) => {
     if (draft.reply && openMessage && folderId && messageId) {
-      const quote = quoteBody(openMessage, t, locale);
+      const quote = quoteBody(openMessage, t, formats);
       const fallback = replyRecipients(openMessage, account.address, false);
       openCompose({
         mode: "reply",
@@ -417,7 +376,7 @@ function MailLayout({
     }),
     // takeDraft reads the open mail; it changes with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canReply, openMessage, folderId, messageId, account.address, locale],
+    [canReply, openMessage, folderId, messageId, account.address, formats],
   );
 
   const extra = useMemo(
@@ -434,8 +393,8 @@ function MailLayout({
       className="mail"
       data-view={showReader ? "reader" : "list"}
       data-conv={talking ? "open" : "closed"}
-      aria-labelledby="mail-title"
-      style={{ "--chat-w": `${chatWidth.width}px` } as CSSProperties}
+      aria-label={t("mail.title")}
+      data-chat-w={chatRem(chatWidth)}
     >
       {children}
       {canTalk && !talking ? (
@@ -444,11 +403,7 @@ function MailLayout({
       {talking ? (
         <section className="mail-conv" id="mail-conv" aria-labelledby="mail-conv-title">
           <ChatResizeHandle size={chatWidth} />
-          <ChatPanelHead id="mail-conv-title" onClose={() => onTalk(false)}>
-            {conversationId ? (
-              <ConversationModelSelect conversationId={conversationId} disabled={conversationBusy} />
-            ) : null}
-          </ChatPanelHead>
+          <ChatPanelHead id="mail-conv-title" onClose={() => onTalk(false)} />
           <p className="chat-panel-note muted">
             {messageId ? t("mail.conv.seesMessage", { partner }) : t("mail.conv.seesFolder", { partner })}
           </p>

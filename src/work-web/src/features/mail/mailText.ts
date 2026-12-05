@@ -1,8 +1,8 @@
-// Pure helpers of the mail module: addresses, replies, links, dates and sizes.
+// Pure helpers of the mail module: addresses, replies and links.
 
-import { ApiError } from "../../api/client";
 import type { MailAccount, MailAddress, MailFolder, MailMessage } from "../../api/types";
-import type { Locale, MessageKey } from "../../i18n";
+import type { Formats } from "../../frame/formats";
+import type { MessageKey } from "../../i18n";
 
 type T = (key: MessageKey, params?: Record<string, string>) => string;
 
@@ -102,8 +102,8 @@ function dedupe(values: string[]): string[] {
 }
 
 /** The answered mail below the answer, every line marked with "> ". */
-export function quoteBody(message: MailMessage, t: T, locale: Locale): string {
-  const when = message.date ? formatDateTime(locale, message.date) : "";
+export function quoteBody(message: MailMessage, t: T, formats: Pick<Formats, "dateTime">): string {
+  const when = formats.dateTime(message.date);
   const intro = t("mail.compose.quote", { date: when, name: displayName(message.sender) || "?" });
   const lines = message.body.split("\n").map((line) => (line.startsWith(">") ? `>${line}` : `> ${line}`));
   return `${intro}\n${lines.join("\n")}`;
@@ -127,48 +127,6 @@ export function linkify(text: string): Segment[] {
   }
   if (last < text.length) segments.push({ kind: "text", text: text.slice(last) });
   return segments;
-}
-
-export function formatDateTime(locale: Locale, iso: string): string {
-  return new Date(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
-}
-
-/** List dates: the time for today, day and month this year, the full date before. */
-export function formatListDate(locale: Locale, iso: string | null, now = new Date()): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-  }
-  if (date.getFullYear() === now.getFullYear()) {
-    return date.toLocaleDateString(locale, { day: "numeric", month: "short" });
-  }
-  return date.toLocaleDateString(locale, { dateStyle: "medium" });
-}
-
-export function formatSize(locale: Locale, bytes: number | null | undefined): string {
-  if (bytes === null || bytes === undefined) return "";
-  const units = ["B", "KB", "MB", "GB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  const digits = unit === 0 || value >= 10 ? 0 : 1;
-  return `${value.toLocaleString(locale, { maximumFractionDigits: digits })} ${units[unit]}`;
-}
-
-/** A translated text for a failed mail request, with the server's own words where it sent some. */
-export function mailErrorText(t: T, error: unknown): string {
-  if (!(error instanceof ApiError)) return t("error.network");
-  const key = `mail.error.${error.detail}` as MessageKey;
-  let text = t(key);
-  if (text === key) {
-    const generic = `error.${error.detail}` as MessageKey;
-    text = t(generic) === generic ? t("error.unknown") : t(generic);
-  }
-  return error.serverMessage ? `${text} (${error.serverMessage})` : text;
 }
 
 export interface MailDraft {

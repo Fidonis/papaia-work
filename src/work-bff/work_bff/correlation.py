@@ -15,16 +15,26 @@ from papaia_kit.correlation import (
     CORRELATION_HEADER,
     correlation_headers,
     correlation_id_from_headers,
+    new_correlation_id,
 )
+from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _HEADER = CORRELATION_HEADER.lower().encode("latin-1")
+_STATE_KEY = "work_correlation_id"
 _current: ContextVar[str | None] = ContextVar("work_correlation_id", default=None)
 
 
 def current_correlation_id() -> str | None:
     """The accepted correlation id of the request being handled, if any."""
     return _current.get()
+
+
+def request_correlation_id(request: HTTPConnection) -> str:
+    """The correlation id of `request`, also where the context has already ended: the handler of
+    unexpected failures runs outside the middleware."""
+    found = _current.get() or request.scope.get("state", {}).get(_STATE_KEY)
+    return str(found) if found else new_correlation_id()
 
 
 class CorrelationMiddleware:
@@ -47,6 +57,7 @@ class CorrelationMiddleware:
         ]
         correlation_id = correlation_id_from_headers(headers)
         token = _current.set(correlation_id)
+        scope.setdefault("state", {})[_STATE_KEY] = correlation_id
 
         async def send_with_id(message: Message) -> None:
             if message["type"] == "http.response.start":

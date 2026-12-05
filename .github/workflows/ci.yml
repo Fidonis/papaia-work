@@ -1,7 +1,8 @@
 name: CI
 
 # Every job runs on GitHub's hosted runner; setup-uv and setup-node provide the
-# pinned Python and Node.
+# pinned Python and Node. The job browser runs there in the Playwright image the kit
+# pins, which brings Node and Chromium.
 
 on:
   push:
@@ -124,6 +125,43 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Kit sources with the front end's compiler
         run: scripts/kit-ts.sh
+
+  browser:
+    name: Browser checks
+    runs-on: ubuntu-latest
+    # The Playwright image of contract/specimen.yaml (tools) by digest, the same as in
+    # scripts/browser-check.sh: the kit's reference images are made in it.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          python-version: "3.12"
+      - name: Install the back end's environment
+        working-directory: src/work-bff
+        run: uv sync --locked
+      - name: Install the front end's dependencies
+        run: npm ci --ignore-scripts
+      - name: Build the front end
+        run: npm run build
+      # The kit's npm package, playwright-core and axe-core (scripts/browser/package-lock.json)
+      # and the folder for --kit-dir with the reference images kit.lock lists.
+      - name: Browser tools of the kit
+        run: scripts/browser-tools.sh
+      # pk-conform, pk-audit, the CSP check under nginx's policy and the design review
+      # (pk-conform --design) fail the job; the design review is a gate by default.
+      - name: pk-conform, pk-audit, CSP check and design review
+        run: scripts/browser-check.sh 8411 browser-reports
+      # pk-conform.json, pk-audit.json, csp.json, pk-design.json and server.log.
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-reports
+          path: browser-reports/
+          if-no-files-found: ignore
 
   hadolint:
     name: Hadolint

@@ -21,7 +21,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import undefer
 
 from work_bff.analysis.context import ModelContext, build_context
-from work_bff.analysis.dataset import Cell, DatasetError, Limits, read_file
+from work_bff.analysis.dataset import Cell, Limits, read_file
 from work_bff.analysis.views import (
     ViewResult,
     ViewSpec,
@@ -46,6 +46,7 @@ from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import Analysis, Conversation, as_utc, new_id, utcnow
+from work_bff.frame.preferences import Preferences
 from work_bff.guard import require_effect
 from work_bff.state import AppState, get_state
 
@@ -133,12 +134,12 @@ async def upload(
     limit = state.settings.analysis_max_bytes
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > limit:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail="file_too_large")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="file_too_large")
     data = bytearray()
     async for chunk in request.stream():
         data += chunk
         if len(data) > limit:
-            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail="file_too_large")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="file_too_large")
     if not data:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="file_empty")
 
@@ -146,10 +147,8 @@ async def upload(
         max_rows=state.settings.analysis_max_rows,
         max_columns=state.settings.analysis_max_columns,
     )
-    try:
-        dataset = await anyio.to_thread.run_sync(partial(read_file, bytes(data), limits, locale))
-    except DatasetError as exc:
-        raise HTTPException(exc.status, detail=exc.code) from exc
+    # A DatasetError becomes the envelope in work_bff.error_handlers.
+    dataset = await anyio.to_thread.run_sync(partial(read_file, bytes(data), limits, locale))
 
     name = _clean_name(filename)
     title = _title(name)
@@ -326,13 +325,21 @@ def _csv_number(value: float | int, decimal_comma: bool) -> str:
 @router.get("/{analysis_id}/export.csv")
 async def export_csv(
     analysis_id: str,
+    request: Request,
     principal: CurrentPrincipal,
     state: State,
+    preferences: Preferences,
     scope: Literal["view", "rows"] = "view",
-    locale: Annotated[str, Query(max_length=10)] = "de",
+    locale: Annotated[str | None, Query(max_length=10)] = None,
 ) -> Response:
-    """The open view or its filtered rows as CSV; German uses ";" and decimal comma for Excel."""
+    """The open view or its filtered rows as CSV; German uses ";" and decimal comma for Excel.
+
+    Without `locale` (the page header's links) in the person's language, as the frame shows it.
+    """
     analysis = await _owned(state, principal, analysis_id)
+    if locale is None:
+        accept = request.headers.get("accept-language")
+        locale = (await preferences.current(principal, accept_language=accept)).lang
     view = _view(analysis)
     german = not locale.startswith("en")
 

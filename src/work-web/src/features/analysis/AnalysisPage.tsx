@@ -1,22 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  IconChartBar,
-  IconCode,
-  IconDownload,
-  IconFileSpreadsheet,
-  IconPencil,
-  IconPin,
-} from "@tabler/icons-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router";
 
 import { ApiError, api } from "../../api/client";
+import { failureOf } from "../../lib/errors";
 import { keys, useAnalysis, useMe } from "../../api/queries";
 import type { Analysis, AnalysisList, ViewSpec } from "../../api/types";
+import { Badge, Button } from "../../frame/controls";
+import { Icon } from "../../frame/Icon";
+import { NotFound } from "../../frame/parts";
+import { ErrorMessage, Loading } from "../../frame/states";
+import { useToast } from "../../frame/toasts";
 import { useI18n } from "../../i18n";
 import {
   ChatLauncher,
   ChatPanelHead,
+  chatRem,
   ChatResizeHandle,
   mediaMatches,
   useChatPanel,
@@ -24,9 +23,9 @@ import {
 } from "../chat/ChatPanel";
 import { ConversationView } from "../chat/ConversationView";
 import { CodeRenderersProvider, type CodeRenderers } from "../chat/Markdown";
-import { ConversationModelSelect } from "../chat/ModelSelect";
+import { useFrameTitle } from "../../frame/FrameBridge";
 import { useIsRunning } from "../chat/turns";
-import { usePinAnalysis, type PinResult } from "../start/store";
+import { usePinAnalysis } from "../start/store";
 import { AnalysisCanvas } from "./AnalysisCanvas";
 import { parseViewSuggestion } from "./format";
 import { ViewSuggestion } from "./ViewSuggestion";
@@ -36,7 +35,7 @@ const ROOM = "(min-width: 768px)";
 
 export function AnalysisPage() {
   const { id } = useParams<{ id: string }>();
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const me = useMe();
   const queryClient = useQueryClient();
   const analysis = useAnalysis(id);
@@ -46,21 +45,13 @@ export function AnalysisPage() {
   const [showQuery, setShowQuery] = useState(false);
   const [talking, setTalking] = useChatPanel("analysis", ROOM);
   const chatWidth = useChatWidth("analysis", 416);
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState("");
-  // The outcome of pinning, for the analysis it was about.
-  const [pinState, setPinState] = useState<{ id: string; result: PinResult | "failed" } | null>(null);
   const pin = usePinAnalysis();
+  const toast = useToast();
   const latest = useRef(0);
 
   const partner = me.data?.partner_name ?? "papaia";
   const view = draft ?? analysis.data?.view;
-  const pinned = pinState && pinState.id === id ? pinState.result : null;
-  const heading = analysis.data?.title ?? "";
-
-  useEffect(() => {
-    if (heading) document.title = `${heading} · ${t("app.name")} ${t("app.area")}`;
-  }, [heading, t]);
+  useFrameTitle(analysis.data?.title);
 
   const store = useCallback(
     (updated: Analysis) => {
@@ -119,135 +110,54 @@ export function AnalysisPage() {
   if (!id) return null;
 
   if (analysis.isError) {
-    const notFound = analysis.error instanceof ApiError && analysis.error.status === 404;
-    return (
-      <section className="chat empty-state">
-        <IconChartBar size={32} aria-hidden />
-        <p>{notFound ? t("analysis.notFound") : t("analysis.loadFailed")}</p>
-        <Link className="btn" to="/analyses">
-          {t("analysis.back")}
-        </Link>
-      </section>
-    );
+    const failure = failureOf(analysis.error);
+    if (analysis.error instanceof ApiError && analysis.error.status === 404) {
+      return <NotFound correlationId={failure.correlationId} />;
+    }
+    return <ErrorMessage failure={failure} onRetry={() => void analysis.refetch()} />;
   }
-  if (!analysis.data || !view || !conversationId) {
-    return <section className="chat empty-state" aria-busy="true" />;
-  }
+  if (!analysis.data || !view || !conversationId) return <Loading />;
   const data = analysis.data;
 
-  const rename = async (event: FormEvent) => {
-    event.preventDefault();
-    setEditing(false);
-    const value = title.trim();
-    if (!value || value === data.title) return;
-    store(await api<Analysis>(`/api/v1/analyses/${id}`, { method: "PATCH", body: { title: value } }));
-  };
-
-  const exportUrl = (scope: "view" | "rows") =>
-    `/api/v1/analyses/${id}/export.csv?scope=${scope}&locale=${locale}`;
-
   return (
-    <section className="analysis" aria-labelledby="analysis-title">
-      <header className="chat-head">
-        <IconChartBar size={18} aria-hidden className="muted" />
-        {editing ? (
-          <form className="title-edit" onSubmit={(event) => void rename(event)}>
-            <label className="sr-only" htmlFor="analysis-rename">
-              {t("analysis.renameLabel")}
-            </label>
-            <input
-              id="analysis-rename"
-              value={title}
-              maxLength={200}
-              autoFocus
-              onChange={(event) => setTitle(event.target.value)}
-              onBlur={(event) => void rename(event)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setEditing(false);
-              }}
-            />
-          </form>
-        ) : (
-          <>
-            <h1 id="analysis-title" className="ellipsis">
-              {data.title}
-            </h1>
-            <button
-              type="button"
-              className="icon-btn sm"
-              aria-label={t("analysis.rename")}
-              title={t("analysis.rename")}
-              onClick={() => {
-                setTitle(data.title);
-                setEditing(true);
-              }}
-            >
-              <IconPencil size={15} aria-hidden />
-            </button>
-          </>
-        )}
-        <span className="tag subtle hide-narrow" title={data.source_name}>
-          <IconFileSpreadsheet size={12} aria-hidden />
-          <span className="ellipsis">{data.source_name}</span>
-        </span>
-      </header>
+    <section className="analysis" aria-label={data.title}>
       <div className="analysis-split" data-conv={talking ? "open" : "closed"}>
         <section className="canvas" aria-label={t("analysis.paneView")}>
           <div className="canvas-bar">
-            <IconChartBar size={16} aria-hidden />
+            <Icon name="chart-column" size="sm" />
             <b>{t("analysis.module")}</b>
-            <span className="tag subtle">{t("analysis.ownFile")}</span>
+            <Badge>{t("analysis.ownFile")}</Badge>
+            <Badge icon="file-spreadsheet" className="hide-narrow" title={data.source_name}>
+              <span className="ellipsis">{data.source_name}</span>
+            </Badge>
             <span className="spacer" />
-            <button
-              type="button"
-              className="btn ghost xs"
+            <Button
+              icon="code"
+              variant="ghost"
+              size="sm"
               aria-pressed={showQuery}
               onClick={() => setShowQuery((value) => !value)}
             >
-              <IconCode size={14} aria-hidden />
               {showQuery ? t("analysis.hideQuery") : t("analysis.showQuery")}
-            </button>
-            <button
-              type="button"
-              className="btn ghost xs"
+            </Button>
+            <Button
+              icon="pin"
+              variant="ghost"
+              size="sm"
               onClick={() => {
-                setPinState(null);
                 pin(id).then(
-                  (result) => setPinState({ id, result }),
-                  () => setPinState({ id, result: "failed" }),
+                  (result) =>
+                    result === "pinned"
+                      ? toast("success", t("analysis.pinned"))
+                      : result === "already"
+                        ? toast("info", t("analysis.alreadyPinned"))
+                        : toast("warning", t("analysis.pinFull")),
+                  () => toast("error", t("analysis.pinFailed")),
                 );
               }}
             >
-              <IconPin size={14} aria-hidden />
               {t("analysis.pin")}
-            </button>
-            {pinned ? (
-              <span className="pin-note" role="status">
-                {t(
-                  pinned === "pinned"
-                    ? "analysis.pinned"
-                    : pinned === "already"
-                      ? "analysis.alreadyPinned"
-                      : pinned === "full"
-                        ? "analysis.pinFull"
-                        : "analysis.pinFailed",
-                )}
-              </span>
-            ) : null}
-            <details className="menu">
-              <summary className="btn ghost xs">
-                <IconDownload size={14} aria-hidden />
-                {t("analysis.export")}
-              </summary>
-              <div className="menu-list">
-                <a href={exportUrl("view")} download>
-                  {t("analysis.exportView")}
-                </a>
-                <a href={exportUrl("rows")} download>
-                  {t("analysis.exportRows")}
-                </a>
-              </div>
-            </details>
+            </Button>
           </div>
           <AnalysisCanvas
             analysis={data}
@@ -263,12 +173,10 @@ export function AnalysisPage() {
             className="analysis-conv"
             id="analysis-conv"
             aria-labelledby="analysis-conv-title"
-            style={{ "--chat-w": `${chatWidth.width}px` } as CSSProperties}
+            data-chat-w={chatRem(chatWidth)}
           >
             <ChatResizeHandle size={chatWidth} />
-            <ChatPanelHead id="analysis-conv-title" onClose={() => setTalking(false)}>
-              <ConversationModelSelect conversationId={conversationId} disabled={busy} />
-            </ChatPanelHead>
+            <ChatPanelHead id="analysis-conv-title" onClose={() => setTalking(false)} />
             <CodeRenderersProvider value={renderers}>
               <ConversationView
                 conversationId={conversationId}

@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useId } from "react";
 
 import { api } from "../../api/client";
 import { keys, useConversation, useModels } from "../../api/queries";
@@ -15,20 +16,23 @@ interface Props {
 export function ModelSelect({ value, onChange, disabled }: Props) {
   const { t } = useI18n();
   const models = useModels();
+  const id = useId();
   const list = models.data?.models ?? [];
   if (list.length < 2) return null;
   const current = value && list.includes(value) ? value : (models.data?.default ?? list[0]);
   return (
-    <label className="model-select">
-      <span className="sr-only">{t("chat.model")}</span>
-      <select value={current} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
+    <span className="model-select">
+      <label className="pk-sr-only" htmlFor={id}>
+        {t("chat.model")}
+      </label>
+      <select id={id} value={current} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
         {list.map((model) => (
           <option key={model} value={model}>
             {model}
           </option>
         ))}
       </select>
-    </label>
+    </span>
   );
 }
 

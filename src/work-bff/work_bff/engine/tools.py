@@ -30,7 +30,8 @@ class ToolRef:
 class ToolOutcome:
     text: str
     data_class: str
-    # A code for the person when the call failed; the text then explains it to the model.
+    # The envelope code when the call failed (papaia-kit, `error.v1`); the text then explains
+    # the failure to the model.
     error: str | None = None
     # The server needs the person to sign in (again) at its provider.
     sign_in: bool = False

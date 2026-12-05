@@ -48,6 +48,12 @@ services:
       WORK_DEFAULT_MODEL: ${WORK_DEFAULT_MODEL:-}
       WORK_PARTNER_NAME: ${WORK_PARTNER_NAME:-papaia}
       WORK_ME_URL: ${WORK_ME_URL:-}
+      WORK_INSTALLATION_NAME: ${WORK_INSTALLATION_NAME:-papaia}
+      WORK_TIME_ZONE: ${WORK_TIME_ZONE:-Europe/Berlin}
+      # The Vite manifest of the front end, built into the image from the same build as work-web.
+      WORK_WEB_MANIFEST: ${WORK_WEB_MANIFEST:-/opt/work-web/manifest.json}
+      # Local development with Vite only; empty in the containers.
+      WORK_WEB_DEV_URL: ${WORK_WEB_DEV_URL:-}
       WORK_ANALYSIS_MAX_BYTES: ${WORK_ANALYSIS_MAX_BYTES:-10485760}
       WORK_ANALYSIS_MAX_ROWS: ${WORK_ANALYSIS_MAX_ROWS:-20000}
       WORK_MAIL_CREDENTIALS_KEY: ${WORK_MAIL_CREDENTIALS_KEY:-}
@@ -69,10 +75,14 @@ services:
       WORK_AUDIT_CERT_FILE: ${WORK_AUDIT_CERT_FILE:-}
       WORK_AUDIT_KEY_FILE: ${WORK_AUDIT_KEY_FILE:-}
       WORK_AUDIT_CA_FILE: ${WORK_AUDIT_CA_FILE:-}
+      WORK_ME_ALLOWLIST_FILE: ${WORK_ME_ALLOWLIST_FILE:-}
     # The platform services catalogue of the installation, read only (concept W2 §7.1). Inside
     # the papaia stack this is <PAPAIA_CONFIG_DIR>/platform; standalone it may stay empty.
+    # The allow list of the audience papaia-work-me for papaia Me, read only: inside the papaia
+    # stack <PAPAIA_CONFIG_DIR>/security/addon-azp/papaia-work-me; standalone it stays empty.
     volumes:
       - ${WORK_PLATFORM_DIR:-./platform}:/etc/papaia-work/platform:ro
+      - ${WORK_ME_AZP_DIR:-./me-azp}:/run/papaia/security/azp:ro
     extra_hosts:
       - host.docker.internal:host-gateway
 
@@ -83,7 +93,11 @@ services:
     image: papaia-work-web:local
     restart: unless-stopped
     depends_on:
-      - work-bff
+      work-bff:
+        condition: service_healthy
+    environment:
+      # Its origin is the second form-action of the Content Security Policy (signing out).
+      WORK_OIDC_ISSUER: ${WORK_OIDC_ISSUER:-}
     ports:
       - "127.0.0.1:${WORK_WEB_PORT:-8410}:8080"
 

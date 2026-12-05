@@ -1,11 +1,10 @@
-import { ApiError } from "@/api/client";
 import type { MailMessage } from "@/api/types";
+import { makeFormats } from "@/frame/formats";
 import { translate, type MessageKey } from "@/i18n";
 import {
   initials,
   isExternal,
   linkify,
-  mailErrorText,
   parseAddresses,
   parseMailDraft,
   quoteBody,
@@ -72,9 +71,10 @@ describe("replies", () => {
   });
 
   it("quotes the answered mail", () => {
-    const quoted = quoteBody(message(), t, "de");
+    const quoted = quoteBody(message(), t, makeFormats("de", "Europe/Berlin", t));
     expect(quoted.split("\n").slice(1)).toEqual(["> Guten Tag,", ">> alt", "> Grüße"]);
     expect(quoted.split("\n")[0]).toContain("Bernd Brandt");
+    expect(quoted.split("\n")[0]).toContain("20.11.2026, 09:12");
   });
 });
 
@@ -125,14 +125,5 @@ describe("helpers", () => {
       { kind: "link", text: "https://a.example/x?y=1" },
       { kind: "text", text: ". Und javascript:alert(1)" },
     ]);
-  });
-
-  it("translates mail errors and adds the server's words", () => {
-    expect(mailErrorText(t, new ApiError(422, "auth_failed", "Invalid credentials"))).toBe(
-      `${t("mail.error.auth_failed")} (Invalid credentials)`,
-    );
-    expect(mailErrorText(t, new ApiError(404, "not_found"))).toBe(t("error.not_found"));
-    expect(mailErrorText(t, new ApiError(500, "weird"))).toBe(t("error.unknown"));
-    expect(mailErrorText(t, new TypeError("fetch"))).toBe(t("error.network"));
   });
 });

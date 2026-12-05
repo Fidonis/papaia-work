@@ -32,6 +32,13 @@ class McpInfo(BaseModel):
     warn_tools: int
 
 
+class MePages(BaseModel):
+    """papaia Me's pages that replace the workplace's own `/settings` and `/profile`."""
+
+    settings: str
+    profile: str
+
+
 class Me(BaseModel):
     sub: str
     name: str
@@ -42,6 +49,8 @@ class Me(BaseModel):
     settings: PersonalSettings
     # papaia Me, for settings across the suite; null when not configured.
     me_url: str | None
+    # With papaia Me in the platform catalogue: its pages for `/settings` and `/profile`.
+    me_pages: MePages | None = None
     mail: MailInfo
     # The person may approve MCP servers (*Verwaltung > Werkzeuge*).
     admin: bool = False
@@ -108,9 +117,11 @@ class MessageToolOut(BaseModel):
     access: str
     external: bool
     data_class: str
-    # running | done | failed | pending | confirmed | declined | expired
+    # running | done | failed | stopped | pending | confirmed | declined | expired
     status: str
+    # Code and class of the kit's error envelope when the call failed.
     error: str | None = None
+    error_class: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
     action_id: str | None = None
 
@@ -121,10 +132,65 @@ class MessageOut(BaseModel):
     content: str
     reasoning: str | None = None
     status: str
+    # Code and class of the kit's error envelope when the answer failed.
     error: str | None = None
+    error_class: str | None = None
     model: str | None = None
     created_at: datetime
     tools: list[MessageToolOut] = Field(default_factory=list)
+
+
+class FrameAction(BaseModel):
+    label: str
+    # May hold `{name}` of a path parameter of the page.
+    href: str
+    post: bool = False
+    destructive: bool = False
+
+
+class FramePage(BaseModel):
+    # Pattern of the route table: `{name}` stands for one path segment.
+    path: str
+    title: str
+    # Href of the page's navigation row; null: the page has none and marks no row.
+    nav: str | None
+    # The path parameter that is the conversation shown, the current row of the panel.
+    panel_param: str | None
+    primary_action: FrameAction | None
+    more_actions: list[FrameAction]
+    # A dialog of the kit's pattern 5: the focus stays on its safe button.
+    dialog: bool
+
+
+class FrameState(BaseModel):
+    title: str
+    text: str
+    todo: str
+
+
+class FramePanel(BaseModel):
+    # The actions of a row of the module panel.
+    rename: str
+    delete: str
+
+
+class FrameOut(BaseModel):
+    lang: Literal["de", "en"]
+    # The kit's symbols, for header actions the front end renders.
+    sprite: str
+    # The name of the menu "Weitere Aktionen" in the page header.
+    more_label: str
+    # The kit's state "Nicht gefunden oder nicht erlaubt".
+    not_found: FrameState
+    # The label of a conversation without a title, as the panel shows it.
+    untitled: str
+    # The zone of the panel's day groups (WORK_TIME_ZONE), the same as work-bff's rows.
+    time_zone: str
+    panel: FramePanel
+    # The platform catalogue's user interface entries (`{"services": [{id, state, ui}]}`) for
+    # the return parameter `from`; null without a catalogue.
+    catalog: dict[str, Any] | None = None
+    pages: list[FramePage]
 
 
 class ConversationSummary(BaseModel):

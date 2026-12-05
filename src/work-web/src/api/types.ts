@@ -23,6 +23,12 @@ export interface MailInfo {
   plaintext: boolean;
 }
 
+/** papaia Me's pages that replace the workplace's `/settings` and `/profile`. */
+export interface MePages {
+  settings: string;
+  profile: string;
+}
+
 export interface Me {
   sub: string;
   name: string;
@@ -32,10 +38,54 @@ export interface Me {
   partner_name: string;
   settings: PersonalSettings;
   me_url: string | null;
+  /** With papaia Me in the platform catalogue: its pages for the settings and the profile. */
+  me_pages?: MePages | null;
   mail: MailInfo;
-  /** The person may approve MCP servers (Verwaltung > Werkzeuge). */
+  /** The person may approve MCP servers (Verwaltung > Anbindungen freischalten). */
   admin?: boolean;
   mcp?: McpInfo | null;
+}
+
+/** A header action of the kit's frame; `href` may hold `{name}` of a path parameter. */
+export interface FrameAction {
+  label: string;
+  href: string;
+  post: boolean;
+  destructive: boolean;
+}
+
+/** A page of work-bff's route table, in the person's language (GET /api/v1/frame). */
+export interface FramePage {
+  /** `{name}` stands for one path segment. */
+  path: string;
+  title: string;
+  /** The href of the page's navigation row; null: none. */
+  nav: string | null;
+  /** The path parameter that is the conversation shown: the current row of the panel. */
+  panel_param: string | null;
+  primary_action: FrameAction | null;
+  more_actions: FrameAction[];
+  /** A dialog of the kit's pattern 5: the focus stays on its safe button. */
+  dialog: boolean;
+}
+
+export interface Frame {
+  lang: "de" | "en";
+  sprite: string;
+  more_label: string;
+  /** The kit's state "Nicht gefunden oder nicht erlaubt". */
+  not_found: { title: string; text: string; todo: string };
+  untitled: string;
+  /** The zone of the panel's day groups (WORK_TIME_ZONE), the same as work-bff's rows. */
+  time_zone: string;
+  /**
+   * The platform catalogue's user interface entries (`{services: [{id, state, ui}]}`), read with
+   * the kit's readCatalog for the return parameter `from`; null without a catalogue.
+   */
+  catalog?: unknown;
+  /** The actions of a row of the module panel. */
+  panel: { rename: string; delete: string };
+  pages: FramePage[];
 }
 
 export interface McpInfo {
@@ -89,7 +139,9 @@ export interface Message {
   content: string;
   reasoning: string | null;
   status: MessageStatus;
+  /** Code and class of the kit's error envelope when the answer failed. */
   error: string | null;
+  error_class?: string | null;
   model: string | null;
   created_at: string;
   tools?: ToolLine[];
@@ -99,6 +151,7 @@ export type ToolStatus =
   | "running"
   | "done"
   | "failed"
+  | "stopped"
   | "pending"
   | "confirmed"
   | "declined"
@@ -115,7 +168,11 @@ export interface ToolLine {
   external: boolean;
   data_class: string;
   status: ToolStatus;
+  /** Code and class of the kit's error envelope when the call failed. */
   error: string | null;
+  error_class?: string | null;
+  /** Only while the step runs (stream event tool.finished); stored lines have none. */
+  correlation_id?: string | null;
   arguments: Record<string, unknown>;
   action_id: string | null;
 }
@@ -472,8 +529,18 @@ export interface AdminTool {
   annotations: Record<string, unknown>;
   access: "read" | "write";
   enabled: boolean;
-  state: "offered" | "new" | "changed" | "off" | "gone";
+  // undeclared: the server's catalogue entry does not declare the tool; it is never offered.
+  state: "offered" | "new" | "changed" | "off" | "gone" | "undeclared";
   seen_at: string;
+}
+
+// The platform catalogue entry a server follows; blocked: why it cannot be used now.
+export interface AdminCatalogue {
+  entry: string;
+  provider: string;
+  version: string;
+  content_hash: string;
+  blocked: "not_approved" | "no_person" | "stopped" | null;
 }
 
 export interface AdminOAuth {
@@ -516,10 +583,10 @@ export interface AdminServer {
   key_scheme: "bearer" | "plain";
   key_scope: "admin" | "personal";
   admin_key_set: boolean;
-  exchange_scope: string;
   scopes: string[];
   discovered: boolean;
   oauth: AdminOAuth | null;
+  catalogue: AdminCatalogue | null;
   connected: number;
   approved_by: string | null;
   approved_at: string | null;

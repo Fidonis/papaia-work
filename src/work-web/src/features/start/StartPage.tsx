@@ -1,22 +1,19 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  IconAlertTriangle,
-  IconArrowAutofitUp,
-  IconChartBar,
-  IconCheck,
-  IconLayoutDashboard,
-  IconPlus,
-  IconRestore,
-} from "@tabler/icons-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError, api } from "../../api/client";
-import { keys, useDashboard, useMe, useSettings } from "../../api/queries";
-import type { Conversation, ConversationSummary, Widget, WidgetType } from "../../api/types";
+import { api } from "../../api/client";
+import { keys, useDashboard, useMe, useSettings, withConversation } from "../../api/queries";
+import type { Conversation, ConversationList, ConversationSummary, Widget, WidgetType } from "../../api/types";
+import { announced } from "../../frame/bridge";
+import { Button, Notice } from "../../frame/controls";
+import { ConfirmDialog } from "../../frame/dialog";
+import { Moment } from "../../frame/formats";
+import { Icon } from "../../frame/Icon";
+import { EmptyState, ErrorMessage } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
+import { failureOf, type Failure } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
-import { errorText } from "../chat/MessageView";
 import { ModelSelect } from "../chat/ModelSelect";
 import { ToolChips, ToolsMenu, useDraftTools } from "../tools/ToolsMenu";
 import { useTurns } from "../chat/turns";
@@ -46,18 +43,15 @@ export function StartPage() {
   const [model, setModel] = useState<string | null>(settings.default_model);
   const [preset, setPreset] = useState<{ text: string; nonce: number }>();
   const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const hero = useRef<HTMLDivElement>(null);
+  const [today] = useState(() => new Date());
   // Servers chosen before the conversation exists; sent along when it is created.
   const tools = useDraftTools();
   const toolsOn = Boolean(me.data?.mcp);
 
   const partner = me.data?.partner_name ?? "papaia";
   const firstName = (me.data?.name ?? "").split(" ")[0] ?? "";
-
-  useEffect(() => {
-    document.title = `${t("app.name")} ${t("app.area")}`;
-  }, [t]);
 
   const send = async (text: string) => {
     setCreating(true);
@@ -73,11 +67,13 @@ export function StartPage() {
         ...created,
         messages: [],
       });
+      // The panel shows the new conversation at once; the list comes again from work-bff.
+      queryClient.setQueryData<ConversationList>(keys.conversations, (list) => withConversation(list, created, true));
       void queryClient.invalidateQueries({ queryKey: keys.conversations });
       void turns.start({ conversationId: created.id, content: text, model, locale });
-      navigate(`/c/${created.id}`);
+      void navigate(`/c/${created.id}`, { state: announced(t("panel.created")) });
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "network");
+      setError(failureOf(err));
     } finally {
       setCreating(false);
     }
@@ -93,11 +89,13 @@ export function StartPage() {
     <section className="start" aria-labelledby="start-title">
       <div className="start-inner wide">
         <div className="start-hero" ref={hero}>
-          <p className="eyebrow">{new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(new Date())}</p>
-          <h1 id="start-title" className="hello">
+          <p className="eyebrow">
+            <Moment value={today} kind="due" show="date" />
+          </p>
+          <h2 id="start-title" className="hello">
             {t(greetingKey(new Date().getHours()), { name: firstName })}
-          </h1>
-          <p className="lead">{t("start.lead", { partner })}</p>
+          </h2>
+          <p className="pk-lead">{t("start.lead", { partner })}</p>
           <Composer
             partnerName={partner}
             busy={creating}
@@ -109,31 +107,21 @@ export function StartPage() {
             sendOnEnter={settings.send_on_enter}
             toolbar={toolsOn ? <ToolsMenu selection={tools} model={model} /> : undefined}
             above={toolsOn ? <ToolChips selection={tools} /> : undefined}
+            partner={<ModelSelect value={model} onChange={setModel} />}
           />
-          {error ? (
-            <p className="alert error" role="alert">
-              <IconAlertTriangle size={16} aria-hidden />
-              <span>{errorText(t, error)}</span>
-            </p>
-          ) : null}
+          {error ? <ErrorMessage failure={error} /> : null}
           <div className="start-row">
-            <div className="chips">
+            <div className="pk-cluster">
               {SUGGESTIONS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="chip"
-                  onClick={() => setPreset({ text: t(key), nonce: Date.now() })}
-                >
+                <Button key={key} size="sm" onClick={() => setPreset({ text: t(key), nonce: Date.now() })}>
                   {t(key)}
-                </button>
+                </Button>
               ))}
-              <Link to="/analyses" className="chip chip-link">
-                <IconChartBar size={14} aria-hidden />
+              <Link to="/analyses" className="pk-btn" data-pk-variant="secondary" data-pk-size="sm">
+                <Icon name="chart-column" />
                 {t("start.analyse")}
               </Link>
             </div>
-            <ModelSelect value={model} onChange={setModel} />
           </div>
         </div>
         <StartProvider value={{ focusComposer }}>
@@ -154,6 +142,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   const [draft, setDraft] = useState<Widget[] | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
   const [catalog, setCatalog] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [stacked, setStacked] = useState(false);
@@ -199,7 +188,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   };
 
   const restore = async () => {
-    if (!window.confirm(t("dash.resetConfirm"))) return;
+    setResetting(false);
     setSaving(true);
     setFailed(false);
     try {
@@ -222,15 +211,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   };
 
   if (dashboard.isError && !editing) {
-    return (
-      <p className="alert error" role="alert">
-        <IconAlertTriangle size={16} aria-hidden />
-        <span>{t("dash.loadFailed")}</span>
-        <button type="button" className="btn xs" onClick={() => void dashboard.refetch()}>
-          {t("app.retry")}
-        </button>
-      </p>
-    );
+    return <ErrorMessage failure={failureOf(dashboard.error)} onRetry={() => void dashboard.refetch()} />;
   }
 
   return (
@@ -242,22 +223,18 @@ function Dashboard({ mail }: { mail: boolean }) {
               <b>{t("dash.editing")}</b>
               <small>{t("dash.editHint")}</small>
             </span>
-            <button type="button" className="btn xs" onClick={() => setCatalog(true)}>
-              <IconPlus size={14} aria-hidden />
+            <Button icon="plus" size="sm" onClick={() => setCatalog(true)}>
               {t("dash.add")}
-            </button>
-            <button type="button" className="btn ghost xs" onClick={() => setDraft(compact(widgets))}>
-              <IconArrowAutofitUp size={14} aria-hidden />
+            </Button>
+            <Button icon="arrow-up-to-line" variant="ghost" size="sm" onClick={() => setDraft(compact(widgets))}>
               {t("dash.compact")}
-            </button>
-            <button type="button" className="btn ghost xs" disabled={saving} onClick={() => void restore()}>
-              <IconRestore size={14} aria-hidden />
+            </Button>
+            <Button icon="rotate-ccw" variant="ghost" size="sm" disabled={saving} onClick={() => setResetting(true)}>
               {t("dash.reset")}
-            </button>
+            </Button>
             <span className="spacer" />
-            <button
-              type="button"
-              className="btn xs"
+            <Button
+              size="sm"
               disabled={saving}
               onClick={() => {
                 setDraft(null);
@@ -265,11 +242,10 @@ function Dashboard({ mail }: { mail: boolean }) {
               }}
             >
               {t("dash.cancel")}
-            </button>
-            <button type="button" className="btn primary xs" disabled={saving} onClick={() => void finish()}>
-              <IconCheck size={14} aria-hidden />
+            </Button>
+            <Button icon="check" variant="primary" size="sm" disabled={saving} onClick={() => void finish()}>
               {saving ? t("dash.saving") : t("dash.done")}
-            </button>
+            </Button>
           </>
         ) : (
           <>
@@ -277,30 +253,27 @@ function Dashboard({ mail }: { mail: boolean }) {
             {stacked ? (
               <small className="muted">{t("dash.narrow")}</small>
             ) : (
-              <button
-                type="button"
-                className="btn ghost xs"
+              <Button
+                icon="layout-dashboard"
+                variant="ghost"
+                size="sm"
                 disabled={!dashboard.data}
                 onClick={() => {
                   setFailed(false);
                   setDraft(widgets);
                 }}
               >
-                <IconLayoutDashboard size={14} aria-hidden />
                 {t("dash.customize")}
-              </button>
+              </Button>
             )}
           </>
         )}
       </div>
       {failed ? (
-        <p className="alert error" role="alert">
-          <IconAlertTriangle size={16} aria-hidden />
-          <span>{t("dash.saveFailed")}</span>
-        </p>
+        <Notice tone="error">{t("dash.saveFailed")}</Notice>
       ) : null}
       {dashboard.isSuccess && widgets.length === 0 && !editing ? (
-        <p className="card dash-empty">{t("dash.empty")}</p>
+        <EmptyState icon="layout-dashboard">{t("dash.empty")}</EmptyState>
       ) : null}
       {widgets.length > 0 || editing ? (
         <DashboardGrid
@@ -311,6 +284,17 @@ function Dashboard({ mail }: { mail: boolean }) {
           onRemove={(id) => setDraft(widgets.filter((w) => w.id !== id))}
           onConfigure={setConfiguring}
           onStacked={setStacked}
+        />
+      ) : null}
+      {resetting ? (
+        <ConfirmDialog
+          id="work-dash-reset"
+          title={t("dash.resetTitle")}
+          text={t("dash.resetText")}
+          confirm={t("dash.reset")}
+          busy={saving}
+          onCancel={() => setResetting(false)}
+          onConfirm={() => void restore()}
         />
       ) : null}
       {catalog ? (

@@ -1,5 +1,5 @@
-import { IconMailForward, IconSparkles } from "@tabler/icons-react";
-
+import { Button } from "../../frame/controls";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import type { MailDraft } from "./mailText";
 
@@ -20,7 +20,7 @@ export function MailDraftCard({ draft, canReply, onUse }: Props) {
   return (
     <div className="mail-draft-card">
       <div className="mail-draft-head">
-        <IconSparkles size={16} aria-hidden />
+        <Icon name="sparkles" size="sm" />
         <b>{reply ? t("mail.draft.reply") : t("mail.draft.new")}</b>
       </div>
       {draft.to.length || draft.subject ? (
@@ -40,10 +40,9 @@ export function MailDraftCard({ draft, canReply, onUse }: Props) {
         </dl>
       ) : null}
       <p className="mail-draft-preview">{preview}</p>
-      <button type="button" className="btn primary xs" onClick={() => onUse(draft)}>
-        <IconMailForward size={14} aria-hidden />
+      <Button icon="forward" variant="primary" size="sm" onClick={() => onUse(draft)}>
         {t("mail.draft.use")}
-      </button>
+      </Button>
     </div>
   );
 }

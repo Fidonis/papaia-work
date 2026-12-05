@@ -5,12 +5,18 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from work_bff.auth.sessions import Principal
+from work_bff.correlation import current_correlation_id
+from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
+from work_bff.errors import Path, Source, translate
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
+
+if TYPE_CHECKING:
+    from work_bff.mcp.audit import ToolAudit
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +32,12 @@ def model_name(server_slug: str, tool: str) -> str:
     return f"{name[:55]}_{digest}"
 
 
+def _failed(text: str, data_class: str, code: str, *, sign_in: bool = False) -> ToolOutcome:
+    """A failed call: `code` is the internal one, the outcome carries its envelope code."""
+    shown = translate(Source.MCP, code, Path.TOOL).code
+    return ToolOutcome(text, data_class, shown, sign_in=sign_in)
+
+
 class McpToolBox:
     def __init__(
         self,
@@ -34,10 +46,13 @@ class McpToolBox:
         offered: list[Offered],
         *,
         result_chars: int,
+        writes: ToolAudit | None = None,
     ) -> None:
         self._service = service
         self._principal = principal
         self._chars = result_chars
+        # The halt check and the caller row of confirmed writing tools (papaia-kit).
+        self._writes = writes
         self._refs: dict[str, ToolRef] = {}
         self._specs: list[dict[str, Any]] = []
         for tool in offered:
@@ -83,28 +98,51 @@ class McpToolBox:
     async def run(
         self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
     ) -> ToolOutcome:
+        """Runs a tool as the person; a writing tool (run only after the person confirmed it)
+        is checked against the platform halt first and leaves a caller row."""
         server = await self._service.server(ref.server_id)
-        if server is None or server.state != "approved":
-            return ToolOutcome("The server is no longer available.", ref.max_class, "unavailable")
+        if ref.access == "write" and self._writes is not None:
+            return await self._writes.confirmed(
+                server, ref, lambda: self._call(server, ref, arguments, may_repeat=may_repeat)
+            )
+        return await self._call(server, ref, arguments, may_repeat=may_repeat)
+
+    async def _call(
+        self,
+        server: McpServer | None,
+        ref: ToolRef,
+        arguments: dict[str, Any],
+        *,
+        may_repeat: bool,
+    ) -> ToolOutcome:
+        if server is None or not McpService.offered(server):
+            return _failed("The server is no longer available.", ref.max_class, "unavailable")
         try:
             result = await self._service.call(
                 self._principal, server, ref.tool, arguments, may_repeat=may_repeat
             )
         except SignInRequired:
-            return ToolOutcome(
+            return _failed(
                 "The person must first sign in to this server; nothing was run.",
                 ref.max_class,
                 "sign_in_required",
                 sign_in=True,
             )
         except McpError as exc:
-            logger.info("tool %s/%s failed: %s", server.slug, ref.tool, exc.code)
-            return ToolOutcome(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
+            logger.info(
+                "tool %s/%s failed: %s %s correlation_id=%s",
+                server.slug,
+                ref.tool,
+                exc.code,
+                exc.detail,
+                current_correlation_id(),
+            )
+            return _failed(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
         text = result.text(self._chars) or "(no content)"
         if result.is_error:
-            return ToolOutcome(f"The tool reported an error:\n{text}", data_class, "tool_error")
+            return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
 
 

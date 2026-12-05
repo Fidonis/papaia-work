@@ -12,8 +12,8 @@ Back end for the front end of papaia-work, with the conversation engine `work-en
 - The person's mailboxes over IMAP, POP3 and SMTP, and outlook.com through Microsoft Graph; on
   when `WORK_MAIL_CREDENTIALS_KEY` is set.
 - Tools of MCP servers (concept [mcp-servers.md](mcp-servers.md)): the server directory, the
-  approval in *Verwaltung › Werkzeuge*, connections as the person and the tool loop with
-  confirmation cards.
+  approval in *Verwaltung › Anbindungen freischalten* (`/admin/integrations`), connections as
+  the person and the tool loop with confirmation cards.
 
 ## Development
 
@@ -29,6 +29,11 @@ uv run papaia-work-bff        # listens on WORK_LISTEN_PORT
 `WORK_AUTH_MODE=dev` signs everybody in as one fixed person without an identity provider. Use it
 for local development only.
 
+work-bff writes every document and does not start without the front end's files: either
+`WORK_WEB_MANIFEST`, the Vite manifest of a build (in the image `/opt/work-web/manifest.json`),
+or `WORK_WEB_DEV_URL`, the address of Vite's dev server that people open and that forwards
+documents and the API to work-bff (see [development.md](development.md#development-with-vite)).
+
 ## Checks
 
 ```sh
@@ -42,11 +47,25 @@ uv run pytest                       # runs tests/work-bff
 
 | Method and path | Purpose |
 |---|---|
-| `GET /auth/login?next=/path` | start the sign-in |
+| `GET` · `HEAD /<page>` | every document: each path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/` (and `/_kit/specimen`). Without a session `303 /auth/login?next=<path and query>`; with a session without `WORK_USER_ROLE` the state "Kein Zugang" in the frame (403: the person and the account menu to sign out, no navigation of the workplace, no panel); a page of the route table: the kit's frame with the person's panel and `#work-root` for the front end, the build's files in its head, and with `?from=<module>:<target>:<key>` that the kit resolves against the catalogue "Zurück zu <module>" in the breadcrumb (other values are ignored); any other path, an administration page without `WORK_ADMIN_ROLE` or a mail page while mail is off: "Nicht gefunden oder nicht erlaubt" in the frame (404). Always `Cache-Control: no-store` |
+| `GET` · `HEAD /admin/integrations`, `/admin/integrations/{id}` | "Anbindungen freischalten" and one server there, documents for `WORK_ADMIN_ROLE` (404 without it) |
+| `GET` · `HEAD /verwaltung/werkzeuge`, `/verwaltung/werkzeuge/{id}`, `/admin/connect` | old paths: `308` to `/admin/integrations` and `/admin/integrations/{id}` with the query as sent, before the session is looked at |
+| `GET` · `HEAD /admin/audit` | old path of the kit's administration map: `308` to the manager's audit log filtered on `module=work` while the catalogue names it; otherwise a document like any other path |
+| `GET /auth/login?next=/path` | start the sign-in; `next` only as a local path, otherwise `/` |
 | `GET /auth/callback` | end of the sign-in at the identity provider |
-| `POST /auth/logout` | end the session; returns `{"redirect": …}` for the identity provider's sign-out |
+| `POST /auth/logout` | end the session: a form with `pk_csrf` (the frame's account menu); `303` to the identity provider's sign-out, which returns to `/_kit/signed-out` (without identity provider: `303 /_kit/signed-out`). Anything but that form answers `PK-INPUT-001` and ends nothing |
 | `POST /auth/backchannel-logout` | called by the identity provider with a `logout_token` (OpenID Connect Back-Channel Logout 1.0); ends the sessions of its `sid`, or of its `sub` without one |
+| `POST /_kit/sidebar` | form of the kit's frame (`pk_csrf`, `sidebar=pinned\|collapsed`): cookie `pk_sidebar`; `303` back to the page of the workplace it came from, else `/` |
+| `POST /_kit/appearance` | form (`pk_csrf`, `appearance=light\|dark`): stores the person's appearance; `303` back |
+| `POST /_kit/language` | form (`pk_csrf`, `language=browser\|de\|en`): stores the person's language; `303` back |
+| `GET /_kit/signed-out` | the page after signing out, in the language of `Accept-Language`, with the installation's name and logo; no session needed |
+| `GET` · `HEAD /_kit/specimen` | the kit's specimen page for its browser checks: the frame with exactly the kit's `specimen_panel` and its reference content `specimen_body`, some sections of which the front end renders with its own components; like every document it needs a session (`303` to the sign-in) and the role ("Kein Zugang") |
+| `GET /_kit/brand/logo` | the installation's logo (`brand-logo` next to the platform catalogue, checked against `branding.logo_sha256`); 404 otherwise |
+| `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` | the kit's stylesheets, scripts, fonts and symbols from the installed wheel (development and browser checks) |
+| `GET /me` | `303` to papaia Me (`WORK_ME_URL`), else to `/settings` |
+| `GET` · `HEAD /settings`, `/profile` | with papaia Me in the platform catalogue `308` to `<Me>/groups/papaia-work` and `<Me>/account`; otherwise the workplace's document |
 | `GET /api/v1/me` | the signed-in person and the CSRF token |
+| `GET /api/v1/frame` | the route table of the kit's frame for the front end, in the person's language: per page the pattern (`{name}` is one segment), title, navigation row, the path parameter of the conversation in the panel, primary action, "Weitere Aktionen" and `dialog` (a dialog of pattern 5, which keeps the focus) (only the pages the person may open); with the kit's texts for the state "not found", the menu name and an untitled conversation, the labels of the panel's row actions (`panel`), the zone of its day groups (`time_zone`, `WORK_TIME_ZONE`) and the user interface entries of the platform catalogue (`catalog`: `{services: [{id, state, ui}]}`, null without a catalogue) for the return parameter `from` |
 | `GET /api/v1/me/profile` | the person's profile, read from the identity provider's userinfo endpoint (`fresh: false`: the copy from the sign-in or the last refresh), roles without the technical ones, the session's times and the account link |
 | `GET /api/v1/me/dashboard` | the start page: the person's widgets with their places, or the default (`customized: false`) |
 | `PUT /api/v1/me/dashboard` | save the whole start page (`{"widgets": […]}`); kinds, fields and places are checked |
@@ -55,6 +74,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/conversations` | the person's conversations, newest first |
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
+| `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
 | `DELETE /api/v1/conversations/{id}` | delete with all messages |
 | `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream` |
@@ -65,7 +85,7 @@ uv run pytest                       # runs tests/work-bff
 | `PATCH /api/v1/mail/accounts/{id}` | change label and sender name |
 | `DELETE /api/v1/mail/accounts/{id}`, `DELETE /api/v1/mail/accounts` | remove one or all accounts |
 | `POST /api/v1/mail/oauth/microsoft` | start connecting outlook.com; returns the address to open |
-| `GET /api/v1/mail/oauth/microsoft/callback` | end of the sign-in at Microsoft; back to `/settings?mail=…` |
+| `GET /api/v1/mail/oauth/microsoft/callback` | end of the sign-in at Microsoft; back to `/connections?mail=…` |
 | `GET /api/v1/mail/accounts/{id}/folders` | folders with their counts |
 | `GET …/folders/{folder}/messages?page=&unread=&q=` | a page of messages, newest first |
 | `GET …/folders/{folder}/messages/{message}?mark_read=` | one message as text, with attachments |
@@ -93,12 +113,29 @@ uv run pytest                       # runs tests/work-bff
 | `PUT …/{id}/key`, `DELETE …/{id}/connections`, `DELETE …/{id}` | the administrator's key; disconnect everyone; remove a server added by hand |
 | `GET /api/v1/admin/mcp/requests`, `POST …/requests/{id}` | requests from people; grant or decline |
 
-Changing requests need the header `X-CSRF-Token`. Events of a step: `turn.started`,
+The module API for papaia Me (personal-area contract, version 2) is on with
+`WORK_ME_ALLOWLIST_FILE` only. It takes papaia Me's bearer token for the audience
+`papaia-work-me`, never the session cookie, and answers with the contract's error body (see
+[development.md](development.md#personal-settings-in-papaia-me)):
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/me/settings` | every group with ETag, options and values |
+| `PUT /api/me/settings/{group}` | replace a group (`If-Match`, `Idempotency-Key`); returns the new values, ETag, operation id and an undo token |
+| `POST /api/me/settings/undo` | undo a replacement within 15 s (`Idempotency-Key`) |
+| `GET /api/me/settings/mail_accounts/items?limit=&page_token=&q=` | a page of the person's mailboxes |
+| `POST /api/me/settings/mail_accounts/items/{id}/delete` | delete one mailbox (`If-Match` with its ETag, `Idempotency-Key`); returns a receipt |
+| `GET /api/me/data/summary` | the categories with their counts |
+| `GET /api/me/data/export` | all data as `papaia.work-export/1` (a recent sign-in) |
+| `POST /api/me/data/{conversations,analyses,mail-accounts}/erase` | delete a category (a recent sign-in, `Idempotency-Key`); returns a receipt |
+
+Changing requests of the API need the header `X-CSRF-Token`; the forms of the kit's frame carry
+the same token in the field `pk_csrf` and need no role of the workplace. Events of a step: `turn.started`,
 `conversation.updated`, `reasoning.delta`, `text.delta`, `text.done`, `turn.finished`,
 `turn.failed`; with tools also `tool.started`, `tool.finished`, `confirm.requested` (a write
 waits for the person; carries `action_id`), `confirm.resolved` and `connection.required` (a
 server needs the person to sign in at its provider). Closing the connection stops the step; the partial answer is stored as `stopped`.
 
-Mail errors answer with a code in `detail` (for example `auth_failed`, `host_not_allowed`,
-`tls_certificate`, `reauth_required`) and, where the mail server said something, its words in
-`message`.
+Errors answer with the kit's envelope (`application/problem+json`, codes `PK-*` and `WORK-*`,
+see [development.md](development.md#errors)); what a mail server or the model service said is
+logged with the correlation id and not sent.

@@ -56,6 +56,43 @@ describe("ToolLines", () => {
     expect(screen.getByText("fertig")).toBeInTheDocument();
   });
 
+  it("shows part 1 of a failure collapsed and the whole message open", () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider locale="de">
+          <ToolLines
+            tools={[
+              line({
+                status: "failed",
+                access: "read",
+                action_id: null,
+                error: "WORK-MCP-004",
+                error_class: "invalid_input",
+                correlation_id: "work-test-0001",
+              }),
+            ]}
+            busy={false}
+          />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const summary = container.querySelector("summary");
+    expect(summary?.querySelector(".tool-error-short")?.textContent).toBe(
+      "Die Funktion konnte die Anfrage nicht ausführen.",
+    );
+    expect(summary?.textContent).not.toContain("Kennung");
+    const body = container.querySelector("details > p");
+    expect(body?.textContent).toBe(
+      "Die Funktion konnte die Anfrage nicht ausführen. Formulieren Sie Ihre Anfrage im Gespräch anders. " +
+        "Kennung: work-test-0001",
+    );
+  });
+
+  it("shows a line the person stopped", () => {
+    setup([line({ status: "stopped", access: "read", action_id: null })]);
+    expect(screen.getByText("angehalten")).toBeInTheDocument();
+  });
+
   it("shows a declined write without buttons", () => {
     setup([line({ status: "declined", action_id: null })]);
     expect(screen.queryByRole("button", { name: "Ausführen" })).not.toBeInTheDocument();

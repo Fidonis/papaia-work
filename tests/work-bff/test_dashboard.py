@@ -5,6 +5,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from conftest import assert_envelope
+
 MAIL_KEY = "mail-key-with-at-least-32-characters-0123"
 ANALYSIS = "0b5e7d4a-8f2b-4c1e-9a7d-3f6b2c1d0e9f"
 
@@ -108,8 +110,8 @@ def test_invalid_layouts_are_refused(signed_in: TestClient) -> None:
 def test_changes_need_the_csrf_token(signed_in: TestClient) -> None:
     signed_in.headers.pop("X-CSRF-Token")
     response = signed_in.put("/api/v1/me/dashboard", json={"widgets": []})
-    assert (response.status_code, response.json()["detail"]) == (403, "csrf_failed")
-    assert signed_in.delete("/api/v1/me/dashboard").status_code == 403
+    assert_envelope(response, "WORK-AUTH-001", 409)
+    assert_envelope(signed_in.delete("/api/v1/me/dashboard"), "WORK-AUTH-001", 409)
 
 
 def test_each_person_has_their_own(

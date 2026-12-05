@@ -1,10 +1,11 @@
 // The conversation beside a view (an analysis, the mailbox): open on the right, closed down to
 // a round button in the bottom right corner. The choice is remembered per area on this device.
 
-import { IconMessages, IconX } from "@tabler/icons-react";
 import { useCallback, useState, type ReactNode } from "react";
 
 import { useMe } from "../../api/queries";
+import { Button, IconButton } from "../../frame/controls";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { ResizeHandle, useStoredWidth, type StoredWidth } from "../../layout/ResizeHandle";
 
@@ -45,9 +46,17 @@ export function useChatPanel(area: string, roomQuery: string): [boolean, (open: 
   return [open, set];
 }
 
-/** The width of an area's conversation, set by dragging its left edge. */
+/** Steps of an area's conversation: 2rem, from 18rem to 56rem (layout.css: data-chat-w). */
+const CHAT_STEP = 32;
+
+/** The width of an area's conversation, set by dragging its left edge, in steps of 2rem. */
 export function useChatWidth(area: string, fallback: number): StoredWidth {
-  return useStoredWidth(`work.size.chat.${area}`, fallback, 300, 900);
+  return useStoredWidth(`work.size.chat.${area}`, fallback, 18 * 16, 56 * 16, CHAT_STEP);
+}
+
+/** The width as `data-chat-w`, in rem: the stylesheet has a rule for every step. */
+export function chatRem(size: StoredWidth): number {
+  return size.width / 16;
 }
 
 /** The left edge of the conversation panel, which the person drags to resize it. */
@@ -62,18 +71,19 @@ export function ChatLauncher({ controls, busy, onOpen }: { controls: string; bus
   const me = useMe();
   const label = t("chat.panel.open", { partner: me.data?.partner_name ?? "papaia" });
   return (
-    <button
-      type="button"
+    <Button
+      variant="primary"
       className="chat-launcher"
+      data-pk-icon-only=""
+      aria-label={label}
       aria-controls={controls}
       aria-expanded={false}
       title={label}
       onClick={onOpen}
     >
-      <IconMessages size={20} aria-hidden />
-      <span className="sr-only">{label}</span>
+      <Icon name="messages-square" />
       {busy ? <span className="live-dot" aria-hidden /> : null}
-    </button>
+    </Button>
   );
 }
 
@@ -83,20 +93,12 @@ export function ChatPanelHead({ id, onClose, children }: { id: string; onClose: 
   const me = useMe();
   return (
     <header className="chat-panel-head">
-      <IconMessages size={16} aria-hidden />
+      <Icon name="messages-square" size="sm" />
       <h2 id={id} className="ellipsis">
         {t("chat.panel.title", { partner: me.data?.partner_name ?? "papaia" })}
       </h2>
       {children}
-      <button
-        type="button"
-        className="icon-btn sm"
-        aria-label={t("chat.panel.close")}
-        title={t("chat.panel.close")}
-        onClick={onClose}
-      >
-        <IconX size={16} aria-hidden />
-      </button>
+      <IconButton label={t("chat.panel.close")} icon="close" title={t("chat.panel.close")} onClick={onClose} />
     </header>
   );
 }

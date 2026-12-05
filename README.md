@@ -16,11 +16,38 @@ The first version runs on papaia-work's own conversation engine and contains:
   which carries changed roles and names into the session, and a session that has ended there
   (signed out, expired, ended by an administrator, account disabled) ends in the workplace too;
   back-channel logout ends it at once;
-- *Profil* (person menu and settings): name, user name, address with its confirmation, language,
+- *Profil* (linked from the settings): name, user name, address with its confirmation, language,
   roles and groups, read from the identity provider's userinfo endpoint each time the page
   opens, the time of the sign-in and the session, and a link to the account at the identity
   provider (Keycloak's account console) to change them;
 - signing out ends the session at the identity provider too.
+
+**The frame of the platform** (papaia-kit 0.2.0; after 0.1)
+
+- every page stands in the same frame as the other modules of the platform: the installation's
+  name and logo at the top of the sidebar, the module switcher ("Arbeitsplatz" next to "Chat"
+  and the other modules the person may use), the navigation (*Übersicht*, *Analysen*, *Post*
+  where mail is on, *Konten und Anmeldungen*, *Einstellungen* where papaia Me is missing,
+  *Verwaltung* for administrators), and a page header with the page's title and its actions;
+- *Gespräche* in the sidebar: the person's latest 50 conversations by day (*Heute*, *Gestern*,
+  *Letzte 7 Tage*, *Älter*), the open one marked, each with "Weitere Aktionen" to rename or
+  delete it (after a question with "Abbrechen" focused), and "Alle" for the list of every
+  conversation; a new conversation, a new title, a deletion and a new answer show there at once,
+  and the person's own changes are announced to screen readers;
+- a conversation's page header carries its title, "Neues Gespräch" and "Weitere Aktionen"
+  (*Umbenennen*, *Als Text exportieren*, *Löschen*); the conversation partner and the choice of
+  its model sit below the prompt box;
+- at the foot of the sidebar: collapse it to a rail of symbols (remembered in this browser), the
+  switch between light and dark, and the account menu with *Sprache* (automatic, Deutsch,
+  English), *Mein Bereich*, *Hilfe* and *Abmelden*; below 1024 px of width the sidebar opens as
+  a drawer from the "Menü" button;
+- changing pages inside the workplace loads no new page: the title, the marked navigation row
+  and the marked conversation follow, and the focus moves to the title;
+- a page that does not exist, or that the person may not see, says so in the frame ("Nicht
+  gefunden oder nicht erlaubt", with the reference); a person whose access to the workplace was
+  taken away sees "Kein Zugang" in the frame, with the account menu to sign out;
+- the specimen page `/_kit/specimen` shows the kit's reference content with the workplace's own
+  components where it has them, for the kit's checks of the look and accessibility.
 
 **Start page** (concept §8.2; after 0.1)
 
@@ -45,12 +72,13 @@ page when those sources exist.
 
 - sign-in through the identity provider (OIDC code flow with PKCE); the tokens stay on the
   server, the browser holds one session cookie and a CSRF token (D9);
-- conversations of the person: new, list grouped by day, rename, delete;
+- conversations of the person: new, grouped by day in the frame's panel, the list of all of
+  them, rename, delete, export as text;
 - answers streamed as server-sent events (§6.4), with the model's reasoning collapsible;
 - stop an answer (the partial text is kept as "stopped"), regenerate the last answer;
 - Markdown with tables, code blocks and formulas; no HTML from the model, images shown as links
   and never loaded;
-- model choice where more than one model is offered;
+- model choice where more than one model is offered, below the prompt box;
 - German and English, light and dark, phone width.
 
 **Analysis module** (concept §10.2, with the person's own files as the first source)
@@ -75,8 +103,9 @@ tools and the token exchange and follow with them (§7).
 **Mail module** (concept §10.3, with the person's own accounts as the first source; after 0.1)
 
 - accounts over IMAP, POP3 (both sending through SMTP) and outlook.com (Microsoft Graph, connected
-  through the sign-in at Microsoft); configured per person in the workplace's settings for now, and
-  moving to papaia Me and the connection registry later (concept D11);
+  through the sign-in at Microsoft); configured per person on the page *Konten und Anmeldungen*
+  (`/connections`), also where papaia Me lists and removes them, and moving to the connection
+  registry later (concept D11);
 - the area *Post* with folders, message list and reading pane; search and "unread only", read
   marks (POP3's are kept by the workplace, nothing is deleted on the server), attachments as
   downloads;
@@ -103,12 +132,15 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   configuration. Servers an administrator adds, including external ones such as Atlassian's Rovo
   MCP server;
 - nothing is offered before a `work-admin` approves the server and each tool under
-  *Verwaltung › Werkzeuge* (person menu); the model gets the approved text, a changed tool or
+  *Verwaltung › Anbindungen freischalten* (`/admin/integrations`, the place every module of the
+  suite uses; the old paths `/verwaltung/werkzeuge…` lead there); the model gets the approved
+  text, a changed tool or
   changed server instructions are not offered until approved again, and pausing a server takes
   effect with the next turn;
-- servers of the installation receive the person's token as in LibreChat (`forward`), or one
-  exchanged token per server (`exchange`); the person's papaia token never goes to a host
-  outside `WORK_MCP_INTERNAL_HOSTS` or to a server that names another authorization server;
+- servers of the catalogue receive one exchanged token per server, for the audience of their
+  entry (`exchange`); servers an administrator adds can also receive the person's token as in
+  LibreChat (`forward`); the person's papaia token never goes to a host outside
+  `WORK_MCP_INTERNAL_HOSTS` or to a server that names another authorization server;
 - external servers with their own sign-in: discovery through Protected Resource Metadata,
   registration as a pre-registered client, through a Client ID Metadata Document or Dynamic Client
   Registration, code flow with PKCE, `resource` and the `iss` check; each person signs in once,
@@ -119,16 +151,22 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 - reading tools run at once as the person and show as a line in the answer; writing tools wait
   for a confirmation card ("Ausführen" / "Ablehnen"); results reach the model framed as foreign
   content, and a server is not offered in a conversation whose results exceed its data class;
-- *Einstellungen › Werkzeuge und Verbindungen*: own defaults, connections with "Trennen",
-  personal keys.
+- *Konten und Anmeldungen › Werkzeuge und Anmeldungen*: own defaults, sign-ins at providers
+  with "Trennen", personal keys.
 
 **Personal settings** (stored per person, on all devices)
 
-- language and colour scheme, default model, Enter or Ctrl+Enter to send, reasoning expanded;
+- default model, Enter or Ctrl+Enter to send, reasoning expanded (language and appearance are
+  set in the frame);
 - personal notes ("what papaia should know about you", "how papaia should answer"), sent with
   every message while switched on;
 - download all data as JSON (including the start page), delete all conversations or all analyses;
-- a link to papaia Me for settings across the suite (`WORK_ME_URL`).
+- a link to papaia Me for settings across the suite (`WORK_ME_URL`);
+- in papaia Me: where the platform has papaia Me, people change these settings there, see their
+  mailboxes and remove them, and download or delete their conversations, analyses and mailboxes
+  with a receipt. work-bff serves the personal-area contract, version 2, for it
+  (`WORK_ME_ALLOWLIST_FILE`, see [development.md](docs/development.md#personal-settings-in-papaia-me)),
+  and the workplace's *Einstellungen* and *Profil* lead to papaia Me's pages.
 
 Not yet included: view modules and MCP Apps for tool results, document uploads in the chat, memory, presets, further view
 modules, the suite's services and the tasks on the start page, the suite switcher; in mail: forwarding,
@@ -144,14 +182,15 @@ accounts beyond the tenant setting. See the rollout in concept §14.
 | [tests/](tests/) | tests of both components: `tests/work-bff` (pytest), `tests/work-web` (Vitest) | |
 | [docker/](docker/) | Dockerfiles of both images, the nginx template of work-web; front end, back end and database as containers | Docker, Docker Compose |
 | [docs/](docs/) | concept, mock-up, the API of work-bff | |
-| [scripts/](scripts/) | license check and list | |
+| [scripts/](scripts/) | type check of the kit's TypeScript sources, test server for the kit's browser checks | Bash, Python |
 
 The front end, its tests and ESLint form one npm workspace at the repository root
 (`package.json`, `package-lock.json`); the back end is a uv project in `src/work-bff`.
 
-The front end never talks to LiteLLM or the identity provider itself. In development the Vite
-server forwards `/api` and `/auth` to work-bff; in the container nginx in `work-web` does the same.
-Either way the browser sees one origin.
+The front end never talks to LiteLLM or the identity provider itself. work-bff writes every
+document and links the front end's build into it. In the containers nginx in `work-web` serves
+the build and the kit's files and forwards everything else to work-bff; in development the Vite
+server does the same. Either way the browser sees one origin.
 
 ## Development
 
@@ -161,15 +200,20 @@ Back end (terminal 1):
 cd src/work-bff
 uv sync
 cp .env.example .env     # WORK_SECRET_KEY, WORK_LITELLM_URL, WORK_LITELLM_API_KEY; WORK_AUTH_MODE=dev
-uv run papaia-work-bff   # http://localhost:8400
+uv run papaia-work-bff   # e.g. http://localhost:8400
 ```
 
 Front end (terminal 2):
 
 ```sh
 npm install              # at the repository root: the npm workspace
-npm run dev              # http://localhost:5173
+npm run dev              # open Vite, e.g. http://localhost:5173
 ```
+
+Vite forwards every document and `/api`, `/auth` and `/_kit` to work-bff (`WORK_BFF_URL`), and
+work-bff links Vite's modules into the documents while `WORK_WEB_DEV_URL` is Vite's address,
+the same origin as `WORK_PUBLIC_URL`. See [docs/development.md](docs/development.md#development-with-vite)
+for other ports.
 
 `WORK_AUTH_MODE=dev` signs everybody in as one fixed person, without an identity provider. It is
 meant for local development only.
@@ -184,6 +228,11 @@ docker compose -f docker/docker-compose.yml up -d --build
 The front end listens on `127.0.0.1:8410`. In production it sits behind the TLS proxy of the
 stack; keep `WORK_COOKIE_SECURE=true` there.
 
+Build and run both images from the same commit: work-web serves the front end's build, and
+work-bff links the same build's files from its manifest (`WORK_WEB_MANIFEST`, set in the image
+to `/opt/work-web/manifest.json`). work-web reads `WORK_OIDC_ISSUER` from `docker/.env` as well:
+its Content Security Policy allows forms to the issuer's origin, where signing out ends.
+
 ### Sign-in
 
 The identity provider needs a confidential client `papaia-work` (concept WORK-P01). In Keycloak:
@@ -194,7 +243,7 @@ The identity provider needs a confidential client `papaia-work` (concept WORK-P0
 | Standard flow | on; implicit flow and direct access grants off |
 | PKCE method | `S256` |
 | Valid redirect URIs | `<WORK_PUBLIC_URL>/auth/callback` |
-| Valid post logout redirect URIs | `<WORK_PUBLIC_URL>/*` |
+| Valid post logout redirect URIs | `<WORK_PUBLIC_URL>/*`; a narrower list needs at least `<WORK_PUBLIC_URL>/` and `<WORK_PUBLIC_URL>/_kit/signed-out` (the page after signing out) |
 | Backchannel logout URL | `<WORK_PUBLIC_URL>/auth/backchannel-logout`, or work-bff's address inside the stack's network |
 | Backchannel logout session required | on |
 | Client scopes | the defaults (`profile`, `email`, `roles`, …) |
@@ -240,10 +289,11 @@ reached, sessions go on and the refresh is tried again a minute later.
   only: `WORK_MCP_DIRECTORY_FILE` points at it (inside the papaia stack
   `<PAPAIA_CONFIG_DIR>/platform/services.json`, rendered by `papaia-ctl` since add-on API 7). An
   add-on appears once it declares `exposes:`. work-bff must reach the servers' networks.
-- `forward` needs the servers' audiences in the access token of the client `papaia-work`: the
-  same audience mappers the client `librechat` has (`mcp-qdrant`, `mcp-qdrant-ingest`,
-  `mcp-knowledge-map`, and the add-ons' mappers). `exchange` needs Keycloak's standard token
-  exchange on `papaia-work` and an audience per server. The dev sign-in has no token to pass on.
+- The catalogue's servers are reached with `exchange`: it needs Keycloak's standard token
+  exchange on `papaia-work` and the entry's audience per server; an entry whose `azp` does not
+  list `papaia-work` is offered to nobody. `forward`, for servers an administrator adds, needs
+  the servers' audiences in the access token of the client `papaia-work`: the same audience
+  mappers the client `librechat` has. The dev sign-in has no token to pass on.
 - `WORK_MCP_INTERNAL_HOSTS` lists the hosts besides container names where the person's papaia
   token may go (for example `host.docker.internal`).
 - External servers need `WORK_MCP_ALLOW_EXTERNAL=true`, outgoing HTTPS from work-bff and

@@ -4,6 +4,10 @@
 // data end and a square baseline, 2px gaps between touching bars, 2px lines, markers with a
 // ring in the surface colour, hairline grid, a legend for two or more series, and text in
 // text colours only. Every value is also in the table below the chart.
+//
+// Series take the kit's chart colours, --pk-chart-0 to --pk-chart-6, and the eighth and every
+// later series --pk-chart-other; the legend names the first seven and then "Andere" (classes
+// .series-* in analysis.css). The tooltip's place at the pointer is set through the CSSOM.
 
 import {
   useLayoutEffect,
@@ -16,6 +20,7 @@ import {
 
 import type { ViewResult, ViewSpec } from "../../api/types";
 import { useI18n } from "../../i18n";
+import { properties } from "../../lib/properties";
 import {
   categoryLabel,
   formatKey,
@@ -25,6 +30,7 @@ import {
   type KeyKind,
   type ValueFormat,
 } from "./format";
+import { useFormats } from "../../frame/formats";
 
 export const MAX_COLUMNS = 60;
 export const MAX_ROWS = 30;
@@ -32,8 +38,12 @@ const GAP = 2;
 const FONT = 12;
 const CHAR = 6.6; // average glyph width at 12px, for fitting labels
 
-function seriesColor(index: number): string {
-  return `var(--series-${(index % 8) + 1})`;
+/** The kit's chart colours for series; every later series is drawn as "other". */
+export const SERIES_COLOURS = 7;
+
+/** The class of a series' colour: series-0 to series-6, then series-other. */
+export function seriesClass(index: number): string {
+  return index < SERIES_COLOURS ? `series-${index}` : "series-other";
 }
 
 function useWidth(fallback = 640) {
@@ -88,7 +98,8 @@ interface Props {
 }
 
 export function Chart({ result, view, xType, seriesType, format, label }: Props) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const { ref, width } = useWidth();
   // The highlighted group belongs to one result; a new result starts without one.
   const [hover, setHover] = useState<{ result: ViewResult; index: number } | null>(null);
@@ -111,9 +122,9 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
   const lo = ticks[0] ?? 0;
   const hi = ticks[ticks.length - 1] ?? 1;
   const compact = Math.max(Math.abs(lo), Math.abs(hi)) >= 10_000;
-  const tickText = ticks.map((v) => formatTick(locale, v, compact, format));
-  const catText = categories.map((c) => categoryLabel(t, formatKey(locale, c, xType), hasX));
-  const seriesText = names.map((n) => formatKey(locale, n, seriesType) || t("analysis.empty"));
+  const tickText = ticks.map((v) => formatTick(formats, v, compact, format));
+  const catText = categories.map((c) => categoryLabel(t, formatKey(formats, c, xType), hasX));
+  const seriesText = names.map((n) => formatKey(formats, n, seriesType) || t("analysis.empty"));
 
   const move = (step: number | "first" | "last") => {
     const n = categories.length;
@@ -197,7 +208,12 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
                 if (v === null || v === undefined) return null;
                 const start = y + 6 + s * (thick + GAP);
                 return (
-                  <path key={s} d={barPath(true, base, x(v), start, thick)} fill={seriesColor(s)} />
+                  <path
+                    key={s}
+                    className={seriesClass(s)}
+                    d={barPath(true, base, x(v), start, thick)}
+                    fill="var(--series)"
+                  />
                 );
               })}
               {tipLabels && rows[i]?.[0] !== null && rows[i]?.[0] !== undefined ? (
@@ -207,7 +223,7 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
                   textAnchor={(rows[i]?.[0] ?? 0) >= 0 ? "start" : "end"}
                   className="val"
                 >
-                  {formatNumber(locale, rows[i]?.[0] ?? null, format)}
+                  {formatNumber(formats, rows[i]?.[0] ?? null, format)}
                 </text>
               ) : null}
             </g>
@@ -300,7 +316,14 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
                 const v = rows[i]?.[s];
                 if (v === null || v === undefined) return null;
                 const start = cx(i) - groupW / 2 + s * (thick + GAP) + (groupW - (nSeries * thick + (nSeries - 1) * GAP)) / 2;
-                return <path key={`${c}-${s}`} d={barPath(false, base, y(v), start, thick)} fill={seriesColor(s)} />;
+                return (
+                  <path
+                    key={`${c}-${s}`}
+                    className={seriesClass(s)}
+                    d={barPath(false, base, y(v), start, thick)}
+                    fill="var(--series)"
+                  />
+                );
               }),
             )
           : null}
@@ -313,9 +336,10 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
             {lines.map((d, s) => (
               <path
                 key={s}
+                className={seriesClass(s)}
                 d={d}
                 fill="none"
-                stroke={seriesColor(s)}
+                stroke="var(--series)"
                 strokeWidth={2}
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -332,7 +356,8 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
                     cx={cx(i)}
                     cy={y(v)}
                     r={active === i ? 5 : 4}
-                    fill={seriesColor(s)}
+                    className={seriesClass(s)}
+                    fill="var(--series)"
                     stroke="var(--color-surface-raised)"
                     strokeWidth={2}
                   />
@@ -353,15 +378,24 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
   }
 
   const activeRow = active !== null ? rows[active] : undefined;
+  const keyClass = kind === "line" ? "key line" : "key";
+  const legend = names.slice(0, SERIES_COLOURS).map((_, s) => ({
+    id: `s${s}`,
+    colour: seriesClass(s),
+    text: seriesText[s],
+  }));
+  if (nSeries > SERIES_COLOURS) {
+    legend.push({ id: "other", colour: seriesClass(SERIES_COLOURS), text: t("analysis.series.other") });
+  }
 
   return (
     <figure className="chart">
       {nSeries >= 2 ? (
         <ul className="legend" aria-label={view.series ?? undefined}>
-          {names.map((name, s) => (
-            <li key={name || `empty-${s}`}>
-              <i className={kind === "line" ? "key line" : "key"} style={{ background: seriesColor(s) }} />
-              {seriesText[s]}
+          {legend.map((item) => (
+            <li key={item.id}>
+              <i className={`${keyClass} ${item.colour}`} />
+              {item.text}
             </li>
           ))}
         </ul>
@@ -378,26 +412,25 @@ export function Chart({ result, view, xType, seriesType, format, label }: Props)
         {svg}
         {active !== null && anchor && activeRow ? (
           <div
-            className="tooltip"
+            className={horizontal ? "tooltip centered" : "tooltip"}
             role="status"
-            style={{
-              left: Math.max(4, Math.min(anchor.x, width - 200)),
-              top: anchor.y,
-              transform: horizontal ? "translateY(-50%)" : undefined,
-            }}
+            ref={properties({
+              "--tip-x": `${Math.max(4, Math.min(anchor.x, width - 200))}px`,
+              "--tip-y": `${anchor.y}px`,
+            })}
           >
             <b className="tooltip-title">{catText[active]}</b>
             {names.map((name, s) => (
               <span key={name || `empty-${s}`} className="tooltip-row">
-                {nSeries > 1 ? <i className="key line" style={{ background: seriesColor(s) }} /> : null}
-                <strong>{formatNumber(locale, activeRow[s] ?? null, format)}</strong>
+                {nSeries > 1 ? <i className={`key line ${seriesClass(s)}`} /> : null}
+                <strong>{formatNumber(formats, activeRow[s] ?? null, format)}</strong>
                 {nSeries > 1 ? <small>{seriesText[s]}</small> : null}
               </span>
             ))}
           </div>
         ) : null}
       </div>
-      <figcaption className="sr-only">{label}</figcaption>
+      <figcaption className="pk-sr-only">{label}</figcaption>
     </figure>
   );
 }

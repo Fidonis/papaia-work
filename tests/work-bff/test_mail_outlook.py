@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import assert_envelope, assert_redirect_failure
 from mailfakes import MAIL_KEY
 from work_bff.mail.graph import GraphMailbox
 from work_bff.mail.model import MailError, Outgoing
@@ -242,7 +243,7 @@ def test_outlook_needs_the_mail_module(signed_in: TestClient) -> None:
 
 def test_connect_outlook_account(outlook_client: TestClient, microsoft: FakeMicrosoft) -> None:
     assert outlook_client.get("/api/v1/me").json()["mail"]["outlook"] is True
-    assert connect(outlook_client) == "/settings?mail=connected"
+    assert connect(outlook_client) == "/connections?mail=connected"
     accounts = outlook_client.get("/api/v1/mail/accounts").json()["items"]
     assert [(a["kind"], a["address"], a["sender_name"]) for a in accounts] == [
         ("outlook", "lena@outlook.example", "Lena Vogt")
@@ -250,7 +251,7 @@ def test_connect_outlook_account(outlook_client: TestClient, microsoft: FakeMicr
     assert accounts[0]["incoming"] is None and accounts[0]["capabilities"]["send"] is True
 
     # Connecting the same mailbox again renews its tokens instead of adding a second account.
-    assert connect(outlook_client) == "/settings?mail=connected"
+    assert connect(outlook_client) == "/connections?mail=connected"
     assert len(outlook_client.get("/api/v1/mail/accounts").json()["items"]) == 1
 
 
@@ -264,20 +265,20 @@ def test_callback_refuses_foreign_or_stale_state(
         params={"code": "the-code", "state": "forged"},
         follow_redirects=False,
     )
-    assert wrong.headers["location"] == "/settings?mail=invalid"
+    assert_redirect_failure(wrong, "mail", "WORK-AUTH-002")
     cancelled = outlook_client.get(
         "/api/v1/mail/oauth/microsoft/callback",
         params={"error": "access_denied", "state": state},
         follow_redirects=False,
     )
-    assert cancelled.headers["location"] == "/settings?mail=cancelled"
+    assert_redirect_failure(cancelled, "mail", "WORK-AUTH-002")
     outlook_client.cookies.delete("work_mail_oauth")
     expired = outlook_client.get(
         "/api/v1/mail/oauth/microsoft/callback",
         params={"code": "the-code", "state": state},
         follow_redirects=False,
     )
-    assert expired.headers["location"] == "/settings?mail=expired"
+    assert_redirect_failure(expired, "mail", "WORK-AUTH-002")
     assert microsoft.tokens == 0
 
 
@@ -295,7 +296,7 @@ def test_code_from_another_session_is_refused(
         params={"code": "the-code", "state": state},
         follow_redirects=False,
     )
-    assert response.headers["location"] == "/settings?mail=invalid"
+    assert_redirect_failure(response, "mail", "WORK-AUTH-002")
     assert microsoft.tokens == 0
 
 
@@ -368,7 +369,7 @@ def test_revoked_consent_asks_to_connect_again(
     microsoft.valid_token = "revoked"
     microsoft.token_error = "invalid_grant"
     response = outlook_client.get(f"/api/v1/mail/accounts/{aid}/folders")
-    assert (response.status_code, response.json()["detail"]) == (409, "reauth_required")
+    assert_envelope(response, "WORK-MAIL-007", 409)
 
 
 async def test_graph_search_reads_first_page_and_filters_unread(microsoft: FakeMicrosoft) -> None:
@@ -445,4 +446,4 @@ def test_profile_without_address_fails(
     microsoft.handler = handler  # type: ignore[method-assign]
     service = outlook_client.app.state.work.mail  # type: ignore[attr-defined]
     service._http._transport = httpx.MockTransport(handler)
-    assert connect(outlook_client) == "/settings?mail=oauth_failed"
+    assert connect(outlook_client).startswith("/connections?mail=WORK-MAIL-101&ref=")

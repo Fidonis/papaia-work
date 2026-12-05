@@ -1,20 +1,20 @@
 // The widgets of the start page on their grid: moved and resized with the pointer or the
 // keyboard while the page is edited, stacked in reading order where the page is narrow.
 
-import { IconGripVertical, IconSettings, IconX } from "@tabler/icons-react";
 import {
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
 } from "react";
 
 import type { Widget } from "../../api/types";
+import { IconButton } from "../../frame/controls";
 import { useI18n } from "../../i18n";
+import { properties, setProperties, type Properties } from "../../lib/properties";
 import { COLUMNS, bottom, moveTo, readingOrder, resizeTo, type Rect } from "./grid";
 import { kindOf } from "./kinds";
 import { AnalysesWidget } from "./widgets/AnalysesWidget";
@@ -24,7 +24,7 @@ import { NoteWidget } from "./widgets/NoteWidget";
 import { RecentWidget } from "./widgets/RecentWidget";
 import { ServicesWidget } from "./widgets/ServicesWidget";
 
-/** Height of a row and the gap between cells, in pixels. */
+/** Height of a row and the gap between cells, in pixels (start.css: --dash-row, --dash-gap). */
 export const ROW = 64;
 export const GAP = 16;
 /** Below this width the widgets are stacked and the page cannot be edited. */
@@ -79,8 +79,9 @@ function samePlaces(a: Widget[], b: Widget[]): boolean {
   });
 }
 
-function gridArea(rect: Rect): CSSProperties {
-  return { gridColumn: `${rect.x + 1} / span ${rect.w}`, gridRow: `${rect.y + 1} / span ${rect.h}` };
+/** A place on the grid as the custom properties start.css reads (set through the CSSOM). */
+function cells(rect: Rect): Properties {
+  return { "--col": rect.x + 1, "--row": rect.y + 1, "--w": rect.w, "--h": rect.h };
 }
 
 const ARROWS: Record<string, [number, number]> = {
@@ -195,11 +196,7 @@ export function DashboardGrid({
   };
 
   const rows = Math.max(1, bottom(shown), drag ? bottom(drag.origin) : 0) + (canEdit ? 2 : 0);
-  const style = {
-    "--dash-row": `${ROW}px`,
-    "--dash-gap": `${GAP}px`,
-    gridTemplateRows: stacked ? undefined : `repeat(${rows}, var(--dash-row))`,
-  } as CSSProperties;
+  useLayoutEffect(() => setProperties(ref.current, { "--dash-rows": stacked ? null : rows }), [rows, stacked]);
   // While editing, the order stays put so that focus survives a move; otherwise the reading
   // order is the order of the tab stops.
   const ordered = canEdit ? shown : readingOrder(shown);
@@ -209,68 +206,59 @@ export function DashboardGrid({
     .join(" ");
 
   return (
-    <div ref={ref} className={classes} style={style} aria-label={t("dash.label")} role="region">
+    <div ref={ref} className={classes} aria-label={t("dash.label")} role="region">
       {canEdit
         ? Array.from({ length: rows * COLUMNS }, (_, i) => (
             <div
               key={`cell-${i}`}
               className="dash-cell"
-              style={{ gridColumn: (i % COLUMNS) + 1, gridRow: Math.floor(i / COLUMNS) + 1 }}
+              ref={properties({ "--col": (i % COLUMNS) + 1, "--row": Math.floor(i / COLUMNS) + 1 })}
               aria-hidden
             />
           ))
         : null}
-      {drag && target ? <div className="widget-placeholder" style={gridArea(target)} aria-hidden /> : null}
+      {drag && target ? <div className="widget-placeholder" ref={properties(cells(target))} aria-hidden /> : null}
       {ordered.map((widget) => {
         const moving = drag?.mode === "move" && drag.id === widget.id;
         const place = moving ? drag.start : widget;
         const titleId = `widget-${widget.id}-title`;
         const title = labelOf(widget);
-        const frameStyle: CSSProperties = stacked
-          ? ({ "--h": widget.h } as CSSProperties)
-          : {
-              ...gridArea(place),
-              transform: moving ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined,
-            };
+        const frame: Properties = {
+          ...(stacked ? { "--col": null, "--row": null, "--w": null, "--h": widget.h } : cells(place)),
+          "--dx": moving ? `${drag.dx}px` : null,
+          "--dy": moving ? `${drag.dy}px` : null,
+        };
         const tools = canEdit ? (
-          <span className="widget-tools">
-            <button
-              type="button"
-              className="icon-btn xs widget-grip"
-              aria-label={t("dash.move", { title })}
+          <span className="pk-cluster widget-tools">
+            <IconButton
+              label={t("dash.move", { title })}
+              icon="grip-vertical"
+              className="widget-grip"
               aria-describedby="dash-keys"
               title={t("dash.move", { title })}
               onKeyDown={(event) => onGripKey(event, widget)}
-            >
-              <IconGripVertical size={14} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="icon-btn xs"
-              aria-label={t("dash.configure", { title })}
+            />
+            <IconButton
+              label={t("dash.configure", { title })}
+              icon="settings"
               title={t("dash.configure", { title })}
               onClick={() => onConfigure(widget.id)}
-            >
-              <IconSettings size={14} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="icon-btn xs"
-              aria-label={t("dash.remove", { title })}
+            />
+            <IconButton
+              label={t("dash.remove", { title })}
+              icon="close"
               title={t("dash.remove", { title })}
               onClick={() => onRemove(widget.id)}
-            >
-              <IconX size={14} aria-hidden />
-            </button>
+            />
           </span>
         ) : null;
         return (
           <article
             key={widget.id}
-            className={moving ? "widget moving" : drag?.id === widget.id ? "widget resizing" : "widget"}
+            className={moving ? "pk-card widget moving" : drag?.id === widget.id ? "pk-card widget resizing" : "pk-card widget"}
             data-kind={widget.type}
             aria-labelledby={titleId}
-            style={frameStyle}
+            ref={properties(frame)}
             onPointerDown={(event) => begin(event, widget, "move")}
             onPointerMove={track}
             onPointerUp={end}
@@ -297,10 +285,10 @@ export function DashboardGrid({
           </article>
         );
       })}
-      <p id="dash-keys" className="sr-only">
+      <p id="dash-keys" className="pk-sr-only">
         {t("dash.keysHint")}
       </p>
-      <p className="sr-only" aria-live="polite">
+      <p className="pk-sr-only" aria-live="polite">
         {said}
       </p>
     </div>

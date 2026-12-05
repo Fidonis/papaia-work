@@ -1,18 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  IconArrowDownRight,
-  IconArrowUpRight,
-  IconChartBar,
-  IconChartLine,
-  IconChevronDown,
-  IconChevronUp,
-  IconDatabase,
-  IconFilter,
-  IconPlus,
-  IconTable,
-  IconX,
-} from "@tabler/icons-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { api } from "../../api/client";
 import { keys } from "../../api/queries";
@@ -27,6 +14,10 @@ import type {
   RowsPage,
   ViewSpec,
 } from "../../api/types";
+import { Button, Field, IconButton } from "../../frame/controls";
+import { Icon, type SymbolName } from "../../frame/Icon";
+import { HeadCell, PAGE_ROWS, Pager, TableScroll } from "../../frame/lists";
+import { Popover } from "../../frame/parts";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Chart, MAX_COLUMNS, MAX_ROWS } from "./Chart";
 import {
@@ -34,17 +25,15 @@ import {
   categoryLabel,
   describeView,
   formatKey,
-  formatBytes,
   formatChange,
-  formatDateTime,
   formatNumber,
   keyKind,
   measureFormat,
   type KeyKind,
   type ValueFormat,
 } from "./format";
+import { Moment, useFormats } from "../../frame/formats";
 
-const PAGE = 50;
 const SPLIT_MAX = 12;
 
 interface Props {
@@ -85,7 +74,7 @@ export function AnalysisCanvas({ analysis, view, pending, showQuery, onCloseQuer
             ))}
           </div>
           {shown.chart !== "table" ? (
-            <div className="card chart-card">
+            <div className="pk-card chart-card">
               <Chart
                 result={result}
                 view={shown}
@@ -128,92 +117,99 @@ function ViewControls({ columns, view, onView }: ViewProps) {
     (c) => c.name !== view.x && c.categories !== null && c.distinct <= SPLIT_MAX,
   );
   const aggs: Agg[] = ["sum", "avg", "min", "max"];
-  const charts: [ChartKind, typeof IconChartBar][] = [
-    ["bar", IconChartBar],
-    ["line", IconChartLine],
-    ["table", IconTable],
+  const charts: [ChartKind, SymbolName][] = [
+    ["bar", "chart-column"],
+    ["line", "chart-line"],
+    ["table", "table"],
   ];
   const set = (patch: Partial<ViewSpec>) => onView({ ...view, ...patch });
 
   return (
     <div className="view-controls">
-      <label className="field">
-        <span>{t("analysis.x")}</span>
-        <select
-          value={view.x ?? ""}
-          onChange={(e) => {
-            const x = e.target.value || null;
-            set({ x, series: view.series === x ? null : view.series });
-          }}
-        >
-          <option value="">{t("analysis.none")}</option>
-          {groupable.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>{t("analysis.measure")}</span>
-        <select
-          value={view.measure ?? ""}
-          onChange={(e) => {
-            const measure = e.target.value || null;
-            const share = columns.find((c) => c.name === measure)?.format === "percent";
-            const agg: Agg = !measure
-              ? "count"
-              : share && (view.agg === "sum" || view.agg === "count")
-                ? "avg" // a sum of percentages means nothing
-                : view.agg === "count"
-                  ? "sum"
-                  : view.agg;
-            set({ measure, agg });
-          }}
-        >
-          <option value="">{t("analysis.countRows")}</option>
-          {numbers.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {view.measure ? (
-        <label className="field">
-          <span>{t("analysis.agg")}</span>
-          <select value={view.agg} onChange={(e) => set({ agg: e.target.value as Agg })}>
-            {aggs.map((agg) => (
-              <option key={agg} value={agg}>
-                {t(`analysis.agg.${agg}` as MessageKey)}
+      <Field label={t("analysis.x")}>
+        {(control) => (
+          <select
+            {...control}
+            value={view.x ?? ""}
+            onChange={(e) => {
+              const x = e.target.value || null;
+              set({ x, series: view.series === x ? null : view.series });
+            }}
+          >
+            <option value="">{t("analysis.none")}</option>
+            {groupable.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
               </option>
             ))}
           </select>
-        </label>
+        )}
+      </Field>
+      <Field label={t("analysis.measure")}>
+        {(control) => (
+          <select
+            {...control}
+            value={view.measure ?? ""}
+            onChange={(e) => {
+              const measure = e.target.value || null;
+              const share = columns.find((c) => c.name === measure)?.format === "percent";
+              const agg: Agg = !measure
+                ? "count"
+                : share && (view.agg === "sum" || view.agg === "count")
+                  ? "avg" // a sum of percentages means nothing
+                  : view.agg === "count"
+                    ? "sum"
+                    : view.agg;
+              set({ measure, agg });
+            }}
+          >
+            <option value="">{t("analysis.countRows")}</option>
+            {numbers.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {view.measure ? (
+        <Field label={t("analysis.agg")}>
+          {(control) => (
+            <select {...control} value={view.agg} onChange={(e) => set({ agg: e.target.value as Agg })}>
+              {aggs.map((agg) => (
+                <option key={agg} value={agg}>
+                  {t(`analysis.agg.${agg}` as MessageKey)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
       ) : null}
-      <label className="field">
-        <span>{t("analysis.series")}</span>
-        <select value={view.series ?? ""} onChange={(e) => set({ series: e.target.value || null })}>
-          <option value="">{t("analysis.none")}</option>
-          {splittable.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <fieldset className="segmented chart-kind">
+      <Field label={t("analysis.series")}>
+        {(control) => (
+          <select {...control} value={view.series ?? ""} onChange={(e) => set({ series: e.target.value || null })}>
+            <option value="">{t("analysis.none")}</option>
+            {splittable.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <fieldset className="pk-field chart-kind" role="radiogroup">
         <legend>{t("analysis.chartLabel")}</legend>
-        {charts.map(([kind, Icon]) => (
-          <label key={kind} className={view.chart === kind ? "on" : undefined}>
+        {charts.map(([kind, symbol]) => (
+          <label key={kind} htmlFor={`chart-kind-${kind}`}>
             <input
               type="radio"
+              id={`chart-kind-${kind}`}
               name="chart-kind"
               value={kind}
               checked={view.chart === kind}
               onChange={() => set({ chart: kind })}
             />
-            <Icon size={15} aria-hidden />
+            <Icon name={symbol} size="sm" />
             {t(`analysis.chart.${kind}` as MessageKey)}
           </label>
         ))}
@@ -234,60 +230,74 @@ function filterSummary(
 }
 
 function FilterRow({ columns, view, onView }: ViewProps) {
-  const { t, locale } = useI18n();
-  const [editing, setEditing] = useState<string | "new" | null>(null);
+  const { t } = useI18n();
+  const formats = useFormats();
   const filterable = columns.filter((c) => c.categories !== null);
 
   const apply = (filter: FilterSpec | null, replaces: string | null) => {
     const rest = view.filters.filter((f) => f.column !== replaces && f.column !== filter?.column);
     onView({ ...view, filters: filter ? [...rest, filter] : rest });
-    setEditing(null);
   };
+  const editor = (initial: FilterSpec | null) => (close: () => void) => (
+    <FilterEditor
+      columns={filterable}
+      initial={initial}
+      taken={view.filters.map((f) => f.column)}
+      onApply={(filter) => {
+        close();
+        apply(filter, initial ? initial.column : null);
+      }}
+      onCancel={close}
+    />
+  );
 
   return (
     <div className="filter-row">
-      <IconFilter size={15} aria-hidden className="muted" />
+      <Icon name="funnel" size="sm" className="muted" />
       {view.filters.map((f) => (
         <span key={f.column} className="fchip">
-          <button
-            type="button"
-            className="fchip-main"
-            aria-label={t("analysis.filter.edit", { column: f.column })}
-            onClick={() => setEditing(f.column)}
+          <Popover
+            plain
+            summaryClass="fchip-main"
+            label={t("analysis.filter.edit", { column: f.column })}
+            panelClass="filter-pop"
+            panelLabel={t("analysis.filter.edit", { column: f.column })}
+            summary={
+              <>
+                <b>{f.column}:</b>{" "}
+                {filterSummary(
+                  t,
+                  (v) => formatKey(formats, v, keyKind(columns.find((c) => c.name === f.column))),
+                  f,
+                )}
+              </>
+            }
           >
-            <b>{f.column}:</b>{" "}
-            {filterSummary(
-              t,
-              (v) => formatKey(locale, v, keyKind(columns.find((c) => c.name === f.column))),
-              f,
-            )}
-          </button>
+            {editor(f)}
+          </Popover>
           <button
             type="button"
             className="fchip-x"
             aria-label={t("analysis.filter.remove", { column: f.column })}
             onClick={() => apply(null, f.column)}
           >
-            <IconX size={12} aria-hidden />
+            <Icon name="close" size="sm" />
           </button>
         </span>
       ))}
       {filterable.length ? (
-        <div className="filter-anchor">
-          <button type="button" className="btn ghost xs" onClick={() => setEditing("new")}>
-            <IconPlus size={14} aria-hidden />
-            {t("analysis.filter.add")}
-          </button>
-          {editing !== null ? (
-            <FilterEditor
-              columns={filterable}
-              initial={view.filters.find((f) => f.column === editing) ?? null}
-              taken={view.filters.map((f) => f.column)}
-              onApply={(filter) => apply(filter, editing === "new" ? null : editing)}
-              onCancel={() => setEditing(null)}
-            />
-          ) : null}
-        </div>
+        <Popover
+          summary={
+            <>
+              <Icon name="plus" />
+              {t("analysis.filter.add")}
+            </>
+          }
+          panelClass="filter-pop"
+          panelLabel={t("analysis.filter.add")}
+        >
+          {editor(null)}
+        </Popover>
       ) : null}
     </div>
   );
@@ -306,32 +316,17 @@ function FilterEditor({
   onApply: (filter: FilterSpec | null) => void;
   onCancel: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const choices = initial ? columns : columns.filter((c) => !taken.includes(c.name));
   const [column, setColumn] = useState(initial?.column ?? choices[0]?.name ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set(initial?.values ?? []));
   const [search, setSearch] = useState("");
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onPointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) onCancel();
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [onCancel]);
 
   const info = columns.find((c) => c.name === column);
   const values = info?.categories ?? [];
   const kind = keyKind(info);
-  const label = (value: string) => formatKey(locale, value, kind) || t("analysis.empty");
+  const label = (value: string) => formatKey(formats, value, kind) || t("analysis.empty");
   const needle = search.trim().toLowerCase();
   const visible = needle
     ? values.filter((v) => v.toLowerCase().includes(needle) || label(v).toLowerCase().includes(needle))
@@ -344,28 +339,29 @@ function FilterEditor({
   };
 
   return (
-    <div className="popover filter-pop" role="dialog" aria-label={t("analysis.filter.add")} ref={root}>
-      <label className="field">
-        <span>{t("analysis.filter.column")}</span>
-        <select
-          value={column}
-          disabled={Boolean(initial)}
-          onChange={(e) => {
-            setColumn(e.target.value);
-            setSelected(new Set());
-            setSearch("");
-          }}
-        >
-          {choices.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
+    <div className="pk-stack">
+      <Field label={t("analysis.filter.column")}>
+        {(control) => (
+          <select
+            {...control}
+            value={column}
+            disabled={Boolean(initial)}
+            onChange={(e) => {
+              setColumn(e.target.value);
+              setSelected(new Set());
+              setSearch("");
+            }}
+          >
+            {choices.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
       {values.length > 8 ? (
         <input
-          className="input"
           type="search"
           placeholder={t("analysis.filter.search")}
           aria-label={t("analysis.filter.search")}
@@ -373,13 +369,13 @@ function FilterEditor({
           onChange={(e) => setSearch(e.target.value)}
         />
       ) : null}
-      <div className="filter-tools">
-        <button type="button" className="btn ghost xs" onClick={() => setSelected(new Set([...selected, ...visible]))}>
+      <div className="pk-cluster">
+        <Button variant="ghost" size="sm" onClick={() => setSelected(new Set([...selected, ...visible]))}>
           {t("analysis.filter.all")}
-        </button>
-        <button type="button" className="btn ghost xs" onClick={() => setSelected(new Set())}>
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
           {t("analysis.filter.clear")}
-        </button>
+        </Button>
       </div>
       <ul className="filter-values">
         {visible.map((value) => (
@@ -391,19 +387,18 @@ function FilterEditor({
           </li>
         ))}
       </ul>
-      <div className="row-end">
-        <button type="button" className="btn ghost" onClick={onCancel}>
-          {t("analysis.filter.cancel")}
-        </button>
-        <button
-          type="button"
-          className="btn primary"
+      <div className="pk-form-actions">
+        <Button
+          variant="primary"
           onClick={() =>
             onApply(selected.size ? { column, values: values.filter((v) => selected.has(v)) } : null)
           }
         >
           {t("analysis.filter.apply")}
-        </button>
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          {t("analysis.filter.cancel")}
+        </Button>
       </div>
     </div>
   );
@@ -412,13 +407,13 @@ function FilterEditor({
 // --- Figures --------------------------------------------------------------------------------
 
 function Delta({ change, base }: { change: number | null; base: string | null }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   if (change === null) return <span className="kpi-sub">–</span>;
-  const Icon = change >= 0 ? IconArrowUpRight : IconArrowDownRight;
   return (
     <span className="kpi-sub">
-      <Icon size={14} aria-hidden />
-      {t("kpi.vs", { change: formatChange(locale, change), base: base ?? "" })}
+      <Icon name={change >= 0 ? "arrow-up-right" : "arrow-down-right"} size="sm" />
+      {t("kpi.vs", { change: formatChange(formats, change), base: base ?? "" })}
     </span>
   );
 }
@@ -440,7 +435,8 @@ export function KpiTile({
   types: Types;
   format: ValueFormat;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const hasX = Boolean(view.x);
   let label: string;
   let value: string;
@@ -450,26 +446,26 @@ export function KpiTile({
       label = t(`kpi.overall.${view.measure ? view.agg : "count"}` as MessageKey, {
         measure: view.measure ?? "",
       });
-      value = formatNumber(locale, kpi.value, format);
+      value = formatNumber(formats, kpi.value, format);
       break;
     case "rows":
       label = t("kpi.rows");
-      value = formatNumber(locale, kpi.value);
+      value = formatNumber(formats, kpi.value);
       break;
     case "top":
     case "bottom":
       label = `${t(kpi.kind === "top" ? "kpi.top" : "kpi.bottom")} · ${view.x ?? ""}`;
-      value = categoryLabel(t, formatKey(locale, kpi.label ?? "", types.x), hasX);
-      sub = <span className="kpi-sub">{formatNumber(locale, kpi.value, format)}</span>;
+      value = categoryLabel(t, formatKey(formats, kpi.label ?? "", types.x), hasX);
+      sub = <span className="kpi-sub">{formatNumber(formats, kpi.value, format)}</span>;
       break;
     case "series":
-      label = `${aggLabel(t, view)} · ${formatKey(locale, kpi.label ?? "", types.series) || t("analysis.empty")}`;
-      value = formatNumber(locale, kpi.value, format);
+      label = `${aggLabel(t, view)} · ${formatKey(formats, kpi.label ?? "", types.series) || t("analysis.empty")}`;
+      value = formatNumber(formats, kpi.value, format);
       sub = kpi.base !== null ? <Delta change={kpi.change} base={kpi.base} /> : <span className="kpi-sub">{t("kpi.base")}</span>;
       break;
     default:
       label = t(kpi.kind === "best" ? "kpi.best" : "kpi.worst");
-      value = categoryLabel(t, formatKey(locale, kpi.label ?? "", types.x), hasX);
+      value = categoryLabel(t, formatKey(formats, kpi.label ?? "", types.x), hasX);
       sub = <Delta change={kpi.change} base={kpi.base} />;
   }
   return (
@@ -494,62 +490,65 @@ function ResultTable({
   types: Types;
   format: ValueFormat;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const result = analysis.result;
   const hasX = Boolean(view.x);
   const series = result.series;
   return (
-    <section className="card table-card" aria-label={t("analysis.table")}>
-      <h3 className="card-title">{t("analysis.table")}</h3>
-      <div className="table-scroll">
-        <table className="data">
+    <section className="pk-card table-card" aria-label={t("analysis.table")}>
+      <div className="pk-card-head">
+        <h3>{t("analysis.table")}</h3>
+      </div>
+      <TableScroll label={t("analysis.table")}>
+        <table className="pk-table">
           <thead>
             <tr>
-              <th>{view.x ?? t("analysis.allRows")}</th>
+              <th scope="col">{view.x ?? t("analysis.allRows")}</th>
               {series.length ? (
                 <>
                   {series.map((s) => (
-                    <th key={s || "(empty)"} className="n">
-                      {formatKey(locale, s, types.series) || t("analysis.empty")}
+                    <th key={s || "(empty)"} scope="col" className="pk-num">
+                      {formatKey(formats, s, types.series) || t("analysis.empty")}
                     </th>
                   ))}
-                  <th className="n">{t("analysis.total")}</th>
+                  <th scope="col" className="pk-num">{t("analysis.total")}</th>
                 </>
               ) : (
-                <th className="n">{aggLabel(t, view)}</th>
+                <th scope="col" className="pk-num">{aggLabel(t, view)}</th>
               )}
             </tr>
           </thead>
           <tbody>
             {result.categories.map((c, i) => (
               <tr key={c || `empty-${i}`}>
-                <td>{categoryLabel(t, formatKey(locale, c, types.x), hasX)}</td>
+                <td>{categoryLabel(t, formatKey(formats, c, types.x), hasX)}</td>
                 {series.length
                   ? (result.values[i] ?? []).map((v, s) => (
-                      <td key={s} className="n">
-                        {formatNumber(locale, v, format)}
+                      <td key={s} className="pk-num">
+                        {formatNumber(formats, v, format)}
                       </td>
                     ))
                   : null}
-                <td className="n">{formatNumber(locale, result.totals[i] ?? null, format)}</td>
+                <td className="pk-num">{formatNumber(formats, result.totals[i] ?? null, format)}</td>
               </tr>
             ))}
           </tbody>
           {series.length && hasX ? (
             <tfoot>
               <tr>
-                <th>{t("analysis.total")}</th>
+                <th scope="row">{t("analysis.total")}</th>
                 {result.series_totals.map((v, s) => (
-                  <td key={s} className="n">
-                    {formatNumber(locale, v, format)}
+                  <td key={s} className="pk-num">
+                    {formatNumber(formats, v, format)}
                   </td>
                 ))}
-                <td className="n">{formatNumber(locale, result.overall, format)}</td>
+                <td className="pk-num">{formatNumber(formats, result.overall, format)}</td>
               </tr>
             </tfoot>
           ) : null}
         </table>
-      </div>
+      </TableScroll>
       {result.categories_total > result.categories.length ? (
         <p className="canvas-note">
           {t("analysis.limitCategories", {
@@ -573,7 +572,8 @@ function ResultTable({
 // --- Rows -----------------------------------------------------------------------------------
 
 function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useFormats();
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<{ column: string; desc: boolean } | null>(null);
@@ -588,7 +588,7 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
   const rows = useQuery({
     queryKey: [...keys.analysisRows(analysis.id), offset, sort, filterKey],
     queryFn: () => {
-      const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE) });
+      const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE_ROWS) });
       if (sort) {
         params.set("sort", sort.column);
         params.set("desc", String(sort.desc));
@@ -602,41 +602,34 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
   const total = rows.data?.total ?? analysis.result.rows;
   const kinds = analysis.columns.map((c) => keyKind(c));
   return (
-    <details className="card rows-card" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="card-title">
-        <IconChevronDown size={14} aria-hidden className="chev" />
+    <details className="pk-card rows-card" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <Icon name="chevron-down" size="sm" className="chev" />
         {t("analysis.rows")}
-        <span className="muted"> · {formatNumber(locale, total)}</span>
+        <span className="muted"> · {formatNumber(formats, total)}</span>
       </summary>
       {open && rows.data ? (
         <>
-          <div className="table-scroll">
-            <table className="data rows">
+          <TableScroll label={t("analysis.rows")}>
+            <table className="pk-table">
               <thead>
                 <tr>
                   {analysis.columns.map((c) => {
                     const current = sort?.column === c.name ? sort : null;
                     return (
-                      <th
+                      <HeadCell
                         key={c.name}
-                        className={c.type === "number" ? "n" : undefined}
-                        aria-sort={current ? (current.desc ? "descending" : "ascending") : undefined}
+                        numeric={c.type === "number"}
+                        sort={current ? (current.desc ? "descending" : "ascending") : null}
+                        sortLabel={t("table.sortBy", { column: c.name })}
+                        onSort={() => {
+                          setOffset(0);
+                          setSort(current && !current.desc ? { column: c.name, desc: true } : current ? null : { column: c.name, desc: false });
+                        }}
                       >
-                        <button
-                          type="button"
-                          className="sort"
-                          title={t("analysis.sortBy", { column: c.name })}
-                          onClick={() => {
-                            setOffset(0);
-                            setSort(current && !current.desc ? { column: c.name, desc: true } : current ? null : { column: c.name, desc: false });
-                          }}
-                        >
-                          {c.name}
-                          {current ? (
-                            current.desc ? <IconChevronDown size={12} aria-hidden /> : <IconChevronUp size={12} aria-hidden />
-                          ) : null}
-                        </button>
-                      </th>
+                        {c.name}
+                        {current ? <Icon name={current.desc ? "chevron-down" : "chevron-up"} size="sm" /> : null}
+                      </HeadCell>
                     );
                   })}
                 </tr>
@@ -645,32 +638,18 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
                 {rows.data.rows.map((row, i) => (
                   <tr key={offset + i}>
                     {row.map((cell, j) => (
-                      <td key={j} className={typeof cell === "number" ? "n" : undefined}>
+                      <td key={j} className={typeof cell === "number" ? "pk-num" : undefined}>
                         {typeof cell === "number"
-                          ? formatNumber(locale, cell, analysis.columns[j]?.format)
-                          : formatKey(locale, cell ?? "", kinds[j])}
+                          ? formatNumber(formats, cell, analysis.columns[j]?.format)
+                          : formatKey(formats, cell ?? "", kinds[j])}
                       </td>
                     ))}
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-          <div className="pager">
-            <span className="muted">
-              {t("analysis.rowsOf", {
-                from: formatNumber(locale, total ? offset + 1 : 0),
-                to: formatNumber(locale, Math.min(offset + PAGE, total)),
-                total: formatNumber(locale, total),
-              })}
-            </span>
-            <button type="button" className="btn ghost xs" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-              {t("analysis.prev")}
-            </button>
-            <button type="button" className="btn ghost xs" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>
-              {t("analysis.next")}
-            </button>
-          </div>
+          </TableScroll>
+          <Pager page={Math.floor(offset / PAGE_ROWS)} total={total} onPage={(page) => setOffset(page * PAGE_ROWS)} />
         </>
       ) : null}
     </details>
@@ -681,6 +660,7 @@ function RowsTable({ analysis, view }: { analysis: Analysis; view: ViewSpec }) {
 
 function Provenance({ analysis, view, onClose }: { analysis: Analysis; view: ViewSpec; onClose: () => void }) {
   const { t, locale } = useI18n();
+  const formats = useFormats();
   const context = useQuery({
     queryKey: [...keys.analysisContext(analysis.id), locale, JSON.stringify(view)],
     queryFn: () => api<ModelContext>(`/api/v1/analyses/${analysis.id}/model-context?locale=${locale}`),
@@ -707,19 +687,17 @@ function Provenance({ analysis, view, onClose }: { analysis: Analysis; view: Vie
     .join(" · ");
 
   return (
-    <section className="card prov" aria-labelledby="prov-title">
-      <div className="card-head">
-        <IconDatabase size={16} aria-hidden />
-        <h3 id="prov-title">{t("prov.title")}</h3>
-        <span className="spacer" />
-        <button type="button" className="icon-btn sm" aria-label={t("analysis.hideQuery")} onClick={onClose}>
-          <IconX size={16} aria-hidden />
-        </button>
+    <section className="pk-card prov" aria-labelledby="prov-title">
+      <div className="pk-card-head">
+        <h3 id="prov-title">
+          <Icon name="database" size="sm" /> {t("prov.title")}
+        </h3>
+        <IconButton label={t("analysis.hideQuery")} icon="close" onClick={onClose} />
       </div>
       <dl>
         <dt>{t("prov.source")}</dt>
         <dd>
-          {t("prov.sourceValue", { name: analysis.source_name, size: formatBytes(locale, analysis.source_size) })}
+          {t("prov.sourceValue", { name: analysis.source_name, size: formats.size(analysis.source_size) })}
         </dd>
         <dt>{t("prov.read")}</dt>
         <dd>{read}</dd>
@@ -730,12 +708,14 @@ function Provenance({ analysis, view, onClose }: { analysis: Analysis; view: Vie
           </>
         ) : null}
         <dt>{t("prov.uploaded")}</dt>
-        <dd>{formatDateTime(locale, analysis.created_at)}</dd>
+        <dd>
+          <Moment value={analysis.created_at} />
+        </dd>
         <dt>{t("prov.scope")}</dt>
         <dd>
           {t("prov.scopeValue", {
-            rows: formatNumber(locale, analysis.row_count),
-            columns: formatNumber(locale, analysis.column_count),
+            rows: formatNumber(formats, analysis.row_count),
+            columns: formatNumber(formats, analysis.column_count),
             types: counts,
           })}
         </dd>
@@ -748,9 +728,9 @@ function Provenance({ analysis, view, onClose }: { analysis: Analysis; view: Vie
           {context.data ? (
             <>
               {t("prov.modelValue", {
-                sent: formatNumber(locale, context.data.rows_sent),
-                total: formatNumber(locale, context.data.rows_total),
-                chars: formatNumber(locale, context.data.chars),
+                sent: formatNumber(formats, context.data.rows_sent),
+                total: formatNumber(formats, context.data.rows_total),
+                chars: formatNumber(formats, context.data.chars),
               })}
               <details className="wording">
                 <summary>{t("prov.wording")}</summary>

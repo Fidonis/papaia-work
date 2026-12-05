@@ -1,14 +1,17 @@
 // Writing a mail. "Senden …" first shows a confirmation card (concept §7.4): sending is a write
 // with an effect outside the workplace, so the person sees recipients and effect once more.
 
-import { IconSend, IconShieldCheck, IconSparkles, IconTrash, IconX } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 
 import { api } from "../../api/client";
 import { mailPath, useMe, useModels } from "../../api/queries";
 import type { MailAccount, MailAssistResult, MailSendInput, MailSendResult } from "../../api/types";
+import { Badge, Button, Field, IconButton, Notice } from "../../frame/controls";
+import { DiscardDialog } from "../../frame/dialog";
+import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
-import { domainOf, isExternal, mailErrorText, parseAddresses } from "./mailText";
+import { useErrorText } from "../../lib/errors";
+import { domainOf, isExternal, parseAddresses } from "./mailText";
 
 export interface ComposeDraft {
   mode: "new" | "reply" | "replyAll";
@@ -33,6 +36,7 @@ interface Props {
 
 export function Compose({ account, draft, onClose, onSent }: Props) {
   const { t, locale } = useI18n();
+  const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
   const partner = me.data?.partner_name ?? "papaia";
@@ -54,10 +58,9 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
     values.subject !== draft.subject ||
     values.body !== draft.body;
 
-  const discard = () => {
-    if (dirty && !window.confirm(t("mail.compose.discardConfirm"))) return;
-    onClose();
-  };
+  // Unsaved changes: pattern 2's question before they go.
+  const [discarding, setDiscarding] = useState(false);
+  const discard = () => (dirty ? setDiscarding(true) : onClose());
 
   const prepare = (event: FormEvent) => {
     event.preventDefault();
@@ -92,7 +95,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
       const result = await api<MailSendResult>(`${mailPath(account.id)}/send`, { method: "POST", body: confirming });
       onSent(result, values);
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
       setConfirming(null);
     } finally {
       setSending(false);
@@ -110,7 +113,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
       );
       set({ body: values.quote ? `${result.text}\n\n${values.quote}` : result.text });
     } catch (err) {
-      setError(mailErrorText(t, err));
+      setError(errorText(err));
     } finally {
       setDrafting(false);
     }
@@ -119,12 +122,9 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
   if (!account.capabilities.send) {
     return (
       <div className="mail-compose">
-        <p className="alert error" role="alert">
-          <span>{t("mail.compose.readOnly")}</span>
-          <button type="button" className="icon-btn sm" aria-label={t("mail.compose.discard")} onClick={onClose}>
-            <IconX size={16} aria-hidden />
-          </button>
-        </p>
+        <Notice tone="error" action={<IconButton label={t("mail.compose.discard")} icon="close" onClick={onClose} />}>
+          {t("mail.compose.readOnly")}
+        </Notice>
       </div>
     );
   }
@@ -140,7 +140,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
             {list.map((address, index) => (
               <span key={address}>
                 {address}
-                {isExternal(address, account.address) ? <span className="tag warn">{t("mail.external")}</span> : null}
+                {isExternal(address, account.address) ? <Badge tone="warning">{t("mail.external")}</Badge> : null}
                 {index < list.length - 1 ? ", " : ""}
               </span>
             ))}
@@ -151,7 +151,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
       <section className="mail-compose">
         <div className="mail-confirm" role="group" aria-labelledby="mail-confirm-title">
           <h2 id="mail-confirm-title">
-            <IconShieldCheck size={18} aria-hidden />
+            <Icon name="shield-check" />
             {t("mail.confirm.title")}
           </h2>
           <dl>
@@ -178,19 +178,14 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
               ) : null}
             </dd>
           </dl>
-          {error ? (
-            <p className="alert error" role="alert">
-              <span>{error}</span>
-            </p>
-          ) : null}
-          <div className="action-row">
-            <button type="button" className="btn primary" disabled={sending} onClick={() => void send()}>
-              <IconSend size={16} aria-hidden />
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <div className="pk-form-actions">
+            <Button icon="send" variant="primary" disabled={sending} onClick={() => void send()}>
               {sending ? t("mail.sending") : t("mail.confirm.send")}
-            </button>
-            <button type="button" className="btn" disabled={sending} onClick={() => setConfirming(null)}>
+            </Button>
+            <Button disabled={sending} onClick={() => setConfirming(null)}>
               {t("mail.confirm.edit")}
-            </button>
+            </Button>
           </div>
         </div>
       </section>
@@ -198,7 +193,7 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
   }
 
   return (
-    <form className="mail-compose" onSubmit={prepare} aria-labelledby="mail-compose-title">
+    <form className="pk-stack mail-compose" onSubmit={prepare} aria-labelledby="mail-compose-title">
       <h2 id="mail-compose-title">{draft.replyTo ? t("mail.compose.reply") : t("mail.compose.new")}</h2>
       <p className="muted small">
         {t("mail.compose.from")}: {account.sender_name ? `${account.sender_name} <${account.address}>` : account.address}
@@ -208,110 +203,105 @@ export function Compose({ account, draft, onClose, onSent }: Props) {
         assistOpen ? (
           <div className="mail-assist">
             <h3>
-              <IconSparkles size={16} aria-hidden />
+              <Icon name="sparkles" size="sm" />
               {t("mail.assist.title", { partner })}
               <small className="muted"> · {t("mail.assist.only")}</small>
             </h3>
-            <label className="field wide">
-              <span>{t("mail.assist.hint")}</span>
-              <input
-                className="input"
-                value={hint}
-                maxLength={2000}
-                placeholder={t("mail.assist.hintPlaceholder")}
-                onChange={(event) => setHint(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void createDraft();
-                  }
-                }}
-              />
-            </label>
-            <div className="action-row">
-              <button type="button" className="btn" disabled={drafting} onClick={() => void createDraft()}>
-                <IconSparkles size={16} aria-hidden />
+            <Field label={t("mail.assist.hint")}>
+              {(control) => (
+                <input
+                  {...control}
+                  value={hint}
+                  maxLength={2000}
+                  placeholder={t("mail.assist.hintPlaceholder")}
+                  onChange={(event) => setHint(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void createDraft();
+                    }
+                  }}
+                />
+              )}
+            </Field>
+            <div className="pk-cluster">
+              <Button icon="sparkles" disabled={drafting} onClick={() => void createDraft()}>
                 {drafting
                   ? t("mail.assist.working", { partner })
                   : values.body.trim() !== (values.quote ?? "").trim()
                     ? t("mail.assist.again")
                     : t("mail.assist.create")}
-              </button>
+              </Button>
             </div>
             <small className="muted">{t("mail.assist.note", { partner })}</small>
           </div>
         ) : (
-          <button type="button" className="btn ghost" onClick={() => setAssistOpen(true)}>
-            <IconSparkles size={16} aria-hidden />
+          <Button icon="sparkles" variant="ghost" onClick={() => setAssistOpen(true)}>
             {t("mail.draftReply")}
-          </button>
+          </Button>
         )
       ) : null}
 
-      <label className="field wide">
-        <span>{t("mail.to")}</span>
-        <input
-          className="input"
-          value={values.to}
-          autoFocus={!draft.replyTo}
-          autoComplete="email"
-          onChange={(event) => set({ to: event.target.value })}
-        />
-        <small>{t("mail.compose.toHelp")}</small>
-      </label>
+      <Field label={t("mail.to")} hint={t("mail.compose.toHelp")}>
+        {(control) => (
+          <input
+            {...control}
+            value={values.to}
+            autoFocus={!draft.replyTo}
+            autoComplete="email"
+            onChange={(event) => set({ to: event.target.value })}
+          />
+        )}
+      </Field>
       {showCc ? (
         <>
-          <label className="field wide">
-            <span>{t("mail.cc")}</span>
-            <input className="input" value={values.cc} onChange={(event) => set({ cc: event.target.value })} />
-          </label>
-          <label className="field wide">
-            <span>{t("mail.bcc")}</span>
-            <input className="input" value={values.bcc} onChange={(event) => set({ bcc: event.target.value })} />
-          </label>
+          <Field label={t("mail.cc")}>
+            {(control) => <input {...control} value={values.cc} onChange={(event) => set({ cc: event.target.value })} />}
+          </Field>
+          <Field label={t("mail.bcc")}>
+            {(control) => <input {...control} value={values.bcc} onChange={(event) => set({ bcc: event.target.value })} />}
+          </Field>
         </>
       ) : (
-        <button type="button" className="btn ghost xs mail-cc-toggle" onClick={() => setShowCc(true)}>
+        <Button variant="ghost" size="sm" className="mail-cc-toggle" onClick={() => setShowCc(true)}>
           {t("mail.compose.showCc")}
-        </button>
+        </Button>
       )}
-      <label className="field wide">
-        <span>{t("mail.subject")}</span>
-        <input
-          className="input"
-          value={values.subject}
-          maxLength={998}
-          onChange={(event) => set({ subject: event.target.value })}
-        />
-      </label>
-      <label className="field wide mail-compose-body">
-        <span>{t("mail.compose.body")}</span>
-        <textarea
-          rows={14}
-          value={values.body}
-          autoFocus={Boolean(draft.replyTo) && !draft.assist}
-          onChange={(event) => set({ body: event.target.value })}
-          onFocus={(event) => {
-            // An answer starts above the quote.
-            if (draft.replyTo && event.target.value === draft.body) event.target.setSelectionRange(0, 0);
-          }}
-        />
-      </label>
-      {error ? (
-        <p className="alert error" role="alert">
-          <span>{error}</span>
-        </p>
-      ) : null}
-      <div className="action-row">
-        <button type="submit" className="btn primary">
-          <IconSend size={16} aria-hidden />
+      <Field label={t("mail.subject")}>
+        {(control) => (
+          <input
+            {...control}
+            value={values.subject}
+            maxLength={998}
+            onChange={(event) => set({ subject: event.target.value })}
+          />
+        )}
+      </Field>
+      <Field label={t("mail.compose.body")} className="mail-compose-body">
+        {(control) => (
+          <textarea
+            {...control}
+            rows={14}
+            value={values.body}
+            autoFocus={Boolean(draft.replyTo) && !draft.assist}
+            onChange={(event) => set({ body: event.target.value })}
+            onFocus={(event) => {
+              // An answer starts above the quote.
+              if (draft.replyTo && event.target.value === draft.body) event.target.setSelectionRange(0, 0);
+            }}
+          />
+        )}
+      </Field>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <div className="pk-form-actions">
+        <Button icon="send" variant="primary" type="submit">
           {t("mail.compose.send")}
-        </button>
-        <button type="button" className="btn ghost" onClick={discard}>
-          <IconTrash size={16} aria-hidden />
+        </Button>
+        <Button icon="trash-2" variant="ghost" onClick={discard}>
           {t("mail.compose.discard")}
-        </button>
+        </Button>
       </div>
+      {discarding ? <DiscardDialog id="work-mail-discard" onKeep={() => setDiscarding(false)} onDiscard={onClose} /> : null}
     </form>
   );
 }
