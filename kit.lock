@@ -7,6 +7,8 @@
 # - the source distribution carries contract/ for the browser checks;
 # - the npm package carries the TypeScript sources of @papaia/kit, which
 #   scripts/kit-ts.sh checks with the front end's compiler, and the browser checks.
+# - the reference image archive carries the kit's reference images (refimg/), from
+#   which scripts/browser-tools.sh builds the folder for the browser checks.
 # tests/work-bff/test_kit_lock.py checks that this file, the folder, SHA256SUMS and
 # uv.lock agree. Check by hand with:
 #   (cd vendor/papaia-kit/0.2.0 && sha256sum -c --ignore-missing SHA256SUMS)
@@ -26,3 +28,7 @@ sha256 = "918a223e03f22ab68fdc8617172811eaee8a971dbeb74b31effd9d7cb5a7229a"
 [[files]]
 path = "vendor/papaia-kit/0.2.0/papaia-kit-0.2.0.tgz"
 sha256 = "f2742346372ef3aa552ef7ae35b65945aeca234cc43e71a9b73f47bae5ea1199"
+
+[[files]]
+path = "vendor/papaia-kit/0.2.0/papaia-kit-refimg-0.2.0.tar.gz"
+sha256 = "5cf40f042d19396b2ce86690d70ea6e8b4f1c678393a162b9e60716674c9d9ca"
