@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
 The first version of the workplace, on its own conversation engine. See the
 [README](README.md) for what it contains and the [concept](docs/concept.md) for where it goes.
 
@@ -199,6 +201,10 @@ The first version of the workplace, on its own conversation engine. See the
   a catalogue server is now `platform:<provider>/<id>@<version>`. `forward` and the other modes
   stay for servers an administrator adds; for catalogue servers the administration refuses
   another mode or audience.
+- **Releases**: the version tag builds both images for linux/amd64 and linux/arm64 with an SBOM
+  and provenance, after a scan of each; the key holder signs the index digests with the
+  release key of the papaia platform, and the signatures live in
+  `ghcr.io/fidonis/papaia-signatures` ([docs/release.md](docs/release.md)).
 
 ### Removed
 
