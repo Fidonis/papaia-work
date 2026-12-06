@@ -102,6 +102,17 @@ COPY --from=web /build/src/work-web/dist/favicon.svg /usr/share/nginx/html/
 COPY --from=kit /kit/html/_kit/ /usr/share/nginx/html/_kit/
 ENV WORK_BFF_UPSTREAM=http://work-bff:8000 \
     WORK_OIDC_ISSUER=""
+# Version, commit and commit time (scripts/release-images.sh passes them); the defaults mark a
+# build outside a release. They also replace the labels of the nginx base. Last in the stage, so
+# that a new commit changes no layer above.
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=1970-01-01T00:00:00Z
+LABEL org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.source="https://github.com/Fidonis/papaia-work" \
+      org.opencontainers.image.url="https://github.com/Fidonis/papaia-work"
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
   CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]

@@ -28,7 +28,7 @@ FROM ${UV_IMAGE} AS uv
 
 FROM ${PYTHON_IMAGE} AS build
 COPY --from=uv /uv /usr/local/bin/uv
-ENV UV_COMPILE_BYTECODE=1 \
+ENV UV_COMPILE_BYTECODE=0 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/opt/venv
@@ -39,7 +39,15 @@ COPY vendor/papaia-kit/ /build/vendor/papaia-kit/
 COPY src/work-bff/pyproject.toml src/work-bff/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src/work-bff/work_bff ./work_bff
-RUN uv sync --locked --no-dev --no-editable
+COPY docker/reproducible_venv.py /tmp/reproducible_venv.py
+# Two builds of one commit give the same environment (docs/release.md): the install times uv
+# records for the path packages are removed, and the bytecode is compiled after the install with
+# the hash of each source instead of its modification time, which differs from clone to clone.
+# The image never changes its sources, so the hashes are not checked at import.
+RUN uv sync --locked --no-dev --no-editable \
+ && python -I /tmp/reproducible_venv.py /opt/venv \
+ && python -I -m compileall -q -j 0 --invalidation-mode unchecked-hash \
+    /opt/venv/lib/python3.12/site-packages
 
 FROM ${PYTHON_IMAGE}
 LABEL org.opencontainers.image.title="papaia-work-bff" \
@@ -64,6 +72,9 @@ RUN apt-get update \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt /var/log/dpkg.log \
     /var/cache/debconf/*-old /var/lib/dpkg/*-old /var/cache/ldconfig/aux-cache
+# useradd writes the day of the last password change into /etc/shadow; with SOURCE_DATE_EPOCH
+# (the commit time, passed by scripts/release-images.sh) it writes the commit's day on any day.
+ARG SOURCE_DATE_EPOCH
 RUN groupadd --system --gid 999 work \
  && useradd --system --uid 999 --gid work --no-create-home --shell /usr/sbin/nologin work
 COPY --from=build /opt/venv /opt/venv
@@ -73,6 +84,16 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     WORK_LISTEN_PORT=8000 \
     WORK_WEB_MANIFEST=/opt/work-web/manifest.json
+# Version, commit and commit time (scripts/release-images.sh passes them); the defaults mark a
+# build outside a release. Last in the stage, so that a new commit changes no layer above.
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=1970-01-01T00:00:00Z
+LABEL org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.source="https://github.com/Fidonis/papaia-work" \
+      org.opencontainers.image.url="https://github.com/Fidonis/papaia-work"
 USER 999:999
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \

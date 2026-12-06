@@ -112,6 +112,36 @@ def test_work_web_defines_every_variable_of_the_template() -> None:
     assert web["depends_on"] == {"work-bff": {"condition": "service_healthy"}}
 
 
+# --- reproducible builds (docs/release.md) ---------------------------------------------------
+
+
+def test_work_bff_compiles_the_bytecode_from_hashes_of_the_sources() -> None:
+    stage = _dockerfile("work-bff").split(" AS build\n", 1)[1].split("\nFROM ", 1)[0]
+    assert "UV_COMPILE_BYTECODE=0" in stage
+    assert "COPY docker/reproducible_venv.py /tmp/reproducible_venv.py" in stage
+    assert "python -I /tmp/reproducible_venv.py /opt/venv" in stage
+    assert "compileall -q -j 0 --invalidation-mode unchecked-hash" in stage
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert "!docker/reproducible_venv.py" in ignored
+
+
+def test_work_bff_writes_the_commits_day_into_shadow() -> None:
+    final = _final_stage(_dockerfile("work-bff"))
+    users = re.search(r"^RUN groupadd .*\\\n && useradd ", final, re.M)
+    assert users
+    assert 0 <= final.index("ARG SOURCE_DATE_EPOCH\n") < users.start()
+
+
+@pytest.mark.parametrize("name", ["work-bff", "work-web"])
+def test_the_labels_name_version_commit_and_commit_time(name: str) -> None:
+    final = _final_stage(_dockerfile(name))
+    for arg, label in (("VERSION", "version"), ("REVISION", "revision"), ("CREATED", "created")):
+        assert re.search(rf"^ARG {arg}=\S+$", final, re.M), arg
+        assert f'org.opencontainers.image.{label}="${{{arg}}}"' in final
+    # Last in the stage: a new commit changes no layer.
+    assert final.index("\nARG VERSION=") > max(final.rfind("\nRUN "), final.rfind("\nCOPY "))
+
+
 # --- nginx -----------------------------------------------------------------------------------
 
 
