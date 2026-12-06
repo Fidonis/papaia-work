@@ -1,21 +1,53 @@
 name: Docker
 
-# Builds and signs the two images of a release: ghcr.io/fidonis/papaia-work-bff and
-# ghcr.io/fidonis/papaia-work-web.
+# Builds the two images of a release from its version tag: ghcr.io/fidonis/papaia-work-bff and
+# ghcr.io/fidonis/papaia-work-web, for linux/amd64 and linux/arm64, each with an SBOM and
+# provenance. The key holder signs both index digests with the platform's release key after the
+# run; signatures live in ghcr.io/fidonis/papaia-signatures (docs/release.md).
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
-  packages: write
-  id-token: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The tag, both packages and the changelog name the same version.
+      - name: Tag, packages and changelog agree
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          status=0
+          grep -qxF "version = \"${version}\"" src/work-bff/pyproject.toml \
+            || { echo "src/work-bff/pyproject.toml does not name ${version}"; status=1; }
+          grep -qxF "__version__ = \"${version}\"" src/work-bff/work_bff/__init__.py \
+            || { echo "work_bff/__init__.py does not name ${version}"; status=1; }
+          grep -qxF "  \"version\": \"${version}\"," src/work-web/package.json \
+            || { echo "src/work-web/package.json does not name ${version}"; status=1; }
+          grep -qE "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
+            || { echo "CHANGELOG.md has no dated section ${version}"; status=1; }
+          exit "${status}"
+
   build-and-push:
     name: Build and push ${{ matrix.component }}
+    needs: check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       matrix:
         component: [bff, web]
@@ -24,14 +56,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # A fixable HIGH or CRITICAL finding or a secret stops the release before anything is pushed.
+      - name: Build for the scan (linux/amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/work-${{ matrix.component }}.Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: papaia-work-${{ matrix.component }}:scan
+          cache-from: type=gha,scope=${{ matrix.component }}
+          provenance: false
+          sbom: false
+
+      - name: Scan
+        run: scripts/image-scan.sh "papaia-work-${{ matrix.component }}:scan"
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -40,15 +85,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Tags <version> and <major>.<minor>; `latest` follows the highest version (flavor latest=auto).
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}-${{ matrix.component }}
+          images: ghcr.io/fidonis/papaia-work-${{ matrix.component }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
 
       - name: Build and push
         id: push
@@ -65,8 +110,12 @@ jobs:
           sbom: true
           provenance: mode=max
 
-      - name: Sign image digest
+      # The index digest the key holder signs and the platform pins.
+      - name: Record the digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
-          IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.component }}
-        run: cosign sign --yes "${IMAGE,,}@${DIGEST}"
+          IMAGE: ghcr.io/fidonis/papaia-work-${{ matrix.component }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          echo "DIGEST ${IMAGE}@${DIGEST}"
+          echo "- \`${IMAGE}:${TAG#v}@${DIGEST}\`" >> "${GITHUB_STEP_SUMMARY}"

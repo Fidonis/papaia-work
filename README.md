@@ -323,6 +323,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 - [SECURITY.md](SECURITY.md): how to report a vulnerability, and the security design.
 - [docs/development.md](docs/development.md): structure and conventions of the repository.
 - [CHANGELOG.md](CHANGELOG.md): changes per release.
+- [docs/release.md](docs/release.md): releases, images and how to verify their signatures.
 
 papaia-work is published under the [MIT license](LICENSE); the names are covered by
 [TRADEMARK.md](TRADEMARK.md). The runtime dependencies and their licenses are listed in
