@@ -17,7 +17,7 @@
 # when signing the list off; until then it names the open sign-off instead of a person.
 format: papaia.pages-part/1
 module: work
-signed_off_by: {name: Sign-off by the product owner pending, date: "2026-12-01"}
+signed_off_by: {name: "Fidonis GmbH, product owner papaia-work", date: "2026-12-06"}
 pages:
   - {module: work, path: /, title_key: page.start, kinds: [liste], needs_neighbours: false, person: anna}
   - {module: work, path: /c, title_key: page.conversations, primary_action_key: action.new_conversation, kinds: [tabelle], needs_neighbours: false, person: anna}
