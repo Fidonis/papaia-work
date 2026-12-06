@@ -170,7 +170,7 @@ def test_a_key_it_cannot_use_stops_the_start_with_the_settings_name(
     assert runs == []
 
 
-def test_uvicorn_serves_https_only_with_the_context(bff: Issued) -> None:
+def test_uvicorn_serves_https_with_tls_1_3_only(bff: Issued) -> None:
     context = server_context(str(bff.cert), str(bff.key))
 
     async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -193,6 +193,17 @@ def test_uvicorn_serves_https_only_with_the_context(bff: Issued) -> None:
         assert server.started
         assert probe(port, str(bff.cert))
         assert not probe(port, None)
+        # uvicorn drops a TLS 1.2 handshake without an alert, so the client sees the connection
+        # end (an SSLEOFError, or a reset on some platforms) instead of a protocol version alert.
+        old = ssl.create_default_context(cafile=bff.ca)
+        old.maximum_version = ssl.TLSVersion.TLSv1_2
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+            with pytest.raises((ssl.SSLError, ConnectionResetError)):
+                old.wrap_socket(raw, server_hostname="work-bff")
+        client = ssl.create_default_context(cafile=bff.ca)
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+            with client.wrap_socket(raw, server_hostname="work-bff") as tls:
+                assert tls.version() == "TLSv1.3"
     finally:
         server.should_exit = True
         thread.join(10)
