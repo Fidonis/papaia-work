@@ -3,10 +3,16 @@
 # cookie never crosses sites.
 #
 # Rendered at start by the image's entrypoint (envsubst) with:
-#   WORK_BFF_UPSTREAM  work-bff's address, e.g. http://work-bff:8000
+#   WORK_BFF_UPSTREAM  work-bff's address, e.g. http://work-bff:8000 or https://work-bff:8000
 #   WORK_OIDC_ISSUER   the identity provider's issuer, as for work-bff. Its origin is allowed as
 #                      form-action, because signing out posts a form whose 303 leads there.
 #                      Empty (dev sign-in): form-action 'self' only.
+# and with what /docker-entrypoint.d/15-work-tls.envsh (docker/nginx/work-tls.envsh) makes of
+# WORK_TLS_CERT_FILE, WORK_TLS_KEY_FILE and WORK_BFF_CA_FILE:
+#   WORK_NGINX_LISTEN        8080, or 8080 ssl with a certificate and its key
+#   WORK_NGINX_TLS           the certificate, its key and TLS 1.3, or nothing
+#   WORK_NGINX_UPSTREAM_TLS  for an https WORK_BFF_UPSTREAM: the check of work-bff's certificate
+#                            against WORK_BFF_CA_FILE and the upstream's host name, or nothing
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -43,11 +49,16 @@ map $uri $work_cache_control {
 }
 
 server {
-    listen 8080;
+    listen ${WORK_NGINX_LISTEN};
+    ${WORK_NGINX_TLS}
     server_name _;
     root /usr/share/nginx/html;
     server_tokens off;
     client_max_body_size 2m;
+
+    # With an https WORK_BFF_UPSTREAM, the check of work-bff's certificate; both locations that
+    # forward to work-bff inherit it.
+    ${WORK_NGINX_UPSTREAM_TLS}
 
     # An empty value adds no header, so work-bff's own headers stand where it set them.
     add_header Content-Security-Policy $work_csp always;

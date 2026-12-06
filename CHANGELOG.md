@@ -6,6 +6,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **TLS in both images** (#10): with `WORK_TLS_CERT_FILE` and `WORK_TLS_KEY_FILE`, work-bff and
+  work-web serve https only, with TLS 1.3; with an https `WORK_BFF_UPSTREAM`, work-web checks
+  work-bff's certificate against `WORK_BFF_CA_FILE` and the upstream's host name. Without the
+  settings both stay on plain HTTP. A half configuration or a file the image's user cannot read
+  stops the start; the health checks follow the scheme. `docker/docker-compose.tls.yml` mounts
+  certificates laid out as the papaia core's PKI writes them ([README](README.md#tls)).
+
 ### Changed
 
 - **Reproducible release images** (#8): every build of one commit gives the same images.

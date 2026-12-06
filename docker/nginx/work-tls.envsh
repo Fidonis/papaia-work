@@ -1,0 +1,86 @@
+# shellcheck shell=sh
+# work-web's TLS settings, sourced by the image's entrypoint as
+# /docker-entrypoint.d/15-work-tls.envsh before it renders the template (20-envsubst-on-templates.sh).
+#
+#   WORK_TLS_CERT_FILE, WORK_TLS_KEY_FILE  a server certificate (PEM, with its chain) and its key:
+#                       with both, nginx serves https only on port 8080 (TLS 1.3); with neither,
+#                       plain HTTP.
+#   WORK_BFF_UPSTREAM   an https URL: nginx checks work-bff's certificate against
+#                       WORK_BFF_CA_FILE and the URL's host name, and refuses any other.
+#
+# It exports what the template takes: WORK_NGINX_LISTEN, WORK_NGINX_TLS and
+# WORK_NGINX_UPSTREAM_TLS. A half configuration, a file the image's user cannot read or a value
+# that does not fit into the configuration stops the start with a message.
+
+work_tls_fail() {
+    echo "work-web: $*" >&2
+    exit 1
+}
+
+# work_tls_file NAME PATH: an absolute path of plain characters to a file this user can read.
+work_tls_file() {
+    case "$2" in
+        /*) ;;
+        *) work_tls_fail "$1 must be an absolute path" ;;
+    esac
+    case "$2" in
+        *[!A-Za-z0-9._/-]*) work_tls_fail "$1 may hold letters, digits and . _ / - only" ;;
+    esac
+    if [ ! -f "$2" ] || [ ! -r "$2" ]; then
+        work_tls_fail "$1 ($2) is not a file the image's user (uid $(id -u)) can read"
+    fi
+}
+
+WORK_NGINX_LISTEN="8080"
+WORK_NGINX_TLS=""
+WORK_NGINX_UPSTREAM_TLS=""
+
+if [ -n "${WORK_TLS_CERT_FILE:-}" ] || [ -n "${WORK_TLS_KEY_FILE:-}" ]; then
+    if [ -z "${WORK_TLS_CERT_FILE:-}" ] || [ -z "${WORK_TLS_KEY_FILE:-}" ]; then
+        work_tls_fail "WORK_TLS_CERT_FILE and WORK_TLS_KEY_FILE go together: both for https," \
+            "neither for plain HTTP"
+    fi
+    work_tls_file WORK_TLS_CERT_FILE "$WORK_TLS_CERT_FILE"
+    work_tls_file WORK_TLS_KEY_FILE "$WORK_TLS_KEY_FILE"
+    WORK_NGINX_LISTEN="8080 ssl"
+    WORK_NGINX_TLS="ssl_certificate ${WORK_TLS_CERT_FILE};
+    ssl_certificate_key ${WORK_TLS_KEY_FILE};
+    ssl_protocols TLSv1.3;"
+fi
+
+case "${WORK_BFF_UPSTREAM:-}" in
+    https://*)
+        if [ -z "${WORK_BFF_CA_FILE:-}" ]; then
+            work_tls_fail "WORK_BFF_UPSTREAM is an https URL: WORK_BFF_CA_FILE names the CA" \
+                "that work-bff's certificate is checked against"
+        fi
+        work_tls_file WORK_BFF_CA_FILE "$WORK_BFF_CA_FILE"
+        # https://<host>[:<port>][/...]: the host is the name work-bff's certificate must carry.
+        work_tls_host="${WORK_BFF_UPSTREAM#https://}"
+        work_tls_host="${work_tls_host%%/*}"
+        work_tls_host="${work_tls_host%:*}"
+        case "$work_tls_host" in
+            "" | *[!A-Za-z0-9.-]*)
+                work_tls_fail "WORK_BFF_UPSTREAM needs a host name: https://<name>:<port>"
+                ;;
+        esac
+        WORK_NGINX_UPSTREAM_TLS="proxy_ssl_verify on;
+    proxy_ssl_trusted_certificate ${WORK_BFF_CA_FILE};
+    proxy_ssl_verify_depth 2;
+    proxy_ssl_name ${work_tls_host};
+    proxy_ssl_server_name on;
+    proxy_ssl_protocols TLSv1.3;"
+        unset work_tls_host
+        ;;
+    http://*)
+        if [ -n "${WORK_BFF_CA_FILE:-}" ]; then
+            work_tls_fail "WORK_BFF_CA_FILE is set, but WORK_BFF_UPSTREAM is not an https URL"
+        fi
+        ;;
+    *)
+        work_tls_fail "WORK_BFF_UPSTREAM must be an http or https URL"
+        ;;
+esac
+
+export WORK_NGINX_LISTEN WORK_NGINX_TLS WORK_NGINX_UPSTREAM_TLS
+unset -f work_tls_fail work_tls_file

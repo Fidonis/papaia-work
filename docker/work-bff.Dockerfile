@@ -96,6 +96,7 @@ LABEL org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.url="https://github.com/Fidonis/papaia-work"
 USER 999:999
 EXPOSE 8000
+# /healthz on the own port, over https while WORK_TLS_CERT_FILE and WORK_TLS_KEY_FILE are set.
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+  CMD ["python", "-m", "work_bff.healthcheck"]
 ENTRYPOINT ["papaia-work-bff"]

@@ -1,0 +1,25 @@
+# TLS for both containers with certificates of a platform PKI (README, "TLS"): work-bff and
+# work-web serve https only, and work-web checks work-bff's certificate against the CA and the
+# name work-bff. Set WORK_TLS_DIR in docker/.env to a directory with one folder per service,
+# laid out as the papaia core's PKI writes them:
+#   <WORK_TLS_DIR>/work-bff/  tls.crt (naming work-bff), tls.key readable by uid 999, ca.crt
+#   <WORK_TLS_DIR>/work-web/  tls.crt, tls.key readable by uid 101, ca.crt
+# then from the repository root:
+#   docker compose --env-file docker/.env -f docker/docker-compose.yml \
+#     -f docker/docker-compose.tls.yml up -d
+services:
+  work-bff:
+    environment:
+      WORK_TLS_CERT_FILE: /run/papaia/tls/tls.crt
+      WORK_TLS_KEY_FILE: /run/papaia/tls/tls.key
+    volumes:
+      - ${WORK_TLS_DIR:?set WORK_TLS_DIR in docker/.env}/work-bff:/run/papaia/tls:ro
+
+  work-web:
+    environment:
+      WORK_TLS_CERT_FILE: /run/papaia/tls/tls.crt
+      WORK_TLS_KEY_FILE: /run/papaia/tls/tls.key
+      WORK_BFF_UPSTREAM: https://work-bff:8000
+      WORK_BFF_CA_FILE: /run/papaia/tls/ca.crt
+    volumes:
+      - ${WORK_TLS_DIR:?set WORK_TLS_DIR in docker/.env}/work-web:/run/papaia/tls:ro

@@ -1,11 +1,14 @@
 """The images and work-web's nginx template: one web build for both images, the kit's files from
 the locked wheel, the manifest where work-bff reads it, what nginx serves itself and what it
-forwards to work-bff, and the headers it adds."""
+forwards to work-bff, the headers it adds, and TLS at its port and towards work-bff."""
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import shutil
+import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +26,11 @@ START = "# --- web build: identical in work-web.Dockerfile and work-bff.Dockerfi
 END = "# --- end of the web build ---"
 UPSTREAM = "http://work-bff:8000"
 ISSUER = "https://auth.example.org/realms/papaia"
+TLS_SCRIPT = DOCKER / "nginx" / "work-tls.envsh"
+# The template's variables: settings with a default in the image, and what the TLS script
+# exports from WORK_TLS_CERT_FILE, WORK_TLS_KEY_FILE, WORK_BFF_UPSTREAM and WORK_BFF_CA_FILE.
+SETTINGS = {"WORK_BFF_UPSTREAM", "WORK_OIDC_ISSUER"}
+RENDERED = {"WORK_NGINX_LISTEN", "WORK_NGINX_TLS", "WORK_NGINX_UPSTREAM_TLS"}
 
 
 def _dockerfile(name: str) -> str:
@@ -101,15 +109,60 @@ def test_work_web_takes_the_kits_files_from_the_locked_wheel() -> None:
 def test_work_web_defines_every_variable_of_the_template() -> None:
     template = (DOCKER / "nginx" / "default.conf.template").read_text(encoding="utf-8")
     names = set(re.findall(r"\$\{([A-Z_]+)\}", template))
-    assert names == {"WORK_BFF_UPSTREAM", "WORK_OIDC_ISSUER"}
+    assert names == SETTINGS | RENDERED
     final = _final_stage(_dockerfile("work-web"))
-    # The entrypoint substitutes defined variables only: each needs a default in the image.
-    for name in names:
+    # The entrypoint substitutes defined variables only: each setting needs a default in the
+    # image, and the TLS script exports the others on every start.
+    for name in SETTINGS:
         assert re.search(rf"\b{name}=", final), name
+    exported = re.findall(r"^export (.+)$", TLS_SCRIPT.read_text(encoding="utf-8"), re.M)
+    assert len(exported) == 1
+    assert set(exported[0].split()) == RENDERED
     compose = yaml.safe_load((DOCKER / "docker-compose.yml").read_text(encoding="utf-8"))
     web = compose["services"]["work-web"]
     assert web["environment"]["WORK_OIDC_ISSUER"] == "${WORK_OIDC_ISSUER:-}"
     assert web["depends_on"] == {"work-bff": {"condition": "service_healthy"}}
+
+
+def test_every_file_the_images_copy_from_docker_is_in_the_build_context() -> None:
+    # .dockerignore leaves docker/ out of the context and lets through what the images copy.
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert "docker" in ignored
+    sources = [
+        (name, source)
+        for name in ("work-bff", "work-web")
+        for source in re.findall(r"^COPY (?:--chmod=\S+ )?(docker/\S+) ", _dockerfile(name), re.M)
+    ]
+    assert len(sources) == 4
+    assert [(name, source) for name, source in sources if f"!{source}" not in ignored] == []
+
+
+def test_work_web_sources_the_tls_script_before_the_template_is_rendered() -> None:
+    final = _final_stage(_dockerfile("work-web"))
+    # The entrypoint sources the executable *.envsh files of /docker-entrypoint.d/ and runs its
+    # scripts in sorted order; 20-envsubst-on-templates.sh renders the template.
+    copied = re.search(
+        r"^COPY --chmod=0755 docker/nginx/work-tls\.envsh /docker-entrypoint\.d/(\S+)$", final, re.M
+    )
+    assert copied
+    assert copied.group(1).endswith(".envsh")
+    assert sorted([copied.group(1), "20-envsubst-on-templates.sh"])[0] == copied.group(1)
+
+
+@pytest.mark.parametrize(
+    ("name", "command"),
+    [
+        ("work-bff", '["python", "-m", "work_bff.healthcheck"]'),
+        ("work-web", '["work-web-healthcheck"]'),
+    ],
+)
+def test_the_health_checks_follow_the_scheme(name: str, command: str) -> None:
+    final = _final_stage(_dockerfile(name))
+    checks = re.findall(r"^HEALTHCHECK .*\\\n  CMD (.+)$", final, re.M)
+    assert checks == [command]
+    if name == "work-web":
+        script = "COPY --chmod=0755 docker/nginx/healthcheck.sh /usr/local/bin/work-web-healthcheck"
+        assert script in final
 
 
 # --- reproducible builds (docs/release.md) ---------------------------------------------------
@@ -145,9 +198,18 @@ def test_the_labels_name_version_commit_and_commit_time(name: str) -> None:
 # --- nginx -----------------------------------------------------------------------------------
 
 
-def _render(issuer: str = ISSUER) -> str:
-    template = (DOCKER / "nginx" / "default.conf.template").read_text(encoding="utf-8")
-    return template.replace("${WORK_BFF_UPSTREAM}", UPSTREAM).replace("${WORK_OIDC_ISSUER}", issuer)
+PLAIN = {"WORK_NGINX_LISTEN": "8080", "WORK_NGINX_TLS": "", "WORK_NGINX_UPSTREAM_TLS": ""}
+
+
+def _render(
+    issuer: str = ISSUER, upstream: str = UPSTREAM, rendered: dict[str, str] | None = None
+) -> str:
+    """The template as the entrypoint renders it; without `rendered`, as for plain HTTP."""
+    conf = (DOCKER / "nginx" / "default.conf.template").read_text(encoding="utf-8")
+    values = {"WORK_BFF_UPSTREAM": upstream, "WORK_OIDC_ISSUER": issuer, **(rendered or PLAIN)}
+    for name, value in values.items():
+        conf = conf.replace(f"${{{name}}}", value)
+    return conf
 
 
 @dataclass(frozen=True)
@@ -342,3 +404,209 @@ def test_the_form_action_is_the_issuers_origin(issuer: str, origin: str) -> None
 )
 def test_built_files_are_immutable_and_work_bff_decides_the_rest(uri: str, value: str) -> None:
     assert _map_value(_render(), "$work_cache_control", uri) == value
+
+
+# --- TLS: work-web's listener and its calls to work-bff --------------------------------------
+
+needs_sh = pytest.mark.skipif(
+    os.name == "nt" or shutil.which("sh") is None, reason="the image's scripts need POSIX sh"
+)
+# Sources the script as the entrypoint does and prints what the template takes.
+SOURCE = (
+    '. "$1" && printf "%s\\n@@\\n" "$WORK_NGINX_LISTEN" "$WORK_NGINX_TLS" '
+    '"$WORK_NGINX_UPSTREAM_TLS"'
+)
+
+
+def _source(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed arguments, the script of this repository
+        ["sh", "-c", SOURCE, "sh", str(TLS_SCRIPT)],  # noqa: S607 - sh from PATH
+        env={"PATH": os.environ.get("PATH", ""), "WORK_BFF_UPSTREAM": UPSTREAM, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _tls(**env: str) -> dict[str, str]:
+    run = _source(env)
+    assert run.returncode == 0, run.stderr
+    listen, tls, upstream, rest = run.stdout.split("\n@@\n")
+    assert rest == ""
+    return {
+        "WORK_NGINX_LISTEN": listen,
+        "WORK_NGINX_TLS": tls,
+        "WORK_NGINX_UPSTREAM_TLS": upstream,
+    }
+
+
+def _refused(**env: str) -> str:
+    run = _source(env)
+    assert (run.returncode, run.stdout) == (1, ""), run.stderr
+    return run.stderr.strip()
+
+
+def _directives(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+@pytest.fixture
+def files(tmp_path: Path) -> dict[str, str]:
+    for name in ("tls.crt", "tls.key", "ca.crt"):
+        (tmp_path / name).write_text("placeholder\n", encoding="utf-8")
+    return {
+        "cert": str(tmp_path / "tls.crt"),
+        "key": str(tmp_path / "tls.key"),
+        "ca": str(tmp_path / "ca.crt"),
+    }
+
+
+@needs_sh
+def test_without_tls_settings_nginx_listens_in_plain_http() -> None:
+    assert _tls() == PLAIN
+    assert _tls(WORK_TLS_CERT_FILE="", WORK_TLS_KEY_FILE="", WORK_BFF_CA_FILE="") == PLAIN
+
+
+@needs_sh
+def test_a_certificate_and_its_key_make_nginx_serve_https_only(files: dict[str, str]) -> None:
+    rendered = _tls(WORK_TLS_CERT_FILE=files["cert"], WORK_TLS_KEY_FILE=files["key"])
+    assert rendered["WORK_NGINX_LISTEN"] == "8080 ssl"
+    assert _directives(rendered["WORK_NGINX_TLS"]) == [
+        f"ssl_certificate {files['cert']};",
+        f"ssl_certificate_key {files['key']};",
+        "ssl_protocols TLSv1.3;",
+    ]
+    assert rendered["WORK_NGINX_UPSTREAM_TLS"] == ""
+    server = _server(_render(rendered=rendered))
+    # One listener, and it speaks TLS.
+    assert re.findall(r"^    listen (.+);$", server, re.M) == ["8080 ssl"]
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    ("upstream", "name"),
+    [
+        ("https://work-bff:8000", "work-bff"),
+        ("https://papaia-work-bff:8000/", "papaia-work-bff"),
+        ("https://work-bff.internal", "work-bff.internal"),
+    ],
+)
+def test_an_https_upstream_is_checked_against_the_ca_and_its_name(
+    files: dict[str, str], upstream: str, name: str
+) -> None:
+    rendered = _tls(WORK_BFF_UPSTREAM=upstream, WORK_BFF_CA_FILE=files["ca"])
+    assert _directives(rendered["WORK_NGINX_UPSTREAM_TLS"]) == [
+        "proxy_ssl_verify on;",
+        f"proxy_ssl_trusted_certificate {files['ca']};",
+        "proxy_ssl_verify_depth 2;",
+        f"proxy_ssl_name {name};",
+        "proxy_ssl_server_name on;",
+        "proxy_ssl_protocols TLSv1.3;",
+    ]
+    conf = _render(upstream=upstream, rendered=rendered)
+    server_level = _server(conf).split("\n    location ", 1)[0]
+    assert "    proxy_ssl_verify on;\n" in server_level
+    # Every location that forwards inherits the check; none turns it off or changes it.
+    locations = _locations(conf)
+    assert all("proxy_ssl" not in location.body for location in locations)
+    assert {_pick(locations, uri).pattern for uri in ("/api/v1/me", "/c/1")} == {"/api/", "/"}
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ({"WORK_TLS_CERT_FILE": "cert"}, "WORK_TLS_CERT_FILE and WORK_TLS_KEY_FILE go together"),
+        ({"WORK_TLS_KEY_FILE": "key"}, "WORK_TLS_CERT_FILE and WORK_TLS_KEY_FILE go together"),
+        (
+            {"WORK_TLS_CERT_FILE": "cert", "WORK_TLS_KEY_FILE": "missing"},
+            "WORK_TLS_KEY_FILE (/no/such/tls.key) is not a file the image's user",
+        ),
+        (
+            {"WORK_TLS_CERT_FILE": "tls.crt", "WORK_TLS_KEY_FILE": "key"},
+            "WORK_TLS_CERT_FILE must be an absolute path",
+        ),
+        (
+            {"WORK_TLS_CERT_FILE": "/run/x;listen 80", "WORK_TLS_KEY_FILE": "key"},
+            "WORK_TLS_CERT_FILE may hold letters, digits and . _ / - only",
+        ),
+        (
+            {"WORK_BFF_UPSTREAM": "https://work-bff:8000"},
+            "WORK_BFF_UPSTREAM is an https URL: WORK_BFF_CA_FILE names the CA",
+        ),
+        ({"WORK_BFF_CA_FILE": "ca"}, "WORK_BFF_CA_FILE is set, but WORK_BFF_UPSTREAM is not"),
+        (
+            {"WORK_BFF_UPSTREAM": "https://[::1]:8000", "WORK_BFF_CA_FILE": "ca"},
+            "WORK_BFF_UPSTREAM needs a host name",
+        ),
+        ({"WORK_BFF_UPSTREAM": "work-bff:8000"}, "WORK_BFF_UPSTREAM must be an http or https URL"),
+    ],
+)
+def test_a_half_or_broken_configuration_stops_the_start(
+    files: dict[str, str], given: dict[str, str], message: str
+) -> None:
+    named = {"cert": files["cert"], "key": files["key"], "ca": files["ca"]}
+    named["missing"] = "/no/such/tls.key"
+    env = {name: named.get(value, value) for name, value in given.items()}
+    assert _refused(**env).startswith(f"work-web: {message}")
+
+
+@needs_sh
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="root reads every file")
+def test_a_key_the_user_cannot_read_stops_the_start(files: dict[str, str]) -> None:
+    Path(files["key"]).chmod(0)
+    message = _refused(WORK_TLS_CERT_FILE=files["cert"], WORK_TLS_KEY_FILE=files["key"])
+    assert message.startswith(f"work-web: WORK_TLS_KEY_FILE ({files['key']}) is not a file")
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    ("env", "arguments"),
+    [
+        ({}, ["http://127.0.0.1:8080/healthz"]),
+        (
+            {"WORK_TLS_CERT_FILE": "/run/papaia/tls/tls.crt"},
+            ["--no-check-certificate", "https://127.0.0.1:8080/healthz"],
+        ),
+    ],
+)
+def test_work_webs_health_check_asks_with_the_listeners_scheme(
+    tmp_path: Path, env: dict[str, str], arguments: list[str]
+) -> None:
+    wget = tmp_path / "wget"
+    wget.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$WGET_ARGUMENTS"\n', encoding="utf-8")
+    wget.chmod(0o755)
+    run = subprocess.run(  # noqa: S603 - fixed arguments, the script of this repository
+        ["sh", str(DOCKER / "nginx" / "healthcheck.sh")],  # noqa: S607 - sh from PATH
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+            "WGET_ARGUMENTS": str(tmp_path / "arguments"),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    called = (tmp_path / "arguments").read_text(encoding="utf-8").split()
+    assert called == ["-q", "-O", "/dev/null", *arguments]
+
+
+def test_the_tls_override_mounts_each_services_folder_and_switches_the_upstream() -> None:
+    override = yaml.safe_load((DOCKER / "docker-compose.tls.yml").read_text(encoding="utf-8"))
+    services = override["services"]
+    for name in ("work-bff", "work-web"):
+        service = services[name]
+        assert service["volumes"] == [
+            f"${{WORK_TLS_DIR:?set WORK_TLS_DIR in docker/.env}}/{name}:/run/papaia/tls:ro"
+        ]
+        assert service["environment"]["WORK_TLS_CERT_FILE"] == "/run/papaia/tls/tls.crt"
+        assert service["environment"]["WORK_TLS_KEY_FILE"] == "/run/papaia/tls/tls.key"
+    web = services["work-web"]["environment"]
+    assert web["WORK_BFF_CA_FILE"] == "/run/papaia/tls/ca.crt"
+    # work-web reaches work-bff under its service name, which work-bff's certificate names.
+    compose = yaml.safe_load((DOCKER / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert web["WORK_BFF_UPSTREAM"] == "https://work-bff:8000"
+    assert "work-bff" in compose["services"]
+    example = (DOCKER / ".env.example").read_text(encoding="utf-8")
+    assert "\nWORK_TLS_DIR=\n" in example

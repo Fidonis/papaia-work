@@ -96,6 +96,10 @@ LABEL org.opencontainers.image.title="papaia-work-web" \
 # The fixed Alpine packages (the alpine-fixes stage).
 COPY --from=alpine-fixes /out/target/ /
 COPY docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+# Sourced by the entrypoint before the template is rendered: TLS of the listener and towards
+# work-bff (WORK_TLS_CERT_FILE, WORK_TLS_KEY_FILE, WORK_BFF_CA_FILE).
+COPY --chmod=0755 docker/nginx/work-tls.envsh /docker-entrypoint.d/15-work-tls.envsh
+COPY --chmod=0755 docker/nginx/healthcheck.sh /usr/local/bin/work-web-healthcheck
 # Only the files nginx serves: no manifest (.vite/), which work-bff carries.
 COPY --from=web /build/src/work-web/dist/assets/ /usr/share/nginx/html/assets/
 COPY --from=web /build/src/work-web/dist/favicon.svg /usr/share/nginx/html/
@@ -115,4 +119,4 @@ LABEL org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.url="https://github.com/Fidonis/papaia-work"
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
-  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+  CMD ["work-web-healthcheck"]

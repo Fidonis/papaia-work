@@ -503,6 +503,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_OIDC_ACCOUNT_URL` | The account page linked from the profile (default for Keycloak: `<issuer>/account`) |
 | `WORK_USER_ROLE` | Realm role needed to sign in (default `work-user`) |
 | `WORK_COOKIE_SECURE` | Secure and `__Host-` cookies (default on; off only for plain-HTTP development) |
+| `WORK_TLS_CERT_FILE`, `WORK_TLS_KEY_FILE` | A server certificate (PEM, with its chain) and its key without a passphrase: with both, work-bff serves https only (TLS 1.3); without them plain HTTP. One without the other, or a file that cannot be read, stops the start (README, "TLS") |
 | `WORK_LITELLM_URL`, `WORK_LITELLM_API_KEY` | LiteLLM and the module's own key |
 | `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |
 | `WORK_ANALYSIS_MAX_BYTES`, `WORK_ANALYSIS_MAX_ROWS` | Limits of an uploaded table |
@@ -524,9 +525,11 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_MCP_CREDENTIALS_KEY` | Encrypts provider tokens, personal keys and client secrets; without it no sign-in at providers and no keys |
 | `WORK_MCP_MAX_TOOLS`, `WORK_MCP_MAX_CALLS`, `WORK_MCP_RESULT_CHARS` | Active tools per conversation, tool calls per step, characters of a result sent to the model |
 | `PAPAIA_HALT_DIR`, `PAPAIA_MODE` | The core's folder `state/`, mounted read-only, with the platform halt; empty: halt off (stand-alone). With `PAPAIA_MODE=suite` the folder is required |
-| `WORK_AUDIT_URL`, `WORK_AUDIT_CERT_FILE`, `WORK_AUDIT_KEY_FILE`, `WORK_AUDIT_CA_FILE` | Delivery of audit rows to papaia-audit over mutual TLS; without a certificate the rows stay in the outbox of work-db |
+| `WORK_AUDIT_URL`, `WORK_AUDIT_CERT_FILE`, `WORK_AUDIT_KEY_FILE`, `WORK_AUDIT_CA_FILE` | Delivery of audit rows to papaia-audit over mutual TLS with a client certificate of the audit ingest CA; without a certificate the rows stay in the outbox of work-db |
 
 work-web (nginx) reads two variables, both with defaults in the image: `WORK_BFF_UPSTREAM`, work-bff's address (`http://work-bff:8000`), and `WORK_OIDC_ISSUER`, the same issuer as work-bff's, whose origin (scheme, host and port) the Content Security Policy allows as `form-action` for signing out; empty allows the own origin only. `docker/docker-compose.yml` passes `WORK_OIDC_ISSUER` from `docker/.env` to both containers. In development `WORK_BFF_URL` tells Vite where work-bff listens (default `http://localhost:8400`).
+
+work-web's TLS settings are optional: `WORK_TLS_CERT_FILE` and `WORK_TLS_KEY_FILE` as for work-bff (nginx then serves https only on port 8080, TLS 1.3), and `WORK_BFF_CA_FILE`, the CA that work-bff's certificate is checked against when `WORK_BFF_UPSTREAM` is an https URL; the URL's host is the name the certificate must carry. `docker/nginx/work-tls.envsh`, sourced by the image's entrypoint as `/docker-entrypoint.d/15-work-tls.envsh`, checks them and turns them into the template's `WORK_NGINX_LISTEN`, `WORK_NGINX_TLS` and `WORK_NGINX_UPSTREAM_TLS`; a half configuration or a file the user 101 cannot read stops the start.
 
 ---
 

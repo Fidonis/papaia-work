@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     listen_port: int = 8000
     log_level: str = "INFO"
     forwarded_allow_ips: str = "127.0.0.1"
+    # A server certificate (PEM, with its chain) and its key without a passphrase, for example
+    # of the platform PKI: with both, work-bff serves https only (TLS 1.3), without them plain
+    # HTTP. Read once at start-up.
+    tls_cert_file: str | None = None
+    tls_key_file: str | None = None
     # The address people open in the browser; redirects after sign-in and sign-out
     # are built from it.
     public_url: str = "http://localhost:5173"
@@ -157,8 +162,9 @@ class Settings(BaseSettings):
     # files. It must be the origin of WORK_PUBLIC_URL.
     web_dev_url: str = ""
 
-    # Delivery of audit rows to papaia-audit over mutual TLS (client certificate of the
-    # platform PKI). Without a certificate the rows stay in the outbox of work-db.
+    # Delivery of audit rows to papaia-audit over mutual TLS (client certificate of the audit
+    # ingest CA, papaia-ctl audit cert). Without a certificate the rows stay in the outbox of
+    # work-db.
     audit_url: str = "https://papaia-audit:8443/v1/ingest"
     audit_cert_file: str | None = None
     audit_key_file: str | None = None
@@ -243,6 +249,15 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_tls(self) -> Settings:
+        if bool(self.tls_cert_file) != bool(self.tls_key_file):
+            raise ValueError(
+                "WORK_TLS_CERT_FILE and WORK_TLS_KEY_FILE go together: both for https, "
+                "neither for plain HTTP"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _check_me(self) -> Settings:
         if self.me_allowlist_file and not self.oidc_issuer.startswith("https://"):
             raise ValueError(
@@ -261,6 +276,13 @@ class Settings(BaseSettings):
                 "server, which forwards documents and the API to work-bff)"
             )
         return self
+
+    @property
+    def tls_files(self) -> tuple[str, str] | None:
+        """The certificate and the key of the TLS listener; None for plain HTTP."""
+        if self.tls_cert_file and self.tls_key_file:
+            return self.tls_cert_file, self.tls_key_file
+        return None
 
     @property
     def model_allowlist(self) -> list[str]:

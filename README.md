@@ -309,6 +309,47 @@ reached, sessions go on and the refresh is tried again a minute later.
   `WORK_PLATFORM_DIR=<PAPAIA_CONFIG_DIR>/platform` in `docker/.env`, then
   `docker compose --env-file docker/.env -f docker/docker-compose.yml -f docker/docker-compose.papaia.yml up -d`.
 
+### TLS
+
+Both images listen in plain HTTP unless they get a server certificate. Under the `kritis`
+security profile of the papaia core every module service listens with a certificate of the
+platform PKI, and so do both images:
+
+- **work-bff:** `WORK_TLS_CERT_FILE` (the certificate in PEM, with its chain) and
+  `WORK_TLS_KEY_FILE` (its key, without a passphrase). With both, work-bff serves https only, on
+  the same port, with TLS 1.3. Without them it serves plain HTTP.
+- **work-web:** the same two variables make nginx serve https only on port 8080, with TLS 1.3.
+  With an https `WORK_BFF_UPSTREAM` (for example `https://work-bff:8000`), nginx checks
+  work-bff's certificate against the CA in `WORK_BFF_CA_FILE` and the URL's host name, and
+  refuses any other certificate. `WORK_BFF_CA_FILE` with a plain `WORK_BFF_UPSTREAM` is refused.
+- **Files and users:** each image reads the files once at start, as its own unprivileged user:
+  work-bff as uid 999, work-web as uid 101 (nginx). That user must be able to read the key. A
+  certificate without its key, a file that user cannot read, or a key that does not belong to
+  the certificate stops the start with a message naming the variable. A new certificate takes
+  effect when the container is restarted.
+- **Names:** work-bff's certificate names the host of `WORK_BFF_UPSTREAM` and every name papaia
+  Me reaches work-bff under; work-web's certificate names the host the proxy forwards to.
+- **Health checks:** both images check `/healthz` on their own port with the scheme they listen
+  with.
+
+`docker/docker-compose.tls.yml` sets these variables and mounts one folder per service from
+`WORK_TLS_DIR`, laid out as the core's PKI writes them (`tls.crt`, `tls.key`, `ca.crt`):
+`<WORK_TLS_DIR>/work-bff/` with a certificate for `work-bff` and `<WORK_TLS_DIR>/work-web/`.
+
+```sh
+docker compose --env-file docker/.env -f docker/docker-compose.yml \
+  -f docker/docker-compose.tls.yml up -d
+```
+
+work-bff checks its own calls against the CA files it is given. Under `kritis`:
+
+| Calls to | Setting | CA |
+|---|---|---|
+| Identity provider (sign-in, token exchange, the realm keys of the module API) | `WORK_OIDC_CA_FILE` | the CA of the identity provider's certificate; in the papaia stack the Keycloak CA `<PAPAIA_CONFIG_DIR>/certs/local-ca.crt`, not the platform CA |
+| MCP servers of the installation | `WORK_MCP_CA_FILE` | the platform CA bundle, `ca.crt` beside work-bff's certificate |
+| papaia-audit | `WORK_AUDIT_CA_FILE` | the CA of the audit ingest; its client certificate comes from `papaia-ctl audit cert`, not from the platform PKI |
+| Mail servers | `WORK_MAIL_CA_FILE` | the CA of a mail server with a certificate of a private CA |
+
 ## Checks
 
 ```sh
