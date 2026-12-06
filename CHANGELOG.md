@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- **Reproducible release images** (#8): every build of one commit gives the same images.
+  `scripts/release-images.sh` builds work-bff and work-web for linux/amd64 and linux/arm64 with
+  a pinned BuildKit and the commit time; the release tag records the two index digests, and the
+  workflow `Docker` pushes only when its build matches them. The labels `version`, `revision`
+  and `created` follow the commit. The images no longer carry an SBOM or provenance in their
+  index; a CycloneDX SBOM of each platform is attested to its manifest instead
+  ([release process](docs/release.md)).
+
 ## [0.1.0] - 2026-12-06
 
 The first version of the workplace, on its own conversation engine. See the

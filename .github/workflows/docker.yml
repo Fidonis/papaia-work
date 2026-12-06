@@ -1,9 +1,12 @@
 name: Docker
 
-# Builds the two images of a release from its version tag: ghcr.io/fidonis/papaia-work-bff and
-# ghcr.io/fidonis/papaia-work-web, for linux/amd64 and linux/arm64, each with an SBOM and
-# provenance. The key holder signs both index digests with the platform's release key after the
-# run; signatures live in ghcr.io/fidonis/papaia-signatures (docs/release.md).
+# Builds the two images of a release from its version tag with scripts/release-images.sh:
+# ghcr.io/fidonis/papaia-work-bff and ghcr.io/fidonis/papaia-work-web for linux/amd64 and
+# linux/arm64. The annotated tag records the index digests of a build of the tagged commit
+# (`Image-Digest-bff:`, `Image-Digest-web:`); the job builds the same commit, scans it, refuses
+# to push when a digest differs, pushes the same builds and compares the pushed digests once
+# more. The key holder signs both index digests and attests the SBOM of each platform after the
+# run (docs/release.md).
 
 on:
   push:
@@ -41,42 +44,46 @@ jobs:
             || { echo "CHANGELOG.md has no dated section ${version}"; status=1; }
           exit "${status}"
 
-  build-and-push:
-    name: Build and push ${{ matrix.component }}
+  release:
+    name: Build, compare and push
     needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    strategy:
-      matrix:
-        component: [bff, web]
-
+    env:
+      TAG: ${{ github.ref_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The checkout may leave a lightweight tag; the digests are in the annotated one.
+      - name: Fetch the annotated tag
+        run: |
+          if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null)" != tag ]]; then
+            git fetch --force --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+          fi
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Both images for both platforms with the pinned BuildKit; nothing is pushed yet.
+      - name: Build
+        run: scripts/release-images.sh build
 
-      # A fixable HIGH or CRITICAL finding or a secret stops the release before anything is pushed.
-      - name: Build for the scan (linux/amd64)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/work-${{ matrix.component }}.Dockerfile
-          platforms: linux/amd64
-          load: true
-          tags: papaia-work-${{ matrix.component }}:scan
-          cache-from: type=gha,scope=${{ matrix.component }}
-          provenance: false
-          sbom: false
-
+      # A fixable HIGH or CRITICAL finding or a secret on either platform stops the release
+      # before anything is pushed.
       - name: Scan
-        run: scripts/image-scan.sh "papaia-work-${{ matrix.component }}:scan"
+        run: |
+          for image in bff web; do
+            for arch in amd64 arm64; do
+              docker load --input "dist/release/work-${image}.${arch}.tar"
+              scripts/image-scan.sh "papaia-work-${image}:release-${arch}"
+            done
+          done
+
+      - name: Compare with the digests of the tag
+        run: scripts/release-images.sh compare "${TAG}"
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -85,37 +92,41 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Tags <version> and <major>.<minor>; `latest` follows the highest version (flavor latest=auto).
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ghcr.io/fidonis/papaia-work-${{ matrix.component }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-
-      - name: Build and push
-        id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/work-${{ matrix.component }}.Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.component }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
-          sbom: true
-          provenance: mode=max
-
-      # The index digest the key holder signs and the platform pins.
-      - name: Record the digest
-        env:
-          DIGEST: ${{ steps.push.outputs.digest }}
-          IMAGE: ghcr.io/fidonis/papaia-work-${{ matrix.component }}
-          TAG: ${{ github.ref_name }}
+      # Tags <version> and <major>.<minor>; `latest` only for the highest version, so that a
+      # release of an older line leaves it where it is.
+      - name: Push
         run: |
-          echo "DIGEST ${IMAGE}@${DIGEST}"
-          echo "- \`${IMAGE}:${TAG#v}@${DIGEST}\`" >> "${GITHUB_STEP_SUMMARY}"
+          version="${TAG#v}"
+          tags=("${version}" "${version%.*}")
+          highest="$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if [[ "${highest}" == "${TAG}" ]]; then
+            tags+=(latest)
+          fi
+          scripts/release-images.sh push ghcr.io/fidonis "${tags[@]}"
+
+      - name: SBOMs
+        run: scripts/release-images.sh sbom ghcr.io/fidonis
+
+      - name: Upload the digests and SBOMs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.ref_name }}
+          path: |
+            dist/release/release-digests.txt
+            dist/release/release-manifests.txt
+            dist/release/sbom/
+
+      # The index digests the key holder signs and the platform pins.
+      - name: Record the digests
+        run: |
+          {
+            echo "### Index digests"
+            echo
+            sed 's/^/- /' dist/release/sbom/sign-list.txt
+            echo
+            echo "### Manifest digests (SBOM attestations)"
+            echo
+            sed 's/^/- /' dist/release/sbom/attest-list.txt
+          } >> "${GITHUB_STEP_SUMMARY}"
+          cat dist/release/sbom/sign-list.txt

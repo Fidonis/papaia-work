@@ -1,26 +1,60 @@
 # Releases
 
 A release of papaia-work is a version tag `v<major>.<minor>.<patch>` on `main`, two images and a
-GitHub release.
+GitHub release. Every build of one commit gives the same images, so the digests of a release are
+known before anything is pushed: the release tag records them, the release job pushes only what
+matches, and anyone can rebuild the images from the tag and get the same digests.
+
+## Reproducible images
+
+`scripts/release-images.sh build` builds work-bff and work-web for linux/amd64 and linux/arm64
+from the checked-out commit into `dist/release/`:
+
+- with the BuildKit pinned in the script, in its own builder (`papaia-work-release`);
+- with the commit time as `SOURCE_DATE_EPOCH`, so file times, image times and the label
+  `org.opencontainers.image.created` follow the commit; the labels `version` and `revision` name
+  the version and the commit;
+- without attestations in the index (no SBOM, no provenance from the build); the SBOMs come
+  separately and are attested to the images (below);
+- the bytecode of work-bff compiled from hashes of the sources, and without the install times uv
+  records (`docker/reproducible_venv.py`).
+
+It writes `release-digests.txt` with the index digest of each image and
+`release-manifests.txt` with the manifest digest of each image and platform. The build needs a
+clean working tree and a fresh `dist/release/`; a fresh clone is the safest place.
 
 ## Steps
 
 1. The version is the same in `src/work-bff/pyproject.toml`, `src/work-bff/work_bff/__init__.py`
    and `src/work-web/package.json`, and `CHANGELOG.md` has a dated section for it
    (`## [0.1.0] - 2026-12-06`).
-2. `main` moves to the release commit and the annotated tag `v<version>` points at it.
-3. The tag starts the workflow `Docker` (`.github/workflows/docker.yml`). It checks the versions,
-   scans a linux/amd64 build of each image for fixable HIGH and CRITICAL vulnerabilities and for
-   secrets (`scripts/image-scan.sh`), and then pushes for linux/amd64 and linux/arm64, each with
-   an SBOM and provenance:
+2. In a fresh clone of the release commit: `scripts/release-images.sh build`.
+3. `main` moves to the release commit and the annotated tag `v<version>` points at it. The tag
+   message carries the two lines of `dist/release/release-digests.txt`:
+
+   ```sh
+   git tag --annotate "v<version>" --message "papaia-work <version>" \
+     --message "$(cat dist/release/release-digests.txt)"
+   ```
+
+4. The tag starts the workflow `Docker` (`.github/workflows/docker.yml`). It checks the versions,
+   builds the same commit with `scripts/release-images.sh build`, scans both platforms of each
+   image for fixable HIGH and CRITICAL vulnerabilities and for secrets
+   (`scripts/image-scan.sh`) and compares the digests with the tag
+   (`scripts/release-images.sh compare`). Only when they match it pushes the same builds and
+   compares the pushed digests once more:
    - `ghcr.io/fidonis/papaia-work-bff:<version>` and `:<major>.<minor>`
    - `ghcr.io/fidonis/papaia-work-web:<version>` and `:<major>.<minor>`
    - `latest` for the highest version
 
-   The job summary and the log line `DIGEST` name the index digest of each image.
-4. The key holder signs both index digests with the release key of the papaia platform. The
-   signatures go to `ghcr.io/fidonis/papaia-signatures`, where the papaia core looks for them.
-5. The GitHub release carries the changelog section, the two digests and the public key
+   The job summary names the index digests and the manifest digests; the artifact
+   `release-v<version>` holds them with a CycloneDX SBOM of each image and platform
+   (`scripts/release-images.sh sbom`).
+5. The key holder signs both index digests and attests each SBOM to its manifest digest with the
+   release key of the papaia platform. Signatures and attestations go to
+   `ghcr.io/fidonis/papaia-signatures`, where the papaia core looks for them. As the digests are
+   known from step 2, the images to be released can be pinned and checked before the tag.
+6. The GitHub release carries the changelog section, the two digests and the public key
    `cosign.pub`.
 
 ## Verify an image
@@ -32,4 +66,24 @@ COSIGN_REPOSITORY=ghcr.io/fidonis/papaia-signatures \
   cosign verify --key cosign.pub ghcr.io/fidonis/papaia-work-bff@sha256:<digest>
 ```
 
+The SBOM of one platform, from its manifest digest (the job summary of the release run):
+
+```sh
+COSIGN_REPOSITORY=ghcr.io/fidonis/papaia-signatures \
+  cosign verify-attestation --key cosign.pub --type cyclonedx \
+  ghcr.io/fidonis/papaia-work-bff@sha256:<manifest digest>
+```
+
 Use the digest from the release notes, not a tag: a tag can move, a digest cannot.
+
+## Rebuild a release
+
+In a fresh clone, check out the tag and build:
+
+```sh
+git checkout v<version>
+scripts/release-images.sh build
+git cat-file tag v<version>
+```
+
+`dist/release/release-digests.txt` names the same digests as the tag message and the release.
