@@ -10,6 +10,26 @@
       "de": "Erneut versuchen",
       "en": "Try again"
     },
+    "chat.send": {
+      "kit": "patterns:composer_send",
+      "de": "Senden",
+      "en": "Send"
+    },
+    "chat.stop": {
+      "kit": "patterns:composer_stop",
+      "de": "Anhalten",
+      "en": "Stop"
+    },
+    "sidePanel.close": {
+      "kit": "patterns:side_panel_close",
+      "de": "{label} schließen",
+      "en": "Close {label}"
+    },
+    "sidePanel.resize": {
+      "kit": "patterns:side_panel_resize",
+      "de": "Breite von {label}",
+      "en": "Width of {label}"
+    },
     "dialog.cancel": {
       "kit": "patterns:cancel",
       "de": "Abbrechen",

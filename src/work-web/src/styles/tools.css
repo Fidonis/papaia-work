@@ -2,15 +2,6 @@
    in answers, the settings section and the administration pages. */
 
 /* Composer ------------------------------------------------------------------ */
-.composer {
-  flex-wrap: wrap;
-}
-
-.composer-above {
-  flex-basis: 100%;
-  min-width: 0;
-}
-
 .tool-chips {
   display: flex;
   flex-wrap: wrap;
@@ -60,11 +51,10 @@
   inset-block-end: auto;
 }
 
-/* In the conversation beside an analysis or the mailbox the panel is narrow: the button shows
-   its icon only (the word stays for screen readers), and the menu spans the composer instead of
+/* In the side panel beside an analysis or the mailbox the room is narrow: the button shows its
+   icon only (the word stays for screen readers), and the menu spans the composer instead of
    hanging off the button. */
-.analysis-conv .tools-label,
-.mail-conv .tools-label {
+.pk-side-panel .tools-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -84,20 +74,16 @@
   }
 }
 
-.analysis-conv .composer,
-.mail-conv .composer {
+.pk-side-panel .pk-composer {
   position: relative;
 }
 
-.analysis-conv .tools-menu,
-.mail-conv .tools-menu,
-.analysis-conv .tools-menu .pk-menu,
-.mail-conv .tools-menu .pk-menu {
+.pk-side-panel .tools-menu,
+.pk-side-panel .tools-menu .pk-menu {
   position: static;
 }
 
-.analysis-conv .pk-menu-panel.tools-panel,
-.mail-conv .pk-menu-panel.tools-panel {
+.pk-side-panel .pk-menu-panel.tools-panel {
   inset-inline: 0;
   width: auto;
 }

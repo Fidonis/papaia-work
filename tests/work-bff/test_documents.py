@@ -201,6 +201,7 @@ def test_the_tags_fit_the_head_of_the_kits_frame(assets: WebAssets) -> None:
     for path in assets.styles:
         assert f'<link rel="stylesheet" href="{path}">' in head
     assert "/_kit/0.3.0/js/theme-sync.js" in head
+    assert '<script src="/_kit/0.3.0/js/side-panel.js" defer></script>' in head
 
 
 # --- without a session -----------------------------------------------------------------------
@@ -295,7 +296,12 @@ def test_head_answers_like_get(client: TestClient) -> None:
 
 MAIL_KEY = "a-mail-credentials-key-that-is-long-enough"
 KIT_CSS = "/_kit/0.3.0/css/papaia-kit.css"
-KIT_SCRIPTS = ["/_kit/0.3.0/js/shell.js", "/_kit/0.3.0/js/theme-sync.js"]
+# The pages bring the kit's side-panel.js for the conversation beside a view.
+KIT_SCRIPTS = [
+    "/_kit/0.3.0/js/shell.js",
+    "/_kit/0.3.0/js/theme-sync.js",
+    "/_kit/0.3.0/js/side-panel.js",
+]
 ZONES = ["brand", "switcher", "nav", "panel", "footer", "page-header"]
 FOCUSABLE = ("a", "button", "summary", "input", "select", "textarea")
 

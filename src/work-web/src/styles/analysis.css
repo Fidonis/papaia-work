@@ -1,31 +1,16 @@
-/* Analysis: conversation beside the view (canvas) ------------------------------- */
+/* Analysis: the view (canvas) and the conversation in the kit's split and side panel --- */
 .analysis {
-  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-.analysis-split {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
-.analysis-conv {
-  position: relative;
-  flex: none;
-  width: min(var(--chat-w, 26rem), 60%);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-left: 1px solid var(--color-border);
-  background: var(--color-bg);
-}
-
+/* The messages in the side panel's body, which already has the kit's padding; the KaTeX
+   children positioned absolutely stay inside the body that scrolls. */
 .messages-inner.compact {
-  padding: var(--space-4) var(--space-3) var(--space-5);
+  position: relative;
+  padding: 0;
   gap: var(--space-4);
 }
 
@@ -40,12 +25,16 @@
   margin: 0;
 }
 
+/* The view fills the split's main area and stands as a box like the panel beside it. */
 .canvas {
-  flex: 1;
+  height: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
 
@@ -480,18 +469,8 @@
   font-size: var(--text-xs);
 }
 
-/* Phones: conversation and view one at a time -------------------------------------- */
+/* Phones: the kit's split shows conversation and view one at a time --------------- */
 @media (max-width: 767px) {
-  .analysis-conv {
-    width: 100%;
-    border-left: 0;
-  }
-
-  /* On a phone the open conversation takes the whole area; the button brings the view back. */
-  .analysis-split[data-conv="open"] .canvas {
-    display: none;
-  }
-
   .canvas-bar {
     padding: var(--space-2) var(--space-3);
     flex-wrap: wrap;

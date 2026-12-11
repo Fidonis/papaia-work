@@ -1,3 +1,4 @@
+import { classes } from "@papaia/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useConversation, useMe, useSettings } from "../../api/queries";
@@ -50,10 +51,14 @@ interface Props {
   extra?: Record<string, unknown>;
   /** Offers the tools menu: servers switched on per conversation (concept W2 §10). */
   tools?: boolean;
+  /** Inside the kit's side panel: the messages are its body, the composer its foot. */
+  panel?: boolean;
+  /** Shown above the messages, e.g. what the partner sees beside the conversation. */
+  note?: ReactNode;
 }
 
 /** Messages and composer of one conversation: the chat module, also used beside other views. */
-export function ConversationView({ conversationId, empty, suggestions, compact, extra, tools }: Props) {
+export function ConversationView({ conversationId, empty, suggestions, compact, extra, tools, panel, note }: Props) {
   const { t, locale } = useI18n();
   const me = useMe();
   const settings = useSettings();
@@ -107,7 +112,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
   return (
     <>
       <div
-        className="messages"
+        className={panel ? classes.sidePanelBody : "messages"}
         ref={scroller}
         onScroll={(event) => {
           const el = event.currentTarget;
@@ -115,6 +120,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
         }}
       >
         <div className={compact ? "messages-inner compact" : "messages-inner"}>
+          {note}
           {isEmpty && (empty || suggestions?.length) ? (
             <div className="conv-empty">
               {empty}
@@ -167,7 +173,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
           ) : null}
         </div>
       </div>
-      <div className="composer-wrap">
+      <div className={panel ? classes.sidePanelFoot : "composer-wrap"}>
         <Composer
           key={conversationId}
           partnerName={partner}

@@ -321,60 +321,12 @@
   margin-right: auto;
 }
 
-.composer {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-raised);
-  padding: var(--space-2);
-}
-
-.composer:focus-within {
-  border-color: var(--color-primary-text);
-  box-shadow: 0 0 0 1px var(--color-primary-text);
-}
-
-.composer textarea {
-  flex: 1;
-  resize: none;
-  border: 0;
-  outline: none;
-  background: transparent;
-  padding: var(--space-1) var(--space-2);
-  line-height: 1.5;
-  min-height: var(--control-md);
-}
-
-.composer.large textarea {
-  min-height: 4.5rem;
-}
-
 .disclaimer {
   margin-top: var(--space-1);
   margin-bottom: 0;
   text-align: center;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
-}
-
-/* The conversation partner and the choice of its model, in a row below the input. */
-.composer-partner {
-  flex-basis: 100%;
-  order: 10;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.composer-partner-name {
-  flex: 1;
-  min-width: 0;
 }
 
 @media (max-width: 767px) {
@@ -399,52 +351,17 @@
   }
 }
 
-/* Conversation beside a view (analysis, mail): head, note and the button that reopens it ---- */
-.chat-panel-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  min-height: 3rem;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.chat-panel-head > svg {
-  flex: none;
-  color: var(--color-accent-text);
-}
-
-.chat-panel-head h2 {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-base);
-}
-
+/* Conversation beside a view (analysis, mail) in the kit's side panel ---------------- */
 .chat-panel-note {
-  flex: none;
   margin: 0;
-  padding: var(--space-2) var(--space-3) 0;
   font-size: var(--text-xs);
 }
 
-.chat-launcher {
-  position: absolute;
-  right: var(--space-4);
-  bottom: var(--space-4);
-  z-index: 5;
-  width: 3rem;
-  height: 3rem;
-  border-radius: var(--radius-full);
-  box-shadow: var(--shadow-popover);
-}
-
-.chat-launcher .live-dot {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-}
-
-.chat-panel-head .model-select select {
+.pk-side-panel .model-select select {
   max-width: 9.5rem;
+}
+
+/* Under the composer in the panel the note on mistakes lines up with the partner's note. */
+.pk-side-panel-foot .disclaimer {
+  text-align: start;
 }

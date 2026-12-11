@@ -58,12 +58,14 @@ class WebAssets:
         """The field `assets` of a `papaia.shell-input/1`, written by the kit after its own tags.
 
         The kit's head has no place for `modulepreload`; the browser still finds the imported
-        chunks through the entry.
+        chunks through the entry. The pages put the conversation beside a view into the kit's
+        side panel, so the kit's side-panel.js comes with them.
         """
         return {
             "styles": list(self.styles),
             "scripts": list(self.scripts),
             "theme_sync": theme_sync,
+            "side_panel": True,
         }
 
 

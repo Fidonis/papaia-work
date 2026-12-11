@@ -3,6 +3,7 @@
 // the open folder and mail with every question (like the conversation of an analysis).
 // Narrower screens move the folders into a select and show fewer panes at a time.
 
+import { classes } from "@papaia/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router";
@@ -25,15 +26,8 @@ import { useI18n } from "../../i18n";
 import { failureOf } from "../../lib/errors";
 import { EmptyState, ErrorMessage, Loading, StateLine } from "../../frame/states";
 import { useToast } from "../../frame/toasts";
-import {
-  ChatLauncher,
-  ChatPanelHead,
-  chatRem,
-  ChatResizeHandle,
-  mediaMatches,
-  useChatPanel,
-  useChatWidth,
-} from "../chat/ChatPanel";
+import { closeSidePanel, openSidePanel, Split, SplitMain } from "../../frame/side-panel";
+import { ChatSidePanel } from "../chat/ChatPanel";
 import { ConversationView } from "../chat/ConversationView";
 import { CodeRenderersProvider, type CodeRenderers } from "../chat/Markdown";
 
@@ -51,9 +45,6 @@ import {
 } from "./mailText";
 import { MessageList } from "./MessageList";
 import { Reader } from "./Reader";
-
-const WIDE = "(min-width: 1440px)";
-const TWO_PANES = "(min-width: 1100px)";
 
 const ROLE_ICONS: Record<FolderRole, SymbolName> = {
   inbox: "inbox",
@@ -127,8 +118,6 @@ export function MailPage() {
   const [filterState, setFilterState] = useState<MailFilter & { folder?: string }>({ page: 0, unread: false, q: "" });
   const [compose, setCompose] = useState<ComposeDraft | null>(null);
   const [composeKey, setComposeKey] = useState(0);
-  // The conversation starts open where there is room for it.
-  const [talking, setTalking] = useChatPanel("mail", WIDE);
 
   const account = accounts.data?.items.find((a) => a.id === accountId);
   const folders = useMailFolders(account?.id);
@@ -177,8 +166,8 @@ export function MailPage() {
   const openCompose = (draft: ComposeDraft) => {
     setCompose(draft);
     setComposeKey((n) => n + 1);
-    // Where the conversation takes the reading pane's place, the editor needs it back.
-    if (!mediaMatches(TWO_PANES)) setTalking(false, false);
+    // Where the conversation leaves the mailbox one pane or covers it, the editor needs the room.
+    if (mailboxIsNarrow()) closeSidePanel("mail-conv");
   };
 
   const onSent = (result: MailSendResult, draft: ComposeDraft) => {
@@ -203,9 +192,7 @@ export function MailPage() {
   return (
     <MailLayout
       account={account}
-      talking={talking && canTalk}
       showReader={showReader}
-      onTalk={setTalking}
       openCompose={openCompose}
       folderId={folderId}
       messageId={messageId}
@@ -289,7 +276,7 @@ export function MailPage() {
             messageId={messageId}
             onBack={closeReader}
             onCompose={openCompose}
-            onTalk={() => setTalking(true)}
+            onTalk={() => openSidePanel("mail-conv")}
           />
         ) : (
           <EmptyState icon="mail-open">{t("mail.reader.empty")}</EmptyState>
@@ -299,11 +286,17 @@ export function MailPage() {
   );
 }
 
+/** One pane or none: the width of the split's main area below 34rem (mail.css, `@container mail`). */
+function mailboxIsNarrow(): boolean {
+  const main = document.querySelector(".mail-main");
+  if (!main) return false;
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return main.getBoundingClientRect().width < 34 * rem;
+}
+
 interface LayoutProps {
   account: MailAccount;
-  talking: boolean;
   showReader: boolean;
-  onTalk: (open: boolean) => void;
   openCompose: (draft: ComposeDraft) => void;
   folderId: string | undefined;
   messageId: string | undefined;
@@ -319,9 +312,7 @@ interface LayoutProps {
 /** The panes of the mail area and the conversation beside them. */
 function MailLayout({
   account,
-  talking,
   showReader,
-  onTalk,
   openCompose,
   folderId,
   messageId,
@@ -335,7 +326,6 @@ function MailLayout({
 }: LayoutProps) {
   const { t } = useI18n();
   const formats = useFormats();
-  const chatWidth = useChatWidth("mail", 384);
 
   // A draft of the model becomes the editor's content; a reply threads to the open mail.
   const takeDraft = (draft: MailDraft) => {
@@ -389,40 +379,38 @@ function MailLayout({
     : [t("mail.conv.suggest.1"), t("mail.conv.suggest.2"), t("mail.conv.suggest.3")];
 
   return (
-    <section
-      className="mail"
-      data-view={showReader ? "reader" : "list"}
-      data-conv={talking ? "open" : "closed"}
-      aria-label={t("mail.title")}
-      data-chat-w={chatRem(chatWidth)}
-    >
-      {children}
-      {canTalk && !talking ? (
-        <ChatLauncher controls="mail-conv" busy={conversationBusy} onOpen={() => onTalk(true)} />
-      ) : null}
-      {talking ? (
-        <section className="mail-conv" id="mail-conv" aria-labelledby="mail-conv-title">
-          <ChatResizeHandle size={chatWidth} />
-          <ChatPanelHead id="mail-conv-title" onClose={() => onTalk(false)} />
-          <p className="chat-panel-note muted">
-            {messageId ? t("mail.conv.seesMessage", { partner }) : t("mail.conv.seesFolder", { partner })}
-          </p>
+    <Split area="mail" className="mail-split">
+      <SplitMain className="mail-main">
+        <section className="mail" data-view={showReader ? "reader" : "list"} aria-label={t("mail.title")}>
+          {children}
+        </section>
+      </SplitMain>
+      {canTalk ? (
+        <ChatSidePanel id="mail-conv" busy={conversationBusy}>
           {conversationId ? (
             <CodeRenderersProvider value={renderers}>
               <ConversationView
                 conversationId={conversationId}
                 compact
                 tools
+                panel
                 extra={extra}
+                note={
+                  <p className="chat-panel-note muted">
+                    {messageId ? t("mail.conv.seesMessage", { partner }) : t("mail.conv.seesFolder", { partner })}
+                  </p>
+                }
                 empty={<p className="muted">{t("mail.conv.empty", { partner })}</p>}
                 suggestions={suggestions}
               />
             </CodeRenderersProvider>
           ) : (
-            <p className="muted chat-panel-note">{t("mail.list.loading")}</p>
+            <div className={classes.sidePanelBody}>
+              <p className="muted">{t("mail.list.loading")}</p>
+            </div>
           )}
-        </section>
+        </ChatSidePanel>
       ) : null}
-    </section>
+    </Split>
   );
 }

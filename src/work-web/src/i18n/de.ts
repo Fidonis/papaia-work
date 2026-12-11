@@ -121,11 +121,9 @@ export const de = {
   "chat.codeCopy": "Code kopieren",
   "chat.link": "Bild: {alt}",
   "chat.panel.title": "Gespräch mit {partner}",
-  "chat.panel.open": "Gespräch mit {partner} öffnen",
-  "chat.panel.close": "Gespräch schließen",
+  "sidePanel.close": "{label} schließen",
   "nav.resize": "Breite der Navigation",
-  "chat.panel.resize": "Breite des Gesprächs",
-  "layout.resize.hint": "Ziehen ändert die Breite, Doppelklick setzt sie zurück.",
+  "sidePanel.resize": "Breite von {label}",
   "chat.disclaimer": "{partner} kann sich irren. Prüfen Sie wichtige Angaben.",
 
   "error.network": "Die Verbindung wurde unterbrochen.",

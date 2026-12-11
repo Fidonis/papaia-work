@@ -122,11 +122,9 @@ export const en: Record<MessageKey, string> = {
   "chat.codeCopy": "Copy code",
   "chat.link": "Image: {alt}",
   "chat.panel.title": "Conversation with {partner}",
-  "chat.panel.open": "Open the conversation with {partner}",
-  "chat.panel.close": "Close the conversation",
+  "sidePanel.close": "Close {label}",
   "nav.resize": "Width of the navigation",
-  "chat.panel.resize": "Width of the conversation",
-  "layout.resize.hint": "Drag to change the width, double-click to reset it.",
+  "sidePanel.resize": "Width of {label}",
   "chat.disclaimer": "{partner} can make mistakes. Check important details.",
 
   "error.network": "The connection was interrupted.",

@@ -17,6 +17,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- **Conversation in the kit's side panel** (papaia-kit 0.3.0): beside the analysis and the
+  mailbox, the conversation is the kit's side panel with its composer. On wide screens the page
+  column is centred and the panel grows with it, to about a third of the width (at least 26rem,
+  at most 40rem); the message field takes the whole width, with the tools and send in the row
+  below. Width and closed state are kept per device and view; a width saved by the earlier panel
+  no longer applies. On a phone the view and the conversation take turns.
 - **Reproducible release images** (#8): every build of one commit gives the same images.
   `scripts/release-images.sh` builds work-bff and work-web for linux/amd64 and linux/arm64 with
   a pinned BuildKit and the commit time; the release tag records the two index digests, and the

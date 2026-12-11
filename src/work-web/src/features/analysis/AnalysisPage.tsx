@@ -12,15 +12,8 @@ import { NotFound } from "../../frame/parts";
 import { ErrorMessage, Loading } from "../../frame/states";
 import { useToast } from "../../frame/toasts";
 import { useI18n } from "../../i18n";
-import {
-  ChatLauncher,
-  ChatPanelHead,
-  chatRem,
-  ChatResizeHandle,
-  mediaMatches,
-  useChatPanel,
-  useChatWidth,
-} from "../chat/ChatPanel";
+import { closeSidePanel, SIDE_BY_SIDE, Split, SplitMain } from "../../frame/side-panel";
+import { ChatSidePanel, mediaMatches } from "../chat/ChatPanel";
 import { ConversationView } from "../chat/ConversationView";
 import { CodeRenderersProvider, type CodeRenderers } from "../chat/Markdown";
 import { useFrameTitle } from "../../frame/FrameBridge";
@@ -29,9 +22,6 @@ import { usePinAnalysis } from "../start/store";
 import { AnalysisCanvas } from "./AnalysisCanvas";
 import { parseViewSuggestion } from "./format";
 import { ViewSuggestion } from "./ViewSuggestion";
-
-// Beside the view where the screen has room; on a phone the conversation is opened on demand.
-const ROOM = "(min-width: 768px)";
 
 export function AnalysisPage() {
   const { id } = useParams<{ id: string }>();
@@ -43,8 +33,6 @@ export function AnalysisPage() {
   const busy = useIsRunning(conversationId ?? "");
   const [draft, setDraft] = useState<ViewSpec | null>(null);
   const [showQuery, setShowQuery] = useState(false);
-  const [talking, setTalking] = useChatPanel("analysis", ROOM);
-  const chatWidth = useChatWidth("analysis", 416);
   const pin = usePinAnalysis();
   const toast = useToast();
   const latest = useRef(0);
@@ -98,13 +86,13 @@ export function AnalysisPage() {
             onApply={(next) => {
               void applyView(next);
               // On a phone the view is hidden behind the conversation: show it.
-              if (!mediaMatches(ROOM)) setTalking(false, false);
+              if (!mediaMatches(SIDE_BY_SIDE)) closeSidePanel("analysis-conv");
             }}
           />
         ) : null;
       },
     }),
-    [columns, view, applyView, setTalking],
+    [columns, view, applyView],
   );
 
   if (!id) return null;
@@ -121,75 +109,68 @@ export function AnalysisPage() {
 
   return (
     <section className="analysis" aria-label={data.title}>
-      <div className="analysis-split" data-conv={talking ? "open" : "closed"}>
-        <section className="canvas" aria-label={t("analysis.paneView")}>
-          <div className="canvas-bar">
-            <Icon name="chart-column" size="sm" />
-            <b>{t("analysis.module")}</b>
-            <Badge>{t("analysis.ownFile")}</Badge>
-            <Badge icon="file-spreadsheet" className="hide-narrow" title={data.source_name}>
-              <span className="ellipsis">{data.source_name}</span>
-            </Badge>
-            <span className="spacer" />
-            <Button
-              icon="code"
-              variant="ghost"
-              size="sm"
-              aria-pressed={showQuery}
-              onClick={() => setShowQuery((value) => !value)}
-            >
-              {showQuery ? t("analysis.hideQuery") : t("analysis.showQuery")}
-            </Button>
-            <Button
-              icon="pin"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                pin(id).then(
-                  (result) =>
-                    result === "pinned"
-                      ? toast("success", t("analysis.pinned"))
-                      : result === "already"
-                        ? toast("info", t("analysis.alreadyPinned"))
-                        : toast("warning", t("analysis.pinFull")),
-                  () => toast("error", t("analysis.pinFailed")),
-                );
-              }}
-            >
-              {t("analysis.pin")}
-            </Button>
-          </div>
-          <AnalysisCanvas
-            analysis={data}
-            view={view}
-            pending={draft !== null}
-            showQuery={showQuery}
-            onCloseQuery={() => setShowQuery(false)}
-            onView={(next) => void applyView(next)}
-          />
-        </section>
-        {talking ? (
-          <section
-            className="analysis-conv"
-            id="analysis-conv"
-            aria-labelledby="analysis-conv-title"
-            data-chat-w={chatRem(chatWidth)}
-          >
-            <ChatResizeHandle size={chatWidth} />
-            <ChatPanelHead id="analysis-conv-title" onClose={() => setTalking(false)} />
-            <CodeRenderersProvider value={renderers}>
-              <ConversationView
-                conversationId={conversationId}
-                compact
-                tools
-                empty={<p className="muted">{t("analysis.convEmpty", { partner })}</p>}
-                suggestions={[t("analysis.suggest.1"), t("analysis.suggest.2"), t("analysis.suggest.3")]}
-              />
-            </CodeRenderersProvider>
+      <Split area="analysis">
+        <SplitMain>
+          <section className="canvas" aria-label={t("analysis.paneView")}>
+            <div className="canvas-bar">
+              <Icon name="chart-column" size="sm" />
+              <b>{t("analysis.module")}</b>
+              <Badge>{t("analysis.ownFile")}</Badge>
+              <Badge icon="file-spreadsheet" className="hide-narrow" title={data.source_name}>
+                <span className="ellipsis">{data.source_name}</span>
+              </Badge>
+              <span className="spacer" />
+              <Button
+                icon="code"
+                variant="ghost"
+                size="sm"
+                aria-pressed={showQuery}
+                onClick={() => setShowQuery((value) => !value)}
+              >
+                {showQuery ? t("analysis.hideQuery") : t("analysis.showQuery")}
+              </Button>
+              <Button
+                icon="pin"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  pin(id).then(
+                    (result) =>
+                      result === "pinned"
+                        ? toast("success", t("analysis.pinned"))
+                        : result === "already"
+                          ? toast("info", t("analysis.alreadyPinned"))
+                          : toast("warning", t("analysis.pinFull")),
+                    () => toast("error", t("analysis.pinFailed")),
+                  );
+                }}
+              >
+                {t("analysis.pin")}
+              </Button>
+            </div>
+            <AnalysisCanvas
+              analysis={data}
+              view={view}
+              pending={draft !== null}
+              showQuery={showQuery}
+              onCloseQuery={() => setShowQuery(false)}
+              onView={(next) => void applyView(next)}
+            />
           </section>
-        ) : null}
-      </div>
-      {talking ? null : <ChatLauncher controls="analysis-conv" busy={busy} onOpen={() => setTalking(true)} />}
+        </SplitMain>
+        <ChatSidePanel id="analysis-conv" busy={busy}>
+          <CodeRenderersProvider value={renderers}>
+            <ConversationView
+              conversationId={conversationId}
+              compact
+              tools
+              panel
+              empty={<p className="muted">{t("analysis.convEmpty", { partner })}</p>}
+              suggestions={[t("analysis.suggest.1"), t("analysis.suggest.2"), t("analysis.suggest.3")]}
+            />
+          </CodeRenderersProvider>
+        </ChatSidePanel>
+      </Split>
     </section>
   );
 }

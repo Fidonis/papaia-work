@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { matchRoutes } from "react-router";
@@ -86,12 +86,12 @@ describe("the frame replaces the own layout", () => {
   const files = sources(SRC);
   const text = (path: string) => readFileSync(path, "utf-8");
 
-  it("keeps only the resize handle of the old layout", () => {
-    expect(readdirSync(join(SRC, "layout"))).toEqual(["ResizeHandle.tsx"]);
+  it("keeps nothing of the old layout: the kit's side panel replaced the resize handle", () => {
+    expect(existsSync(join(SRC, "layout"))).toBe(false);
   });
 
   it("references no removed part", () => {
-    const removed = /layout\/(Shell|Sidebar|UserMenu)|lib\/theme|theme-init|signOut\(|work\.(theme|locale|nav\.collapsed|size\.nav)\b|getElementById\("root"\)/;
+    const removed = /layout\/(Shell|Sidebar|UserMenu|ResizeHandle)|lib\/theme|theme-init|signOut\(|work\.(theme|locale|nav\.collapsed|size\.nav|size\.chat|chat\.)|data-chat-w|getElementById\("root"\)/;
     expect(files.filter((path) => removed.test(text(path))).map((path) => path.slice(SRC.length))).toEqual([]);
   });
 
