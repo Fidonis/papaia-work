@@ -1,4 +1,4 @@
-"""The frame: route table, page list, texts, panel and shell input (kit 0.2.0)."""
+"""The frame: route table, page list, texts, panel and shell input (kit 0.3.0)."""
 
 from __future__ import annotations
 
@@ -182,7 +182,7 @@ def _input(path: str, **overrides: object) -> dict[str, object]:
 def test_a_conversation_page_renders_frame_panel_and_actions() -> None:
     data = _input("/c/c0")
     html = render(data, "<b>ignored markup</b>")
-    assert '<meta name="papaia-kit" content="0.2.0">' in html
+    assert '<meta name="papaia-kit" content="0.3.0">' in html
     assert 'data-pk-zone="panel"' in html
     assert "Neues Gespräch" in html and "Als Text exportieren" in html
     assert "&lt;b&gt;ignored markup&lt;/b&gt;" in html  # content is escaped
@@ -219,8 +219,8 @@ def test_a_catalogue_the_kit_refuses_is_left_out(caplog: pytest.LogCaptureFixtur
 def test_the_build_goes_into_the_head() -> None:
     assets = {"styles": ["/assets/main.css"], "scripts": ["/assets/main.js"], "theme_sync": True}
     head = render(_input("/", assets=assets)).split("</head>", 1)[0]
-    assert head.index("/_kit/0.2.0/css/papaia-kit.css") < head.index("/assets/main.css")
-    assert '<script src="/_kit/0.2.0/js/theme-sync.js" defer></script>' in head
+    assert head.index("/_kit/0.3.0/css/papaia-kit.css") < head.index("/assets/main.css")
+    assert '<script src="/_kit/0.3.0/js/theme-sync.js" defer></script>' in head
     assert '<script type="module" src="/assets/main.js"></script>' in head
 
 

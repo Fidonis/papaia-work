@@ -17,7 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@papaia/kit": "file:../../vendor/papaia-kit/0.2.0/papaia-kit-0.2.0.tgz",
+    "@papaia/kit": "file:../../vendor/papaia-kit/0.3.0/papaia-kit-0.3.0.tgz",
     "@tanstack/react-query": "^5.108.2",
     "katex": "^0.19.1",
     "react": "^19.3.1",

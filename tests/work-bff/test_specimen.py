@@ -62,7 +62,7 @@ def test_the_page_is_the_frame_of_the_workplace(signed_in: TestClient, lang: str
     assert len(tags.of("main")) == 1
     dash = "\N{EN DASH}"
     assert f"<title>{title} {dash} {module} {dash} papaia</title>" in response.text
-    assert {"name": "papaia-kit", "content": "0.2.0"} in tags.of("meta")
+    assert {"name": "papaia-kit", "content": "0.3.0"} in tags.of("meta")
     focusable = [(name, a) for name, a in tags.tags if name in FOCUSABLE]
     assert focusable[0] == ("a", {"class": "pk-skip", "href": "#pk-main"})
     # No header action, so at most one primary action is the kit's own.
@@ -168,7 +168,7 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         assert len(hrefs) == 4
         assert "Vorlage Kundenanschreiben" in start
         assert client.get("/assets/main-AbC123.js").status_code == 200
-        assert client.get("/_kit/0.2.0/css/papaia-kit.css").status_code == 200
+        assert client.get("/_kit/0.3.0/css/papaia-kit.css").status_code == 200
         # The pages for pk-audit, placeholders filled with the seeded conversation and analysis.
         paths = pages.read_text(encoding="utf-8").splitlines()
         conversation = paths[2].removeprefix("/c/")
@@ -231,7 +231,7 @@ def test_the_test_server_sends_the_policy_nginx_sends(tmp_path: Path) -> None:
             "/",
             "/analyses",
             "/assets/main-AbC123.js",
-            "/_kit/0.2.0/css/papaia-kit.css",
+            "/_kit/0.3.0/css/papaia-kit.css",
             "/api/v1/nothing-here",
         ):
             response = client.get(path, follow_redirects=False)

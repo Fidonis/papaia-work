@@ -33,8 +33,9 @@ back to "neu prüfen", as changed server instructions do; the administrator appr
 and its tools keep their own approvals and fingerprints. Starting or stopping the module and a
 changed `azp` change `blocked` only: a stopped server is usable as before once it runs again,
 and a server whose `azp` leaves out the workplace's client reaches nobody until it names it
-again. The binding is local until papaia-kit 0.3.0, which brings the same value as
-`papaia_kit.catalog.approval_hash`; that function then replaces `approval_hash` here.
+again. The binding stays local until a later papaia-kit release brings the same value as
+`papaia_kit.catalog.approval_hash` (Fidonis/papaia-kit#71); that function then replaces
+`approval_hash` here.
 
 **Operations.** The entry's operations with `via: tools` are the proposal for the tool review:
 `read` and `check` as reading, `write`, `send` and `delete` as writing. Each tool is still
@@ -138,13 +139,14 @@ def _blocked(entry: Entry, client_id: str) -> str | None:
 
 # Fields an approval does not bind to: the run state (stopping or starting a module) and `azp`
 # (the clients the core pairs with the audience; whether the workplace's client is among them
-# decides `blocked`). papaia-kit 0.3.0 brings this value as `papaia_kit.catalog.approval_hash`.
+# decides `blocked`). A later papaia-kit release brings this value as
+# `papaia_kit.catalog.approval_hash` (Fidonis/papaia-kit#71).
 APPROVAL_FREE_FIELDS = ("state", "azp")
 
 
 def approval_hash(data: Mapping[str, Any]) -> str:
     """The hash an approval binds to: the kit's RFC 8785 `content_hash` of the entry without
-    `state` and `azp`. Interim until papaia-kit 0.3.0 brings `approval_hash`."""
+    `state` and `azp`. Interim until papaia-kit brings `approval_hash`."""
     return content_hash({k: v for k, v in data.items() if k not in APPROVAL_FREE_FIELDS})
 
 

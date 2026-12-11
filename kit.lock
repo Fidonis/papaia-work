@@ -11,24 +11,24 @@
 #   which scripts/browser-tools.sh builds the folder for the browser checks.
 # tests/work-bff/test_kit_lock.py checks that this file, the folder, SHA256SUMS and
 # uv.lock agree. Check by hand with:
-#   (cd vendor/papaia-kit/0.2.0 && sha256sum -c --ignore-missing SHA256SUMS)
+#   (cd vendor/papaia-kit/0.3.0 && sha256sum -c --ignore-missing SHA256SUMS)
 
-version = "0.2.0"
-commit = "99bf55e9e26c980d6761af03b6ad1d4f91d9931d"
-source_date_epoch = 1796480304
-
-[[files]]
-path = "vendor/papaia-kit/0.2.0/papaia_kit-0.2.0-py3-none-any.whl"
-sha256 = "0c84ad9eadac4ca28047cac21774c18a47c9642eee5e9ad47fa5f1dc2547bb7d"
+version = "0.3.0"
+commit = "804e692a6138d541ca5da7611fe4bab85766189a"
+source_date_epoch = 1796970952
 
 [[files]]
-path = "vendor/papaia-kit/0.2.0/papaia_kit-0.2.0.tar.gz"
-sha256 = "918a223e03f22ab68fdc8617172811eaee8a971dbeb74b31effd9d7cb5a7229a"
+path = "vendor/papaia-kit/0.3.0/papaia_kit-0.3.0-py3-none-any.whl"
+sha256 = "72f50233e936946e7be1bf0d02699c36c61f59b590f2bb7706e3136d9a41104b"
 
 [[files]]
-path = "vendor/papaia-kit/0.2.0/papaia-kit-0.2.0.tgz"
-sha256 = "f2742346372ef3aa552ef7ae35b65945aeca234cc43e71a9b73f47bae5ea1199"
+path = "vendor/papaia-kit/0.3.0/papaia_kit-0.3.0.tar.gz"
+sha256 = "6c0369af40b73e971a4406ef8012627b34f4f2a01e4986b027c8866724c910eb"
 
 [[files]]
-path = "vendor/papaia-kit/0.2.0/papaia-kit-refimg-0.2.0.tar.gz"
-sha256 = "5cf40f042d19396b2ce86690d70ea6e8b4f1c678393a162b9e60716674c9d9ca"
+path = "vendor/papaia-kit/0.3.0/papaia-kit-0.3.0.tgz"
+sha256 = "7f3f0b09cd26eb6d859fb424f66b30dfbeb1207934e39c7cbec79218fcf648d3"
+
+[[files]]
+path = "vendor/papaia-kit/0.3.0/papaia-kit-refimg-0.3.0.tar.gz"
+sha256 = "78723729f1cb8495614a27066de4f75a3ec440f81c550c54e7170cce5d7c3488"

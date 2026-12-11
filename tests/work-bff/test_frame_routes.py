@@ -523,7 +523,7 @@ def test_the_checked_logo_is_served(
 def test_the_kit_files_are_served_with_their_type(
     client: TestClient, path: str, media_type: str
 ) -> None:
-    response = client.get(f"/_kit/0.2.0/{path}")
+    response = client.get(f"/_kit/0.3.0/{path}")
     assert response.status_code == 200
     assert response.headers["content-type"] == media_type
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
@@ -547,16 +547,16 @@ def test_every_file_a_page_loads_is_on_the_list() -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        "/_kit/0.2.0/icons/NOTICE.txt",  # in the folder, but no file a page loads
-        "/_kit/0.2.0/fonts/LICENSE-OFL-1.1-Manrope.txt",
-        "/_kit/0.2.0/proxy/404.de.html",  # a folder of the dist directory not on the list
-        "/_kit/0.2.0/css/missing.css",
-        "/_kit/0.2.0/SHA256SUMS",
+        "/_kit/0.3.0/icons/NOTICE.txt",  # in the folder, but no file a page loads
+        "/_kit/0.3.0/fonts/LICENSE-OFL-1.1-Manrope.txt",
+        "/_kit/0.3.0/proxy/404.de.html",  # a folder of the dist directory not on the list
+        "/_kit/0.3.0/css/missing.css",
+        "/_kit/0.3.0/SHA256SUMS",
         "/_kit/0.1.0/css/papaia-kit.css",  # another version
-        "/_kit/0.2.0/css/..%2Fsigned-out.de.html",
-        "/_kit/0.2.0/css/%2e%2e%2f%2e%2e%2fSHA256SUMS",
-        "/_kit/0.2.0/css/..%5Csigned-out.de.html",
-        "/_kit/0.2.0/fonts/.hidden.woff2",
+        "/_kit/0.3.0/css/..%2Fsigned-out.de.html",
+        "/_kit/0.3.0/css/%2e%2e%2f%2e%2e%2fSHA256SUMS",
+        "/_kit/0.3.0/css/..%5Csigned-out.de.html",
+        "/_kit/0.3.0/fonts/.hidden.woff2",
     ],
 )
 def test_nothing_else_is_served_from_the_kit(client: TestClient, path: str) -> None:

@@ -61,7 +61,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /_kit/signed-out` | the page after signing out, in the language of `Accept-Language`, with the installation's name and logo; no session needed |
 | `GET` · `HEAD /_kit/specimen` | the kit's specimen page for its browser checks: the frame with exactly the kit's `specimen_panel` and its reference content `specimen_body`, some sections of which the front end renders with its own components; like every document it needs a session (`303` to the sign-in) and the role ("Kein Zugang") |
 | `GET /_kit/brand/logo` | the installation's logo (`brand-logo` next to the platform catalogue, checked against `branding.logo_sha256`); 404 otherwise |
-| `GET /_kit/0.2.0/{css,js,fonts,icons}/<name>` | the kit's stylesheets, scripts, fonts and symbols from the installed wheel (development and browser checks) |
+| `GET /_kit/0.3.0/{css,js,fonts,icons}/<name>` | the kit's stylesheets, scripts, fonts and symbols from the installed wheel (development and browser checks) |
 | `GET /me` | `303` to papaia Me (`WORK_ME_URL`), else to `/settings` |
 | `GET` · `HEAD /settings`, `/profile` | with papaia Me in the platform catalogue `308` to `<Me>/groups/papaia-work` and `<Me>/account`; otherwise the workplace's document |
 | `GET /api/v1/me` | the signed-in person and the CSRF token |

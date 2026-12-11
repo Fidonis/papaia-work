@@ -200,7 +200,7 @@ def test_the_tags_fit_the_head_of_the_kits_frame(assets: WebAssets) -> None:
         assert f'<script type="module" src="{path}"></script>' in head
     for path in assets.styles:
         assert f'<link rel="stylesheet" href="{path}">' in head
-    assert "/_kit/0.2.0/js/theme-sync.js" in head
+    assert "/_kit/0.3.0/js/theme-sync.js" in head
 
 
 # --- without a session -----------------------------------------------------------------------
@@ -294,8 +294,8 @@ def test_head_answers_like_get(client: TestClient) -> None:
 # --- the document in the kit's frame ---------------------------------------------------------
 
 MAIL_KEY = "a-mail-credentials-key-that-is-long-enough"
-KIT_CSS = "/_kit/0.2.0/css/papaia-kit.css"
-KIT_SCRIPTS = ["/_kit/0.2.0/js/shell.js", "/_kit/0.2.0/js/theme-sync.js"]
+KIT_CSS = "/_kit/0.3.0/css/papaia-kit.css"
+KIT_SCRIPTS = ["/_kit/0.3.0/js/shell.js", "/_kit/0.3.0/js/theme-sync.js"]
 ZONES = ["brand", "switcher", "nav", "panel", "footer", "page-header"]
 FOCUSABLE = ("a", "button", "summary", "input", "select", "textarea")
 
@@ -381,7 +381,7 @@ def test_the_document_is_the_kits_frame(signed_in: TestClient) -> None:
     assert response.headers["cache-control"] == "no-store"
     tags = _parse(response.text)
     assert tags.inline == []
-    assert {"name": "papaia-kit", "content": "0.2.0"} in tags.of("meta")
+    assert {"name": "papaia-kit", "content": "0.3.0"} in tags.of("meta")
     assert tags.zones() == ZONES
     assert len(tags.of("main")) == 1
     assert tags.of("main")[0]["id"] == "pk-main"
@@ -411,7 +411,7 @@ def test_main_holds_the_mount_point_with_the_loading_state(signed_in: TestClient
     loading = tags.with_class("pk-loading")
     assert loading == [{"class": "pk-loading", "data-pk-state": "loading", "aria-busy": "true"}]
     assert "Wird geladen …" in main
-    assert "/_kit/0.2.0/icons/sprite.svg#pk-icon-loader" in main
+    assert "/_kit/0.3.0/icons/sprite.svg#pk-icon-loader" in main
 
 
 def test_every_form_carries_the_token_of_the_session(signed_in: TestClient) -> None:
@@ -768,7 +768,7 @@ def test_vite_serves_the_modules_in_development(make_client: Callable[..., TestC
         ("/healthz", 200),
         ("/me", 303),
         ("/_kit/signed-out", 200),
-        ("/_kit/0.2.0/css/papaia-kit.css", 200),
+        ("/_kit/0.3.0/css/papaia-kit.css", 200),
         ("/oauth/client-metadata.json", 200),
         ("/api/v1/me", 200),
     ],
@@ -859,7 +859,7 @@ def test_without_the_role_the_document_is_no_access_in_the_frame(
     tags = _parse(response.text)
     assert tags.inline == []
     assert tags.of("html") == [{"lang": lang}]
-    assert {"name": "papaia-kit", "content": "0.2.0"} in tags.of("meta")
+    assert {"name": "papaia-kit", "content": "0.3.0"} in tags.of("meta")
     # The kit's frame without the panel; the page's title is the state's.
     assert tags.zones() == NO_ACCESS_ZONES
     assert tags.h1 == [title]
@@ -954,7 +954,7 @@ def test_the_front_end_gets_the_route_table_of_the_frame(
     client.get("/auth/login", follow_redirects=False)
     body = client.get("/api/v1/frame").json()
     assert body["lang"] == "de"
-    assert body["sprite"] == "/_kit/0.2.0/icons/sprite.svg"
+    assert body["sprite"] == "/_kit/0.3.0/icons/sprite.svg"
     assert body["more_label"] == "Weitere Aktionen"
     assert body["not_found"]["title"] == "Nicht gefunden oder nicht erlaubt"
     assert body["untitled"] == "Unbenanntes Gespräch"
