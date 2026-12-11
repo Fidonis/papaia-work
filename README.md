@@ -22,7 +22,7 @@ The first version runs on papaia-work's own conversation engine and contains:
   provider (Keycloak's account console) to change them;
 - signing out ends the session at the identity provider too.
 
-**The frame of the platform** (papaia-kit 0.3.0; after 0.1)
+**The frame of the platform** (papaia-kit 0.3.1; after 0.1)
 
 - every page stands in the same frame as the other modules of the platform: the installation's
   name and logo at the top of the sidebar, the module switcher ("Arbeitsplatz" next to "Chat"

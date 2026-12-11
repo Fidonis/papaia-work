@@ -954,8 +954,8 @@ wheels = [
 
 [[package]]
 name = "papaia-kit"
-version = "0.3.0"
-source = { path = "../../vendor/papaia-kit/0.3.0/papaia_kit-0.3.0-py3-none-any.whl" }
+version = "0.3.1"
+source = { path = "../../vendor/papaia-kit/0.3.1/papaia_kit-0.3.1-py3-none-any.whl" }
 dependencies = [
     { name = "cryptography" },
     { name = "jinja2" },
@@ -965,7 +965,7 @@ dependencies = [
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "papaia_kit-0.3.0-py3-none-any.whl", hash = "sha256:72f50233e936946e7be1bf0d02699c36c61f59b590f2bb7706e3136d9a41104b" },
+    { filename = "papaia_kit-0.3.1-py3-none-any.whl", hash = "sha256:cc0828b8eb051c145101d11d0213b649677dd354e636e848313366ef5ef86c6c" },
 ]
 
 [package.metadata]
@@ -1020,7 +1020,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "openpyxl", specifier = ">=3.1.5" },
-    { name = "papaia-kit", path = "../../vendor/papaia-kit/0.3.0/papaia_kit-0.3.0-py3-none-any.whl" },
+    { name = "papaia-kit", path = "../../vendor/papaia-kit/0.3.1/papaia_kit-0.3.1-py3-none-any.whl" },
     { name = "pydantic", specifier = ">=2.11" },
     { name = "pydantic-settings", specifier = ">=2.10" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },

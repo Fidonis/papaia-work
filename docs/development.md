@@ -112,7 +112,7 @@ uv run papaia-work-bff
 npm run dev        # open http://localhost:5173
 ```
 
-On other ports set `WORK_LISTEN_PORT`, `WORK_PUBLIC_URL` and `WORK_WEB_DEV_URL` for work-bff, and `WORK_BFF_URL` and `npm run dev -- --port <port>` for Vite. `WORK_WEB_DEV_URL` must be the origin of `WORK_PUBLIC_URL`: the browser opens Vite, so redirects and the sign-in's return address point there; work-bff refuses to start otherwise. The kit's files come from work-bff itself (`/_kit/0.3.0/…`). No Content Security Policy is sent in development; nginx in work-web adds it. A production build (`npm run build`, with `WORK_WEB_MANIFEST`) runs in the containers, where nginx serves its files.
+On other ports set `WORK_LISTEN_PORT`, `WORK_PUBLIC_URL` and `WORK_WEB_DEV_URL` for work-bff, and `WORK_BFF_URL` and `npm run dev -- --port <port>` for Vite. `WORK_WEB_DEV_URL` must be the origin of `WORK_PUBLIC_URL`: the browser opens Vite, so redirects and the sign-in's return address point there; work-bff refuses to start otherwise. The kit's files come from work-bff itself (`/_kit/0.3.1/…`). No Content Security Policy is sent in development; nginx in work-web adds it. A production build (`npm run build`, with `WORK_WEB_MANIFEST`) runs in the containers, where nginx serves its files.
 
 ### Sessions and the identity provider
 
@@ -275,7 +275,7 @@ Every page stands in the frame of papaia-kit ([kit-integration.md](kit-integrati
 - **Signing out.** The account menu (and the button on the profile and settings pages, the same form) posts `POST /auth/logout` with `pk_csrf`: the session ends and the answer is `303` to the identity provider's end-session endpoint with `post_logout_redirect_uri=<WORK_PUBLIC_URL>/_kit/signed-out`, or to `/_kit/signed-out` without identity provider or endpoint. The identity provider's client must allow `<WORK_PUBLIC_URL>/_kit/signed-out` as post-logout redirect. A post without the form ends nothing (`PK-INPUT-001`).
 - **The page after signing out.** `GET /_kit/signed-out` needs no session: the kit's page in the language of `Accept-Language`, filled with the installation's name (the catalogue's `branding.name`, else `WORK_INSTALLATION_NAME`) and the checked logo up to 256 KiB, under `default-src 'none'` with the hash of its one stylesheet (`csp_style_source`), `img-src data:` and `form-action 'none'`.
 - **Logo.** `GET /_kit/brand/logo` serves `brand-logo` next to the catalogue (`WORK_MCP_DIRECTORY_FILE`, read with the kit's `ServicesReader`) only while its SHA-256 equals `branding.logo_sha256`, it has at most 512 KiB and is PNG or SVG without script; otherwise, and always without a catalogue, 404. Its own CSP keeps an SVG from running anything.
-- **The kit's files.** `GET /_kit/0.3.0/{css,js,fonts,icons}/<name>` serves the stylesheets, scripts, fonts and symbols of the installed wheel (`ui_dist_dir()`), only names on the list built from that folder, cached as immutable. It serves local development and the browser checks; in the images nginx serves them.
+- **The kit's files.** `GET /_kit/0.3.1/{css,js,fonts,icons}/<name>` serves the stylesheets, scripts, fonts and symbols of the installed wheel (`ui_dist_dir()`), only names on the list built from that folder, cached as immutable. It serves local development and the browser checks; in the images nginx serves them.
 - **`GET /me`** ("Mein Bereich" without a catalogue): `303` to `WORK_ME_URL`, else to `/settings`.
 - **`/settings` and `/profile`** with papaia Me in the catalogue (a `ui[]` item `me` of one of its services): `308` to Me's page of the workplace (`<Me>/groups/papaia-work`) and to Me's account page (`<Me>/account`), `Cache-Control: no-store`; `/api/v1/me` names both as `me_pages`, so the front end leaves for them as well. Without papaia Me both stay the workplace's pages.
 
@@ -424,7 +424,7 @@ npm test
 npm run build
 
 # papaia-kit (the vendored release in vendor/papaia-kit, see kit.lock)
-(cd vendor/papaia-kit/0.3.0 && sha256sum -c --ignore-missing SHA256SUMS)
+(cd vendor/papaia-kit/0.3.1 && sha256sum -c --ignore-missing SHA256SUMS)
 uv run --project src/work-bff papaia-kit repo words --baseline words-baseline.toml
 uv run --project src/work-bff papaia-kit repo commits HEAD
 uv run --project src/work-bff papaia-kit licenses check --python-project src/work-bff --npm-lock package-lock.json --npm-lock scripts/browser/package-lock.json

@@ -50,7 +50,7 @@ export const CATALOG = {
 /** The route table as GET /api/v1/frame answers it, in German (a part of it). */
 export const FRAME: Frame = {
   lang: "de",
-  sprite: "/_kit/0.3.0/icons/sprite.svg",
+  sprite: "/_kit/0.3.1/icons/sprite.svg",
   more_label: "Weitere Aktionen",
   not_found: {
     title: "Nicht gefunden oder nicht erlaubt",

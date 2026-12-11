@@ -54,7 +54,7 @@ LABEL org.opencontainers.image.title="papaia-work-bff" \
       org.opencontainers.image.description="papaia-work: sign-in, sessions, documents, conversations and the conversation engine" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Fidonis GmbH and contributors" \
-      de.fidonis.platform-kit="0.3.0"
+      de.fidonis.platform-kit="0.3.1"
 # Debian security fixes the pinned base does not carry yet: libpam-modules, libpam-modules-bin,
 # libpam-runtime and libpam0g 1.5.2-6+deb12u3 (CVE-2025-6020), libzstd1 1.5.4+dfsg2-5+deb12u1
 # (CVE-2026-124851) and zlib1g 1:1.2.13.dfsg-1+deb12u1 (CVE-2026-85091), all from

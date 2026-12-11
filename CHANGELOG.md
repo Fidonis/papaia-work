@@ -17,7 +17,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
-- **Conversation in the kit's side panel** (papaia-kit 0.3.0): beside the analysis and the
+- **Conversation in the kit's side panel** (papaia-kit 0.3.1): beside the analysis and the
   mailbox, the conversation is the kit's side panel with its composer. On wide screens the page
   column is centred and the panel grows with it, to about a third of the width (at least 26rem,
   at most 40rem); the message field takes the whole width, with the tools and send in the row
