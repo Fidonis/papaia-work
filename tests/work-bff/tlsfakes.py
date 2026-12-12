@@ -58,9 +58,12 @@ class FakeCA:
         )
         self.cert = _validity(builder).sign(self.key, hashes.SHA256())
 
-    def issue(self, folder: Path, *names: str, passphrase: bytes | None = None) -> Issued:
+    def issue(
+        self, folder: Path, *names: str, passphrase: bytes | None = None, client: bool = False
+    ) -> Issued:
         """A server certificate for `names` and its key (encrypted with `passphrase`), with this
-        CA as `ca.crt`, in `folder`."""
+        CA as `ca.crt`, in `folder`; with `client` a client certificate."""
+        usage = ExtendedKeyUsageOID.CLIENT_AUTH if client else ExtendedKeyUsageOID.SERVER_AUTH
         key = ec.generate_private_key(ec.SECP256R1())
         builder = (
             x509.CertificateBuilder()
@@ -73,7 +76,7 @@ class FakeCA:
                 critical=False,
             )
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .add_extension(x509.ExtendedKeyUsage([usage]), critical=False)
             .add_extension(
                 x509.AuthorityKeyIdentifier.from_issuer_public_key(self.key.public_key()),
                 critical=False,

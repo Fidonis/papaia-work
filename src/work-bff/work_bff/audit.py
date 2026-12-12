@@ -116,8 +116,12 @@ class WorkAudit:
         async with self._engine.connect() as conn:
             yield SqlAlchemyAuditConnection(conn)
 
-    async def start(self) -> None:
+    async def start(self, *, deliver: bool = True) -> None:
+        """Create the outbox and, with a client certificate, start the delivery (`deliver`
+        False: commands of the core, which leave the rows to the running service)."""
         await self._writer.ensure_schema()
+        if not deliver:
+            return
         if self.delivering:
             self._task = asyncio.create_task(self._writer.run(self._stop))
         else:

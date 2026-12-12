@@ -46,6 +46,9 @@ from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import Analysis, Conversation, as_utc, new_id, utcnow
+from work_bff.erasure import journaled
+from work_bff.erasure.applied import store_applied
+from work_bff.erasure.person import category_ref, object_ref
 from work_bff.frame.preferences import Preferences
 from work_bff.guard import require_effect
 from work_bff.state import AppState, get_state
@@ -207,9 +210,16 @@ async def patch_analysis(
 async def delete_analysis(analysis_id: str, principal: CurrentPrincipal, state: State) -> Response:
     analysis = await _owned(state, principal, analysis_id, with_rows=False)
     acting = await require_effect(state, principal, "delete_analysis", Effect.DELETE)
+    journal_seq = await journaled(
+        state.erasure,
+        object_ref("analysis", analysis.id),
+        principal.sub,
+        correlation_id=acting.request.correlation_id,
+    )
     async with state.db.sessionmaker() as db, db.begin():
         # The analysis goes with its conversation (ON DELETE CASCADE).
         await db.execute(delete(Conversation).where(Conversation.id == analysis.conversation_id))
+        await store_applied(db, journal_seq)
         await state.audit.record(
             db,
             operation_event(
@@ -224,6 +234,16 @@ async def delete_analysis(analysis_id: str, principal: CurrentPrincipal, state: 
 @router.delete("", response_model=DeletedCount)
 async def delete_all_analyses(principal: CurrentPrincipal, state: State) -> DeletedCount:
     acting = await require_effect(state, principal, "delete_all_analyses", Effect.DELETE)
+    journal_seq = None
+    async with state.db.sessionmaker() as db:
+        found = await db.scalar(select(Analysis.id).where(Analysis.owner == principal.sub).limit(1))
+    if found is not None:
+        journal_seq = await journaled(
+            state.erasure,
+            category_ref("analyses", datetime.now(UTC)),
+            principal.sub,
+            correlation_id=acting.request.correlation_id,
+        )
     async with state.db.sessionmaker() as db, db.begin():
         ids = list(
             await db.scalars(
@@ -232,6 +252,7 @@ async def delete_all_analyses(principal: CurrentPrincipal, state: State) -> Dele
         )
         if ids:
             await db.execute(delete(Conversation).where(Conversation.id.in_(ids)))
+        await store_applied(db, journal_seq)
         await state.audit.record(
             db, operation_event(acting.principal, acting.request, detail={"count": len(ids)})
         )

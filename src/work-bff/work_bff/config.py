@@ -196,6 +196,25 @@ class Settings(BaseSettings):
     # WORK_OIDC_ISSUER, which must then be an https URL.
     me_allowlist_file: str = ""
 
+    # --- Erasure journal (papaia-kit `papaia_kit.erasure`) -------------------
+    # The installation's key `security/erasure-hmac` of the core, mounted read-only. Empty: no
+    # journal; deletions through papaia Me keep their receipts in work-db as before. Set, every
+    # deletion of the person's data is a line in the journal at the backup target, work-bff
+    # serves only while its database is not behind the journal, and `erasure-replay` applies
+    # the journal again after a restore.
+    erasure_key_file: str = ""
+    # The backup target's folder `erasure-journal` (bound by the core) and the local copy
+    # (volume work-erasure, never backed up); the mirror is optional.
+    erasure_target_dir: str = "/var/lib/papaia-backup/erasure-journal"
+    erasure_local_dir: str = "/var/lib/papaia-work/erasure"
+    erasure_mirror_dir: str = ""
+    # `POST /internal/lifecycle` for the core's start gate: a listener of its own on this port,
+    # https with a client certificate of WORK_LIFECYCLE_CLIENT_CA_FILE whose name is
+    # papaia-lifecycle. 0: no listener; the core runs the same actions as commands
+    # (`papaia-work-bff erasure-replay`, `post-restore`).
+    lifecycle_port: int = Field(default=0, ge=0, le=65535)
+    lifecycle_client_ca_file: str = ""
+
     @field_validator(
         "public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url", "web_dev_url"
     )
@@ -264,6 +283,19 @@ class Settings(BaseSettings):
                 "WORK_ME_ALLOWLIST_FILE needs WORK_OIDC_ISSUER as an https URL: papaia Me's "
                 "tokens are checked against the keys of that realm"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _check_lifecycle(self) -> Settings:
+        if self.lifecycle_port and not (
+            self.erasure_key_file and self.tls_files and self.lifecycle_client_ca_file
+        ):
+            raise ValueError(
+                "WORK_LIFECYCLE_PORT needs WORK_ERASURE_KEY_FILE, WORK_TLS_CERT_FILE, "
+                "WORK_TLS_KEY_FILE and WORK_LIFECYCLE_CLIENT_CA_FILE"
+            )
+        if self.lifecycle_port and self.lifecycle_port == self.listen_port:
+            raise ValueError("WORK_LIFECYCLE_PORT must differ from WORK_LISTEN_PORT")
         return self
 
     @model_validator(mode="after")

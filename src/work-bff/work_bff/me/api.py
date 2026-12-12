@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
@@ -31,6 +32,9 @@ from papaia_kit.authz import Effect
 
 from work_bff.audit import operation_event
 from work_bff.db import MailAccount, MeReceipt
+from work_bff.erasure import JournalWriteError, journaled
+from work_bff.erasure import person as erasure_ref
+from work_bff.erasure.applied import store_applied
 from work_bff.mail.service import remove_accounts
 from work_bff.me import data, groups
 from work_bff.me.access import (
@@ -104,6 +108,23 @@ def _operation_id(source_seq: int) -> str:
 
 def _receipt_id() -> str:
     return f"rcpt-{secrets.token_hex(8)}"
+
+
+async def _journal(state: AppState, acting: MeActing, object_ref: str) -> int | None:
+    """The journal line of a deletion through papaia Me, before its transaction; the receipt
+    goes there. None while the journal is off: the receipt stays in work-db."""
+    try:
+        return await journaled(
+            state.erasure, object_ref, acting.sub, correlation_id=acting.request.correlation_id
+        )
+    except JournalWriteError:
+        raise MeError(
+            503,
+            "maintenance",
+            module_code="PK-UPSTREAM-001",
+            headers={"Retry-After": "60"},
+            cause="erasure journal not writable",
+        ) from None
 
 
 def _replayed(stored: Stored) -> JSONResponse:
@@ -338,8 +359,13 @@ async def item_operation(
         current = groups.item_etag(account)
         if if_match != current:
             raise MeError(412, "stale", etag=current, cause="old item ETag")
+        receipt_id = _receipt_id()
+        journal_seq = await _journal(
+            state, acting, erasure_ref.object_ref("mail_account", item_id, receipt_id)
+        )
         async with state.db.sessionmaker() as db, db.begin():
             await remove_accounts(db, acting.sub, [item_id])
+            await store_applied(db, journal_seq)
             seq = await state.audit.record(
                 db,
                 operation_event(
@@ -351,10 +377,11 @@ async def item_operation(
             )
             result: dict[str, Any] = {
                 "operation_id": _operation_id(seq),
-                "receipt_id": _receipt_id(),
+                "receipt_id": receipt_id,
                 "deleted": 1,
             }
-            db.add(_receipt(acting, result, "delete", f"{group_id}/{item_id}"))
+            if journal_seq is None:
+                db.add(_receipt(acting, result, "delete", f"{group_id}/{item_id}"))
             await complete(db, claimed, 200, result)
     except Exception:
         await release(state.db.sessionmaker, claimed)
@@ -416,8 +443,13 @@ async def data_erase(category_path: str, request: HttpRequest, state: State) -> 
         return _replayed(stored)
     try:
         await me.require_running(acting)
+        receipt_id = _receipt_id()
+        journal_seq = await _journal(
+            state, acting, erasure_ref.category_ref(category, datetime.now(UTC), receipt_id)
+        )
         async with state.db.sessionmaker() as db, db.begin():
             deleted, account_ids = await data.erase(db, category, acting.sub)
+            await store_applied(db, journal_seq)
             seq = await state.audit.record(
                 db,
                 operation_event(
@@ -428,13 +460,14 @@ async def data_erase(category_path: str, request: HttpRequest, state: State) -> 
                 ),
             )
             result: dict[str, Any] = {
-                "receipt_id": _receipt_id(),
+                "receipt_id": receipt_id,
                 "operation_id": _operation_id(seq),
                 "mode": "self",
                 "state": "done",
                 "deleted": deleted,
             }
-            db.add(_receipt(acting, result, "erase", category))
+            if journal_seq is None:
+                db.add(_receipt(acting, result, "erase", category))
             await complete(db, claimed, 200, result)
     except Exception:
         await release(state.db.sessionmaker, claimed)

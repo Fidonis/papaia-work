@@ -21,6 +21,7 @@ from work_bff.db import (
     new_id,
     utcnow,
 )
+from work_bff.erasure.applied import store_applied
 from work_bff.mail.graph import GraphMailbox, TokenProvider
 from work_bff.mail.imap import ImapMailbox
 from work_bff.mail.microsoft import MicrosoftOAuth, Profile, TokenSet
@@ -279,18 +280,20 @@ class MailService:
             stored.updated_at = utcnow()
         return await self.account(account.owner, account.id)
 
-    async def remove(self, owner: str, account_id: str) -> None:
+    async def remove(self, owner: str, account_id: str, *, journal_seq: int | None = None) -> None:
         async with self._db() as db, db.begin():
             removed = await remove_accounts(db, owner, [account_id])
+            await store_applied(db, journal_seq)
         if not removed:
             raise MailError("not_found", status=404)
         self.forget([account_id])
         logger.info("mail account %s removed", account_id)
 
-    async def remove_all(self, owner: str) -> int:
+    async def remove_all(self, owner: str, *, journal_seq: int | None = None) -> int:
         async with self._db() as db, db.begin():
             ids = list(await db.scalars(select(MailAccount.id).where(MailAccount.owner == owner)))
             await remove_accounts(db, owner, ids)
+            await store_applied(db, journal_seq)
         self.forget(ids)
         return len(ids)
 

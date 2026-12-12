@@ -140,10 +140,24 @@ def test_without_files_work_bff_serves_plain_http(
     monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]]
 ) -> None:
     monkeypatch.setattr(entry, "get_settings", lambda: _settings(listen_port=8000))
-    entry.main()
+    entry.main([])
     assert len(runs) == 1
     assert runs[0]["ssl_context_factory"] is None
     assert (runs[0]["app"], runs[0]["port"]) == ("work_bff.main:create_app", 8000)
+    entry.main(["serve"])
+    assert len(runs) == 2
+
+
+def test_an_unknown_argument_stops_with_the_usage(
+    monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(entry, "get_settings", lambda: _settings(listen_port=8000))
+    for args in (["erasure-replya"], ["person-erase", "x"], ["serve", "now"]):
+        with pytest.raises(SystemExit) as stopped:
+            entry.main(args)
+        assert stopped.value.code == 2
+    assert "usage: papaia-work-bff [serve | erasure-replay" in capsys.readouterr().err
+    assert runs == []
 
 
 def test_with_both_files_uvicorn_gets_the_tls_1_3_context(
@@ -151,7 +165,7 @@ def test_with_both_files_uvicorn_gets_the_tls_1_3_context(
 ) -> None:
     settings = _settings(tls_cert_file=str(bff.cert), tls_key_file=str(bff.key))
     monkeypatch.setattr(entry, "get_settings", lambda: settings)
-    entry.main()
+    entry.main([])
     context = runs[0]["ssl_context_factory"](None, None)
     assert isinstance(context, ssl.SSLContext)
     assert context.minimum_version is ssl.TLSVersion.TLSv1_3
@@ -165,7 +179,7 @@ def test_a_key_it_cannot_use_stops_the_start_with_the_settings_name(
         entry, "get_settings", lambda: _settings(tls_cert_file=str(bff.cert), tls_key_file=gone)
     )
     with pytest.raises(SystemExit) as stopped:
-        entry.main()
+        entry.main([])
     assert str(stopped.value.code).startswith(f"papaia-work-bff: WORK_TLS_KEY_FILE ({gone})")
     assert runs == []
 

@@ -23,6 +23,7 @@ from work_bff.analysis.dataset import DatasetError
 from work_bff.correlation import request_correlation_id
 from work_bff.engine.llm import LLMError
 from work_bff.engine.turns import TurnError
+from work_bff.erasure import JournalWriteError
 from work_bff.errors import TABLE, Path, Source, Target, WorkError, by_status, translate
 from work_bff.mail.model import MailError
 from work_bff.mcp.model import McpError
@@ -75,6 +76,13 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(WorkError)
     async def _work(request: Request, exc: WorkError) -> JSONResponse:
         return problem(request, exc.target, cause=exc.internal, detail=exc.detail)
+
+    @app.exception_handler(JournalWriteError)
+    async def _journal(request: Request, exc: JournalWriteError) -> JSONResponse:
+        # Nothing was deleted: the line of the erasure journal could not be written.
+        return problem(
+            request, Target("PK-UPSTREAM-001", 503), cause="erasure journal not writable"
+        )
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:

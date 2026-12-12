@@ -76,7 +76,8 @@ RUN apt-get update \
 # (the commit time, passed by scripts/release-images.sh) it writes the commit's day on any day.
 ARG SOURCE_DATE_EPOCH
 RUN groupadd --system --gid 999 work \
- && useradd --system --uid 999 --gid work --no-create-home --shell /usr/sbin/nologin work
+ && useradd --system --uid 999 --gid work --no-create-home --shell /usr/sbin/nologin work \
+ && install -d -o 999 -g 999 -m 0700 /var/lib/papaia-work /var/lib/papaia-work/erasure
 COPY --from=build /opt/venv /opt/venv
 COPY --from=web /build/src/work-web/dist/.vite/manifest.json /opt/work-web/manifest.json
 ENV PATH=/opt/venv/bin:$PATH \

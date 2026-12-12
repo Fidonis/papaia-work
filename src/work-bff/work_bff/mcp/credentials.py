@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.db import McpCredential, as_utc, utcnow
+from work_bff.erasure.applied import store_applied
 from work_bff.security import SecretBox
 
 
@@ -46,7 +47,7 @@ class CredentialStore(Protocol):
 
     async def touch(self, sub: str, server_id: str) -> None: ...
 
-    async def delete(self, sub: str, server_id: str) -> bool: ...
+    async def delete(self, sub: str, server_id: str, *, journal_seq: int | None = None) -> bool: ...
 
     async def delete_server(self, server_id: str) -> int: ...
 
@@ -114,13 +115,15 @@ class DbCredentialStore:
             if row is not None:
                 row.last_used_at = utcnow()
 
-    async def delete(self, sub: str, server_id: str) -> bool:
+    async def delete(self, sub: str, server_id: str, *, journal_seq: int | None = None) -> bool:
         async with self._sessionmaker() as db, db.begin():
             result = await db.execute(
                 delete(McpCredential).where(
                     McpCredential.sub == sub, McpCredential.server_id == server_id
                 )
             )
+            # The line of the erasure journal written for this deletion, if there is one.
+            await store_applied(db, journal_seq)
         return bool(getattr(result, "rowcount", 0))
 
     async def delete_server(self, server_id: str) -> int:

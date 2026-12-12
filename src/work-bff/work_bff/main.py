@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -25,6 +26,7 @@ from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
+from work_bff.erasure.gate import ErasureGateMiddleware
 from work_bff.error_handlers import install as install_error_handlers
 from work_bff.frame import documents
 from work_bff.frame import routes as frame_routes
@@ -132,6 +134,36 @@ def create_app(
         # A person's exchanged tokens and tool lists go with each session that ends.
         sessions.on_end(mcp_service.signed_out)
         await mcp_service.start()
+        erasure = None
+        listener = None
+        stop_watch = asyncio.Event()
+        watch = None
+        if settings.erasure_key_file:
+            # Imported here: the kit's journal locks with fcntl (Linux).
+            from work_bff.erasure.journal import WorkErasure
+
+            erasure = WorkErasure(
+                settings,
+                sessionmaker=db.sessionmaker,
+                audit=audit,
+                forget=mail_service.forget if mail_service is not None else None,
+            )
+            await erasure.open()
+            watch = asyncio.create_task(erasure.watch(stop_watch))
+            if settings.lifecycle_port:
+                from work_bff.erasure.listener import LifecycleListener
+
+                listener = LifecycleListener(
+                    erasure,
+                    host=settings.listen_host,
+                    port=settings.lifecycle_port,
+                    cert_file=settings.tls_cert_file or "",
+                    key_file=settings.tls_key_file or "",
+                    client_ca_file=settings.lifecycle_client_ca_file,
+                )
+                listener.start()
+        else:
+            logger.info("erasure journal off: WORK_ERASURE_KEY_FILE is not set")
         me_gate = None
         if settings.me_allowlist_file:
             me_gate = MeGate(
@@ -155,10 +187,16 @@ def create_app(
             mcp=mcp_service,
             catalog=catalog,
             me=me_gate,
+            erasure=erasure,
         )
         try:
             yield
         finally:
+            if listener is not None:
+                listener.stop()
+            stop_watch.set()
+            if watch is not None:
+                await watch
             if poller is not None:
                 poller.stop()
             await audit.aclose()
@@ -178,6 +216,8 @@ def create_app(
         redoc_url=None,
         openapi_url="/api/v1/openapi.json",
     )
+    # Inside the correlation id: a refusal of the start gate carries the request's id.
+    app.add_middleware(ErasureGateMiddleware)
     app.add_middleware(CorrelationMiddleware)
     app.include_router(meta.router)
     app.include_router(me.router)

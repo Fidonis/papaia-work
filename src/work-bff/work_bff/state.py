@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from fastapi import Request
 from papaia_kit.catalog import ServicesReader
@@ -21,6 +22,10 @@ from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
 from work_bff.me.access import MeGate
 from work_bff.security import Crypto
+
+if TYPE_CHECKING:
+    # The journal imports the kit's erasure journal, which needs Linux.
+    from work_bff.erasure.journal import WorkErasure
 
 
 @dataclass(slots=True)
@@ -48,6 +53,8 @@ class AppState:
     catalog: ServicesReader | None = None
     # The module API for papaia Me; None while it is off (no WORK_ME_ALLOWLIST_FILE).
     me: MeGate | None = None
+    # The erasure journal and its start gate; None while it is off (no WORK_ERASURE_KEY_FILE).
+    erasure: WorkErasure | None = None
 
 
 def get_state(request: Request) -> AppState:

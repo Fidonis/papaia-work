@@ -12,7 +12,7 @@ import binascii
 import logging
 import re
 import secrets
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated
 from urllib.parse import quote
 
@@ -45,6 +45,8 @@ from work_bff.correlation import request_correlation_id
 from work_bff.db import MailAccount, as_utc, utcnow
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import PersonalNotes, system_prompt
+from work_bff.erasure import journaled
+from work_bff.erasure.person import category_ref, object_ref
 from work_bff.errors import Path, Source, WorkError, translate
 from work_bff.guard import audited, require_model
 from work_bff.mail import assist
@@ -262,8 +264,18 @@ async def patch_account(
         )
     ],
 )
-async def delete_account(account_id: str, principal: CurrentPrincipal, state: State) -> Response:
-    await _service(state).remove(principal.sub, account_id)
+async def delete_account(
+    account_id: str, principal: CurrentPrincipal, state: State, request: Request
+) -> Response:
+    service = _service(state)
+    account = await service.account(principal.sub, account_id)
+    journal_seq = await journaled(
+        state.erasure,
+        object_ref("mail_account", account.id),
+        principal.sub,
+        correlation_id=request_correlation_id(request),
+    )
+    await service.remove(principal.sub, account.id, journal_seq=journal_seq)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -272,8 +284,19 @@ async def delete_account(account_id: str, principal: CurrentPrincipal, state: St
     response_model=DeletedCount,
     dependencies=[audited("delete_all_mail_accounts", Effect.DELETE)],
 )
-async def delete_all_accounts(principal: CurrentPrincipal, state: State) -> DeletedCount:
-    return DeletedCount(deleted=await _service(state).remove_all(principal.sub))
+async def delete_all_accounts(
+    principal: CurrentPrincipal, state: State, request: Request
+) -> DeletedCount:
+    service = _service(state)
+    journal_seq = None
+    if await service.accounts(principal.sub):
+        journal_seq = await journaled(
+            state.erasure,
+            category_ref("mail_accounts", datetime.now(UTC)),
+            principal.sub,
+            correlation_id=request_correlation_id(request),
+        )
+    return DeletedCount(deleted=await service.remove_all(principal.sub, journal_seq=journal_seq))
 
 
 # --- outlook.com ----------------------------------------------------------------------------

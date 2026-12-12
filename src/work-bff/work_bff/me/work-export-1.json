@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "papaia.work-export/1",
-  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses and mail accounts without passwords or tokens. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
+  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses, mail accounts, tool calls with their arguments, sign-ins to tools, the choice of tools and access requests, without passwords, tokens or tool results. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "exported_at", "person", "settings", "dashboard", "conversations", "analyses", "mail_accounts"],
@@ -107,6 +107,117 @@
           "sender_name": {"type": "string"},
           "settings": {"type": "object"},
           "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
+    "tool_calls": {
+      "description": "Tool calls of the person's conversations with their arguments; results are never stored and never exported.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation_id", "server_id", "server", "tool", "tool_title", "access", "status", "arguments", "created_at"],
+        "properties": {
+          "conversation_id": {"type": "string"},
+          "server_id": {"type": ["string", "null"]},
+          "server": {"type": "string"},
+          "tool": {"type": "string"},
+          "tool_title": {"type": "string"},
+          "access": {"enum": ["read", "write"]},
+          "status": {"type": "string"},
+          "arguments": {"type": "object"},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
+    "tool_sign_ins": {
+      "description": "Sign-ins to MCP servers: server, account, scopes and last use; tokens and keys are never exported.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["server_id", "server", "kind", "account", "scopes", "connected_at", "last_used_at"],
+        "properties": {
+          "server_id": {"type": "string"},
+          "server": {"type": "string"},
+          "kind": {"enum": ["oauth", "key"]},
+          "account": {"type": "string"},
+          "scopes": {"type": "array", "items": {"type": "string"}},
+          "connected_at": {"type": "string", "format": "date-time"},
+          "last_used_at": {"type": ["string", "null"], "format": "date-time"}
+        }
+      }
+    },
+    "tool_choices": {
+      "description": "The person's default per MCP server for new conversations and the servers each conversation uses.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["defaults", "conversations"],
+      "properties": {
+        "defaults": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["server_id", "server", "on"],
+            "properties": {
+              "server_id": {"type": "string"},
+              "server": {"type": "string"},
+              "on": {"type": "boolean"}
+            }
+          }
+        },
+        "conversations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["conversation_id", "server_id", "server", "tools"],
+            "properties": {
+              "conversation_id": {"type": "string"},
+              "server_id": {"type": "string"},
+              "server": {"type": "string"},
+              "tools": {"type": ["array", "null"], "items": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "tool_access": {
+      "description": "The person's requests for servers on request and the access granted; who decided is not exported.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "grants"],
+      "properties": {
+        "requests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["server_id", "server", "name", "reason", "state", "created_at", "decided_at"],
+            "properties": {
+              "server_id": {"type": "string"},
+              "server": {"type": "string"},
+              "name": {"type": "string"},
+              "reason": {"type": "string"},
+              "state": {"enum": ["open", "granted", "declined"]},
+              "created_at": {"type": "string", "format": "date-time"},
+              "decided_at": {"type": ["string", "null"], "format": "date-time"}
+            }
+          }
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["server_id", "server", "granted_at"],
+            "properties": {
+              "server_id": {"type": "string"},
+              "server": {"type": "string"},
+              "granted_at": {"type": "string", "format": "date-time"}
+            }
+          }
         }
       }
     }

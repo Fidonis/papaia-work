@@ -12,18 +12,27 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload, undefer
 
 from work_bff import dashboard, preferences
-from work_bff.db import Analysis, Conversation, MailAccount, as_utc
-from work_bff.mail.service import remove_accounts
+from work_bff.db import (
+    Analysis,
+    Conversation,
+    ConversationServer,
+    MailAccount,
+    McpAccessGrant,
+    McpAccessRequest,
+    McpCredential,
+    McpPersonDefault,
+    McpServer,
+    Message,
+    MessageTool,
+    as_utc,
+)
+from work_bff.erasure.person import OWN_CONVERSATIONS, erase_category
 from work_bff.me.declaration import EXPORT_FORMAT
-
-# Conversations of an analysis belong to the analysis; the category "conversations" holds the
-# others, as the workplace's own "Alle Gespräche löschen" does.
-_OWN_CONVERSATIONS = Conversation.id.not_in(select(Analysis.conversation_id))
 
 SUMMARY_TEXTS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
     "conversations": {
@@ -71,7 +80,7 @@ async def counts(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> di
         conversations = await db.scalar(
             select(func.count())
             .select_from(Conversation)
-            .where(Conversation.owner == sub, _OWN_CONVERSATIONS)
+            .where(Conversation.owner == sub, OWN_CONVERSATIONS)
         )
         analyses = await db.scalar(
             select(func.count()).select_from(Analysis).where(Analysis.owner == sub)
@@ -130,6 +139,7 @@ async def export_document(
                 select(MailAccount).where(MailAccount.owner == sub).order_by(MailAccount.created_at)
             )
         )
+    tools = await _tools(sessionmaker, sub)
     settings = await preferences.load(sessionmaker, sub)
     start_page = await dashboard.load(sessionmaker, sub)
     analysis_of = {a.conversation_id: a.id for a in analyses}
@@ -188,25 +198,135 @@ async def export_document(
             }
             for m in mail_accounts
         ],
+        **tools,
+    }
+
+
+def _at(value: datetime | None) -> str | None:
+    return as_utc(value).isoformat() if value is not None else None
+
+
+async def _tools(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> dict[str, Any]:
+    """Tool calls (arguments, never results), sign-ins to tools (never secrets), the choice of
+    tools and access requests (never who decided) of the person."""
+    async with sessionmaker() as db:
+        calls = (
+            await db.execute(
+                select(MessageTool, Message.conversation_id)
+                .join(Message, MessageTool.message_id == Message.id)
+                .join(Conversation, Message.conversation_id == Conversation.id)
+                .where(Conversation.owner == sub)
+                .order_by(MessageTool.created_at, MessageTool.position)
+            )
+        ).all()
+        sign_ins = list(
+            await db.scalars(
+                select(McpCredential)
+                .where(McpCredential.sub == sub)
+                .order_by(McpCredential.connected_at)
+            )
+        )
+        defaults = list(
+            await db.scalars(select(McpPersonDefault).where(McpPersonDefault.sub == sub))
+        )
+        chosen = list(
+            await db.scalars(
+                select(ConversationServer)
+                .join(Conversation, ConversationServer.conversation_id == Conversation.id)
+                .where(Conversation.owner == sub)
+                .order_by(ConversationServer.conversation_id, ConversationServer.server_id)
+            )
+        )
+        requests = list(
+            await db.scalars(
+                select(McpAccessRequest)
+                .where(McpAccessRequest.sub == sub)
+                .order_by(McpAccessRequest.created_at)
+            )
+        )
+        grants = list(
+            await db.scalars(
+                select(McpAccessGrant)
+                .where(McpAccessGrant.sub == sub)
+                .order_by(McpAccessGrant.granted_at)
+            )
+        )
+        server_ids: set[str] = set()
+        for rows in (sign_ins, defaults, chosen, requests, grants):
+            server_ids.update(row.server_id for row in rows)
+        titles = {
+            server.id: server.title
+            for server in await db.scalars(select(McpServer).where(McpServer.id.in_(server_ids)))
+        }
+    return {
+        "tool_calls": [
+            {
+                "conversation_id": conversation_id,
+                "server_id": call.server_id,
+                "server": call.server_title,
+                "tool": call.tool,
+                "tool_title": call.tool_title,
+                "access": call.access,
+                "status": call.status,
+                "arguments": call.arguments,
+                "created_at": as_utc(call.created_at).isoformat(),
+            }
+            for call, conversation_id in calls
+        ],
+        "tool_sign_ins": [
+            {
+                "server_id": c.server_id,
+                "server": titles.get(c.server_id, ""),
+                "kind": c.kind,
+                "account": c.account,
+                "scopes": c.scopes.split(),
+                "connected_at": as_utc(c.connected_at).isoformat(),
+                "last_used_at": _at(c.last_used_at),
+            }
+            for c in sign_ins
+        ],
+        "tool_choices": {
+            "defaults": [
+                {"server_id": d.server_id, "server": titles.get(d.server_id, ""), "on": d.on}
+                for d in sorted(defaults, key=lambda d: (titles.get(d.server_id, ""), d.server_id))
+            ],
+            "conversations": [
+                {
+                    "conversation_id": c.conversation_id,
+                    "server_id": c.server_id,
+                    "server": titles.get(c.server_id, ""),
+                    "tools": c.tools,
+                }
+                for c in chosen
+            ],
+        },
+        "tool_access": {
+            "requests": [
+                {
+                    "server_id": r.server_id,
+                    "server": titles.get(r.server_id, ""),
+                    "name": r.name,
+                    "reason": r.reason,
+                    "state": r.state,
+                    "created_at": as_utc(r.created_at).isoformat(),
+                    "decided_at": _at(r.decided_at),
+                }
+                for r in requests
+            ],
+            "grants": [
+                {
+                    "server_id": g.server_id,
+                    "server": titles.get(g.server_id, ""),
+                    "granted_at": as_utc(g.granted_at).isoformat(),
+                }
+                for g in grants
+            ],
+        },
     }
 
 
 async def erase(db: AsyncSession, category: str, sub: str) -> tuple[int, list[str]]:
     """Delete one category of the person in the open transaction; return the number deleted and
     the ids of removed mail accounts."""
-    if category == "conversations":
-        result = await db.execute(
-            delete(Conversation).where(Conversation.owner == sub, _OWN_CONVERSATIONS)
-        )
-        return int(getattr(result, "rowcount", 0) or 0), []
-    if category == "analyses":
-        ids = list(await db.scalars(select(Analysis.conversation_id).where(Analysis.owner == sub)))
-        if ids:
-            # The analysis goes with its conversation.
-            await db.execute(delete(Conversation).where(Conversation.id.in_(ids)))
-        return len(ids), []
-    if category == "mail_accounts":
-        account_ids = list(await db.scalars(select(MailAccount.id).where(MailAccount.owner == sub)))
-        await remove_accounts(db, sub, account_ids)
-        return len(account_ids), account_ids
-    raise ValueError(f"unknown category {category!r}")
+    erased = await erase_category(db, category, sub)
+    return erased.counts.get(category, 0), erased.mail_account_ids

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
 
 from work_bff.api.schemas import ModelList
 from work_bff.auth.deps import CurrentPrincipal
@@ -17,8 +18,11 @@ State = Annotated[AppState, Depends(get_state)]
 
 
 @router.get("/healthz", include_in_schema=False)
-async def healthz() -> dict[str, str]:
-    return {"status": "ok"}
+async def healthz(state: State) -> JSONResponse:
+    """ok, or with the erasure journal the start gate's view: degraded while it is checked
+    against the local copy only, down (503) while work-db is behind the journal."""
+    health = state.erasure.gate.health() if state.erasure is not None else "ok"
+    return JSONResponse({"status": health}, status_code=503 if health == "down" else 200)
 
 
 @router.get("/api/v1/models", response_model=ModelList)

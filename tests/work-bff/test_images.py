@@ -17,6 +17,7 @@ import pytest
 import yaml
 from papaia_kit.ui.shell import ASSET_ROOT
 
+from work_bff.config import Settings
 from work_bff.frame.pages import PAGES
 from work_bff.frame.routes import dist_files
 
@@ -176,6 +177,16 @@ def test_work_bff_compiles_the_bytecode_from_hashes_of_the_sources() -> None:
     assert "compileall -q -j 0 --invalidation-mode unchecked-hash" in stage
     ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     assert "!docker/reproducible_venv.py" in ignored
+
+
+def test_the_journals_local_copy_is_a_volume_of_its_own_owned_by_work() -> None:
+    """A new named volume takes over the folder's owner, so uid 999 can write the local copy."""
+    local = Settings.model_fields["erasure_local_dir"].default
+    final = _final_stage(_dockerfile("work-bff"))
+    assert re.search(rf"install -d -o 999 -g 999 -m 0700 .*{re.escape(local)}$", final, re.M)
+    compose = yaml.safe_load((DOCKER / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert f"work-erasure:{local}" in compose["services"]["work-bff"]["volumes"]
+    assert "work-erasure" in compose["volumes"]
 
 
 def test_work_bff_writes_the_commits_day_into_shadow() -> None:

@@ -804,7 +804,9 @@ class McpService:
         self.forget(principal.sub, server.id)
         logger.info("person connected MCP server %s", server.slug)
 
-    async def disconnect(self, sub: str, server: McpServer) -> bool:
+    async def disconnect(
+        self, sub: str, server: McpServer, *, journal_seq: int | None = None
+    ) -> bool:
         if self.credentials is None:
             return False
         credential = await self.credentials.get(sub, server.id)
@@ -818,7 +820,7 @@ class McpService:
                 await self.oauth(server).revoke(discovery, registration, str(refresh_token))
             except McpError:
                 pass  # deleted here either way
-        await self.credentials.delete(sub, server.id)
+        await self.credentials.delete(sub, server.id, journal_seq=journal_seq)
         self.forget(sub, server.id)
         return True
 

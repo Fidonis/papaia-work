@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import ssl
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Sequence
 
 import uvicorn
 
@@ -25,7 +26,20 @@ def _tls(files: tuple[str, str] | None) -> ContextFactory | None:
     return lambda _config, _default: context
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
+    """The server, or with an argument one command of the core (`work_bff.cli`). Anything else
+    stops with the usage: a mistyped command must not start a server that never ends."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args != ["serve"]:
+        from work_bff import cli
+
+        if len(args) != 1 or args[0] not in cli.COMMANDS:
+            print(
+                "usage: papaia-work-bff [serve | " + " | ".join(cli.COMMANDS) + "]",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        raise SystemExit(cli.run(args[0]))
     settings = get_settings()
     uvicorn.run(
         "work_bff.main:create_app",

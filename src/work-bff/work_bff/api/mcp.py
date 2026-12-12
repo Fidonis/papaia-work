@@ -29,6 +29,8 @@ from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.correlation import request_correlation_id
 from work_bff.db import Conversation, McpAccessRequest, McpPersonDefault, McpServer
+from work_bff.erasure import journaled
+from work_bff.erasure.person import object_ref
 from work_bff.errors import Path, Source, WorkError, translate
 from work_bff.mcp.model import McpError
 from work_bff.mcp.service import McpService
@@ -339,12 +341,31 @@ async def callback(
 
 
 @router.delete("/api/v1/mcp/servers/{server_id}/connection", status_code=204)
-async def disconnect(server_id: str, principal: CurrentPrincipal, state: State) -> Response:
+async def disconnect(
+    server_id: str, principal: CurrentPrincipal, state: State, request: Request
+) -> Response:
     mcp = service(state)
     server = await mcp.server(server_id)
-    if server is None or not await mcp.disconnect(principal.sub, server):
+    if server is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    journal_seq = await _journal_sign_out(state, mcp, principal, server.id, request)
+    if not await mcp.disconnect(principal.sub, server, journal_seq=journal_seq):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return Response(status_code=204)
+
+
+async def _journal_sign_out(
+    state: AppState, mcp: McpService, principal: Principal, server_id: str, request: Request
+) -> int | None:
+    """The journal line of a sign-out from a tool, if the person is signed in there."""
+    if mcp.credentials is None or await mcp.credentials.get(principal.sub, server_id) is None:
+        return None
+    return await journaled(
+        state.erasure,
+        object_ref("tool_sign_in", server_id),
+        principal.sub,
+        correlation_id=request_correlation_id(request),
+    )
 
 
 @router.put("/api/v1/mcp/servers/{server_id}/key", status_code=204)
@@ -363,9 +384,14 @@ async def put_key(
 
 
 @router.delete("/api/v1/mcp/servers/{server_id}/key", status_code=204)
-async def delete_key(server_id: str, principal: CurrentPrincipal, state: State) -> Response:
+async def delete_key(
+    server_id: str, principal: CurrentPrincipal, state: State, request: Request
+) -> Response:
     mcp = service(state)
-    if mcp.credentials is None or not await mcp.credentials.delete(principal.sub, server_id):
+    journal_seq = await _journal_sign_out(state, mcp, principal, server_id, request)
+    if mcp.credentials is None or not await mcp.credentials.delete(
+        principal.sub, server_id, journal_seq=journal_seq
+    ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     mcp.forget(principal.sub, server_id)
     return Response(status_code=204)

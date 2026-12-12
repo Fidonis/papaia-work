@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
@@ -484,6 +485,21 @@ class MeReceipt(Base):
     target: Mapped[str] = mapped_column(String(128))
     deleted: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ErasureState(Base):
+    """How far work-db has applied the erasure journal (`work_bff.erasure`).
+
+    `applied_seq` is the `seq` of the last journal entry whose deletion is in this database: it
+    is written in the transaction of the deletion, so a restored database names exactly the
+    entries it still has to apply.
+    """
+
+    __tablename__ = "erasure_state"
+
+    module: Mapped[str] = mapped_column(String(40), primary_key=True)
+    applied_seq: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class Database:

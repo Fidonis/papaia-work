@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated
 from urllib.parse import quote
 
@@ -35,7 +35,6 @@ from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import (
-    Analysis,
     Conversation,
     Message,
     MessageTool,
@@ -54,6 +53,9 @@ from work_bff.engine.turns import (
     stream_turn,
     tool_dict,
 )
+from work_bff.erasure import journaled
+from work_bff.erasure.applied import store_applied
+from work_bff.erasure.person import OWN_CONVERSATIONS, category_ref, object_ref
 from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
@@ -171,14 +173,26 @@ async def export_conversation(
 async def delete_all_conversations(principal: CurrentPrincipal, state: State) -> DeletedCount:
     """All conversations of the person; analyses and their conversations stay."""
     acting = await require_effect(state, principal, "delete_all_conversations", Effect.DELETE)
+    journal_seq = None
+    async with state.db.sessionmaker() as db:
+        found = await db.scalar(
+            select(Conversation.id)
+            .where(Conversation.owner == principal.sub, OWN_CONVERSATIONS)
+            .limit(1)
+        )
+    if found is not None:
+        journal_seq = await journaled(
+            state.erasure,
+            category_ref("conversations", datetime.now(UTC)),
+            principal.sub,
+            correlation_id=acting.request.correlation_id,
+        )
     async with state.db.sessionmaker() as db, db.begin():
         result = await db.execute(
-            delete(Conversation).where(
-                Conversation.owner == principal.sub,
-                Conversation.id.not_in(select(Analysis.conversation_id)),
-            )
+            delete(Conversation).where(Conversation.owner == principal.sub, OWN_CONVERSATIONS)
         )
         deleted = int(getattr(result, "rowcount", 0) or 0)
+        await store_applied(db, journal_seq)
         await state.audit.record(
             db, operation_event(acting.principal, acting.request, detail={"count": deleted})
         )
@@ -290,12 +304,27 @@ async def delete_conversation(
     conversation_id: str, principal: CurrentPrincipal, state: State
 ) -> Response:
     acting = await require_effect(state, principal, "delete_conversation", Effect.DELETE)
+    async with state.db.sessionmaker() as db:
+        found = await db.scalar(
+            select(Conversation.id).where(
+                Conversation.id == conversation_id, Conversation.owner == principal.sub
+            )
+        )
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    journal_seq = await journaled(
+        state.erasure,
+        object_ref("conversation", found),
+        principal.sub,
+        correlation_id=acting.request.correlation_id,
+    )
     async with state.db.sessionmaker() as db, db.begin():
         result = await db.execute(
             delete(Conversation).where(
                 Conversation.id == conversation_id, Conversation.owner == principal.sub
             )
         )
+        await store_applied(db, journal_seq)
         if getattr(result, "rowcount", 0):
             await state.audit.record(
                 db,

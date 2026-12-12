@@ -76,13 +76,20 @@ services:
       WORK_AUDIT_KEY_FILE: ${WORK_AUDIT_KEY_FILE:-}
       WORK_AUDIT_CA_FILE: ${WORK_AUDIT_CA_FILE:-}
       WORK_ME_ALLOWLIST_FILE: ${WORK_ME_ALLOWLIST_FILE:-}
+      WORK_ERASURE_KEY_FILE: ${WORK_ERASURE_KEY_FILE:-}
+      WORK_ERASURE_TARGET_DIR: ${WORK_ERASURE_TARGET_DIR:-/var/lib/papaia-backup/erasure-journal}
+      WORK_LIFECYCLE_PORT: ${WORK_LIFECYCLE_PORT:-0}
+      WORK_LIFECYCLE_CLIENT_CA_FILE: ${WORK_LIFECYCLE_CLIENT_CA_FILE:-}
     # The platform services catalogue of the installation, read only (concept W2 §7.1). Inside
     # the papaia stack this is <PAPAIA_CONFIG_DIR>/platform; standalone it may stay empty.
     # The allow list of the audience papaia-work-me for papaia Me, read only: inside the papaia
     # stack <PAPAIA_CONFIG_DIR>/security/addon-azp/papaia-work-me; standalone it stays empty.
+    # The local copy of the erasure journal; never part of a backup (docs/development.md,
+    # "Erasure journal").
     volumes:
       - ${WORK_PLATFORM_DIR:-./platform}:/etc/papaia-work/platform:ro
       - ${WORK_ME_AZP_DIR:-./me-azp}:/run/papaia/security/azp:ro
+      - work-erasure:/var/lib/papaia-work/erasure
     extra_hosts:
       - host.docker.internal:host-gateway
 
@@ -103,3 +110,4 @@ services:
 
 volumes:
   work-db:
+  work-erasure:
