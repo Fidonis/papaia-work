@@ -183,6 +183,9 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     # accept persons: nothing to fix in the workplace.
     (Source.MCP, "not_approved", _A): _MCP_SETUP,
     (Source.MCP, "no_person", _A): _MCP_SETUP,
+    # The identity provider refuses the token exchange for the server's audience: the
+    # workplace's client is not paired with it. A setup gap, not a failing service.
+    (Source.MCP, "exchange_refused", _A): _MCP_SETUP,
     # The module providing the catalogue entry is stopped.
     (Source.MCP, "stopped", _A): Target("WORK-MCP-101", 503),
     (Source.MCP, "not_oauth", _A): _CONFLICT,

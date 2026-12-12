@@ -313,8 +313,8 @@ means an installation without a catalogue.
 - `azp` lists the clients approved for the audience. With `azp` and without the workplace's
   client (`WORK_OIDC_CLIENT_ID`, `papaia-work`) the entry is "nicht für den Arbeitsplatz
   freigegeben": administrators see it with that note, nobody is offered it, and no token is
-  exchanged for it. Without `azp` the exchange is tried, and a refusal of the identity provider
-  answers with the usual envelope codes;
+  exchanged for it. Without `azp` (the papaia core writes none yet) the exchange is tried, and
+  the identity provider decides (§9.3);
 - `identity` without `person`: shown to administrators as "nimmt keine Personen an", offered to
   nobody;
 - `state: stopped`: shown to administrators as "gestoppt", offered to nobody, no call; the
@@ -475,8 +475,13 @@ Only servers an administrator adds use `forward`; the entries of the catalogue u
   `forward`; each change is logged.
 - **Approved pairings.** An entry whose `azp` does not list `papaia-work` gets no exchange at all
   (§7.1). Without `azp`, the identity provider decides; its refusal answers `PK-IDENTITY-001`
-  when the person's identity is no longer active, `PK-AUTH-001` when the session's token ran
-  out, and `WORK-AUTH-101` otherwise.
+  when the person's identity is no longer active and `PK-AUTH-001` when the session's token ran
+  out. A refusal of the exchange itself means that the client `papaia-work` has no exchange
+  right for the audience: in the papaia stack the pairing of `papaia-work` with the audience is
+  missing or not yet confirmed. That is a setup step, not a failure of the server, so it answers
+  `WORK-MCP-003` ("Diese Anbindung ist nicht vollständig eingerichtet."), and the person sees the
+  server as "nicht verfügbar". A rejected client secret and an identity provider that fails or
+  cannot be reached answer `WORK-AUTH-101`.
 
 ### 9.4 Start-up and warm-up
 

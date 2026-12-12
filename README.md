@@ -291,7 +291,16 @@ reached, sessions go on and the refresh is tried again a minute later.
   add-on appears once it declares `exposes:`. work-bff must reach the servers' networks.
 - The catalogue's servers are reached with `exchange`: it needs Keycloak's standard token
   exchange on `papaia-work` and the entry's audience per server; an entry whose `azp` does not
-  list `papaia-work` is offered to nobody. `forward`, for servers an administrator adds, needs
+  list `papaia-work` is offered to nobody. In the papaia stack the exchange right for a server is
+  a confirmed pairing of the client `papaia-work` with the server's audience, with the effects
+  of the tools the workplace may use (`r` read, `w` write, `d` delete, `x` check). A pairing the
+  stack's bill of materials lists is confirmed with the list at `papaia-ctl setup`; any other is
+  added with `papaia-ctl pairing approve --client=papaia-work --audience=<audience>
+  --effects=<effects>`, for example `--audience=mcp-qdrant --effects=rwdx` for the Qdrant
+  add-ons. A pairing that writes or deletes waits until a second host account approves it with
+  the same command through `sudo`; `papaia-ctl start` then assigns it. Until then the identity provider refuses
+  the exchange, and listing the server's tools under *Anbindungen freischalten* answers
+  `WORK-MCP-003`. `forward`, for servers an administrator adds, needs
   the servers' audiences in the access token of the client `papaia-work`: the same audience
   mappers the client `librechat` has. The dev sign-in has no token to pass on.
 - `WORK_MCP_INTERNAL_HOSTS` lists the hosts besides container names where the person's papaia
