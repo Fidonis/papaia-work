@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from work_bff.mcp.model import DATA_CLASSES
+
 # Control, format, private-use, surrogate and line or paragraph separator characters.
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
 
@@ -79,6 +81,13 @@ class Settings(BaseSettings):
     default_model: str = ""
     llm_timeout: float = 600.0
     models_cache_seconds: int = 60
+    # Data classes of the kit scale, for the header x-papaia-data-class of every model request
+    # (engine/classes.py): what people put in (messages, uploaded tables, notes for the model),
+    # and the mail in the mail assistant and the conversation beside a mailbox. The default is
+    # the class the core declares for the workplace's models, the highest of the scale; lower
+    # it only where the content of the installation never goes above the class set.
+    input_data_class: str = "professional_secret"
+    mail_data_class: str = "professional_secret"
 
     # --- Conversation -------------------------------------------------------
     partner_name: str = "papaia"
@@ -231,6 +240,15 @@ class Settings(BaseSettings):
                 raise ValueError(f"{name} still holds a placeholder")
             if len(key) < 32:
                 raise ValueError(f"every key in {name} needs 32 characters")
+        return value
+
+    @field_validator("input_data_class", "mail_data_class")
+    @classmethod
+    def _check_data_class(cls, value: str, info: ValidationInfo) -> str:
+        # Exactly as the gateway takes the header: no other spelling, case or white space.
+        if value not in DATA_CLASSES:
+            name = f"WORK_{(info.field_name or '').upper()}"
+            raise ValueError(f"{name} must be one of {', '.join(DATA_CLASSES)}")
         return value
 
     @field_validator("mail_microsoft_tenant")

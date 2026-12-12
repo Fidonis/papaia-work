@@ -141,6 +141,36 @@ describe("TurnStore with tools", () => {
     });
   });
 
+  it("keeps the data class of a step refused by class", async () => {
+    const seen: unknown[] = [];
+    const store = new TurnStore(new QueryClient());
+    store.subscribe(() => seen.push(store.get("c1")));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        stream([
+          ["turn.started", { assistant_message_id: "m1", user_message: null, model: "x", data_class: "special" }],
+          [
+            "turn.failed",
+            {
+              assistant_message_id: "m1",
+              code: "PK-CLASS-001",
+              class: "class_exceeded",
+              correlation_id: "work-test-0001",
+              data_class: "special",
+            },
+          ],
+        ]),
+      ),
+    );
+    await store.start({ conversationId: "c1", content: "Hallo", locale: "de" });
+    const failed = seen.filter(Boolean).find((turn) => (turn as { status: string }).status === "failed");
+    expect(failed).toMatchObject({
+      status: "failed",
+      error: { code: "PK-CLASS-001", errorClass: "class_exceeded", dataClass: "special" },
+    });
+  });
+
   it("keeps the envelope of a refused step", async () => {
     const store = new TurnStore(new QueryClient());
     const body = {

@@ -33,9 +33,10 @@ def model_name(server_slug: str, tool: str) -> str:
 
 
 def _failed(text: str, data_class: str, code: str, *, sign_in: bool = False) -> ToolOutcome:
-    """A failed call: `code` is the internal one, the outcome carries its envelope code."""
+    """A failed call: `code` is the internal one, the outcome carries its envelope code. Only an
+    error the tool reported itself carries the tool's text."""
     shown = translate(Source.MCP, code, Path.TOOL).code
-    return ToolOutcome(text, data_class, shown, sign_in=sign_in)
+    return ToolOutcome(text, data_class, shown, sign_in=sign_in, tool_text=code == "tool_error")
 
 
 class McpToolBox:

@@ -85,6 +85,21 @@ class Message(Base):
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
 
+class ConversationClass(Base):
+    """The highest data class the model requests of a conversation carried
+    (`x-papaia-data-class`, `engine/classes.py`). It is raised and never lowered, so the class
+    of a conversation does not drop between steps. A table of its own: the schema is created
+    without migrations, which adds missing tables but never missing columns."""
+
+    __tablename__ = "conversation_classes"
+
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    data_class: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Analysis(Base):
     """A dataset the person brought, the view on it and the conversation beside it.
 

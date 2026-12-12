@@ -8,6 +8,7 @@ import { Badge, Button, Notice } from "../../frame/controls";
 import { Moment, useFormats } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
+import { highestClass } from "../../lib/dataClasses";
 import { failureOf, useErrorText } from "../../lib/errors";
 import { ErrorMessage, Loading } from "../../frame/states";
 import { Markdown } from "../chat/Markdown";
@@ -82,6 +83,9 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
   const [error, setError] = useState<string | null>(null);
   const partner = me.data?.partner_name ?? "papaia";
   const canAssist = (models.data?.models.length ?? 0) > 0;
+  // The class of the assistant's requests: what people put in and the mail (named with a
+  // refusal by class; work-bff decides it the same way).
+  const assistClass = highestClass([models.data?.input_class, models.data?.mail_class]);
 
   // Reading marks the mail as read on the server; the list and the folder counts follow.
   const loadedId = message.data?.id;
@@ -145,7 +149,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
       });
       reply(false, result.text);
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, assistClass));
     } finally {
       setBusy(false);
     }
@@ -159,7 +163,7 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
         await api<MailAssistResult>(`${path}/assist`, { method: "POST", body: { task: "summary", locale } }),
       );
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, assistClass));
     } finally {
       setBusy(false);
     }

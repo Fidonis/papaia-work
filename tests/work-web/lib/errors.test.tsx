@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 
 import { ApiError } from "@/api/client";
 import { I18nProvider, translate, type MessageKey } from "@/i18n";
-import { ErrorText, NETWORK, failureOf, failureParts, redirectFailure, storedFailure } from "@/lib/errors";
+import { CLASS_EXCEEDED, ErrorText, NETWORK, failureOf, failureParts, redirectFailure, storedFailure } from "@/lib/errors";
 
 const CID = "work-test-0001";
 const de = (key: MessageKey) => translate("de", key);
@@ -84,5 +84,53 @@ describe("ErrorText", () => {
     );
     expect(screen.getByText(`Kennung: ${CID}`)).toHaveClass("error-ref");
     expect(screen.queryByText(/vom Server/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a refusal by data class", () => {
+  const tDe = (key: MessageKey, params?: Record<string, string>) => translate("de", key, params);
+  const tEn = (key: MessageKey, params?: Record<string, string>) => translate("en", key, params);
+
+  it("names the class of the request after part 1", () => {
+    const plain = failureParts(storedFailure(CLASS_EXCEEDED, "class_exceeded", CID), "de", tDe);
+    const named = failureParts(
+      storedFailure(CLASS_EXCEEDED, "class_exceeded", CID, "professional_secret"),
+      "de",
+      tDe,
+    );
+    expect(named).toEqual([plain[0], "Datenklasse der Anfrage: Berufsgeheimnis (§ 203 StGB).", ...plain.slice(1)]);
+    expect(
+      failureParts(storedFailure(CLASS_EXCEEDED, "class_exceeded", null, "special"), "en", tEn)[1],
+    ).toBe("Data class of the request: Special categories (GDPR Art. 9).");
+  });
+
+  it("names a class only for a refusal by class and only from the scale", () => {
+    const other = storedFailure("WORK-CHAT-003", "upstream_unavailable", CID, "personal");
+    expect(failureParts(other, "de", tDe)).toHaveLength(3);
+    const odd = storedFailure(CLASS_EXCEEDED, "class_exceeded", CID, "Personal");
+    expect(failureParts(odd, "de", tDe)).toHaveLength(3);
+  });
+
+  it("names the class of a refused request of the page", () => {
+    const refused = received({
+      type: "https://schemas.papaia.dev/errors/class_exceeded",
+      status: 403,
+      code: CLASS_EXCEEDED,
+      class: "class_exceeded",
+      retryable: false,
+    });
+    expect(failureParts(failureOf(refused, "employee"), "de", tDe)[1]).toBe(
+      "Datenklasse der Anfrage: Beschäftigtendaten.",
+    );
+  });
+
+  it("keeps the reference last", () => {
+    render(
+      <I18nProvider locale="de">
+        <ErrorText failure={storedFailure(CLASS_EXCEEDED, "class_exceeded", CID, "internal")} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Datenklasse der Anfrage: Intern.")).not.toHaveClass("error-ref");
+    expect(screen.getByText(`Kennung: ${CID}`)).toHaveClass("error-ref");
   });
 });

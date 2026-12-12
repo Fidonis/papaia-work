@@ -43,12 +43,13 @@ from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.correlation import request_correlation_id
 from work_bff.db import MailAccount, as_utc, utcnow
+from work_bff.engine.classes import highest
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import PersonalNotes, system_prompt
 from work_bff.erasure import journaled
 from work_bff.erasure.person import category_ref, object_ref
 from work_bff.errors import Path, Source, WorkError, translate
-from work_bff.guard import audited, require_model
+from work_bff.guard import audited, require_model, require_route_class
 from work_bff.mail import assist
 from work_bff.mail.model import (
     Mailbox,
@@ -573,6 +574,9 @@ async def assist_message(
         raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
     if not model:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no_model")
+    # The mail and what the person adds (the hint, the notes for the model).
+    data_class = highest([state.settings.input_data_class, state.settings.mail_data_class])
+    require_route_class(state, model, data_class)
 
     notes = personal.notes()
     if body.task == "reply" and notes is not None:
@@ -598,7 +602,10 @@ async def assist_message(
     require_model(state)
     try:
         async for chunk in state.llm.stream_chat(
-            model=model, messages=chat, user=state.crypto.pseudonym(principal.sub)
+            model=model,
+            messages=chat,
+            user=state.crypto.pseudonym(principal.sub),
+            data_class=data_class,
         ):
             parts.append(chunk.content)
     except LLMError as exc:

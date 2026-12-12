@@ -1,4 +1,11 @@
-"""Models through LiteLLM's chat completions API, with the module's own key."""
+"""Models through LiteLLM's chat completions API, with the module's own key.
+
+Every chat request names its data class in the header `x-papaia-data-class`, exactly once
+(`engine/classes.py`). The core's model gateway refuses a request above the class of its route
+before any model sees it; its code comes in the response header `x-papaia-error-code` and in
+the body (`error.provider_specific_fields.error.code`), and only that code tells the refusals
+apart, never the status or the words of the message.
+"""
 
 from __future__ import annotations
 
@@ -6,19 +13,24 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from work_bff.correlation import add_correlation_header
+from work_bff.engine.classes import HEADER, checked
 
 logger = logging.getLogger(__name__)
 
 # Modes of LiteLLM's model info that can hold a conversation. Embedding, audio and
 # image routes are not offered.
 _CHAT_MODES = frozenset({"chat", "completion", "responses"})
+# The gateway's own refusals of a request by its data class (papaia ADR 0031), kept as the
+# internal codes of the same name.
+GATEWAY_CODES = frozenset({"class_exceeded", "invalid_data_class", "route_class_unknown"})
+_ERROR_HEADER = "x-papaia-error-code"
 
 
 class LLMError(Exception):
@@ -141,9 +153,13 @@ class LLMClient:
         model: str,
         messages: list[dict[str, Any]],
         user: str,
+        data_class: str,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = None,
     ) -> AsyncIterator[Chunk]:
+        """Streams one answer. `data_class` is the class of everything the request carries; it
+        goes into the header `x-papaia-data-class`, never into the body."""
+        headers = {HEADER: checked(data_class)}
         payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -156,11 +172,21 @@ class LLMClient:
             if tool_choice:
                 payload["tool_choice"] = tool_choice
         try:
-            async with self._http.stream("POST", "/v1/chat/completions", json=payload) as response:
+            async with self._http.stream(
+                "POST", "/v1/chat/completions", json=payload, headers=headers
+            ) as response:
                 if response.status_code != 200:
-                    body = (await response.aread()).decode("utf-8", "replace")[:500]
-                    logger.warning("model call refused: %s %s", response.status_code, body)
-                    raise LLMError("model_error", _error_message(body), response.status_code)
+                    body = (await response.aread()).decode("utf-8", "replace")[:2000]
+                    code = _gateway_code(response.headers.get(_ERROR_HEADER), body)
+                    logger.warning(
+                        "model call refused: %s %s %s",
+                        response.status_code,
+                        code or "",
+                        body[:500],
+                    )
+                    raise LLMError(
+                        code or "model_error", _error_message(body), response.status_code
+                    )
                 async for line in response.aiter_lines():
                     chunk = _parse_line(line)
                     if chunk is _DONE:
@@ -193,7 +219,8 @@ def _parse_line(line: str) -> Chunk | object | None:
     if "error" in event:
         error = event["error"]
         message = error.get("message") if isinstance(error, dict) else str(error)
-        raise LLMError("model_error", str(message or "error in stream"))
+        code = _body_code(event)
+        raise LLMError(code or "model_error", str(message or "error in stream"))
     content = reasoning = ""
     calls: list[dict[str, Any]] = []
     finish: str | None = None
@@ -225,6 +252,38 @@ def _parse_line(line: str) -> Chunk | object | None:
         tool_calls=tuple(calls),
         finish_reason=finish,
     )
+
+
+def _gateway_code(header: str | None, body: str) -> str | None:
+    """The gateway's refusal code of a failed call: the response header first, then the body."""
+    if header is not None and header.strip() in GATEWAY_CODES:
+        return header.strip()
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return None
+    return _body_code(data)
+
+
+def _body_code(data: Any) -> str | None:
+    """The refusal code in an error body: where the pinned LiteLLM keeps the hook's code
+    (`error.provider_specific_fields.error.code`), `error.code` itself, or the hook's own body
+    under `detail`."""
+    if not isinstance(data, Mapping):
+        return None
+    candidates: list[Any] = []
+    error = data.get("error")
+    if isinstance(error, Mapping):
+        fields = error.get("provider_specific_fields")
+        inner = fields.get("error") if isinstance(fields, Mapping) else None
+        if isinstance(inner, Mapping):
+            candidates.append(inner.get("code"))
+        candidates.append(error.get("code"))
+    detail = data.get("detail")
+    inner = detail.get("error") if isinstance(detail, Mapping) else None
+    if isinstance(inner, Mapping):
+        candidates.append(inner.get("code"))
+    return next((c for c in candidates if isinstance(c, str) and c in GATEWAY_CODES), None)
 
 
 def _error_message(body: str) -> str:

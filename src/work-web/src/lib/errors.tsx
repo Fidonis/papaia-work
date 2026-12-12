@@ -7,6 +7,7 @@ import { useCallback } from "react";
 
 import { ApiError, localEnvelope } from "../api/client";
 import { useI18n, type Locale, type MessageKey } from "../i18n";
+import { isDataClass } from "./dataClasses";
 
 /**
  * A failure as the views keep it: the envelope code and class and, when the failure happened
@@ -18,15 +19,26 @@ export interface Failure {
   correlationId?: string | null;
   /** The envelope as work-bff sent it, for a failed request. */
   envelope?: ErrorEnvelope;
+  /** The data class of the request, named with a refusal by class (PK-CLASS-001). */
+  dataClass?: string | null;
 }
+
+/** The code of a refusal by data class: the request was above the class of the model's route. */
+export const CLASS_EXCEEDED = "PK-CLASS-001";
 
 /** The browser's own failure: the connection broke before work-bff answered. */
 export const NETWORK = "network";
 
-export function failureOf(error: unknown): Failure {
+export function failureOf(error: unknown, dataClass?: string | null): Failure {
   if (error instanceof ApiError) {
     const { envelope } = error;
-    return { code: envelope.code, errorClass: envelope.errorClass, correlationId: envelope.correlationId, envelope };
+    return {
+      code: envelope.code,
+      errorClass: envelope.errorClass,
+      correlationId: envelope.correlationId,
+      envelope,
+      dataClass,
+    };
   }
   return { code: NETWORK };
 }
@@ -42,18 +54,36 @@ export function storedFailure(
   code: string | null | undefined,
   errorClass?: string | null,
   correlationId?: string | null,
+  dataClass?: string | null,
 ): Failure {
-  return { code: code || "PK-INTERNAL-001", errorClass, correlationId };
+  return { code: code || "PK-INTERNAL-001", errorClass, correlationId, dataClass };
 }
 
 /**
  * The parts of the message: part 1 (what happened and its consequence), part 2 (what to do)
- * and part 3 (the reference), the last only where the correlation id is known.
+ * and part 3 (the reference), the last only where the correlation id is known. A refusal by
+ * class names the class of the request after part 1.
  */
-export function failureParts(failure: Failure, locale: Locale, t: (key: MessageKey) => string): string[] {
+export function failureParts(
+  failure: Failure,
+  locale: Locale,
+  t: (key: MessageKey, params?: Record<string, string>) => string,
+): string[] {
   if (failure.code === NETWORK) return [t("error.network")];
   const text = displayTextOf(failure, locale);
-  return failure.correlationId ? [...text.parts] : [text.part1, text.todo];
+  const parts = failure.correlationId ? [...text.parts] : [text.part1, text.todo];
+  const named = classLine(failure, t);
+  if (named) parts.splice(1, 0, named);
+  return parts;
+}
+
+/** "Datenklasse der Anfrage: …" for a refusal by class whose class is known, else null. */
+export function classLine(
+  failure: Failure,
+  t: (key: MessageKey, params?: Record<string, string>) => string,
+): string | null {
+  if (failure.code !== CLASS_EXCEEDED || !isDataClass(failure.dataClass)) return null;
+  return t("error.dataClass", { title: t(`dataClass.${failure.dataClass}`) });
 }
 
 function displayTextOf(failure: Failure, locale: Locale) {
@@ -82,10 +112,12 @@ export function failureText(failure: Failure, locale: Locale, t: (key: MessageKe
 export function ErrorText({ failure }: { failure: Failure }) {
   const { t, locale } = useI18n();
   const parts = failureParts(failure, locale, t);
+  // The reference comes last, where the correlation id is known.
+  const reference = failure.code !== NETWORK && failure.correlationId ? parts.length - 1 : -1;
   return (
     <span className="error-text">
       {parts.map((part, index) => (
-        <span key={index} className={index === 2 ? "error-ref" : undefined}>
+        <span key={index} className={index === reference ? "error-ref" : undefined}>
           {index > 0 ? " " : null}
           {part}
         </span>
@@ -94,8 +126,12 @@ export function ErrorText({ failure }: { failure: Failure }) {
   );
 }
 
-/** For views that keep a message as text: the parts of a caught error, joined. */
-export function useErrorText(): (error: unknown) => string {
+/** For views that keep a message as text: the parts of a caught error, joined; `dataClass` is
+ * the class of the request, named with a refusal by class. */
+export function useErrorText(): (error: unknown, dataClass?: string | null) => string {
   const { t, locale } = useI18n();
-  return useCallback((error: unknown) => failureParts(failureOf(error), locale, t).join(" "), [locale, t]);
+  return useCallback(
+    (error: unknown, dataClass?: string | null) => failureParts(failureOf(error, dataClass), locale, t).join(" "),
+    [locale, t],
+  );
 }

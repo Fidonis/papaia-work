@@ -84,6 +84,12 @@ _EXCHANGE_REFUSALS: dict[ErrorClass, str] = {
     ErrorClass.IDENTITY_REVOKED: "identity_revoked",
     ErrorClass.UNAUTHENTICATED: "session_ended",
 }
+# The kit's reason when the identity provider refuses the exchange itself (an OAuth error other
+# than an inactive session token or a failed client authentication): the workplace's client may
+# not exchange for the audience. In the papaia stack the client lacks the pairing with the
+# audience. That is an incomplete setup, not a failing service: neither a repeat nor the person
+# changes it, so it answers as one (`exchange_refused`, WORK-MCP-003), not as WORK-AUTH-101.
+_REFUSED_BY_PROVIDER = "exchange_refused"
 
 
 class SignInRequired(McpError):
@@ -448,7 +454,13 @@ class McpService:
             return ("sign_in" if server.mode == "oauth" else "error"), "auth_required", [], ""
         except McpError as exc:
             state = "unreachable" if exc.code in ("unreachable", "timeout") else "error"
-            if exc.code in ("no_token", "not_internal", "foreign_issuer", "credentials_off"):
+            if exc.code in (
+                "no_token",
+                "not_internal",
+                "foreign_issuer",
+                "credentials_off",
+                "exchange_refused",
+            ):
                 state = "unavailable"
             return state, exc.code, [], ""
         offered = await self._record_seen(server, tools, instructions)
@@ -668,6 +680,17 @@ class McpService:
         except ExchangeError as exc:
             # `reason` is one of the kit's fixed words, never a text of the identity provider.
             code = _EXCHANGE_REFUSALS.get(exc.error_class, "exchange_failed")
+            if (
+                exc.error_class is ErrorClass.FORBIDDEN_OR_NOT_FOUND
+                and exc.reason == _REFUSED_BY_PROVIDER
+            ):
+                code = "exchange_refused"
+                logger.warning(
+                    "token exchange for audience %s refused: the identity provider grants the "
+                    "client %s no exchange for it (in the papaia stack: no confirmed pairing)",
+                    server.audience,
+                    self.settings.oidc_client_id,
+                )
             raise McpError(code, exc.reason, exc.status) from None
         return token.access_token
 

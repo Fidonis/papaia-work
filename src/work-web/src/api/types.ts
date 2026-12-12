@@ -129,6 +129,11 @@ export interface ModelList {
   default: string | null;
   /** Models that cannot use tools. */
   no_tools?: string[];
+  /** The class of each model's route where the platform catalogue names it (papaia ADR 0031). */
+  route_classes?: Record<string, string>;
+  /** The data class of what people put in, and of mail (WORK_INPUT_DATA_CLASS, WORK_MAIL_DATA_CLASS). */
+  input_class?: string;
+  mail_class?: string;
 }
 
 export type MessageStatus = "complete" | "streaming" | "stopped" | "failed";
@@ -187,6 +192,8 @@ export interface ConversationSummary {
 
 export interface Conversation extends ConversationSummary {
   messages: Message[];
+  /** The data class of the conversation's next model request; it never drops. */
+  data_class?: string;
 }
 
 export interface ConversationList {

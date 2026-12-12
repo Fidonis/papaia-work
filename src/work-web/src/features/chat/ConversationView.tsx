@@ -145,6 +145,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
               showReasoning={settings.show_reasoning}
               onRegenerate={message === lastAssistant ? regenerate : undefined}
               onDecide={decide}
+              dataClass={conversation.data?.data_class}
             />
           ))}
           {connection ? (
@@ -168,7 +169,13 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
                 </>
               }
             >
-              <ErrorText failure={unstoredFailure.error ?? { code: NETWORK }} />
+              <ErrorText
+                failure={
+                  unstoredFailure.error
+                    ? { ...unstoredFailure.error, dataClass: unstoredFailure.error.dataClass ?? conversation.data?.data_class }
+                    : { code: NETWORK }
+                }
+              />
             </Notice>
           ) : null}
         </div>

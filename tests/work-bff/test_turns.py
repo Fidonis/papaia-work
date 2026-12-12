@@ -9,7 +9,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from work_bff.db import Conversation, Database, Message
+from work_bff.db import Conversation, ConversationClass, Database, Message, MessageTool
 from work_bff.engine.llm import Chunk, LLMClient
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.engine.turns import (
@@ -34,6 +34,7 @@ class SlowLLM:
         model: str,
         messages: list[dict[str, Any]],
         user: str,
+        data_class: str,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = None,
     ) -> AsyncIterator[Chunk]:
@@ -69,6 +70,7 @@ async def test_stopped_answer_keeps_the_partial_text(db: Database) -> None:
         content="Frage",
         system="Sie sind papaia.",
         char_budget=1000,
+        data_class="internal",
     )
     events = stream_turn(
         turn,
@@ -107,6 +109,7 @@ async def test_prepare_turn_refuses_foreign_conversation(db: Database) -> None:
             content="x",
             system="Sie sind papaia.",
             char_budget=1000,
+            data_class="internal",
         )
 
 
@@ -180,6 +183,7 @@ class ToolLLM:
         model: str,
         messages: list[dict[str, Any]],
         user: str,
+        data_class: str,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = None,
     ) -> AsyncIterator[Chunk]:
@@ -216,6 +220,7 @@ async def test_tool_events_carry_the_envelope_code(db: Database) -> None:
         content="Was steht in Jira?",
         system="Sie sind papaia.",
         char_budget=1000,
+        data_class="internal",
     )
     turn.toolbox = SignInToolBox()
     events: list[tuple[str, dict[str, Any]]] = []
@@ -274,3 +279,165 @@ async def test_tool_outcomes_carry_envelope_codes(error: Exception, code: str) -
     outcome = await box.run(JIRA, {}, may_repeat=True)
     assert outcome.error == code
     assert outcome.sign_in is isinstance(error, SignInRequired)
+    # The text is the workplace's own note, not what the tool returned: it raises no class.
+    assert outcome.tool_text is False
+
+
+# --- the data class of the model calls (x-papaia-data-class) ---------------------------------
+
+
+class ClassLLM:
+    """Asks for one tool call in the first call of a step, answers otherwise; records the class
+    each call names."""
+
+    def __init__(self, answer: str = "Fertig.") -> None:
+        self.classes: list[str] = []
+        self.answer = answer
+        self.ask_tool = True
+
+    async def stream_chat(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        user: str,
+        data_class: str,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = None,
+    ) -> AsyncIterator[Chunk]:
+        self.classes.append(data_class)
+        if tools and self.ask_tool:
+            self.ask_tool = False
+            yield Chunk(tool_calls=({"index": 0, "id": "c1", "name": JIRA.model_name},))
+        else:
+            yield Chunk(content=self.answer)
+
+
+class ResultToolBox:
+    """Answers every call with `outcome`."""
+
+    specs: ClassVar[list[dict[str, Any]]] = SignInToolBox.specs
+
+    def __init__(self, outcome: ToolOutcome) -> None:
+        self.outcome = outcome
+
+    def lookup(self, model_name: str) -> ToolRef | None:
+        return JIRA if model_name == JIRA.model_name else None
+
+    async def run(
+        self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
+    ) -> ToolOutcome:
+        return self.outcome
+
+
+async def _step(
+    db: Database,
+    cid: str,
+    llm: ClassLLM,
+    *,
+    data_class: str = "internal",
+    content: str | None = "Frage",
+    toolbox: Any = None,
+) -> list[tuple[str, dict[str, Any]]]:
+    locks = TurnLocks(max_age=60)
+    assert locks.try_acquire(cid)
+    turn = await prepare_turn(
+        db.sessionmaker,
+        conversation_id=cid,
+        owner="me",
+        model="m",
+        content=content,
+        system="Sie sind papaia.",
+        char_budget=1000,
+        data_class=data_class,
+    )
+    turn.toolbox = toolbox
+    events: list[tuple[str, dict[str, Any]]] = []
+    async for raw in stream_turn(
+        turn,
+        sessionmaker=db.sessionmaker,
+        llm=llm,  # type: ignore[arg-type]
+        pseudonym="work-x",
+        locks=locks,
+    ):
+        head, data = raw.decode().strip().split("\n", 1)
+        events.append((head.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    return events
+
+
+async def _kept(db: Database, cid: str) -> str | None:
+    async with db.sessionmaker() as session:
+        row = await session.get(ConversationClass, cid)
+    return row.data_class if row is not None else None
+
+
+async def test_a_tool_result_raises_the_class_of_the_calls_after_it(db: Database) -> None:
+    cid = await _conversation(db)
+    llm = ClassLLM()
+    box = ResultToolBox(ToolOutcome("Vertrag 4711", "special"))
+    events = await _step(db, cid, llm, toolbox=box)
+    # The first call carries the person's input, the one after the tool also its result.
+    assert llm.classes == ["internal", "special"]
+    assert dict(events)["turn.started"]["data_class"] == "internal"
+    assert dict(events)["turn.finished"]["data_class"] == "special"
+    assert await _kept(db, cid) == "special"
+
+
+async def test_the_class_of_a_conversation_does_not_drop(db: Database) -> None:
+    cid = await _conversation(db)
+    llm = ClassLLM(answer="Klasse dieser Antwort: public")
+    await _step(db, cid, llm, toolbox=ResultToolBox(ToolOutcome("Vertrag 4711", "special")))
+    # A regenerated answer: the answer that used the tool goes, the class stays.
+    await _step(db, cid, llm, data_class="public", content=None)
+    # The next step with a lower input class; the class never comes from the model's answer.
+    await _step(db, cid, llm, data_class="public")
+    assert llm.classes == ["internal", "special", "special", "special"]
+    assert await _kept(db, cid) == "special"
+
+
+async def test_a_higher_input_class_raises_the_conversation(db: Database) -> None:
+    cid = await _conversation(db)
+    llm = ClassLLM()
+    await _step(db, cid, llm, data_class="personal")
+    await _step(db, cid, llm, data_class="confidential")
+    await _step(db, cid, llm, data_class="internal")
+    assert llm.classes == ["personal", "confidential", "confidential"]
+
+
+async def test_a_note_of_the_workplace_raises_no_class(db: Database) -> None:
+    cid = await _conversation(db)
+    llm = ClassLLM()
+    # Sign-in needed: the text for the model is the workplace's own, not the tool's.
+    note = ToolOutcome("Sign in first.", "special", "WORK-MCP-001", sign_in=True, tool_text=False)
+    await _step(db, cid, llm, toolbox=ResultToolBox(note))
+    assert llm.classes == ["internal", "internal"]
+    assert await _kept(db, cid) == "internal"
+
+
+async def test_conversations_from_before_the_kept_class_count_their_tool_results(
+    db: Database,
+) -> None:
+    cid = await _conversation(db)
+    async with db.sessionmaker() as session, session.begin():
+        answer = Message(conversation_id=cid, position=0, role="assistant", content="Alt")
+        session.add(answer)
+        await session.flush()
+        session.add_all(
+            [
+                MessageTool(
+                    message_id=answer.id, position=0, tool="t", data_class="employee", status="done"
+                ),
+                MessageTool(
+                    message_id=answer.id,
+                    position=1,
+                    tool="t",
+                    data_class="special",
+                    status="failed",
+                    error="WORK-MCP-001",
+                ),
+            ]
+        )
+    llm = ClassLLM()
+    await _step(db, cid, llm)
+    # The finished call counts; the refused one returned nothing of the tool.
+    assert llm.classes == ["employee"]

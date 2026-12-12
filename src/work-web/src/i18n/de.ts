@@ -109,6 +109,7 @@ export const de = {
   "chat.stop": "Anhalten",
   "chat.hint": "Enter sendet, Umschalt+Enter fügt eine Zeile ein.",
   "chat.model": "Modell",
+  "chat.modelNotForClass": "{model} (nicht für diese Daten freigegeben)",
   "chat.partnerNote": "{partner} · arbeitet mit Ihnen im Gespräch",
   "chat.copy": "Kopieren",
   "chat.copied": "Kopiert",
@@ -127,6 +128,16 @@ export const de = {
   "chat.disclaimer": "{partner} kann sich irren. Prüfen Sie wichtige Angaben.",
 
   "error.network": "Die Verbindung wurde unterbrochen.",
+  // A refusal by class (PK-CLASS-001) names the class of the request (lib/dataClasses.ts).
+  "error.dataClass": "Datenklasse der Anfrage: {title}.",
+  "dataClass.public": "Öffentlich",
+  "dataClass.internal": "Intern",
+  "dataClass.partner_contact": "Kontaktdaten von Geschäftspartnern",
+  "dataClass.personal": "Personenbezogene Daten",
+  "dataClass.employee": "Beschäftigtendaten",
+  "dataClass.confidential": "Vertraulich",
+  "dataClass.special": "Besondere Kategorien (Art. 9 DSGVO)",
+  "dataClass.professional_secret": "Berufsgeheimnis (§ 203 StGB)",
 
   "nav.analyses": "Analysen",
   "nav.settings": "Einstellungen",

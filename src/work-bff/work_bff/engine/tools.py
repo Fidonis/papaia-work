@@ -35,6 +35,10 @@ class ToolOutcome:
     error: str | None = None
     # The server needs the person to sign in (again) at its provider.
     sign_in: bool = False
+    # The text holds what the tool returned (a result, or the tool's own error), so its
+    # `data_class` counts for the model requests that carry it. False for the workplace's own
+    # notes about a call that did not run or did not answer.
+    tool_text: bool = True
 
 
 class ToolBox(Protocol):

@@ -11,6 +11,11 @@ connection.required) and the request's correlation id (turn.failed, tool.finishe
 service's own error text goes to the log only. Every model call of a step, the first and each
 one after a tool, is checked against the platform halt first (`check_model`); a refusal ends
 the step with turn.failed and `PK-HALT-001`.
+
+Every model call names the data class of what it carries (`engine/classes.py`): the step starts
+with the class the caller computed and the class the conversation already holds, and a tool
+result raises it for the calls after it. The class is kept with the conversation and never
+drops; turn.started, turn.finished and turn.failed carry it as `data_class`.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.correlation import current_correlation_id
 from work_bff.db import Conversation, Message, MessageTool, PendingAction, utcnow
+from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
@@ -92,6 +98,8 @@ class PreparedTurn:
     toolbox: ToolBox | None = None
     max_calls: int = 8
     resume: Resume | None = None
+    # The data class of the step's first model call; tool results raise it for the next ones.
+    data_class: str = HIGHEST
     started_at: float = field(default_factory=time.monotonic)
 
 
@@ -192,8 +200,12 @@ async def prepare_turn(
     content: str | None,
     system: str,
     char_budget: int,
+    data_class: str,
 ) -> PreparedTurn:
-    """Store the person's message (or drop the answer to regenerate) and build the context."""
+    """Store the person's message (or drop the answer to regenerate) and build the context.
+
+    `data_class` is the class of what this step adds (the person's input, a mailbox); the step
+    carries at least the class the conversation already holds, and the conversation keeps it."""
     async with sessionmaker() as db, db.begin():
         conversation = await db.scalar(
             select(Conversation).where(
@@ -202,6 +214,10 @@ async def prepare_turn(
         )
         if conversation is None:
             raise TurnError("not_found", 404)
+        # Before a regenerated answer goes: its tool results were in the context once.
+        turn_class = await keep_class(
+            db, conversation_id, highest([data_class, await stored_class(db, conversation_id)])
+        )
         messages = list(
             await db.scalars(
                 select(Message)
@@ -269,6 +285,7 @@ async def prepare_turn(
             user_message=message_dict(user_message) if user_message else None,
             new_title=new_title,
             owner=owner,
+            data_class=turn_class,
         )
 
 
@@ -279,9 +296,11 @@ async def prepare_resume(
     owner: str,
     action_id: str,
     confirmed: bool,
+    data_class: str,
 ) -> PreparedTurn:
     """The step after the person's decision on a write: a new answer that runs (or skips) the
-    write and lets the model go on from where it stopped."""
+    write and lets the model go on from where it stopped. The stored context holds the results
+    of the paused step, whose classes the conversation already keeps."""
     async with sessionmaker() as db, db.begin():
         action = await db.scalar(
             select(PendingAction).where(
@@ -331,6 +350,9 @@ async def prepare_resume(
         )
         context = list(action.context or [])
         model = action.model
+        turn_class = await keep_class(
+            db, conversation_id, highest([data_class, await stored_class(db, conversation_id)])
+        )
         # Taken now, so a second click cannot run the write twice.
         await db.delete(action)
         await db.flush()
@@ -343,6 +365,7 @@ async def prepare_resume(
             new_title=None,
             owner=owner,
             resume=resume,
+            data_class=turn_class,
         )
 
 
@@ -388,6 +411,8 @@ async def stream_turn(
     persisted = False
     running: set[str] = set()
     positions = iter(range(1_000))
+    # The class of the next model call: never lower than an earlier call of the step.
+    request_class = turn.data_class
 
     def answer_text() -> str:
         return "\n\n".join(p for p in [*text_parts, "".join(current)] if p.strip())
@@ -433,12 +458,19 @@ async def stream_turn(
         return row
 
     async def finish_tool(row_id: str, outcome: ToolOutcome, status: str | None = None) -> None:
+        """Stores the tool line; a result the model gets raises the class of the calls after
+        it, kept with the conversation in the same transaction."""
+        nonlocal request_class
+        if outcome.tool_text:
+            request_class = highest([request_class, outcome.data_class])
         async with sessionmaker() as db, db.begin():
             row = await db.get(MessageTool, row_id)
             if row is not None:
                 row.status = status or ("failed" if outcome.error else "done")
                 row.error = outcome.error
                 row.data_class = outcome.data_class
+                if outcome.tool_text:
+                    await keep_class(db, turn.conversation_id, request_class)
         running.discard(row_id)
 
     async def run_tool(
@@ -466,6 +498,7 @@ async def stream_turn(
                 "assistant_message_id": turn.assistant_id,
                 "user_message": turn.user_message,
                 "model": turn.model,
+                "data_class": request_class,
             },
         )
         if turn.new_title:
@@ -500,7 +533,7 @@ async def stream_turn(
                     else frame(resume.ref, outcome.text, outcome.data_class)
                 )
             else:
-                declined = ToolOutcome("", resume.ref.max_class)
+                declined = ToolOutcome("", resume.ref.max_class, tool_text=False)
                 await finish_tool(resume.message_tool_id, declined, status="declined")
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "declined"})
                 content = (
@@ -524,6 +557,7 @@ async def stream_turn(
                     model=turn.model,
                     messages=messages,
                     user=pseudonym,
+                    data_class=request_class,
                     tools=specs if offer else None,
                     tool_choice="none" if offer and calls_left <= 0 else None,
                 ):
@@ -648,6 +682,9 @@ async def stream_turn(
                     "code": failure,
                     "class": class_of(failure),
                     "correlation_id": correlation_id,
+                    # The class of the refused call, which the message names for a refusal by
+                    # class (PK-CLASS-001).
+                    "data_class": request_class,
                 },
             )
             return
@@ -659,6 +696,7 @@ async def stream_turn(
                 "usage": usage,
                 "paused": paused,
                 "duration_ms": int((time.monotonic() - turn.started_at) * 1000),
+                "data_class": request_class,
             },
         )
     finally:

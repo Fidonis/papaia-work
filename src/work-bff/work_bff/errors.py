@@ -108,6 +108,12 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.LLM, "model_timeout", Path.MODEL_LIST): Target("WORK-CHAT-101", 504),
     (Source.LLM, "empty_answer", _A): Target("WORK-CHAT-003", 502),
     (Source.LLM, "model_empty", _A): Target("WORK-CHAT-003", 502),
+    # The model gateway judged the request's data class (papaia ADR 0031): above the class of
+    # the model's route (also the workplace's own check before the call), a header it does not
+    # take, or no class known for the route.
+    (Source.LLM, "class_exceeded", _A): Target("PK-CLASS-001", 403),
+    (Source.LLM, "invalid_data_class", _A): _INPUT,
+    (Source.LLM, "route_class_unknown", _A): Target("WORK-CHAT-003", 503),
     # --- analyses -------------------------------------------------------------------------------
     (Source.HTTP, "file_too_large", _A): Target("WORK-ANALYSIS-001"),
     (Source.HTTP, "file_empty", _A): Target("WORK-ANALYSIS-003"),
@@ -183,6 +189,9 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     # accept persons: nothing to fix in the workplace.
     (Source.MCP, "not_approved", _A): _MCP_SETUP,
     (Source.MCP, "no_person", _A): _MCP_SETUP,
+    # The identity provider refuses the token exchange for the server's audience: the
+    # workplace's client is not paired with it. A setup gap, not a failing service.
+    (Source.MCP, "exchange_refused", _A): _MCP_SETUP,
     # The module providing the catalogue entry is stopped.
     (Source.MCP, "stopped", _A): Target("WORK-MCP-101", 503),
     (Source.MCP, "not_oauth", _A): _CONFLICT,
