@@ -26,7 +26,10 @@ from typing import Any
 import httpx
 import pytest
 
-pytest.importorskip("fcntl")
+# Skipped only where the kit cannot lock the journal (fcntl); on Linux, as in CI, a missing
+# piece fails the run instead of skipping it.
+if sys.platform == "win32":
+    pytest.skip("the erasure journal needs fcntl (Linux)", allow_module_level=True)
 
 from fastapi.testclient import TestClient
 from papaia_kit.erasure import ErasureKey

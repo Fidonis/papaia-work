@@ -421,7 +421,7 @@ cd src/work-bff
 uv run papaia-kit conformance manifest --core-profile work_bff/me/exposes.yaml
 ```
 
-**What the core's profile provides** (Fidonis/papaia#521): the key `security/erasure-hmac` mounted read only as `WORK_ERASURE_KEY_FILE`, the backup target's `erasure-journal` folder at `WORK_ERASURE_TARGET_DIR`, the volume `work-erasure`, the commands above in `restore`, `rollback` and `recover-snapshot` and in `papaia-ctl person export|erase`, and the copy of `exposes.yaml`. Until then the journal stays off in the stack.
+**What the core's profile provides** (Fidonis/papaia#521, in a later version of the core; until then `papaia-ctl person export|erase` does not reach the workplace and the journal is off in the stack, exactly as in 0.1.0): the key `security/erasure-hmac` mounted read only as `WORK_ERASURE_KEY_FILE`, the backup target's `erasure-journal` folder at `WORK_ERASURE_TARGET_DIR`, the volume `work-erasure`, the commands above in `restore`, `rollback` and `recover-snapshot` and in `papaia-ctl person export|erase`, and the copy of `exposes.yaml`.
 
 The journal tests (`tests/work-bff/test_erasure_journal.py`) need Linux, since the kit locks the journal with `fcntl`; on other systems they are skipped. They restore a copy of the database after deletions and check the gate, the replay through `/internal/lifecycle` and the command, the erasure of a person, the move of old receipts and the listener's mutual TLS.
 

@@ -564,6 +564,11 @@ def test_summary_export_and_erasure_with_a_receipt(
     assert _conversations(me_client) == 0
     receipts = _table(settings, "SELECT receipt_id, kind, target, deleted FROM me_receipts")
     assert receipts == [(erased.json()["receipt_id"], "erase", "conversations", 2)]
+    # Without WORK_ERASURE_KEY_FILE the erasure journal is off, as in 0.1.0: no journal, no
+    # start gate, the receipt in work-db.
+    assert _state(me_client).erasure is None
+    assert _table(settings, "SELECT * FROM erasure_state") == []
+    assert me_client.get("/healthz").json() == {"status": "ok"}
     (row,) = [r for r in audit_rows(me_client) if r["operation"] == "erase_conversations"]
     assert row["object_ref"] == {"type": "data_category", "id": "conversations"}
     assert row["detail"] == {"count": 2}

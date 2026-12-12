@@ -36,7 +36,9 @@ All notable changes to this project are documented in this file. The format foll
 - **Erasure of a person** (#4): `papaia-work-bff person-erase` deletes every row of a person
   across all tables, removes the person's name from administrators' decisions, journals the
   erasure and prints the receipt the core's `papaia-ctl person erase` expects;
-  `person-export` prints the person's export.
+  `person-export` prints the person's export. The core calls these commands and binds the
+  journal's key and folders only in a later version (Fidonis/papaia#521); until then the
+  workplace in the papaia stack runs without the journal, exactly as 0.1.0.
 - **A complete export** (#4): `papaia.work-export/1` also holds tool calls (arguments, never
   results), sign-ins to tools (server, account, scopes, last use; never secrets), the choice of
   tools, access requests with their grants and the data class of each conversation.
