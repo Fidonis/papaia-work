@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reproducible work-bff image**: the package upgrade step also removes
+  `/var/log/alternatives.log`. The upgrade of util-linux runs update-alternatives, which writes
+  the time of the build into that log, so two builds of one commit gave different work-bff
+  digests and the release job's comparison with the digests of the tag failed.
+
 ## [0.2.0] - 2026-12-12
 
 The workplace of suite 1.12.0. Each model request names its data class, and both images can

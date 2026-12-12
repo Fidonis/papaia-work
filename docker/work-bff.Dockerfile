@@ -61,8 +61,9 @@ LABEL org.opencontainers.image.title="papaia-work-bff" \
 # 2.36-9+deb12u15 (CVE-2026-136270) and bsdutils, libblkid1, libmount1, libsmartcols1,
 # libuuid1, mount, util-linux and util-linux-extra 2.38.1-5+deb12u4 (CVE-2026-53613), all from
 # bookworm-security. The step upgrades exactly these packages; a version the archive no longer
-# serves fails the build. It removes the package lists, logs and caches apt and dpkg write, so
-# builds of one commit stay alike. Remove it once the base digest carries these versions.
+# serves fails the build. It removes the package lists, logs and caches apt and dpkg write, and
+# the log in which update-alternatives (run by the util-linux upgrade) records the time of the
+# build, so builds of one commit stay alike. Remove it once the base digest carries them.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade \
     libpam-modules=1.5.2-6+deb12u3 \
@@ -83,7 +84,8 @@ RUN apt-get update \
     util-linux-extra=2.38.1-5+deb12u4 \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt /var/log/dpkg.log \
-    /var/cache/debconf/*-old /var/lib/dpkg/*-old /var/cache/ldconfig/aux-cache
+    /var/log/alternatives.log /var/cache/debconf/*-old /var/lib/dpkg/*-old \
+    /var/cache/ldconfig/aux-cache
 # useradd writes the day of the last password change into /etc/shadow; with SOURCE_DATE_EPOCH
 # (the commit time, passed by scripts/release-images.sh) it writes the commit's day on any day.
 ARG SOURCE_DATE_EPOCH
