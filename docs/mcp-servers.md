@@ -482,6 +482,13 @@ Only servers an administrator adds use `forward`; the entries of the catalogue u
   `WORK-MCP-003` ("Diese Anbindung ist nicht vollständig eingerichtet."), and the person sees the
   server as "nicht verfügbar". A rejected client secret and an identity provider that fails or
   cannot be reached answer `WORK-AUTH-101`.
+- **Roles in the exchanged token.** The exchanged token carries only the roles of the token scope
+  of `papaia-work`: in the papaia stack `work-user`, `work-admin`, the roles that installed
+  modules show their pages to (`visible_for_roles`) and `papaia-confirm`. Other roles of the
+  person, such as a role an administrator created in the realm by hand, do not reach the server.
+  A server that grants access by role therefore gives the person, through the workplace, only
+  what it grants to one of these roles: for the Qdrant add-ons an ACL grant for `work-user` or
+  `work-admin`; a grant for `qdrant-admin` or another role takes no effect here.
 
 ### 9.4 Start-up and warm-up
 

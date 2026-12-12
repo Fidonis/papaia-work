@@ -298,9 +298,14 @@ reached, sessions go on and the refresh is tried again a minute later.
   added with `papaia-ctl pairing approve --client=papaia-work --audience=<audience>
   --effects=<effects>`, for example `--audience=mcp-qdrant --effects=rwdx` for the Qdrant
   add-ons. A pairing that writes or deletes waits until a second host account approves it with
-  the same command through `sudo`; `papaia-ctl start` then assigns it. Until then the identity provider refuses
-  the exchange, and listing the server's tools under *Anbindungen freischalten* answers
-  `WORK-MCP-003`. `forward`, for servers an administrator adds, needs
+  the same command through `sudo`; `papaia-ctl start` then assigns it. Until then the identity
+  provider refuses the exchange, and listing the server's tools under *Anbindungen freischalten*
+  answers `WORK-MCP-003`. The exchanged token carries only the roles `papaia-work` may pass on
+  (`work-user`, `work-admin`, the roles installed modules show their pages to, and
+  `papaia-confirm`): a server that grants access by role gives a person through the workplace
+  only what it grants to one of them, for the Qdrant add-ons an ACL grant for `work-user` or
+  `work-admin` (see [docs/mcp-servers.md](docs/mcp-servers.md) §9.3). `forward`, for servers an
+  administrator adds, needs
   the servers' audiences in the access token of the client `papaia-work`: the same audience
   mappers the client `librechat` has. The dev sign-in has no token to pass on.
 - `WORK_MCP_INTERNAL_HOSTS` lists the hosts besides container names where the person's papaia
