@@ -6,6 +6,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+The workplace of suite 1.12.0. Each model request names its data class, and both images can
+serve TLS with a certificate of the platform PKI. With a journal key, every deletion of
+personal data goes into the erasure journal first, and a person can be erased and exported
+across all tables. The conversation sits in the side panel of papaia-kit 0.3.1, and the
+release images are reproducible: the release tag records their digests before anything is
+pushed.
+
 ### Added
 
 - **Data class of every model request** (#5): each chat request names its class in the header

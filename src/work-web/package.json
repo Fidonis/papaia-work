@@ -1,6 +1,6 @@
 {
   "name": "@papaia-work/web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "papaia-work front end: shell, chat and analysis modules, personal settings.",
   "license": "MIT",
