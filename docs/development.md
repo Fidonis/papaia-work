@@ -159,7 +159,9 @@ version and every `WORK_MCP_RECONCILE_SECONDS`.
   for `state: stopped`. The administration shows the reason; `McpService.offered` leaves such a
   server out for people (menu, defaults, selection, tool calls), and `identity` refuses before any
   exchange (`WORK-MCP-003`, or `WORK-MCP-101` with 503 for a stopped module). Without `azp` the
-  exchange is tried.
+  exchange is tried (the papaia core writes no `azp` into the entries yet): an identity
+  provider that refuses it, because the client has no exchange right for the audience, answers
+  `WORK-MCP-003` as well.
 - **Approval.** A server is offered to nobody until a `work-admin` lists its tools as themselves
   (`POST …/discover`, which stores what the server sent) and approves it; each tool is approved
   on its own, also when the catalogue proposes it. `McpTool.fingerprint` is the approved
@@ -188,8 +190,13 @@ version and every `WORK_MCP_RECONCILE_SECONDS`.
   Tokens are cached per person and audience, bound to the session's access token and never beyond
   their own lifetime, and dropped when one of the person's sessions ends. A refusal because the
   session's token is no longer active (`invalid_token`, `invalid_grant`) answers
-  `PK-IDENTITY-001` (class `identity_revoked`), an expired session token `PK-AUTH-001`, every
-  other refusal `WORK-AUTH-101`. The client authenticates with `WORK_OIDC_CLIENT_SECRET` as HTTP
+  `PK-IDENTITY-001` (class `identity_revoked`), an expired session token `PK-AUTH-001`. Any
+  other refusal of the exchange itself (the kit's reason `exchange_refused`: an OAuth error
+  other than `invalid_token`, `invalid_grant` and `invalid_client`, as Keycloak answers when the
+  client lacks the scope `aud-<audience>`; in the papaia stack a missing pairing) is the internal
+  code `exchange_refused`: `WORK-MCP-003` (403), the person's server state "unavailable", and one
+  warning in the log naming the audience. A rejected client secret (`invalid_client`) and an
+  identity provider that fails or cannot be reached answer `WORK-AUTH-101`. The client authenticates with `WORK_OIDC_CLIENT_SECRET` as HTTP
   Basic, the kit's fallback: `private_key_jwt` needs a signing key and its registration at the
   identity provider, which work-bff does not have yet.
 - **Calls.** Every listing and call opens its own MCP session (`client.py`: initialize, request,

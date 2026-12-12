@@ -412,17 +412,53 @@ def test_a_pairing_with_the_workplace_client_again_needs_no_new_approval(  # typ
     assert person["state"] == "connected"
 
 
+@pytest.mark.parametrize(
+    "error", ["unauthorized_client", "invalid_scope", "invalid_request", "access_denied"]
+)
 def test_without_azp_the_identity_provider_decides(  # type: ignore[no-untyped-def]
+    mcp_client, issuer: FakeIssuer, error: str
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    # Keycloak's answers when the client has no exchange scope for the audience: the core
+    # writes no `azp` into the entry, so only the exchange shows the missing pairing.
+    issuer.refuse = error
+    server = admin_servers(client)["qdrant"]
+    assert server["catalogue"]["blocked"] is None
+    response = client.post(f"/api/v1/admin/mcp/servers/{server['id']}/discover")
+    # The exchange was tried and refused: an incomplete setup, not an unreachable service.
+    assert_envelope(response, "WORK-MCP-003", 403)
+    assert error not in response.text
+    assert [form["audience"] for form in issuer.exchanges] == [["mcp-qdrant"]]
+
+
+@pytest.mark.parametrize(("error", "status"), [("invalid_client", 401), ("server_error", 503)])
+def test_a_failing_exchange_is_no_setup_gap(  # type: ignore[no-untyped-def]
+    mcp_client, issuer: FakeIssuer, error: str, status: int
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    # A rejected client secret or an identity provider that fails: every exchange fails, not
+    # only the one for this audience.
+    issuer.refuse, issuer.refuse_status = error, status
+    server_id = admin_servers(client)["qdrant"]["id"]
+    response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
+    assert_envelope(response, "WORK-AUTH-101", 502)
+    assert [form["audience"] for form in issuer.exchanges] == [["mcp-qdrant"]]
+
+
+def test_a_refused_exchange_shows_on_the_server_as_unavailable(  # type: ignore[no-untyped-def]
     mcp_client, issuer: FakeIssuer
 ) -> None:
     client = mcp_client()
     sign_in(client)
-    issuer.refuse = "unauthorized_client"
-    server_id = admin_servers(client)["qdrant"]["id"]
-    response = client.post(f"/api/v1/admin/mcp/servers/{server_id}/discover")
-    # The exchange was tried; the refusal keeps its envelope code.
-    assert_envelope(response, "WORK-AUTH-101", 502)
-    assert [form["audience"] for form in issuer.exchanges] == [["mcp-qdrant"]]
+    approve(client, "qdrant", ["search"])
+    # The pairing is revoked after the approval: with a new session token the exchange is
+    # asked again and refused. The server is not usable, and the reason is the setup.
+    sign_in(client, token=issuer.person_token())
+    issuer.refuse = "invalid_scope"
+    [server] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert (server["state"], server["detail"]) == ("unavailable", "exchange_refused")
 
 
 def test_an_entry_without_person_identity_is_not_offered(  # type: ignore[no-untyped-def]

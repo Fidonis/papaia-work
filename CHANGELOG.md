@@ -41,6 +41,17 @@ All notable changes to this project are documented in this file. The format foll
   index; a CycloneDX SBOM of each platform is attested to its manifest instead
   ([release process](docs/release.md)).
 
+### Fixed
+
+- **A refused token exchange is a setup step** (#15): when the identity provider refuses the
+  exchange for a catalogue server's audience (in the papaia stack: no confirmed pairing of
+  `papaia-work` with it), listing or calling the server answers `WORK-MCP-003` ("nicht
+  vollständig eingerichtet", 403) instead of `WORK-AUTH-101` (an unreachable service, 502), the
+  person sees the server as "nicht verfügbar", and the log names the audience. The README names
+  the pairing step (`papaia-ctl pairing approve --client=papaia-work --audience=<audience>`) and
+  the roles an exchanged token carries: a server that grants access by role, such as the Qdrant
+  add-ons with their ACL, takes effect through the workplace only for grants to these roles.
+
 ## [0.1.0] - 2026-12-06
 
 The first version of the workplace, on its own conversation engine. See the

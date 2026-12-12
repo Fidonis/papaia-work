@@ -237,8 +237,10 @@ class FakeIssuer:
         self.exchange_headers: list[httpx.Headers] = []
         # The person tokens handed out by `person_token`, in order.
         self.subjects: list[str] = []
-        # An OAuth error code that refuses every exchange (`invalid_token`, `invalid_grant`).
+        # An OAuth error code that refuses every exchange (`invalid_token`, `invalid_grant`),
+        # answered with `refuse_status`.
         self.refuse: str | None = None
+        self.refuse_status = 400
         self.expires_in = 300
         # `exp` of an issued token in seconds from now; None: `expires_in`.
         self.lifetime: int | None = None
@@ -300,7 +302,7 @@ class FakeIssuer:
             self.exchanges.append(form)
             self.exchange_headers.append(request.headers)
             if self.refuse:
-                return httpx.Response(400, json={"error": self.refuse})
+                return httpx.Response(self.refuse_status, json={"error": self.refuse})
             subject = jwt.decode(form["subject_token"][0], options={"verify_signature": False})
             now = int(time.time())
             token = self.sign(

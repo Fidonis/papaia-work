@@ -131,6 +131,7 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (P, "not_discovered", A, "WORK-MCP-003", 403),
     (P, "not_approved", A, "WORK-MCP-003", 403),
     (P, "no_person", A, "WORK-MCP-003", 403),
+    (P, "exchange_refused", A, "WORK-MCP-003", 403),
     (P, "stopped", A, "WORK-MCP-101", 503),
     (P, "no_token", A, "WORK-MCP-003", 403),
     (P, "foreign_issuer", A, "WORK-MCP-003", 403),
