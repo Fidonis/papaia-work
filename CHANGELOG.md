@@ -14,6 +14,26 @@ All notable changes to this project are documented in this file. The format foll
   settings both stay on plain HTTP. A half configuration or a file the image's user cannot read
   stops the start; the health checks follow the scheme. `docker/docker-compose.tls.yml` mounts
   certificates laid out as the papaia core's PKI writes them ([README](README.md#tls)).
+- **Erasure journal** (#4): with `WORK_ERASURE_KEY_FILE`, every deletion of personal data
+  (through papaia Me and in the workplace itself) is written into papaia-kit's erasure journal
+  before it happens, with the receipt id of papaia Me; the journal's local copy lives on the new
+  volume `work-erasure`, which no backup holds. A database behind the journal (after a restore
+  or rollback) answers `503` until `erasure-replay` has deleted again what the journal names;
+  `post-restore` ends the sessions of the backup. The core reaches both as commands of the image
+  and, with `WORK_LIFECYCLE_PORT`, as `POST /internal/lifecycle` over mutual TLS. Receipts kept in
+  work-db by 0.1.0 move into the journal on the first start with the key. Without the key
+  nothing changes ([development notes](docs/development.md#erasure-journal)).
+- **Erasure of a person** (#4): `papaia-work-bff person-erase` deletes every row of a person
+  across all tables, removes the person's name from administrators' decisions, journals the
+  erasure and prints the receipt the core's `papaia-ctl person erase` expects;
+  `person-export` prints the person's export.
+- **A complete export** (#4): `papaia.work-export/1` also holds tool calls (arguments, never
+  results), sign-ins to tools (server, account, scopes, last use; never secrets), the choice of
+  tools and access requests with their grants.
+- **Storage declaration** (#4): `src/work-bff/work_bff/me/exposes.yaml` declares the profile's
+  entries with the volume `work-erasure` (`backup: exclude`), `person_erase` for sign-ins,
+  choice of tools, access and settings, and the receipts' retention after the journal's; it
+  passes `papaia-kit conformance manifest --core-profile`.
 
 ### Changed
 
