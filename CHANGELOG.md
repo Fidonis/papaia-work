@@ -6,13 +6,6 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
-### Fixed
-
-- **Reproducible work-bff image**: the package upgrade step also removes
-  `/var/log/alternatives.log`. The upgrade of util-linux runs update-alternatives, which writes
-  the time of the build into that log, so two builds of one commit gave different work-bff
-  digests and the release job's comparison with the digests of the tag failed.
-
 ## [0.2.0] - 2026-12-12
 
 The workplace of suite 1.12.0. Each model request names its data class, and both images can
@@ -93,6 +86,9 @@ pushed.
   util-linux packages 2.38.1-5+deb12u4 (CVE-2026-53613) from bookworm-security, next to PAM,
   zstd and zlib; the pinned `python:3.12-slim-bookworm` digest still ships 2.36-9+deb12u14
   and 2.38.1-5+deb12u3.
+- **Reproducible work-bff image**: the package upgrade step also removes
+  `/var/log/alternatives.log`, into which update-alternatives writes the time of the build when
+  util-linux is upgraded; two builds of one commit gave different work-bff digests before.
 
 ## [0.1.0] - 2026-12-06
 
