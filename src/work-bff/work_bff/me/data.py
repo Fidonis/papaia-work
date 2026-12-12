@@ -20,6 +20,7 @@ from work_bff import dashboard, preferences
 from work_bff.db import (
     Analysis,
     Conversation,
+    ConversationClass,
     ConversationServer,
     MailAccount,
     McpAccessGrant,
@@ -126,6 +127,12 @@ async def export_document(
                 .order_by(Conversation.created_at)
             )
         )
+        held = await db.execute(
+            select(ConversationClass.conversation_id, ConversationClass.data_class)
+            .join(Conversation, Conversation.id == ConversationClass.conversation_id)
+            .where(Conversation.owner == sub)
+        )
+        classes = {conversation_id: data_class for conversation_id, data_class in held}
         analyses = list(
             await db.scalars(
                 select(Analysis)
@@ -156,6 +163,8 @@ async def export_document(
                 "title": c.title,
                 "model": c.model,
                 "analysis_id": analysis_of.get(c.id),
+                # The highest data class its model requests carried; null before the first.
+                "data_class": classes.get(c.id),
                 "created_at": as_utc(c.created_at).isoformat(),
                 "updated_at": as_utc(c.updated_at).isoformat(),
                 "messages": [

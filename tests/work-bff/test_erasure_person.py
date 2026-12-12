@@ -125,6 +125,8 @@ def test_the_erasure_of_a_person_leaves_no_row_of_the_person(
     assert rows_naming(filled, BEN) == before
     assert count(filled, "SELECT count(*) FROM mcp_access_grants WHERE sub = ?", BEN) == 1
     assert count(filled, "SELECT count(*) FROM mcp_servers WHERE approved_by IS NULL") == 1
+    # Rows without a subject go with what they belong to.
+    assert count(filled, "SELECT count(*) FROM conversation_classes") == 1
     assert erased.counts["conversations"] >= 1
     for category in ("analyses", "mail_accounts", "tool_sign_ins", "tool_choices"):
         assert erased.counts[category] == 1, category
@@ -210,6 +212,8 @@ def test_the_export_holds_the_tool_categories_without_secrets(
 
     schema = json.loads(EXPORT_SCHEMA_FILE.read_text(encoding="utf-8"))
     assert list(Draft202012Validator(schema).iter_errors(document)) == []
+    assert [c["data_class"] for c in document["conversations"]].count("confidential") == 1
+    assert {c["data_class"] for c in document["conversations"]} == {"confidential", None}
     (call,) = document["tool_calls"]
     assert call["arguments"] == {"query": f"Angebote von {ANNA}"}
     assert "result" not in call

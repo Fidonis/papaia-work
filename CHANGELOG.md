@@ -39,7 +39,7 @@ All notable changes to this project are documented in this file. The format foll
   `person-export` prints the person's export.
 - **A complete export** (#4): `papaia.work-export/1` also holds tool calls (arguments, never
   results), sign-ins to tools (server, account, scopes, last use; never secrets), the choice of
-  tools and access requests with their grants.
+  tools, access requests with their grants and the data class of each conversation.
 - **Storage declaration** (#4): `src/work-bff/work_bff/me/exposes.yaml` declares the profile's
   entries with the volume `work-erasure` (`backup: exclude`), `person_erase` for sign-ins,
   choice of tools, access and settings, and the receipts' retention after the journal's; it

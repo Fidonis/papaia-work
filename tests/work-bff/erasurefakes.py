@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from work_bff.db import (
     Analysis,
     Conversation,
+    ConversationClass,
     ConversationServer,
     DashboardLayout,
     MailAccount,
@@ -59,6 +60,7 @@ async def add_person(db: AsyncSession, sub: str, server_id: str, *, decided_by: 
     conversation = Conversation(owner=sub, title="Angebot")
     db.add(conversation)
     await db.flush()
+    db.add(ConversationClass(conversation_id=conversation.id, data_class="confidential"))
     message = Message(conversation_id=conversation.id, position=0, role="assistant")
     db.add(message)
     await db.flush()

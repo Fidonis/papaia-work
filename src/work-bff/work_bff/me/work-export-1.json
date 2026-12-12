@@ -49,6 +49,10 @@
           "title": {"type": "string"},
           "model": {"type": ["string", "null"]},
           "analysis_id": {"type": ["string", "null"]},
+          "data_class": {
+            "description": "The highest data class the conversation's model requests carried (x-papaia-data-class); null before the first.",
+            "enum": ["public", "internal", "partner_contact", "personal", "employee", "confidential", "special", "professional_secret", null]
+          },
           "created_at": {"type": "string", "format": "date-time"},
           "updated_at": {"type": "string", "format": "date-time"},
           "messages": {
