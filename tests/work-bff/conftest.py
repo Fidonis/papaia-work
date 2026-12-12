@@ -98,8 +98,39 @@ def delta(content: str = "", reasoning: str = "") -> dict[str, Any]:
     return {"choices": [{"index": 0, "delta": d}]}
 
 
+DATA_CLASSES = (
+    "public",
+    "internal",
+    "partner_contact",
+    "personal",
+    "employee",
+    "confidential",
+    "special",
+    "professional_secret",
+)
+
+
+def refusal(code: str, status: int) -> httpx.Response:
+    """A refusal of the model gateway's class guard as the pinned LiteLLM answers it."""
+    body = {
+        "error": {
+            "message": "Die Datenklasse ... The data class ...",
+            "type": "None",
+            "param": "None",
+            "code": str(status),
+            "provider_specific_fields": {"error": {"code": code, "message": "..."}},
+        }
+    }
+    return httpx.Response(status, json=body, headers={"x-papaia-error-code": code})
+
+
 class FakeLiteLLM:
-    """Stands in for LiteLLM's chat completions API."""
+    """Stands in for LiteLLM's chat completions API behind the core's model gateway.
+
+    Like the gateway's class guard, every chat request must name exactly one class of the
+    scale in `x-papaia-data-class` (else 400 `invalid_data_class`), and a request above the
+    class of its route (`routes`, alias to class) is refused with 403 `class_exceeded`.
+    """
 
     def __init__(self) -> None:
         self.model_info: list[dict[str, Any]] = [
@@ -118,6 +149,10 @@ class FakeLiteLLM:
         self.headers: list[httpx.Headers] = []
         # Answers for the next requests, in order; `answer` once the queue is empty.
         self.queue: list[list[dict[str, Any] | str]] = []
+        # The class of each model's route, as the gateway's route file has it; unlisted: any.
+        self.routes: dict[str, str] = {}
+        # The class each chat request named, in order (refused ones included).
+        self.classes: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/model/info":
@@ -125,6 +160,13 @@ class FakeLiteLLM:
         if request.url.path == "/v1/chat/completions":
             self.requests.append(json.loads(request.content))
             self.headers.append(request.headers)
+            named = request.headers.get_list("x-papaia-data-class")
+            if len(named) != 1 or named[0] not in DATA_CLASSES:
+                return refusal("invalid_data_class", 400)
+            self.classes.append(named[0])
+            route = self.routes.get(self.requests[-1].get("model", ""))
+            if route is not None and DATA_CLASSES.index(named[0]) > DATA_CLASSES.index(route):
+                return refusal("class_exceeded", 403)
             if self.status != 200:
                 return httpx.Response(self.status, json={"error": {"message": "upstream broke"}})
             answer = self.queue.pop(0) if self.queue else self.answer

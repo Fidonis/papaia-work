@@ -64,6 +64,8 @@ class FakeMcpServer:
         self.on_call: Callable[[], None] | None = None
         self.authorizations: list[str | None] = []
         self.result_text = "result"
+        # The class the server names for its results (`_meta` `papaia/data_class`); None: none.
+        self.result_class: str | None = None
         self.prm: dict[str, Any] | None = None
         # A JSON-RPC error for tools/call instead of a result.
         self.call_error: dict[str, Any] | None = None
@@ -122,17 +124,12 @@ class FakeMcpServer:
                 self.on_call()
             if self.call_error is not None:
                 return self._answer({"jsonrpc": "2.0", "id": body["id"], "error": self.call_error})
-            return self._answer(
-                {
-                    "jsonrpc": "2.0",
-                    "id": body["id"],
-                    "result": {
-                        "content": [
-                            {"type": "text", "text": f"{self.result_text} of {params['name']}"}
-                        ]
-                    },
-                }
-            )
+            result: dict[str, Any] = {
+                "content": [{"type": "text", "text": f"{self.result_text} of {params['name']}"}]
+            }
+            if self.result_class is not None:
+                result["_meta"] = {"papaia/data_class": self.result_class}
+            return self._answer({"jsonrpc": "2.0", "id": body["id"], "result": result})
         return httpx.Response(400)
 
 

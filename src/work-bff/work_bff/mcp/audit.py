@@ -116,7 +116,7 @@ class ToolAudit:
             )
         except PlatformHalted:
             # The guard has written the denied row; the server is not called.
-            return ToolOutcome(_HALTED, ref.max_class, HALTED_CODE)
+            return ToolOutcome(_HALTED, ref.max_class, HALTED_CODE, tool_text=False)
         outcome = await call()
         event = operation_event(
             acting.principal,

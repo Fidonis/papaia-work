@@ -33,6 +33,8 @@ interface Props {
   onRegenerate?: () => void;
   /** The person's decision on a write waiting in this answer. */
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
+  /** The conversation's data class, named with a refusal by class. */
+  dataClass?: string | null;
 }
 
 export function MessageView({
@@ -43,6 +45,7 @@ export function MessageView({
   showReasoning,
   onRegenerate,
   onDecide,
+  dataClass,
 }: Props) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -99,7 +102,8 @@ export function MessageView({
         {message.status === "stopped" ? <p className="note">{t("chat.stopped")}</p> : null}
         {message.status === "failed" ? (
           <Notice tone="error">
-            {t("chat.failed")} <ErrorText failure={storedFailure(message.error, message.error_class, message.correlation_id)} />
+            {t("chat.failed")}{" "}
+            <ErrorText failure={storedFailure(message.error, message.error_class, message.correlation_id, dataClass)} />
           </Notice>
         ) : null}
         {!streaming ? (

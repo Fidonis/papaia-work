@@ -37,6 +37,7 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import (
     Analysis,
     Conversation,
+    MailConversation,
     Message,
     MessageTool,
     PendingAction,
@@ -44,6 +45,7 @@ from work_bff.db import (
     listed_conversations,
     utcnow,
 )
+from work_bff.engine.classes import highest, stored_class
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import system_prompt
 from work_bff.engine.turns import (
@@ -57,7 +59,7 @@ from work_bff.engine.turns import (
 from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
-from work_bff.guard import require_effect, require_model
+from work_bff.guard import require_effect, require_model, require_route_class
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.model import class_rank
 from work_bff.mcp.service import Offered
@@ -116,6 +118,21 @@ async def _resolve_model(
     if default is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no_model")
     return default
+
+
+async def conversation_class(state: AppState, conversation_id: str) -> str:
+    """The data class of the conversation's next model request: what people put in, the mail
+    for the conversation beside a mailbox, and the class the conversation already holds."""
+    settings = state.settings
+    async with state.db.sessionmaker() as db:
+        beside_mailbox = await db.scalar(
+            select(MailConversation.conversation_id).where(
+                MailConversation.conversation_id == conversation_id
+            )
+        )
+        held = await stored_class(db, conversation_id)
+    mail = settings.mail_data_class if beside_mailbox is not None else None
+    return highest([settings.input_data_class, mail, held])
 
 
 @router.get("", response_model=ConversationList)
@@ -237,7 +254,11 @@ async def get_conversation(
                     tools=tools.get(m.id, []),
                 )
             )
-    return ConversationDetail(**summary.model_dump(), messages=messages)
+    return ConversationDetail(
+        **summary.model_dump(),
+        messages=messages,
+        data_class=await conversation_class(state, conversation_id),
+    )
 
 
 async def _tool_lines(db: AsyncSession, message_ids: list[str]) -> dict[str, list[MessageToolOut]]:
@@ -351,6 +372,8 @@ async def _run(
             extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
         if extra is None:
             extra = await mail_hint(state, principal.sub, locale)
+        data_class = await conversation_class(state, conversation_id)
+        require_route_class(state, model, data_class)
         toolbox, servers = await _toolbox(state, principal, conversation_id, model)
         offering = toolbox is not None and len(toolbox) > 0
         system = system_prompt(
@@ -371,6 +394,7 @@ async def _run(
             content=content,
             system=system,
             char_budget=state.settings.context_char_budget,
+            data_class=data_class,
         )
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
@@ -445,7 +469,9 @@ async def decide(
 
     No halt check of its own: the confirmed write and every model call of the step are checked
     where they happen, so a write refused by the platform halt leaves its denied row and shows
-    as the tool line's error."""
+    as the tool line's error. No check of the route's class either: the step keeps the model of
+    the paused one, so a refusal would leave the decision without a way on; a call above the
+    route is refused by the gateway after the decided write, as `turn.failed`."""
     await _owned(state, principal, conversation_id)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
@@ -456,6 +482,7 @@ async def decide(
             owner=principal.sub,
             action_id=action_id,
             confirmed=body.decision == "confirm",
+            data_class=await conversation_class(state, conversation_id),
         )
         # The confirmed write runs even if its server is no longer switched on; the rest of
         # the step offers what is switched on now.

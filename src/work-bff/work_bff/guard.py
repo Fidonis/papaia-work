@@ -6,7 +6,8 @@ row, the envelope `PK-HALT-001`, HTTP 503) and returns what the effect's own aud
 A confirmed writing tool of an MCP server asks it too, under the server's catalogue entry
 (`work_bff.mcp.audit`). Every model call asks `require_model`, also each one inside a step's
 tool loop. Without `PAPAIA_HALT_DIR` the guard is off (stand-alone operation); with
-`PAPAIA_MODE=suite` the folder is required at start-up.
+`PAPAIA_MODE=suite` the folder is required at start-up. `require_route_class` refuses a model
+call whose data class is above the class of the model's route.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ from work_bff.audit import CATALOG_ID, WRITER, kit_principal, kit_request, opera
 from work_bff.auth.deps import current_principal
 from work_bff.auth.sessions import Principal as SessionPrincipal
 from work_bff.correlation import current_correlation_id
+from work_bff.engine.classes import route_exceeded
+from work_bff.errors import Source, WorkError
 from work_bff.state import AppState, get_state
 
 
@@ -93,6 +96,18 @@ async def require_effect(
 def require_model(state: AppState) -> None:
     """Refuse a model call while the platform is halted (no audit row of its own)."""
     state.halt.require(Action.MODEL, correlation_id=_correlation_id())
+
+
+def require_route_class(state: AppState, model: str, data_class: str) -> None:
+    """Refuse a model call above the class of the model's route where the platform catalogue
+    names it (`engine/classes.py`), before anything is stored or sent: the workplace's own
+    check, which the gateway repeats with `class_exceeded`."""
+    catalog = state.catalog.get() if state.catalog is not None else None
+    route = route_exceeded(catalog, model, data_class)
+    if route is not None:
+        raise WorkError.of(
+            Source.LLM, "class_exceeded", detail=f"{model}: {data_class} above {route}"
+        )
 
 
 def audited(

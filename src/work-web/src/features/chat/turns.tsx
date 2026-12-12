@@ -241,10 +241,11 @@ export class TurnStore {
         this.update(conversationId, { status: "complete" });
         return true;
       case "turn.failed":
-        // The envelope's code and class with the correlation id of this request.
+        // The envelope's code and class with the correlation id of this request, and the
+        // data class of the refused call (named with a refusal by class).
         this.update(conversationId, {
           status: "failed",
-          error: storedFailure(text(data.code), text(data.class), text(data.correlation_id)),
+          error: storedFailure(text(data.code), text(data.class), text(data.correlation_id), text(data.data_class)),
         });
         return true;
       default:

@@ -5,32 +5,44 @@ import { api } from "../../api/client";
 import { keys, useConversation, useModels } from "../../api/queries";
 import type { Conversation, ConversationSummary } from "../../api/types";
 import { useI18n } from "../../i18n";
+import { routeTakes } from "../../lib/dataClasses";
 
 interface Props {
   value: string | null;
   onChange: (model: string) => void;
   disabled?: boolean;
+  /** The data class of the conversation; without it the class of what people put in. */
+  dataClass?: string | null;
 }
 
-/** Shown only where there is a choice: with one model the organisation decided for the person. */
-export function ModelSelect({ value, onChange, disabled }: Props) {
+/**
+ * Shown only where there is a choice: with one model the organisation decided for the person.
+ * A model whose route is below the conversation's data class cannot be chosen (the gateway
+ * would refuse it, PK-CLASS-001); the chosen one stays shown.
+ */
+export function ModelSelect({ value, onChange, disabled, dataClass }: Props) {
   const { t } = useI18n();
   const models = useModels();
   const id = useId();
   const list = models.data?.models ?? [];
   if (list.length < 2) return null;
   const current = value && list.includes(value) ? value : (models.data?.default ?? list[0]);
+  const routes = models.data?.route_classes ?? {};
+  const held = dataClass ?? models.data?.input_class;
   return (
     <span className="model-select">
       <label className="pk-sr-only" htmlFor={id}>
         {t("chat.model")}
       </label>
       <select id={id} value={current} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
-        {list.map((model) => (
-          <option key={model} value={model}>
-            {model}
-          </option>
-        ))}
+        {list.map((model) => {
+          const takes = routeTakes(routes[model], held);
+          return (
+            <option key={model} value={model} disabled={!takes && model !== current}>
+              {takes ? model : t("chat.modelNotForClass", { model })}
+            </option>
+          );
+        })}
       </select>
     </span>
   );
@@ -52,6 +64,11 @@ export function ConversationModelSelect({ conversationId, disabled }: { conversa
   };
 
   return (
-    <ModelSelect value={conversation.data?.model ?? null} onChange={(model) => void change(model)} disabled={disabled} />
+    <ModelSelect
+      value={conversation.data?.model ?? null}
+      onChange={(model) => void change(model)}
+      disabled={disabled}
+      dataClass={conversation.data?.data_class}
+    />
   );
 }

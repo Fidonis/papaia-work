@@ -104,6 +104,13 @@ class ModelList(BaseModel):
     default: str | None
     # Models that cannot use tools: the tools menu is off for them.
     no_tools: list[str] = Field(default_factory=list)
+    # The class of each model's route where the platform catalogue names it (alias to class);
+    # the model picker offers a model only for content at or below it.
+    route_classes: dict[str, str] = Field(default_factory=dict)
+    # The classes of the installation (WORK_INPUT_DATA_CLASS, WORK_MAIL_DATA_CLASS): a new
+    # conversation starts at `input_class`, the mail assistant asks with the higher of both.
+    input_class: str = "professional_secret"
+    mail_class: str = "professional_secret"
 
 
 class MessageToolOut(BaseModel):
@@ -203,6 +210,8 @@ class ConversationSummary(BaseModel):
 
 class ConversationDetail(ConversationSummary):
     messages: list[MessageOut]
+    # The data class of the conversation's next model request; it never drops.
+    data_class: str
 
 
 class ConversationList(BaseModel):

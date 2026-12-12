@@ -1066,3 +1066,94 @@ def test_failed_tool_call_carries_the_envelope_code(  # type: ignore[no-untyped-
         "WORK-MCP-004",
         "invalid_input",
     )
+
+
+# --- data class of the model requests --------------------------------------------------------
+
+
+def test_a_tool_result_raises_the_class_of_the_requests_after_it(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client(input_data_class="internal")
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), "[DONE]"],
+        [delta("Gefunden."), "[DONE]"],
+    ]
+    events = read_events(
+        client.post(
+            f"/api/v1/conversations/{conversation}/messages",
+            json={"content": "Suche", "locale": "de"},
+        )
+    )
+    # Without a class of its own a result counts as the class the operation declares.
+    assert fake_llm.classes == ["internal", "confidential"]
+    assert (events[0][1]["data_class"], events[-1][1]["data_class"]) == ("internal", "confidential")
+    detail = client.get(f"/api/v1/conversations/{conversation}").json()
+    assert detail["data_class"] == "confidential"
+
+    # The class the server names for its result counts; the conversation's class never drops.
+    qdrant.result_class = "special"
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Akte"}), "[DONE]"],
+        [delta("Gefunden."), "[DONE]"],
+        [delta("Gern."), "[DONE]"],
+    ]
+    for content in ("Suche weiter", "Danke"):
+        read_events(
+            client.post(
+                f"/api/v1/conversations/{conversation}/messages",
+                json={"content": content, "locale": "de"},
+            )
+        )
+    assert fake_llm.classes[2:] == ["confidential", "special", "special"]
+
+
+def test_a_confirmed_write_raises_the_class_of_the_resumed_step(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client(input_data_class="public")
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    qdrant.result_class = "personal"
+    fake_llm.queue = [[tool_call("qdrant__delete_collection", {"q": "alt"}), "[DONE]"]]
+    events = read_events(
+        client.post(
+            f"/api/v1/conversations/{conversation}/messages",
+            json={"content": "Lösche alt", "locale": "de"},
+        )
+    )
+    action = next(data for name, data in events if name == "confirm.requested")["action_id"]
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    events = read_events(
+        client.post(
+            f"/api/v1/conversations/{conversation}/actions/{action}",
+            json={"decision": "confirm"},
+        )
+    )
+    assert events[-1][0] == "turn.finished"
+    assert fake_llm.classes == ["public", "personal"]
+
+
+def test_a_declined_write_raises_no_class(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client(input_data_class="public")
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    qdrant.result_class = "special"
+    fake_llm.queue = [[tool_call("qdrant__delete_collection", {"q": "alt"}), "[DONE]"]]
+    events = read_events(
+        client.post(
+            f"/api/v1/conversations/{conversation}/messages",
+            json={"content": "Lösche alt", "locale": "de"},
+        )
+    )
+    action = next(data for name, data in events if name == "confirm.requested")["action_id"]
+    fake_llm.queue = [[delta("Gut, nichts gelöscht."), "[DONE]"]]
+    client.post(
+        f"/api/v1/conversations/{conversation}/actions/{action}", json={"decision": "decline"}
+    )
+    # The note that the person declined is the workplace's own text, not a tool result.
+    assert fake_llm.classes == ["public", "public"]

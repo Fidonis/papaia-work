@@ -8,6 +8,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Data class of every model request** (#5): each chat request names its class in the header
+  `x-papaia-data-class`, as the core's model gateway expects (papaia ADR 0031). The class is the
+  highest of what people put in (`WORK_INPUT_DATA_CLASS`), mail (`WORK_MAIL_DATA_CLASS`, beside
+  a mailbox and in the mail assistant), the tool results the model received and the class the
+  conversation already holds; it never drops within a conversation. Both settings default to
+  `professional_secret`, so requests go out as before until an operator lowers them. A refusal
+  by class (`PK-CLASS-001`) names the class of the request; where the platform catalogue names
+  the class of a model's route, the model choice marks models below the conversation's class
+  and work-bff refuses before it stores or sends anything. The model ids are the core's
+  aliases (`papaia-chat`, `papaia-structured`) ([development.md](docs/development.md#data-class-of-model-requests)).
 - **TLS in both images** (#10): with `WORK_TLS_CERT_FILE` and `WORK_TLS_KEY_FILE`, work-bff and
   work-web serve https only, with TLS 1.3; with an https `WORK_BFF_UPSTREAM`, work-web checks
   work-bff's certificate against `WORK_BFF_CA_FILE` and the upstream's host name. Without the

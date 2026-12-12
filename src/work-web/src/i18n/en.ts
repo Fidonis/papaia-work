@@ -110,6 +110,7 @@ export const en: Record<MessageKey, string> = {
   "chat.stop": "Stop",
   "chat.hint": "Enter sends, Shift+Enter adds a line.",
   "chat.model": "Model",
+  "chat.modelNotForClass": "{model} (not approved for these data)",
   "chat.partnerNote": "{partner} · works with you in the conversation",
   "chat.copy": "Copy",
   "chat.copied": "Copied",
@@ -128,6 +129,15 @@ export const en: Record<MessageKey, string> = {
   "chat.disclaimer": "{partner} can make mistakes. Check important details.",
 
   "error.network": "The connection was interrupted.",
+  "error.dataClass": "Data class of the request: {title}.",
+  "dataClass.public": "Public",
+  "dataClass.internal": "Internal",
+  "dataClass.partner_contact": "Business partner contact data",
+  "dataClass.personal": "Personal data",
+  "dataClass.employee": "Employee data",
+  "dataClass.confidential": "Confidential",
+  "dataClass.special": "Special categories (GDPR Art. 9)",
+  "dataClass.professional_secret": "Professional secrecy (§ 203 StGB)",
 
   "nav.analyses": "Analyses",
   "nav.settings": "Settings",
