@@ -73,6 +73,10 @@ All notable changes to this project are documented in this file. The format foll
   the pairing step (`papaia-ctl pairing approve --client=papaia-work --audience=<audience>`) and
   the roles an exchanged token carries: a server that grants access by role, such as the Qdrant
   add-ons with their ACL, takes effect through the workplace only for grants to these roles.
+- **work-bff image**: takes libc6 and libc-bin 2.36-9+deb12u15 (CVE-2026-136270) and the
+  util-linux packages 2.38.1-5+deb12u4 (CVE-2026-53613) from bookworm-security, next to PAM,
+  zstd and zlib; the pinned `python:3.12-slim-bookworm` digest still ships 2.36-9+deb12u14
+  and 2.38.1-5+deb12u3.
 
 ## [0.1.0] - 2026-12-06
 

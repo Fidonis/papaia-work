@@ -57,7 +57,9 @@ LABEL org.opencontainers.image.title="papaia-work-bff" \
       de.fidonis.platform-kit="0.3.1"
 # Debian security fixes the pinned base does not carry yet: libpam-modules, libpam-modules-bin,
 # libpam-runtime and libpam0g 1.5.2-6+deb12u3 (CVE-2025-6020), libzstd1 1.5.4+dfsg2-5+deb12u1
-# (CVE-2026-124851) and zlib1g 1:1.2.13.dfsg-1+deb12u1 (CVE-2026-85091), all from
+# (CVE-2026-124851), zlib1g 1:1.2.13.dfsg-1+deb12u1 (CVE-2026-85091), libc6 and libc-bin
+# 2.36-9+deb12u15 (CVE-2026-136270) and bsdutils, libblkid1, libmount1, libsmartcols1,
+# libuuid1, mount, util-linux and util-linux-extra 2.38.1-5+deb12u4 (CVE-2026-53613), all from
 # bookworm-security. The step upgrades exactly these packages; a version the archive no longer
 # serves fails the build. It removes the package lists, logs and caches apt and dpkg write, so
 # builds of one commit stay alike. Remove it once the base digest carries these versions.
@@ -69,6 +71,16 @@ RUN apt-get update \
     libpam0g=1.5.2-6+deb12u3 \
     libzstd1=1.5.4+dfsg2-5+deb12u1 \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    libc6=2.36-9+deb12u15 \
+    libc-bin=2.36-9+deb12u15 \
+    bsdutils=1:2.38.1-5+deb12u4 \
+    libblkid1=2.38.1-5+deb12u4 \
+    libmount1=2.38.1-5+deb12u4 \
+    libsmartcols1=2.38.1-5+deb12u4 \
+    libuuid1=2.38.1-5+deb12u4 \
+    mount=2.38.1-5+deb12u4 \
+    util-linux=2.38.1-5+deb12u4 \
+    util-linux-extra=2.38.1-5+deb12u4 \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt /var/log/dpkg.log \
     /var/cache/debconf/*-old /var/lib/dpkg/*-old /var/cache/ldconfig/aux-cache
