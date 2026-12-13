@@ -286,3 +286,31 @@
   resize: none;
 }
 
+
+/* The suggestions under the composer: light pills, so the composer stays the one strong thing
+   of the start page. */
+.start-row .pk-btn {
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.start-row .pk-btn:hover {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+@media (max-width: 767px) {
+  .start-row .pk-btn {
+    text-align: start;
+    justify-content: flex-start;
+  }
+
+  .start .model-select,
+  .start .model-select select {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+}

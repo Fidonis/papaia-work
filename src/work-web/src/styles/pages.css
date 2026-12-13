@@ -1,13 +1,15 @@
 /* Pages ------------------------------------------------------------------------ */
+/* The kit's main region pads the page already; a page keeps only the room a focus ring needs
+   inside its own scroll container, and starts at the left edge like every page of the kit. */
 .page {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-8) var(--space-4);
+  padding: var(--space-1) var(--space-1) var(--space-8);
 }
 
 .page-inner {
   max-width: 60rem;
-  margin: 0 auto;
+  margin: 0;
 }
 
 .page-inner.narrow {
@@ -29,13 +31,15 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-6) var(--space-4);
-  border: 2px dashed var(--color-border-strong);
+  padding: var(--space-8) var(--space-4);
+  border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-lg);
-  background: var(--color-surface);
+  background: var(--color-surface-raised);
   text-align: center;
   cursor: pointer;
-  transition: background var(--duration) var(--ease);
+  transition:
+    background var(--duration) var(--ease),
+    border-color var(--duration) var(--ease);
 }
 
 .dropzone:hover,
@@ -54,7 +58,13 @@
   opacity: 0.75;
 }
 
+/* The upload symbol on a tinted round ground, as on the kit's state pages. */
 .dropzone > svg {
+  box-sizing: content-box;
+  padding: var(--space-3);
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-subtle);
   color: var(--color-primary-text);
 }
 
@@ -68,7 +78,7 @@
   align-items: flex-start;
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-  margin: var(--space-3) 0 0;
+  margin: var(--space-3) 0 var(--space-8);
 }
 
 .privacy svg {
@@ -146,7 +156,7 @@
 
 @media (max-width: 767px) {
   .page {
-    padding: var(--space-5) var(--space-3);
+    padding: var(--space-1) var(--space-1) var(--space-5);
   }
 
   .profile-list {

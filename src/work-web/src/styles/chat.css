@@ -1,10 +1,10 @@
 /* Start page ---------------------------------------------------------------- */
+/* Like the other pages: the kit's main region pads it, it starts at the left edge. */
 .start {
   flex: 1;
   overflow-y: auto;
   display: flex;
-  justify-content: center;
-  padding: clamp(var(--space-5), 6vh, 3.5rem) var(--space-5) var(--space-8);
+  padding: var(--space-1) var(--space-1) var(--space-8);
 }
 
 .start-inner {
@@ -45,7 +45,7 @@
 
 .model-select select {
   min-height: var(--control-sm);
-  max-width: 14rem;
+  max-width: 22rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface-raised);
@@ -310,6 +310,56 @@
 }
 
 /* Composer ------------------------------------------------------------------ */
+/* The composer is one raised box: the field without a frame of its own, the buttons and the
+   note on the partner below it. The box takes the focus: its border turns to the focus colour
+   and doubles, so the field that is focused on load does not wear the full ring. */
+:where(#work-root) .pk-composer {
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  box-shadow: var(--pk-shadow-sm);
+  transition:
+    border-color var(--duration) var(--ease),
+    box-shadow var(--duration) var(--ease);
+}
+
+:where(#work-root) .pk-composer:hover {
+  border-color: var(--color-border-strong);
+}
+
+:where(#work-root) .pk-composer:focus-within {
+  border-color: var(--color-focus);
+  box-shadow:
+    var(--pk-shadow-sm),
+    0 0 0 1px var(--color-focus);
+}
+
+:where(#work-root) .pk-composer textarea,
+:where(#work-root) .pk-composer textarea:hover,
+:where(#work-root) .pk-composer textarea:focus,
+:where(#work-root) .pk-composer textarea:focus-visible {
+  min-block-size: var(--space-8);
+  padding: var(--space-1) var(--space-1) 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+:where(#work-root) .pk-composer-note {
+  max-inline-size: none;
+  padding: var(--space-2) var(--space-1) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(#work-root) .pk-composer {
+    transition: none;
+  }
+}
+
 .composer-wrap {
   flex: none;
   padding: 0 var(--space-4) var(--space-3);
