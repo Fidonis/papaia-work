@@ -10,7 +10,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - **Language, appearance and time zone from `prefs`** (#26): with `WORK_PREFS_URL` the frame
   takes them from the core service `prefs` (papaia-kit `papaia_kit.ui.prefs`) with the person's
-  token exchanged for `papaia-prefs`, reads them again when the etag in `pk_ui` changes, and the
+  token exchanged for `papaia-prefs`, reads them again when the etag in `pk_ui` changes or a
+  minute after they were read (a cookie of another module's host never reaches it), and the
   forms `/_kit/appearance` and `/_kit/language` write there with `If-Match` and set `pk_ui`, so
   papaia Me, the manager and the workplace show the same choice. `WORK_COOKIE_DOMAIN` sets
   `pk_ui` and `pk_sidebar` for the platform domain. Without the write pairing

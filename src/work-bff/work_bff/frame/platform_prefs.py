@@ -7,9 +7,14 @@ every module of the suite (papaia-kit `papaia_kit.ui.prefs`):
   entry; a failure there only means the first document reads them.
 - **Every document.** `current_preferences` compares the etag of the cookie `pk_ui` with the
   session's values and reads `prefs` again when another module changed them. The common case
-  costs no call and no token. A failing `prefs` never breaks a page: the page renders with the
-  values last read, else with the personal settings in work-db, and `prefs` is left alone for
-  that session for `RETRY_AFTER` seconds.
+  costs no call and no token. A cookie another module sets for its own host only (the core
+  sets no cookie domain, so `WORK_COOKIE_DOMAIN` stays empty there) never reaches the
+  workplace: the values are therefore also read again at the first document after
+  `REREAD_AFTER` seconds. A `pk_ui` that still names the etag the values were read for is no
+  reason to read again, as the workplace's own cookie is older than a change made elsewhere.
+  A failing `prefs` never breaks a page: the page renders with the values last read, else
+  with the personal settings in work-db, and `prefs` is left alone for that session for
+  `RETRY_AFTER` seconds.
 - **The forms** `/_kit/appearance` and `/_kit/language` write through `write_preferences`
   (`PUT` with `If-Match`); the answer sets `pk_ui`, for `WORK_COOKIE_DOMAIN` when it is set,
   so the other modules follow at their next page. One `papaia.audit/1` row per attempt goes to
@@ -49,11 +54,13 @@ from papaia_kit.ui.prefs import (
     Preferences,
     PreferencesClient,
     PreferencesError,
+    WriteResult,
     appearance_change,
     current_preferences,
     language_change,
     load_on_login,
     parse_preferences,
+    parse_ui_cookie,
     rendering,
     write_preferences,
 )
@@ -78,6 +85,9 @@ logger = logging.getLogger(__name__)
 
 # How long `prefs` is left alone for one session after it could not be read.
 RETRY_AFTER: Final = 30.0
+# Seconds after which the values held for a session are read again at the next document, for a
+# change made in another module whose `pk_ui` the workplace does not see.
+REREAD_AFTER: Final = 60.0
 # Seconds for one call to `prefs`.
 TIMEOUT: Final = 5.0
 # Sessions whose values are held; the oldest go first (they are read again when needed).
@@ -113,6 +123,17 @@ class _Entry:
     sub: str
     values: MutableMapping[str, Any] = field(default_factory=dict)
     retry_at: float = 0.0
+    # When `prefs` last answered for this session (a read or a write); None: not yet.
+    read_at: float | None = None
+    # The etag of `pk_ui` the values were last read for.
+    seen_etag: str | None = None
+
+    def answered(self, now: float, prefs: Preferences, cookie_etag: str | None) -> None:
+        """`prefs` answered with `prefs`, for a request whose `pk_ui` named `cookie_etag`."""
+        self.values[SESSION_KEY] = prefs.to_session()
+        self.read_at = now
+        self.seen_etag = cookie_etag
+        self.retry_at = 0.0
 
 
 def _stored(values: MutableMapping[str, Any]) -> Preferences | None:
@@ -244,7 +265,7 @@ class PlatformPreferences:
             return load_on_login(entry.values, self._client, token, correlation_id=cid)
 
         try:
-            await anyio.to_thread.run_sync(read)
+            found = await anyio.to_thread.run_sync(read)
         except PreferencesError as exc:
             logger.warning(
                 "preferences not read at sign-in: %s (%s), correlation id %s",
@@ -253,30 +274,37 @@ class PlatformPreferences:
                 cid,
             )
             entry.retry_at = self._clock() + RETRY_AFTER
+            return
+        entry.answered(self._clock(), found, None)
 
     async def _read(
         self, principal: Principal, entry: _Entry, cookie_header: str | None
     ) -> Preferences | None:
-        try:
-            # Without a reason to read, the kit answers from the session and asks for no token.
-            return current_preferences(
-                entry.values,
-                cookie_header,
-                client=self._client,
-                token=_no_token,
-                correlation_id=accept_correlation_id(current_correlation_id()),
-            )
-        except _ReadNeeded:
-            pass
+        cookie = parse_ui_cookie(cookie_header)
+        cookie_etag = cookie.etag if cookie is not None else None
+        if cookie_etag is not None and cookie_etag == entry.seen_etag:
+            # Read for this cookie already: what it names is no reason to read again.
+            cookie_header = None
+        if entry.read_at is not None and self._clock() - entry.read_at < REREAD_AFTER:
+            try:
+                # Without a reason to read, the kit answers from the session and asks for no
+                # token.
+                return current_preferences(
+                    entry.values,
+                    cookie_header,
+                    client=self._client,
+                    token=_no_token,
+                    correlation_id=accept_correlation_id(current_correlation_id()),
+                )
+            except _ReadNeeded:
+                pass
         if self._clock() < entry.retry_at:
             return _stored(entry.values)
         cid = accept_correlation_id(current_correlation_id())
         token = await self._token_source(principal, cid)
 
         def read() -> Preferences:
-            return current_preferences(
-                entry.values, cookie_header, client=self._client, token=token, correlation_id=cid
-            )
+            return self._client.get(token(), correlation_id=cid)
 
         try:
             found = await anyio.to_thread.run_sync(read)
@@ -289,7 +317,7 @@ class PlatformPreferences:
             )
             entry.retry_at = self._clock() + RETRY_AFTER
             return _stored(entry.values)
-        entry.retry_at = 0.0
+        entry.answered(self._clock(), found, cookie_etag)
         return found
 
     async def current(
@@ -335,7 +363,7 @@ class PlatformPreferences:
         token = await self._token_source(principal, cid)
         rows: list[dict[str, object]] = []
 
-        def run() -> str:
+        def run() -> WriteResult:
             return write_preferences(
                 entry.values,
                 self._client,
@@ -347,16 +375,17 @@ class PlatformPreferences:
                 audit=rows.append,
                 correlation_id=cid,
                 domain=self._domain,
-            ).set_cookie
+            )
 
         try:
-            cookie = await anyio.to_thread.run_sync(run)
+            result = await anyio.to_thread.run_sync(run)
         except PreferencesError as exc:
             await self._record(rows)
             raise write_error(exc) from None
         await self._record(rows)
-        entry.retry_at = 0.0
-        return cookie
+        # The answer's `pk_ui` names the new etag: the values are those of `prefs` now.
+        entry.answered(self._clock(), result.preferences, result.preferences.etag)
+        return result.set_cookie
 
     async def _record(self, rows: list[dict[str, object]]) -> None:
         for row in rows:

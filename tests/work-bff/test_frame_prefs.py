@@ -27,7 +27,7 @@ from test_mcp import exchange_settings, sign_in
 from work_bff import preferences
 from work_bff.auth.sessions import Principal
 from work_bff.config import Settings
-from work_bff.frame.platform_prefs import PlatformPreferences
+from work_bff.frame.platform_prefs import REREAD_AFTER, RETRY_AFTER, PlatformPreferences
 from work_bff.frame.preferences import LocalPreferences, preference_source
 from work_bff.preferences import PersonalSettings
 from work_bff.state import AppState
@@ -176,6 +176,19 @@ def _principal(client: TestClient) -> Principal:
     return principal
 
 
+def _clock(client: TestClient) -> Callable[[float], None]:
+    """Give the preference source a clock of the test; returns what moves it on."""
+    state = _state(client)
+    assert state.prefs is not None
+    now = [1000.0]
+    state.prefs._clock = lambda: now[0]
+
+    def advance(seconds: float) -> None:
+        now[0] += seconds
+
+    return advance
+
+
 # --- reading ---------------------------------------------------------------------------------
 
 
@@ -239,6 +252,62 @@ def test_a_new_etag_in_pk_ui_reads_prefs_again(
     assert prefs.methods() == ["GET", "GET"]
     _html(client)
     assert prefs.methods() == ["GET", "GET"]
+
+
+def test_a_change_elsewhere_shows_after_a_minute_without_a_shared_cookie(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    advance = _clock(client)
+    assert _html(client) == {"lang": "en", "data-theme": "dark"}
+    # papaia Me changed the values and set pk_ui for its own host only: the workplace sees no
+    # cookie, so it reads again once the values are a minute old.
+    prefs.change(locale="de", appearance="light")
+    advance(REREAD_AFTER - 1)
+    assert _html(client) == {"lang": "en", "data-theme": "dark"}
+    assert prefs.methods() == ["GET"]
+    advance(1)
+    assert _html(client) == {"lang": "de", "data-theme": "light"}
+    assert prefs.methods() == ["GET", "GET"]
+    _html(client)
+    assert prefs.methods() == ["GET", "GET"]
+
+
+def test_the_own_older_pk_ui_is_no_reason_to_read_on_every_page(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    advance = _clock(client)
+    assert _form(client, "/_kit/appearance", "appearance", "light").status_code == 303
+    # The workplace's own cookie names the etag of its write.
+    client.cookies.set("pk_ui", f"light.en.{prefs.record['etag']}")
+    prefs.change(locale="de")
+    advance(REREAD_AFTER)
+    assert _html(client) == {"lang": "de", "data-theme": "light"}
+    calls = len(prefs.calls)
+    # The cookie still names the older etag; the values were read for it already.
+    _html(client)
+    _html(client)
+    assert len(prefs.calls) == calls
+
+
+def test_a_failing_read_after_a_minute_keeps_the_values_and_rests(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    advance = _clock(client)
+    _html(client)
+    prefs.down = True
+    advance(REREAD_AFTER)
+    assert _html(client) == {"lang": "en", "data-theme": "dark"}
+    calls = len(prefs.calls)
+    advance(RETRY_AFTER - 1)
+    assert _html(client) == {"lang": "en", "data-theme": "dark"}
+    assert len(prefs.calls) == calls
+    prefs.down = False
+    prefs.change(locale="de")
+    advance(1)
+    assert _html(client)["lang"] == "de"
 
 
 def test_prefs_not_reachable_keeps_the_last_known_values(
