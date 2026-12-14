@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from papaia_kit import ui_dist_dir
 from pydantic import ValidationError
@@ -251,7 +252,9 @@ def _current(client: TestClient, accept_language: str | None) -> FramePreference
         state.sessions.resolve, client.cookies["work_session"]
     )
     assert principal is not None
-    current = partial(preference_source(state).current, principal, accept_language=accept_language)
+    request = Request({"type": "http", "headers": []})
+    source = preference_source(request, state)
+    current = partial(source.current, principal, accept_language=accept_language)
     found: FramePreferences = client.portal.call(current)  # type: ignore[union-attr]
     return found
 

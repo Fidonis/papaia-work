@@ -1,10 +1,11 @@
 """Error codes of the answers: the kit's envelope `error.v1` (papaia-kit, `papaia_kit.errors`).
 
 work-bff keeps its internal codes (`HTTPException` details of its routes, `MailError`, `McpError`,
-`LLMError`, `TurnError`, `DatasetError`). They and the details that come with them, such as a mail
-server's reply or a model service's error text, go to the log with the correlation id and never
-into an answer. `TABLE` translates an internal code, per source and path, into the code and
-status of the envelope; the browser rebuilds the texts from code and class.
+`LLMError`, `TurnError`, `DatasetError`, the error class of the kit's `PreferencesError`). They
+and the details that come with them, such as a mail server's reply or a model service's error
+text, go to the log with the correlation id and never into an answer. `TABLE` translates an
+internal code, per source and path, into the code and status of the envelope; the browser
+rebuilds the texts from code and class.
 
 Some codes mean different things depending on where they arise (a mail connection that fails
 while an account is saved or while it is used, a model failing on the list or on a call). They are
@@ -33,6 +34,7 @@ class Source(StrEnum):
     LLM = "llm"  # LLMError: the model service
     MAIL = "mail"  # MailError: mail servers and the mail provider
     MCP = "mcp"  # McpError and the outcomes of a tool call
+    PREFS = "prefs"  # the core service prefs: the error class of the kit's PreferencesError
 
 
 class Path(StrEnum):
@@ -70,6 +72,7 @@ _MAIL_UPSTREAM = Target("WORK-MAIL-101", 502)
 _MCP_SETUP = Target("WORK-MCP-003", 403)
 _MCP_UPSTREAM = Target("WORK-MCP-101", 502)
 _MCP_SIGN_IN_KIND = Target("WORK-MCP-005")
+_PREFS_UPSTREAM = Target("PK-UPSTREAM-001", 503)
 
 # Mail connection failures: the server details just entered are wrong while an account is saved;
 # the server fails while the account is in use.
@@ -231,6 +234,26 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.MCP, "issuer_missing", _A): _SIGN_IN_NOT_DONE,
     (Source.MCP, "token_failed", _A): _SIGN_IN_NOT_DONE,
     (Source.MCP, "client_id_missing", _A): _INPUT,
+    # --- the core service prefs: language and appearance of the frame ---------------------------
+    # prefs or the identity provider refuses the workplace's client: in the papaia stack the
+    # pairing papaia-work -> papaia-prefs with the effect `w` is not confirmed. An incomplete
+    # setup, the same answer as an integration that is not set up; nothing is kept elsewhere.
+    (Source.PREFS, "forbidden_or_not_found", _A): _MCP_SETUP,
+    # prefs refuses the exchanged token itself (audience or issuer it does not take): the same.
+    # Never a 401, which work-web reads as the end of the workplace's own session.
+    (Source.PREFS, "unauthenticated", _A): _MCP_SETUP,
+    # The workplace's own session holds no token any more, or the identity provider no longer
+    # takes it for the exchange.
+    (Source.PREFS, "session_ended", _A): _AUTH,
+    (Source.PREFS, "identity_revoked", _A): Target("PK-IDENTITY-001"),
+    (Source.PREFS, "conflict", _A): _CONFLICT,
+    # A value prefs does not take: the frame's forms offer only fixed values, as their own
+    # refusal (`auth.deps.FORM_REFUSED`).
+    (Source.PREFS, "invalid_input", _A): Target("PK-INPUT-001", 400),
+    (Source.PREFS, "rate_limited", _A): Target("PK-RATE-001"),
+    (Source.PREFS, "upstream_unavailable", _A): _PREFS_UPSTREAM,
+    (Source.PREFS, "contract_mismatch", _A): _PREFS_UPSTREAM,
+    (Source.PREFS, "internal_error", _A): _PREFS_UPSTREAM,
 }
 
 

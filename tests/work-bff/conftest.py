@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from papaia_kit.authz import KeyProvider
 from papaia_kit.catalog import content_hash
 from papaia_kit.errors import class_for_code
+from papaia_kit.ui.prefs import JsonTransport
 
 from work_bff.config import Settings
 from work_bff.main import create_app
@@ -211,6 +212,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
         mcp_transport: httpx.AsyncBaseTransport | None = None,
         mcp_resolver: Callable[[str, int], list[str]] | None = None,
         exchange_transport: httpx.BaseTransport | None = None,
+        prefs_transport: JsonTransport | None = None,
         me_keys: KeyProvider | None = None,
         raise_server_exceptions: bool = True,
         **overrides: Any,
@@ -223,6 +225,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
             mcp_transport=mcp_transport,
             mcp_resolver=mcp_resolver,
             exchange_transport=exchange_transport,
+            prefs_transport=prefs_transport,
             me_keys=me_keys,
         )
         client = TestClient(app, raise_server_exceptions=raise_server_exceptions)

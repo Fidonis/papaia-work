@@ -16,6 +16,8 @@ from work_bff.mcp.model import DATA_CLASSES
 
 # Control, format, private-use, surrogate and line or paragraph separator characters.
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_COOKIE_DOMAIN = re.compile(rf"(?=.{{1,253}}$){_LABEL}(?:\.{_LABEL})*")
 
 
 class Settings(BaseSettings):
@@ -155,8 +157,8 @@ class Settings(BaseSettings):
     mcp_ca_file: str | None = None
 
     # The frame: the installation's name without a platform catalogue (also on the page after
-    # signing out), and the time zone of the panel's day groups until the core service prefs
-    # gives the person's own.
+    # signing out), and the time zone of the panel's day groups where the core service prefs
+    # gives no person's own (no WORK_PREFS_URL, or prefs not readable).
     installation_name: str = "papaia"
     time_zone: str = "Europe/Berlin"
 
@@ -194,6 +196,19 @@ class Settings(BaseSettings):
     # How often the directory is read again.
     mcp_reconcile_seconds: int = 300
 
+    # --- Preferences of the platform (core service prefs) --------------------
+    # The core service `prefs` (in the papaia stack http://prefs:8080). Set, the frame takes
+    # language, appearance and time zone from it with the person's token (exchanged for the
+    # audience papaia-prefs), and the forms of its footer and account menu write there; the
+    # personal settings in work-db only fill in while prefs cannot be read. Needs the sign-in of
+    # the identity provider. Empty: language and appearance stay in work-db, the time zone is
+    # WORK_TIME_ZONE.
+    prefs_url: str = ""
+    # The domain of the cookie pk_ui that names the latest change (a lower-case host such as
+    # papaia.example.org), so the other modules below it read prefs again at their next page.
+    # Empty: a cookie of the workplace's own host.
+    prefs_cookie_domain: str = ""
+
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
     me_url: str = ""
@@ -225,11 +240,47 @@ class Settings(BaseSettings):
     lifecycle_client_ca_file: str = ""
 
     @field_validator(
-        "public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url", "web_dev_url"
+        "public_url",
+        "litellm_url",
+        "oidc_issuer",
+        "oidc_account_url",
+        "me_url",
+        "web_dev_url",
+        "prefs_url",
     )
     @classmethod
     def _strip_slash(cls, value: str) -> str:
         return value.rstrip("/")
+
+    @field_validator("prefs_url")
+    @classmethod
+    def _check_prefs_url(cls, value: str) -> str:
+        if not value:
+            return value
+        try:
+            parts = urlsplit(value)
+        except ValueError:
+            parts = None
+        if (
+            parts is None
+            or parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or "@" in parts.netloc
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("WORK_PREFS_URL must be http(s)://host[:port][/path]")
+        return value
+
+    @field_validator("prefs_cookie_domain")
+    @classmethod
+    def _check_prefs_cookie_domain(cls, value: str) -> str:
+        # The form the kit takes for the cookie's Domain attribute.
+        if value and not _COOKIE_DOMAIN.fullmatch(value):
+            raise ValueError(
+                "WORK_PREFS_COOKIE_DOMAIN must be a lower-case host name such as example.org"
+            )
+        return value
 
     @field_validator("mail_credentials_key", "mcp_credentials_key")
     @classmethod

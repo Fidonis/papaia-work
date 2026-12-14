@@ -157,7 +157,8 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 **Personal settings** (stored per person, on all devices)
 
 - default model, Enter or Ctrl+Enter to send, reasoning expanded (language and appearance are
-  set in the frame);
+  set in the frame and, with `WORK_PREFS_URL`, kept in the platform's preferences service
+  `prefs` for every module);
 - personal notes ("what papaia should know about you", "how papaia should answer"), sent with
   every message while switched on;
 - download all data as JSON (including the start page), delete all conversations or all analyses;

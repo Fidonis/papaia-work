@@ -1,9 +1,10 @@
 """Language, appearance and time zone of the frame.
 
-The frame asks one `PreferenceSource`. `LocalPreferences` keeps language and appearance per
-person in work-db (the personal settings, `preferences.locale` and `.theme`) and takes the time
-zone from `WORK_TIME_ZONE`. Once the core service `prefs` is in use, a source on the kit's
-`papaia_kit.ui.prefs` takes its place behind the same interface; the routes stay as they are.
+The frame asks one `PreferenceSource`. With `WORK_PREFS_URL` it is the core service `prefs`
+(`work_bff.frame.platform_prefs`, on the kit's `papaia_kit.ui.prefs`), the source of every
+module of the platform. Without it, `LocalPreferences` keeps language and appearance per person
+in work-db (the personal settings, `preferences.locale` and `.theme`) and takes the time zone
+from `WORK_TIME_ZONE`; it is also the fallback while `prefs` cannot be read.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from papaia_kit.ui.prefs import language_from_accept
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -92,7 +93,11 @@ class LocalPreferences:
         await preferences.save(self._sessionmaker, principal.sub, stored.model_copy(update=values))
 
 
-def preference_source(state: Annotated[AppState, Depends(get_state)]) -> PreferenceSource:
+def preference_source(
+    request: Request, state: Annotated[AppState, Depends(get_state)]
+) -> PreferenceSource:
+    if state.prefs is not None:
+        return state.prefs.bind(request.headers.get("cookie"))
     return LocalPreferences(state.db.sessionmaker, time_zone=state.settings.time_zone)
 
 

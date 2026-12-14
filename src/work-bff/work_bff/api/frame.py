@@ -78,7 +78,7 @@ async def frame(
             todo=messages.text("states", current.lang, "not_found.todo"),
         ),
         untitled=texts["conversation.untitled"],
-        time_zone=state.settings.time_zone,
+        time_zone=current.time_zone.key,
         panel=FramePanel(rename=texts["action.rename"], delete=texts["action.delete"]),
         catalog=frame_catalog(state.catalog.get() if state.catalog is not None else None),
         pages=[

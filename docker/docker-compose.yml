@@ -52,6 +52,8 @@ services:
       WORK_ME_URL: ${WORK_ME_URL:-}
       WORK_INSTALLATION_NAME: ${WORK_INSTALLATION_NAME:-papaia}
       WORK_TIME_ZONE: ${WORK_TIME_ZONE:-Europe/Berlin}
+      WORK_PREFS_URL: ${WORK_PREFS_URL:-}
+      WORK_PREFS_COOKIE_DOMAIN: ${WORK_PREFS_COOKIE_DOMAIN:-}
       # The Vite manifest of the front end, built into the image from the same build as work-web.
       WORK_WEB_MANIFEST: ${WORK_WEB_MANIFEST:-/opt/work-web/manifest.json}
       # Local development with Vite only; empty in the containers.

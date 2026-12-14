@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from papaia_kit.authz import KeyProvider
 from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
+from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
 from work_bff import __version__
 from work_bff.api import analyses, conversations, frame, mail, mcp, mcp_admin, me, meta
@@ -31,6 +32,8 @@ from work_bff.error_handlers import install as install_error_handlers
 from work_bff.frame import documents
 from work_bff.frame import routes as frame_routes
 from work_bff.frame.assets import load_web_assets
+from work_bff.frame.platform_prefs import TIMEOUT as PREFS_TIMEOUT
+from work_bff.frame.platform_prefs import PlatformPreferences
 from work_bff.guard import make_guard
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
@@ -52,9 +55,11 @@ def create_app(
     mcp_transport: httpx.AsyncBaseTransport | None = None,
     mcp_resolver: Resolver | None = None,
     exchange_transport: httpx.BaseTransport | None = None,
+    prefs_transport: JsonTransport | None = None,
     me_keys: KeyProvider | None = None,
 ) -> FastAPI:
-    """The application. `me_keys` replaces the realm keys of papaia Me's tokens (tests)."""
+    """The application. `me_keys` replaces the realm keys of papaia Me's tokens (tests),
+    `prefs_transport` the HTTP of the core service prefs (tests)."""
     settings = settings or get_settings()
     logging.basicConfig(
         level=settings.log_level.upper(), format="%(levelname)s %(name)s %(message)s"
@@ -134,6 +139,30 @@ def create_app(
         # A person's exchanged tokens and tool lists go with each session that ends.
         sessions.on_end(mcp_service.signed_out)
         await mcp_service.start()
+        platform_prefs = None
+        if settings.prefs_url and mcp_service.exchange is not None:
+            # The token exchange of the MCP mode `exchange`: one client, one cache per person.
+            platform_prefs = PlatformPreferences(
+                client=PreferencesClient(
+                    settings.prefs_url, transport=prefs_transport, timeout=PREFS_TIMEOUT
+                ),
+                exchange=mcp_service.exchange,
+                sessions=sessions,
+                keeper=keeper,
+                sessionmaker=db.sessionmaker,
+                audit=audit,
+                azp=settings.oidc_client_id,
+                cookie_domain=settings.prefs_cookie_domain or None,
+                time_zone=settings.time_zone,
+            )
+            sessions.on_end(platform_prefs.signed_out)
+        elif settings.prefs_url:
+            logger.warning(
+                "WORK_PREFS_URL is not used with WORK_AUTH_MODE=dev: the dev sign-in has no token "
+                "for prefs, so language and appearance stay in work-db"
+            )
+        else:
+            logger.info("language and appearance stay in work-db: WORK_PREFS_URL is not set")
         erasure = None
         listener = None
         stop_watch = asyncio.Event()
@@ -188,6 +217,7 @@ def create_app(
             catalog=catalog,
             me=me_gate,
             erasure=erasure,
+            prefs=platform_prefs,
         )
         try:
             yield

@@ -22,6 +22,7 @@ from work_bff.engine.turns import tool_dict
 from work_bff.errors import TABLE, Path, Source, by_status, shown_code, translate
 
 H, T, D, L, M, P = Source.HTTP, Source.TURN, Source.DATASET, Source.LLM, Source.MAIL, Source.MCP
+F = Source.PREFS
 A, SETUP, LIST, TOOL, CALLBACK = Path.ANY, Path.SETUP, Path.MODEL_LIST, Path.TOOL, Path.CALLBACK
 
 # Every internal code, where it arises, and the envelope code and status it becomes.
@@ -171,6 +172,17 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (P, "issuer_missing", A, "WORK-AUTH-002", 409),
     (P, "token_failed", A, "WORK-AUTH-002", 409),
     (P, "client_id_missing", A, "PK-INPUT-001", 422),
+    # The core service prefs: the error class of a refused read or write of the frame's forms.
+    (F, "forbidden_or_not_found", A, "WORK-MCP-003", 403),
+    (F, "unauthenticated", A, "WORK-MCP-003", 403),
+    (F, "session_ended", A, "PK-AUTH-001", 401),
+    (F, "identity_revoked", A, "PK-IDENTITY-001", 401),
+    (F, "conflict", A, "PK-CONFLICT-001", 409),
+    (F, "invalid_input", A, "PK-INPUT-001", 400),
+    (F, "rate_limited", A, "PK-RATE-001", 429),
+    (F, "upstream_unavailable", A, "PK-UPSTREAM-001", 503),
+    (F, "contract_mismatch", A, "PK-UPSTREAM-001", 503),
+    (F, "internal_error", A, "PK-UPSTREAM-001", 503),
 ]
 
 CID = "work-test-0001"
@@ -230,11 +242,12 @@ def test_only_the_workplace_session_answers_401() -> None:
     # work-web starts a new sign-in on every 401; a third party's refusal must not cause it.
     for (source, internal, _), target in TABLE.items():
         if class_for_code(target.code) is ErrorClass.UNAUTHENTICATED:
-            assert source is Source.HTTP or (source, internal) == (P, "session_ended")
+            assert source is Source.HTTP or internal == "session_ended", (source, internal)
         # The identity provider refusing the token exchange because the session's own token is
         # no longer active: the workplace's session has ended there.
         if class_for_code(target.code) is ErrorClass.IDENTITY_REVOKED:
-            assert (source, internal) == (P, "identity_revoked")
+            assert internal == "identity_revoked", (source, internal)
+            assert source in (P, F)
     assert translate(P, "a_new_refusal", status=401).status == 403
     assert translate(M, "a_new_refusal", status=401).status == 403
     assert translate(H, "a_new_refusal", status=401).code == "PK-AUTH-001"

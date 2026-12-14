@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **Language, appearance and time zone from the platform's `prefs`** (#26): with
+  `WORK_PREFS_URL` the frame reads them from the core service `prefs` with the person's token,
+  exchanged for the audience `papaia-prefs`, and reads again when the cookie `pk_ui` names a
+  change made in another module, or after a minute. The forms of the footer and the account
+  menu write there with `If-Match`, set `pk_ui` (for `WORK_PREFS_COOKIE_DOMAIN`, else for the
+  workplace's host) and leave one audit row with the field's name. While `prefs` or the identity
+  provider refuses the workplace's write (no confirmed pairing `papaia-work -> papaia-prefs`
+  with the effect `w`), the forms answer `WORK-MCP-003` and store nothing only the workplace
+  would see. `prefs` out of reach never stops a page: the values held for the session, else the
+  personal settings in work-db, fill in. Without `WORK_PREFS_URL` nothing changes
+  ([development.md](docs/development.md#the-kits-frame)).
+
 ## [0.2.0] - 2026-12-12
 
 The workplace of suite 1.12.0. Each model request names its data class, and both images can
