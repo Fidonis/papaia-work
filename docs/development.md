@@ -571,7 +571,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_INSTALLATION_NAME` | The installation's name without a platform catalogue (1 to 60 characters, default `papaia`), also on the page after signing out |
 | `WORK_TIME_ZONE` | Time zone of the day groups in the conversation panel while the person's own from `prefs` is not known (default `Europe/Berlin`) |
 | `WORK_PREFS_URL` | The core service `prefs` (`http(s)://host[:port]`, in the papaia stack `http://prefs:8080`): language, appearance and time zone of the frame come from it and its forms write there; needs `WORK_AUTH_MODE=oidc`. Empty (default): they stay in work-db |
-| `WORK_COOKIE_DOMAIN` | The platform domain (a lower-case host name such as `papaia.example.org`) the cookies `pk_ui` and `pk_sidebar` are set for, so the other modules below it see a change. Empty (default): host-only cookies |
+| `WORK_COOKIE_DOMAIN` | The platform domain (a lower-case host name such as `papaia.example.org`) the cookies `pk_ui` and `pk_sidebar` are set for, so the other modules below it see a change. It must be the host of `WORK_PUBLIC_URL` or a domain above it, else work-bff does not start (a browser would drop both cookies). Empty (default): host-only cookies |
 | `WORK_WEB_MANIFEST` | The Vite manifest of the front end's build, read once at start-up; the documents link its files (image: `/opt/work-web/manifest.json`). Required unless `WORK_WEB_DEV_URL` is set |
 | `WORK_WEB_DEV_URL` | Local development only: Vite's dev server, the origin of `WORK_PUBLIC_URL`; documents load the modules from it |
 | `WORK_MAIL_CREDENTIALS_KEY` | Switches the mail module on and encrypts the mail accounts' passwords and tokens; comma-separated for rotation |

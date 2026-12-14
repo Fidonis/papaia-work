@@ -720,6 +720,20 @@ def test_a_cookie_domain_must_be_a_lower_case_host_name(value: str) -> None:
         _settings(auth_mode="dev", cookie_domain=value)
 
 
+def test_a_cookie_domain_must_cover_the_host_of_the_public_url() -> None:
+    with pytest.raises(ValidationError, match="WORK_COOKIE_DOMAIN must be the host"):
+        _settings(auth_mode="dev", public_url="https://work.example.com", cookie_domain=DOMAIN)
+    with pytest.raises(ValidationError, match="WORK_COOKIE_DOMAIN must be the host"):
+        _settings(auth_mode="dev", public_url=f"https://work{DOMAIN}", cookie_domain=DOMAIN)
+
+
+@pytest.mark.parametrize(
+    "url", [f"https://work.{DOMAIN}", f"https://{DOMAIN}", "https://WORK.PAPAIA.EXAMPLE.ORG:8443"]
+)
+def test_a_cookie_domain_at_or_above_the_host_is_kept(url: str) -> None:
+    assert _settings(auth_mode="dev", public_url=url, cookie_domain=DOMAIN).cookie_domain == DOMAIN
+
+
 @pytest.mark.parametrize("value", ["", "  "])
 def test_an_empty_prefs_url_is_not_configured(value: str) -> None:
     assert _settings(auth_mode="dev", prefs_url=value).prefs_url == ""

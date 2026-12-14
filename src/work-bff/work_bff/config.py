@@ -341,6 +341,18 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_cookie_domain_covers_the_host(self) -> Settings:
+        # A browser drops a cookie whose Domain does not cover the host that sets it: pk_ui and
+        # pk_sidebar would never be stored, and nothing would say why.
+        if self.cookie_domain:
+            host = (urlsplit(self.public_url).hostname or "").lower()
+            if host != self.cookie_domain and not host.endswith(f".{self.cookie_domain}"):
+                raise ValueError(
+                    "WORK_COOKIE_DOMAIN must be the host of WORK_PUBLIC_URL or a domain above it"
+                )
+        return self
+
+    @model_validator(mode="after")
     def _check_oidc(self) -> Settings:
         if self.auth_mode == "oidc" and not (self.oidc_issuer and self.oidc_client_secret):
             raise ValueError(
