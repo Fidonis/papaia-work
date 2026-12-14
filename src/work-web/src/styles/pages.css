@@ -7,12 +7,14 @@
   padding: var(--space-1) var(--space-1) var(--space-8);
 }
 
+/* Pages take the whole width of the kit's column, as every other module; running text keeps
+   its measure through the kit's base styles. Only a form stays narrow, so its fields do not
+   stretch across a wide screen. */
 .page-inner {
-  max-width: 60rem;
   margin: 0;
 }
 
-.page-inner.narrow {
+form.page-inner.narrow {
   max-width: 44rem;
 }
 
