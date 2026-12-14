@@ -1,6 +1,6 @@
 [project]
 name = "papaia-work-bff"
-version = "0.2.0"
+version = "0.3.0"
 description = "papaia-work back end for the front end: sign-in, sessions, conversations and the conversation engine."
 requires-python = ">=3.12"
 license = "MIT"
