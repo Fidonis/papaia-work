@@ -270,7 +270,8 @@ language, appearance and time zone for all modules. Set `WORK_PREFS_URL` (in the
 `http://prefs:8080`, on the network `papaia-net`) and the frame reads them from there with the
 person's own token, exchanged for the audience `papaia-prefs`, and compares the etag of the
 cookie `pk_ui` before every document, so a change in papaia Me or the manager shows on the
-workplace's next page. The footer and the account menu write to `prefs` and set `pk_ui`;
+workplace's next page. The footer, the account menu and the settings API (`/api/v1/me/settings`)
+write to `prefs` and set `pk_ui`;
 `WORK_COOKIE_DOMAIN` (the platform domain, for example `papaia.example.org`) makes `pk_ui` and
 `pk_sidebar` cookies of every host below it, so the other modules follow. Empty, both stay
 cookies of the workplace's own host.

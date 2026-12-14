@@ -1,4 +1,12 @@
-"""The signed-in person: who they are, their settings and an export of their data."""
+"""The signed-in person: who they are, their settings and an export of their data.
+
+Language and appearance of the settings (`locale`, `theme`) live in the core service `prefs`
+when `WORK_PREFS_URL` is set, the same values the frame shows (`frame/platform_prefs.py`): the
+answers take them from there (with the frame's fallback while `prefs` cannot be reached), and a
+change of them is written there first, with `pk_ui` on the answer. A change `prefs` refuses is
+an error and nothing of the request is stored. work-db keeps all other settings, and `locale`
+and `theme` only without `WORK_PREFS_URL`.
+"""
 
 from __future__ import annotations
 
@@ -7,16 +15,18 @@ import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
 
 from work_bff import dashboard, preferences
 from work_bff.api.schemas import DashboardOut, MailInfo, McpInfo, Me, MePages, Profile
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.oidc import OIDCError, display_name, profile_claims
+from work_bff.auth.sessions import Principal
 from work_bff.dashboard import Dashboard
 from work_bff.engine.llm import LLMError
 from work_bff.errors import Path, Source, WorkError
+from work_bff.frame.preferences import LanguageSetting, Theme
 from work_bff.frame.routes import me_page
 from work_bff.me.data import export_document
 from work_bff.preferences import PersonalSettings, SettingsPatch
@@ -30,8 +40,34 @@ State = Annotated[AppState, Depends(get_state)]
 _TECHNICAL_ROLES = frozenset({"offline_access", "uma_authorization"})
 
 
+async def _settings(
+    request: Request, state: AppState, principal: Principal, *, written: bool = False
+) -> PersonalSettings:
+    """The person's settings, with language and appearance from `prefs` when it is in use.
+
+    `written`: this request just wrote to `prefs`, whose answer the session holds; the request's
+    `pk_ui` still names the etag before, which is no reason to read `prefs` again."""
+    stored = await preferences.load(state.db.sessionmaker, principal.sub)
+    if state.prefs is None:
+        return stored
+    current = await state.prefs.current(
+        principal,
+        accept_language=request.headers.get("accept-language"),
+        cookie_header=None if written else request.headers.get("cookie"),
+    )
+    return _with_prefs(stored, current.language_setting, current.theme)
+
+
+def _with_prefs(
+    stored: PersonalSettings, language: LanguageSetting, theme: Theme
+) -> PersonalSettings:
+    # The settings say `auto` where `prefs` says `browser`.
+    locale = "auto" if language == "browser" else language
+    return stored.model_copy(update={"locale": locale, "theme": theme})
+
+
 @router.get("", response_model=Me)
-async def me(principal: CurrentPrincipal, state: State) -> Me:
+async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
     return Me(
         sub=principal.sub,
         name=principal.name,
@@ -39,7 +75,7 @@ async def me(principal: CurrentPrincipal, state: State) -> Me:
         roles=list(principal.roles),
         csrf_token=principal.csrf_token,
         partner_name=state.settings.partner_name,
-        settings=await preferences.load(state.db.sessionmaker, principal.sub),
+        settings=await _settings(request, state, principal),
         me_url=state.settings.me_url or None,
         me_pages=_me_pages(state),
         mail=MailInfo(
@@ -147,13 +183,19 @@ async def profile(principal: CurrentPrincipal, state: State) -> Profile:
 
 
 @router.get("/settings", response_model=PersonalSettings)
-async def get_settings(principal: CurrentPrincipal, state: State) -> PersonalSettings:
-    return await preferences.load(state.db.sessionmaker, principal.sub)
+async def get_settings(
+    request: Request, principal: CurrentPrincipal, state: State
+) -> PersonalSettings:
+    return await _settings(request, state, principal)
 
 
 @router.patch("/settings", response_model=PersonalSettings)
 async def patch_settings(
-    body: SettingsPatch, principal: CurrentPrincipal, state: State
+    body: SettingsPatch,
+    request: Request,
+    response: Response,
+    principal: CurrentPrincipal,
+    state: State,
 ) -> PersonalSettings:
     changes = body.model_dump(exclude_unset=True)
     if changes.get("default_model"):
@@ -170,8 +212,24 @@ async def patch_settings(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="invalid_settings"
         ) from exc
-    await preferences.save(state.db.sessionmaker, principal.sub, updated)
-    return updated
+    if state.prefs is None:
+        await preferences.save(state.db.sessionmaker, principal.sub, updated)
+        return updated
+    # Language and appearance go to `prefs` first; a refusal leaves everything as it was.
+    shared = {key: changes.pop(key) for key in ("locale", "theme") if key in changes}
+    if shared:
+        language: LanguageSetting | None = None
+        if "locale" in shared:
+            language = "browser" if updated.locale == "auto" else updated.locale
+        set_cookie = await state.prefs.set_settings(
+            principal, language=language, theme=updated.theme if "theme" in shared else None
+        )
+        response.headers.append("set-cookie", set_cookie)
+    # work-db keeps its own `locale` and `theme`: they are no longer the person's choice.
+    local = current.model_copy(update={k: getattr(updated, k) for k in changes})
+    if changes:
+        await preferences.save(state.db.sessionmaker, principal.sub, local)
+    return await _settings(request, state, principal, written=bool(shared))
 
 
 async def _dashboard(state: AppState, sub: str) -> DashboardOut:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 import json
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,13 +18,18 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from conftest import SECRET, assert_envelope, audit_rows
+from mcpfakes import ISSUER as MCP_ISSUER
 from mcpfakes import FakeIssuer
+from mefakes import BASE as ME_BASE
+from mefakes import allow_list, bearer, new_key, realm
 from test_documents import _parse
 from test_mcp import exchange_settings, sign_in
+from work_bff import preferences
 from work_bff.auth.sessions import Principal
 from work_bff.config import Settings
 from work_bff.frame.platform_prefs import PlatformPreferences
 from work_bff.frame.preferences import LocalPreferences, preference_source
+from work_bff.preferences import PersonalSettings
 from work_bff.state import AppState
 
 PREFS_URL = "http://prefs:8080"
@@ -104,9 +110,19 @@ def prefs_client(
             **overrides,
         )
         sign_in(client, token=issuer.person_token(), admin=False)
+        # `sign_in` loads /api/v1/me, which reads prefs: start each test as right after the
+        # sign-in, with nothing read yet.
+        _forget(client, prefs)
         return client
 
     return factory
+
+
+def _forget(client: TestClient, prefs: FakePrefs) -> None:
+    state: AppState = client.app.state.work  # type: ignore[attr-defined]
+    assert state.prefs is not None
+    state.prefs.forget("dev-user")
+    prefs.calls.clear()
 
 
 def _state(client: TestClient) -> AppState:
@@ -121,9 +137,24 @@ def _html(client: TestClient, path: str = "/") -> dict[str, str | None]:
     return html
 
 
+def _stored(client: TestClient) -> PersonalSettings:
+    """The personal settings as work-db holds them (not as the answers show them)."""
+    load = functools.partial(preferences.load, _state(client).db.sessionmaker, "dev-user")
+    stored: PersonalSettings = client.portal.call(load)  # type: ignore[union-attr]
+    return stored
+
+
 def _work_db(client: TestClient) -> tuple[str, str]:
-    settings = client.get("/api/v1/me/settings").json()
-    return settings["locale"], settings["theme"]
+    stored = _stored(client)
+    return stored.locale, stored.theme
+
+
+def _seed(client: TestClient, **values: Any) -> None:
+    """Personal settings in work-db, as an earlier version of the workplace left them."""
+    state = _state(client)
+    seeded = _stored(client).model_copy(update=values)
+    save = functools.partial(preferences.save, state.db.sessionmaker, "dev-user", seeded)
+    client.portal.call(save)  # type: ignore[union-attr]
 
 
 def _form(client: TestClient, path: str, field: str, value: str) -> httpx.Response:
@@ -229,7 +260,7 @@ def test_prefs_never_reached_falls_back_to_work_db(
 ) -> None:
     prefs.down = True
     client = prefs_client()
-    client.patch("/api/v1/me/settings", json={"locale": "en", "theme": "light"})
+    _seed(client, locale="en", theme="light")
     assert _html(client) == {"lang": "en", "data-theme": "light"}
 
 
@@ -390,6 +421,216 @@ def test_a_session_that_ends_drops_its_values(
     sign_in(client, token=FakeIssuer().person_token(), admin=False)
     _html(client)
     assert prefs.methods() == ["GET", "GET"]
+
+
+# --- the personal settings: /api/v1/me/settings, /api/v1/me and the module API ------------------
+
+
+def _patch(client: TestClient, **values: Any) -> httpx.Response:
+    return client.patch("/api/v1/me/settings", json=values)
+
+
+def test_the_settings_answer_language_and_appearance_from_prefs(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    # work-db still holds what an earlier version of the workplace stored.
+    _seed(client, locale="de", theme="light", send_on_enter=False)
+    settings = client.get("/api/v1/me/settings").json()
+    assert (settings["locale"], settings["theme"], settings["send_on_enter"]) == (
+        "en",
+        "dark",
+        False,
+    )
+    assert client.get("/api/v1/me").json()["settings"] == settings
+    # The frame and the settings read the same values: one call to prefs.
+    assert _html(client) == {"lang": "en", "data-theme": "dark"}
+    assert prefs.methods() == ["GET"]
+
+
+def test_the_settings_say_auto_where_prefs_says_browser(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    prefs.record.update(locale="browser", appearance="system")
+    settings = prefs_client().get("/api/v1/me/settings").json()
+    assert (settings["locale"], settings["theme"]) == ("auto", "system")
+
+
+def test_the_settings_follow_a_change_in_another_module(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    client.get("/api/v1/me/settings")
+    # papaia Me changed language and appearance and set pk_ui with the new etag; the front end
+    # loads /api/v1/me again on pk:preferences.
+    etag = prefs.change(locale="de", appearance="system")
+    client.cookies.set("pk_ui", f"system.de.{etag}")
+    settings = client.get("/api/v1/me").json()["settings"]
+    assert (settings["locale"], settings["theme"]) == ("de", "system")
+    assert prefs.methods() == ["GET", "GET"]
+
+
+def test_the_settings_fall_back_to_work_db_while_prefs_was_never_reached(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    prefs.down = True
+    client = prefs_client()
+    _seed(client, locale="en", theme="light")
+    settings = client.get("/api/v1/me/settings").json()
+    assert (settings["locale"], settings["theme"]) == ("en", "light")
+
+
+def test_the_settings_write_language_and_appearance_to_prefs(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client(cookie_domain=DOMAIN)
+    _seed(client, locale="de", theme="light")
+    response = _patch(client, locale="auto", theme="system", send_on_enter=False)
+    assert response.status_code == 200, response.text
+    # One write with both fields; `system` is a value of the settings, unlike the footer form.
+    assert prefs.methods() == ["GET", "PUT"]
+    method, headers, body = prefs.calls[-1]
+    assert (method, headers["If-Match"], body) == (
+        "PUT",
+        '"e1"',
+        {"locale": "browser", "appearance": "system"},
+    )
+    assert _set_cookie(response, "pk_ui") == (
+        f"pk_ui=system.browser.e2; Domain={DOMAIN}; Path=/; Secure; SameSite=Lax"
+    )
+    answer = response.json()
+    assert (answer["locale"], answer["theme"], answer["send_on_enter"]) == (
+        "auto",
+        "system",
+        False,
+    )
+    # The other settings go to work-db; its language and appearance stay as they were.
+    stored = _stored(client)
+    assert (stored.locale, stored.theme, stored.send_on_enter) == ("de", "light", False)
+    (row,) = [r for r in audit_rows(client) if r.get("aud") == "papaia-prefs"]
+    assert (row["operation"], row["result"]) == ("write_own", "allowed")
+    assert row["detail"] == {"objects": ["appearance", "locale"]}
+    assert "system" not in json.dumps(row)
+    # The answer was the new values: the next page needs no call.
+    client.cookies.set("pk_ui", "system.browser.e2")
+    assert _html(client) == {"lang": "de"}
+    assert prefs.methods() == ["GET", "PUT"]
+
+
+def test_the_settings_write_one_field_alone(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    response = _patch(client, locale="de")
+    assert response.status_code == 200, response.text
+    assert prefs.calls[-1][2] == {"locale": "de"}
+    assert (response.json()["locale"], response.json()["theme"]) == ("de", "dark")
+    assert "domain=" not in _set_cookie(response, "pk_ui").lower()
+
+
+def test_other_settings_leave_prefs_alone(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    response = _patch(client, show_reasoning=True)
+    assert response.status_code == 200, response.text
+    assert "PUT" not in prefs.methods()
+    assert "pk_ui" not in response.headers.get("set-cookie", "")
+    assert _stored(client).show_reasoning is True
+    assert (response.json()["locale"], response.json()["theme"]) == ("en", "dark")
+
+
+def test_a_refused_exchange_on_the_settings_answers_not_set_up(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs, issuer: FakeIssuer
+) -> None:
+    client = prefs_client()
+    client.get("/api/v1/me/settings")
+    client.app.state.work.mcp.exchange.forget("dev-user")  # type: ignore[attr-defined]
+    issuer.refuse = "invalid_scope"
+    response = _patch(client, theme="light", send_on_enter=False)
+    assert_envelope(response, "WORK-MCP-003", 403)
+    assert "PUT" not in prefs.methods()
+    # Nothing of the request is stored, in work-db neither.
+    stored = _stored(client)
+    assert (stored.theme, stored.send_on_enter) == ("system", True)
+    (row,) = [r for r in audit_rows(client) if r.get("aud") == "papaia-prefs"]
+    assert (row["result"], row["error_code"]) == ("denied", "PK-ACCESS-001")
+
+
+def test_prefs_refusing_the_settings_answers_not_set_up(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    prefs.put_status = 403
+    client = prefs_client()
+    response = _patch(client, locale="de", about_me="Controlling")
+    assert_envelope(response, "WORK-MCP-003", 403)
+    stored = _stored(client)
+    assert (stored.locale, stored.about_me) == ("auto", "")
+
+
+def test_prefs_down_while_saving_the_settings_stores_nothing(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    client.get("/api/v1/me/settings")
+    prefs.down = True
+    response = _patch(client, theme="dark", notes_enabled=False)
+    assert_envelope(response, "PK-UPSTREAM-001", 503)
+    stored = _stored(client)
+    assert (stored.theme, stored.notes_enabled) == ("system", True)
+
+
+def test_an_invalid_language_is_refused_before_prefs(
+    prefs_client: Callable[..., TestClient], prefs: FakePrefs
+) -> None:
+    client = prefs_client()
+    assert _patch(client, locale="fr").status_code == 422
+    assert _patch(client, theme=None).status_code == 422
+    assert "PUT" not in prefs.methods()
+
+
+def test_without_a_prefs_url_the_settings_keep_work_db(signed_in: TestClient) -> None:
+    response = _patch(signed_in, locale="en", theme="dark")
+    assert response.status_code == 200, response.text
+    assert response.headers.get_list("set-cookie") == []
+    assert _work_db(signed_in) == ("en", "dark")
+    settings = signed_in.get("/api/v1/me").json()["settings"]
+    assert (settings["locale"], settings["theme"]) == ("en", "dark")
+
+
+def test_the_module_api_for_papaia_me_leaves_language_and_appearance_alone(
+    make_client: Callable[..., TestClient],
+    issuer: FakeIssuer,
+    prefs: FakePrefs,
+    tmp_path: Path,
+) -> None:
+    client = make_client(
+        prefs_transport=prefs,
+        prefs_url=PREFS_URL,
+        me_keys=realm().keys,
+        me_allowlist_file=str(allow_list(tmp_path)),
+        **exchange_settings(issuer),
+    )
+    sign_in(client, token=issuer.person_token(), admin=False)
+    _forget(client, prefs)
+    _seed(client, locale="en", theme="light")
+    headers = bearer(realm().token(issuer=MCP_ISSUER))
+    read = client.get(ME_BASE, headers=headers)
+    assert read.status_code == 200, read.text
+    view = read.json()["groups"]["conversation"]
+    assert not {"locale", "theme"} & set(view["values"])
+    changed = view["values"] | {"send_on_enter": False}
+    written = client.put(
+        f"{ME_BASE}/conversation",
+        json=changed,
+        headers=headers | {"If-Match": view["etag"], "Idempotency-Key": new_key()},
+    )
+    assert written.status_code == 200, written.text
+    # papaia Me writes language and appearance to prefs itself; the workplace's module API
+    # neither reads nor writes them, and keeps what work-db holds.
+    assert prefs.calls == []
+    stored = _stored(client)
+    assert (stored.locale, stored.theme, stored.send_on_enter) == ("en", "light", False)
 
 
 # --- settings -----------------------------------------------------------------------------------

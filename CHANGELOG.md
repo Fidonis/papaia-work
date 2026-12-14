@@ -17,6 +17,12 @@ All notable changes to this project are documented in this file. The format foll
   `papaia-work -> papaia-prefs (rw)` the forms answer `WORK-MCP-003` and store nothing; a
   `prefs` that cannot be reached falls back to the values last read, else to work-db. Without
   `WORK_PREFS_URL` nothing changes.
+- **Settings in `prefs` as well** (#26): with `WORK_PREFS_URL`, `GET /api/v1/me/settings` and
+  `GET /api/v1/me` answer `locale` and `theme` from `prefs` (same fallback as the frame), and
+  `PATCH /api/v1/me/settings` writes them there in one write with `If-Match`, `pk_ui` and one
+  audit row, never to work-db. A refused write answers like the frame's forms and stores
+  nothing of the request, the other settings included. Other settings stay in work-db; the
+  module API for papaia Me does not touch language and appearance.
 
 ## [0.2.0] - 2026-12-12
 

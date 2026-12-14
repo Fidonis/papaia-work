@@ -15,6 +15,9 @@ every module of the suite (papaia-kit `papaia_kit.ui.prefs`):
   so the other modules follow at their next page. One `papaia.audit/1` row per attempt goes to
   the outbox of work-db, with the field name and never the value. A refusal is never stored
   in work-db instead: the workplace would then show a choice no other module knows.
+- **The personal settings** `GET`/`PATCH /api/v1/me/settings` and `GET /api/v1/me` answer
+  `locale` and `theme` from `current` and write them through `set_settings`, with the same
+  token, `If-Match`, `pk_ui`, audit row and refusals as the forms (`api/me.py`).
 
 Every call carries the person's own token, exchanged for the audience `papaia-prefs` with the
 workplace's client (`auth/exchange.py`, the same cache as the MCP servers). Until the core
@@ -309,6 +312,22 @@ class PlatformPreferences:
 
     async def set_language(self, principal: Principal, value: LanguageSetting) -> str:
         return await self._write(principal, language_change(value))
+
+    async def set_settings(
+        self,
+        principal: Principal,
+        *,
+        language: LanguageSetting | None = None,
+        theme: Theme | None = None,
+    ) -> str:
+        """Language and appearance from the settings page (`PATCH /api/v1/me/settings`) in one
+        write: one `PUT`, one audit row. Unlike the footer form, `system` is a value here."""
+        change: dict[str, str] = {}
+        if language is not None:
+            change["locale"] = language
+        if theme is not None:
+            change["appearance"] = theme
+        return await self._write(principal, change)
 
     async def _write(self, principal: Principal, change: dict[str, str]) -> str:
         entry = self._entry(principal)
