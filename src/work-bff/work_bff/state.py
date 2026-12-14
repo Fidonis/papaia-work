@@ -26,6 +26,7 @@ from work_bff.security import Crypto
 if TYPE_CHECKING:
     # The journal imports the kit's erasure journal, which needs Linux.
     from work_bff.erasure.journal import WorkErasure
+    from work_bff.frame.platform_prefs import PlatformPreferences
 
 
 @dataclass(slots=True)
@@ -55,6 +56,9 @@ class AppState:
     me: MeGate | None = None
     # The erasure journal and its start gate; None while it is off (no WORK_ERASURE_KEY_FILE).
     erasure: WorkErasure | None = None
+    # Language, appearance and time zone from the core service prefs; None while it is off
+    # (no WORK_PREFS_URL): the frame keeps them in work-db.
+    prefs: PlatformPreferences | None = None
 
 
 def get_state(request: Request) -> AppState:

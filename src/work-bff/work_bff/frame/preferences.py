@@ -1,9 +1,10 @@
 """Language, appearance and time zone of the frame.
 
-The frame asks one `PreferenceSource`. `LocalPreferences` keeps language and appearance per
-person in work-db (the personal settings, `preferences.locale` and `.theme`) and takes the time
-zone from `WORK_TIME_ZONE`. Once the core service `prefs` is in use, a source on the kit's
-`papaia_kit.ui.prefs` takes its place behind the same interface; the routes stay as they are.
+The frame asks one `PreferenceSource`. With `WORK_PREFS_URL` set it is `PlatformPreferences`
+(`frame/platform_prefs.py`) on the core service `prefs`, the one source of these values across
+the suite. Without it, `LocalPreferences` keeps language and appearance per person in work-db
+(the personal settings, `preferences.locale` and `.theme`) and takes the time zone from
+`WORK_TIME_ZONE`; `PlatformPreferences` also falls back to it while `prefs` was never reached.
 """
 
 from __future__ import annotations
@@ -51,8 +52,15 @@ class FramePreferences:
 
 class PreferenceSource(Protocol):
     async def current(
-        self, principal: Principal, *, accept_language: str | None
-    ) -> FramePreferences: ...
+        self,
+        principal: Principal,
+        *,
+        accept_language: str | None,
+        cookie_header: str | None = None,
+    ) -> FramePreferences:
+        """The values of the page; `cookie_header` carries `pk_ui`, the sign of a change made
+        in another module."""
+        ...
 
     async def set_appearance(self, principal: Principal, value: Appearance) -> str | None:
         """Store the appearance; returns a `Set-Cookie` value the answer carries, or None."""
@@ -74,7 +82,11 @@ class LocalPreferences:
         self._time_zone = ZoneInfo(time_zone)
 
     async def current(
-        self, principal: Principal, *, accept_language: str | None
+        self,
+        principal: Principal,
+        *,
+        accept_language: str | None,
+        cookie_header: str | None = None,
     ) -> FramePreferences:
         stored = await preferences.load(self._sessionmaker, principal.sub)
         setting: LanguageSetting = "browser" if stored.locale == "auto" else stored.locale
@@ -93,6 +105,8 @@ class LocalPreferences:
 
 
 def preference_source(state: Annotated[AppState, Depends(get_state)]) -> PreferenceSource:
+    if state.prefs is not None:
+        return state.prefs
     return LocalPreferences(state.db.sessionmaker, time_zone=state.settings.time_zone)
 
 

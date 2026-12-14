@@ -34,7 +34,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.auth.exchange import TokenExchange
-from work_bff.auth.keeper import SessionKeeper
+from work_bff.auth.keeper import NoAccessToken, SessionKeeper, session_access_token
 from work_bff.auth.oidc import OIDCClient
 from work_bff.auth.sessions import Principal, SessionStore
 from work_bff.config import Settings
@@ -653,19 +653,13 @@ class McpService:
         return {}
 
     async def _session_token(self, principal: Principal) -> str:
-        current = await self._sessions.load(principal.session_id_hash)
-        if current is None:
-            raise McpError("session_ended", "", 401)
-        if self._keeper is not None and current.refresh_due(utcnow()):
-            refreshed = await self._keeper.keep_fresh(current)
-            if refreshed is None:
-                raise McpError("session_ended", "", 401)
-        tokens = await self._sessions.tokens(principal.session_id_hash)
-        token = tokens.get("access_token")
-        if not token:
+        try:
+            return await session_access_token(self._sessions, self._keeper, principal)
+        except NoAccessToken as exc:
+            if exc.reason == "session_ended":
+                raise McpError("session_ended", "", 401) from None
             # The dev sign-in has no token to pass on.
-            raise McpError("no_token", "the session holds no access token", 409)
-        return str(token)
+            raise McpError("no_token", "the session holds no access token", 409) from None
 
     async def _exchanged_token(self, server: McpServer, principal: Principal) -> str:
         """A token for the server's audience alone (§9.3); the kit caches it per person and

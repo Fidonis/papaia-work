@@ -14,10 +14,11 @@ every other route wins:
   during it.
 - A page of the route table (`frame/pages.py`): the kit's frame (`render_shell`) with the page's
   title, navigation row and header actions, the person's conversations in the panel, language
-  and appearance from the person's settings, the sidebar from the cookie `pk_sidebar` and the
-  session's CSRF token in every form. `#pk-main` holds `#work-root`, where the front end
-  mounts, with the kit's loading state until it does; the build's files go into the frame's
-  head (`frame/assets.py`).
+  and appearance from the person's preferences (`frame/preferences.py`: the core service
+  `prefs`, its etag in `pk_ui` compared before every document, else work-db), the sidebar
+  from the cookie `pk_sidebar` and the session's CSRF token in every form. `#pk-main` holds
+  `#work-root`, where the front end mounts, with the kit's loading state until it does; the
+  build's files go into the frame's head (`frame/assets.py`).
 - The specimen page `/_kit/specimen` (kit `contract/specimen.md`): the frame with exactly the
   kit's `specimen_panel` (the reference images of a module with a panel depend on it) and the
   kit's reference content `specimen_body`; the front end replaces the sections it has components
@@ -237,7 +238,9 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
             login_location(request), status_code=status.HTTP_303_SEE_OTHER, headers=NO_STORE
         )
     current = await preferences.current(
-        principal, accept_language=request.headers.get("accept-language")
+        principal,
+        accept_language=request.headers.get("accept-language"),
+        cookie_header=request.headers.get("cookie"),
     )
     lang = current.lang
     path = raw_path(request)

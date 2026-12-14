@@ -63,7 +63,9 @@ async def frame(
     request: Request, principal: CurrentPrincipal, state: State, preferences: Preferences
 ) -> FrameOut:
     current = await preferences.current(
-        principal, accept_language=request.headers.get("accept-language")
+        principal,
+        accept_language=request.headers.get("accept-language"),
+        cookie_header=request.headers.get("cookie"),
     )
     texts = frame_texts(current.lang)
     admin = state.settings.admin_role in principal.roles
@@ -78,7 +80,7 @@ async def frame(
             todo=messages.text("states", current.lang, "not_found.todo"),
         ),
         untitled=texts["conversation.untitled"],
-        time_zone=state.settings.time_zone,
+        time_zone=current.time_zone.key,
         panel=FramePanel(rename=texts["action.rename"], delete=texts["action.delete"]),
         catalog=frame_catalog(state.catalog.get() if state.catalog is not None else None),
         pages=[

@@ -145,10 +145,24 @@ async def callback(
         sid=identity.sid,
         refresh_at=refresh_time(identity),
     )
+    await _load_preferences(state, cookie)
     response = RedirectResponse(safe_next(str(pending.get("next"))), status_code=303)
     response.delete_cookie(settings.login_cookie_name, path="/")
     _set_cookie(response, state, settings.session_cookie_name, cookie, settings.session_max_age)
     return response
+
+
+async def _load_preferences(state: AppState, cookie: str) -> None:
+    """Read the person's language, appearance and time zone from `prefs` into the new session;
+    never in the way of the sign-in (the first document reads them otherwise)."""
+    if state.prefs is None:
+        return
+    try:
+        principal = await state.sessions.resolve(cookie)
+        if principal is not None:
+            await state.prefs.load(principal)
+    except Exception:
+        logger.exception("preferences not read at sign-in")
 
 
 @router.post("/logout")

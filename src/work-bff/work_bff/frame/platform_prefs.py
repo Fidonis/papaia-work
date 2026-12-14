@@ -1,0 +1,344 @@
+"""Language, appearance and time zone of the frame from the core service `prefs`.
+
+With `WORK_PREFS_URL` set, `prefs` is the one source of these values for the workplace, as for
+every module of the suite (papaia-kit `papaia_kit.ui.prefs`):
+
+- **Sign-in.** The callback reads the person's values (`load_on_login`) into the session's
+  entry; a failure there only means the first document reads them.
+- **Every document.** `current_preferences` compares the etag of the cookie `pk_ui` with the
+  session's values and reads `prefs` again when another module changed them. The common case
+  costs no call and no token. A failing `prefs` never breaks a page: the page renders with the
+  values last read, else with the personal settings in work-db, and `prefs` is left alone for
+  that session for `RETRY_AFTER` seconds.
+- **The forms** `/_kit/appearance` and `/_kit/language` write through `write_preferences`
+  (`PUT` with `If-Match`); the answer sets `pk_ui`, for `WORK_COOKIE_DOMAIN` when it is set,
+  so the other modules follow at their next page. One `papaia.audit/1` row per attempt goes to
+  the outbox of work-db, with the field name and never the value. A refusal is never stored
+  in work-db instead: the workplace would then show a choice no other module knows.
+
+Every call carries the person's own token, exchanged for the audience `papaia-prefs` with the
+workplace's client (`auth/exchange.py`, the same cache as the MCP servers). Until the core
+confirms the pairing `papaia-work -> papaia-prefs (rw)`, the identity provider refuses the
+exchange or `prefs` refuses the write; the forms then answer `WORK-MCP-003` ("not completely
+set up"), not a failure to try again later.
+
+The values read are kept per session in memory (the kit's session entry `pk_prefs`): they are
+a copy of `prefs`, read again after a restart, and dropped when the session ends.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections import OrderedDict
+from collections.abc import Callable, MutableMapping
+from dataclasses import dataclass, field
+from typing import Any, Final, cast
+from zoneinfo import ZoneInfo
+
+import anyio
+from papaia_kit.correlation import accept_correlation_id
+from papaia_kit.errors import ErrorClass
+from papaia_kit.exchange import ExchangeClient, ExchangeError
+from papaia_kit.ui.prefs import (
+    AUDIENCE,
+    SESSION_KEY,
+    Preferences,
+    PreferencesClient,
+    PreferencesError,
+    appearance_change,
+    current_preferences,
+    language_change,
+    load_on_login,
+    parse_preferences,
+    rendering,
+    write_preferences,
+)
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from work_bff.audit import WRITER, WorkAudit
+from work_bff.auth.exchange import TokenExchange
+from work_bff.auth.keeper import NoAccessToken, SessionKeeper, session_access_token
+from work_bff.auth.sessions import Principal, SessionStore
+from work_bff.correlation import current_correlation_id
+from work_bff.errors import Target, WorkError
+from work_bff.frame.preferences import (
+    Appearance,
+    FramePreferences,
+    LanguageSetting,
+    LocalPreferences,
+    Theme,
+)
+from work_bff.frame.texts import Lang
+
+logger = logging.getLogger(__name__)
+
+# How long `prefs` is left alone for one session after it could not be read.
+RETRY_AFTER: Final = 30.0
+# Seconds for one call to `prefs`.
+TIMEOUT: Final = 5.0
+# Sessions whose values are held; the oldest go first (they are read again when needed).
+MAX_SESSIONS: Final = 10_000
+
+# The write pairing with `prefs` is missing: the identity provider refuses the exchange, or
+# `prefs` refuses the workplace's client. A setup gap the person cannot fix by trying again.
+NOT_SET_UP: Final = Target("WORK-MCP-003", 403)
+_TARGETS: Final = {
+    ErrorClass.INVALID_INPUT: Target("PK-INPUT-001", 400),
+    ErrorClass.CONFLICT: Target("PK-CONFLICT-001"),
+    ErrorClass.RATE_LIMITED: Target("PK-RATE-001"),
+    ErrorClass.IDENTITY_REVOKED: Target("PK-IDENTITY-001"),
+    # The identity provider or `prefs` refused the exchanged token: never a 401, which the
+    # front end reads as the end of the workplace's own session.
+    ErrorClass.UNAUTHENTICATED: Target("WORK-AUTH-101", 502),
+}
+_UNAVAILABLE: Final = Target("PK-UPSTREAM-001", 503)
+
+
+class _ReadNeeded(Exception):
+    """The session's values are missing or stale: `prefs` has to be read."""
+
+
+def _no_token() -> str:
+    raise _ReadNeeded
+
+
+@dataclass(slots=True)
+class _Entry:
+    """What the workplace holds of one session: the kit's session mapping and the hold-back."""
+
+    sub: str
+    values: MutableMapping[str, Any] = field(default_factory=dict)
+    retry_at: float = 0.0
+
+
+def _stored(values: MutableMapping[str, Any]) -> Preferences | None:
+    try:
+        return parse_preferences(values.get(SESSION_KEY))
+    except PreferencesError:
+        return None
+
+
+def frame_values(prefs: Preferences, accept_language: str | None) -> FramePreferences:
+    """The frame's values from those of `prefs` (`browser` resolved from `Accept-Language`)."""
+    shown = rendering(prefs, accept_language=accept_language)
+    return FramePreferences(
+        lang=cast(Lang, shown.lang),
+        language_setting=cast(LanguageSetting, shown.language_setting),
+        theme=cast(Theme, shown.theme),
+        time_zone=ZoneInfo(shown.time_zone),
+    )
+
+
+def write_error(exc: PreferencesError) -> WorkError:
+    """The answer of a form whose change `prefs` did not take."""
+    internal = f"prefs:{exc.error_class.value}:{exc.reason}"
+    if exc.error_class is ErrorClass.FORBIDDEN_OR_NOT_FOUND or exc.reason == "no_token":
+        logger.warning(
+            "preferences not written: the workplace's client may not write to prefs (in the "
+            "papaia stack: no confirmed pairing papaia-work -> papaia-prefs (rw)), reason %s, "
+            "correlation id %s",
+            exc.reason,
+            exc.correlation_id,
+        )
+        return WorkError(NOT_SET_UP, internal=internal)
+    if exc.reason == "session_ended":
+        return WorkError(Target("PK-AUTH-001"), internal=internal)
+    logger.warning(
+        "preferences not written: %s (%s), correlation id %s",
+        exc.error_class,
+        exc.reason,
+        exc.correlation_id,
+    )
+    return WorkError(_TARGETS.get(exc.error_class, _UNAVAILABLE), internal=internal)
+
+
+class PlatformPreferences:
+    """The frame's `PreferenceSource` on the core service `prefs`."""
+
+    def __init__(
+        self,
+        *,
+        client: PreferencesClient,
+        exchange: TokenExchange,
+        sessions: SessionStore,
+        keeper: SessionKeeper | None,
+        audit: WorkAudit,
+        sessionmaker: async_sessionmaker[AsyncSession],
+        fallback: LocalPreferences,
+        azp: str,
+        cookie_domain: str | None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._client = client
+        self._exchange = exchange
+        self._sessions = sessions
+        self._keeper = keeper
+        self._audit = audit
+        self._sessionmaker = sessionmaker
+        self._fallback = fallback
+        self._azp = azp
+        self._domain = cookie_domain
+        self._clock = clock
+        self._entries: OrderedDict[str, _Entry] = OrderedDict()
+
+    # --- the values held per session --------------------------------------------------------
+
+    def _entry(self, principal: Principal) -> _Entry:
+        key = principal.session_id_hash
+        entry = self._entries.get(key)
+        if entry is None or entry.sub != principal.sub:
+            entry = _Entry(principal.sub)
+            self._entries[key] = entry
+            while len(self._entries) > MAX_SESSIONS:
+                self._entries.popitem(last=False)
+        else:
+            self._entries.move_to_end(key)
+        return entry
+
+    def forget(self, sub: str) -> None:
+        """A session of the person ended: drop the values held for their sessions."""
+        for key in [k for k, entry in self._entries.items() if entry.sub == sub]:
+            del self._entries[key]
+
+    # --- the person's token for `prefs` -----------------------------------------------------
+
+    async def _token_source(self, principal: Principal, cid: str) -> Callable[[], str]:
+        """A token source for the kit, called in its worker thread. Every failure is a
+        `PreferencesError`, so the kit records it like a refusal of `prefs` itself."""
+        failure: PreferencesError | None = None
+        subject = ""
+        client: ExchangeClient | None = None
+        try:
+            subject = await session_access_token(self._sessions, self._keeper, principal)
+            client = await self._exchange.client(cid)
+        except NoAccessToken as exc:
+            failure = PreferencesError(ErrorClass.UNAUTHENTICATED, exc.reason, correlation_id=cid)
+        except ExchangeError as exc:
+            failure = PreferencesError(exc.error_class, exc.reason, correlation_id=cid)
+
+        def token() -> str:
+            if failure is not None or client is None:
+                raise failure or PreferencesError(
+                    ErrorClass.INTERNAL_ERROR, "exchange", correlation_id=cid
+                )
+            try:
+                return client.exchange(subject, AUDIENCE, correlation_id=cid).access_token
+            except ExchangeError as exc:
+                raise PreferencesError(exc.error_class, exc.reason, correlation_id=cid) from None
+
+        return token
+
+    # --- reading ----------------------------------------------------------------------------
+
+    async def load(self, principal: Principal) -> None:
+        """Read the person's values at sign-in; a failure leaves it to the first document."""
+        entry = self._entry(principal)
+        cid = accept_correlation_id(current_correlation_id())
+        token = await self._token_source(principal, cid)
+
+        def read() -> Preferences:
+            return load_on_login(entry.values, self._client, token, correlation_id=cid)
+
+        try:
+            await anyio.to_thread.run_sync(read)
+        except PreferencesError as exc:
+            logger.warning(
+                "preferences not read at sign-in: %s (%s), correlation id %s",
+                exc.error_class,
+                exc.reason,
+                cid,
+            )
+            entry.retry_at = self._clock() + RETRY_AFTER
+
+    async def _read(
+        self, principal: Principal, entry: _Entry, cookie_header: str | None
+    ) -> Preferences | None:
+        try:
+            # Without a reason to read, the kit answers from the session and asks for no token.
+            return current_preferences(
+                entry.values,
+                cookie_header,
+                client=self._client,
+                token=_no_token,
+                correlation_id=accept_correlation_id(current_correlation_id()),
+            )
+        except _ReadNeeded:
+            pass
+        if self._clock() < entry.retry_at:
+            return _stored(entry.values)
+        cid = accept_correlation_id(current_correlation_id())
+        token = await self._token_source(principal, cid)
+
+        def read() -> Preferences:
+            return current_preferences(
+                entry.values, cookie_header, client=self._client, token=token, correlation_id=cid
+            )
+
+        try:
+            found = await anyio.to_thread.run_sync(read)
+        except PreferencesError as exc:
+            logger.warning(
+                "preferences not read: %s (%s), correlation id %s",
+                exc.error_class,
+                exc.reason,
+                cid,
+            )
+            entry.retry_at = self._clock() + RETRY_AFTER
+            return _stored(entry.values)
+        entry.retry_at = 0.0
+        return found
+
+    async def current(
+        self,
+        principal: Principal,
+        *,
+        accept_language: str | None,
+        cookie_header: str | None = None,
+    ) -> FramePreferences:
+        found = await self._read(principal, self._entry(principal), cookie_header)
+        if found is None:
+            # Never read from `prefs` yet and `prefs` not reachable: the personal settings.
+            return await self._fallback.current(principal, accept_language=accept_language)
+        return frame_values(found, accept_language)
+
+    # --- writing ----------------------------------------------------------------------------
+
+    async def set_appearance(self, principal: Principal, value: Appearance) -> str:
+        return await self._write(principal, appearance_change(value))
+
+    async def set_language(self, principal: Principal, value: LanguageSetting) -> str:
+        return await self._write(principal, language_change(value))
+
+    async def _write(self, principal: Principal, change: dict[str, str]) -> str:
+        entry = self._entry(principal)
+        cid = accept_correlation_id(current_correlation_id())
+        token = await self._token_source(principal, cid)
+        rows: list[dict[str, object]] = []
+
+        def run() -> str:
+            return write_preferences(
+                entry.values,
+                self._client,
+                token,
+                change,
+                sub=principal.sub,
+                azp=self._azp,
+                writer=WRITER,
+                audit=rows.append,
+                correlation_id=cid,
+                domain=self._domain,
+            ).set_cookie
+
+        try:
+            cookie = await anyio.to_thread.run_sync(run)
+        except PreferencesError as exc:
+            await self._record(rows)
+            raise write_error(exc) from None
+        await self._record(rows)
+        entry.retry_at = 0.0
+        return cookie
+
+    async def _record(self, rows: list[dict[str, object]]) -> None:
+        for row in rows:
+            await self._audit.record_alone(row, self._sessionmaker)

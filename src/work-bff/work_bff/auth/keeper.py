@@ -100,3 +100,34 @@ class SessionKeeper:
                 roles=tuple(identity.roles),
                 refresh_at=refresh_at,
             )
+
+
+class NoAccessToken(Exception):
+    """The session holds no usable access token.
+
+    `reason` is `session_ended` (the session is gone or the identity provider ended it) or
+    `no_token` (a session without tokens, such as the development sign-in).
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+async def session_access_token(
+    sessions: SessionStore, keeper: SessionKeeper | None, principal: Principal
+) -> str:
+    """The session's access token, refreshed first when it is due; the subject token of a
+    token exchange and the token passed on in the mode `forward`."""
+    current = await sessions.load(principal.session_id_hash)
+    if current is None:
+        raise NoAccessToken("session_ended")
+    if keeper is not None and current.refresh_due(utcnow()):
+        refreshed = await keeper.keep_fresh(current)
+        if refreshed is None:
+            raise NoAccessToken("session_ended")
+    tokens = await sessions.tokens(principal.session_id_hash)
+    token = tokens.get("access_token")
+    if not token:
+        raise NoAccessToken("no_token")
+    return str(token)

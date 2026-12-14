@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **Language, appearance and time zone from `prefs`** (#26): with `WORK_PREFS_URL` the frame
+  takes them from the core service `prefs` (papaia-kit `papaia_kit.ui.prefs`) with the person's
+  token exchanged for `papaia-prefs`, reads them again when the etag in `pk_ui` changes, and the
+  forms `/_kit/appearance` and `/_kit/language` write there with `If-Match` and set `pk_ui`, so
+  papaia Me, the manager and the workplace show the same choice. `WORK_COOKIE_DOMAIN` sets
+  `pk_ui` and `pk_sidebar` for the platform domain. Without the write pairing
+  `papaia-work -> papaia-prefs (rw)` the forms answer `WORK-MCP-003` and store nothing; a
+  `prefs` that cannot be reached falls back to the values last read, else to work-db. Without
+  `WORK_PREFS_URL` nothing changes.
+
 ## [0.2.0] - 2026-12-12
 
 The workplace of suite 1.12.0. Each model request names its data class, and both images can

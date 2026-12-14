@@ -16,6 +16,9 @@ from work_bff.mcp.model import DATA_CLASSES
 
 # Control, format, private-use, surrogate and line or paragraph separator characters.
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
+# A lower-case host name, as the kit's `ui_set_cookie` takes it for `Domain=`.
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_COOKIE_DOMAIN = re.compile(rf"(?=.{{1,253}}$){_LABEL}(?:\.{_LABEL})*")
 
 
 class Settings(BaseSettings):
@@ -159,6 +162,16 @@ class Settings(BaseSettings):
     # gives the person's own.
     installation_name: str = "papaia"
     time_zone: str = "Europe/Berlin"
+    # The core service `prefs` (papaia Me's preference store), for example http://prefs:8080:
+    # the frame then takes language, appearance and time zone from it with the person's token
+    # (exchanged for the audience papaia-prefs) and its forms write there, so every module of
+    # the suite shows the same choice. Needs WORK_AUTH_MODE=oidc. Empty: the frame keeps them
+    # in work-db (the personal settings) and takes the zone from WORK_TIME_ZONE.
+    prefs_url: str = ""
+    # The platform domain the frame's cookies `pk_ui` and `pk_sidebar` are set for (a
+    # lower-case host name such as papaia.example.org), so the other modules below it see a
+    # change on their next page. Empty: cookies of the workplace's own host only.
+    cookie_domain: str | None = None
 
     # --- Front end (work-web) -------------------------------------------------
     # work-bff writes every document. The Vite manifest of work-web's build names the files the
@@ -225,7 +238,13 @@ class Settings(BaseSettings):
     lifecycle_client_ca_file: str = ""
 
     @field_validator(
-        "public_url", "litellm_url", "oidc_issuer", "oidc_account_url", "me_url", "web_dev_url"
+        "public_url",
+        "litellm_url",
+        "oidc_issuer",
+        "oidc_account_url",
+        "me_url",
+        "web_dev_url",
+        "prefs_url",
     )
     @classmethod
     def _strip_slash(cls, value: str) -> str:
@@ -275,6 +294,51 @@ class Settings(BaseSettings):
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("WORK_TIME_ZONE is not a zone of the time zone database") from None
         return value
+
+    @field_validator("prefs_url")
+    @classmethod
+    def _check_prefs_url(cls, value: str) -> str:
+        # The core passes an unset variable as an empty value: not configured.
+        value = value.strip()
+        if not value:
+            return value
+        try:
+            parts = urlsplit(value)
+            parts.port  # noqa: B018 - raises on a port that is not a number
+        except ValueError:
+            parts = None
+        if (
+            parts is None
+            or parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or parts.username
+            or parts.password
+            or parts.path not in ("", "/")
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("WORK_PREFS_URL must be http(s)://host[:port] without credentials")
+        return value
+
+    @field_validator("cookie_domain", mode="before")
+    @classmethod
+    def _check_cookie_domain(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not isinstance(value, str) or not _COOKIE_DOMAIN.fullmatch(value):
+            raise ValueError(
+                "WORK_COOKIE_DOMAIN must be a lower-case host name such as papaia.example.org"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _check_prefs(self) -> Settings:
+        if self.prefs_url and self.auth_mode != "oidc":
+            raise ValueError(
+                "WORK_PREFS_URL needs WORK_AUTH_MODE=oidc: prefs is called with the person's "
+                "token, which the development sign-in does not have"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_oidc(self) -> Settings:

@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from papaia_kit.authz import KeyProvider
 from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
+from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
 from work_bff import __version__
 from work_bff.api import analyses, conversations, frame, mail, mcp, mcp_admin, me, meta
@@ -31,6 +32,9 @@ from work_bff.error_handlers import install as install_error_handlers
 from work_bff.frame import documents
 from work_bff.frame import routes as frame_routes
 from work_bff.frame.assets import load_web_assets
+from work_bff.frame.platform_prefs import TIMEOUT as PREFS_TIMEOUT
+from work_bff.frame.platform_prefs import PlatformPreferences
+from work_bff.frame.preferences import LocalPreferences
 from work_bff.guard import make_guard
 from work_bff.mail.service import MailService
 from work_bff.mcp.net import Resolver
@@ -53,8 +57,10 @@ def create_app(
     mcp_resolver: Resolver | None = None,
     exchange_transport: httpx.BaseTransport | None = None,
     me_keys: KeyProvider | None = None,
+    prefs_transport: JsonTransport | None = None,
 ) -> FastAPI:
-    """The application. `me_keys` replaces the realm keys of papaia Me's tokens (tests)."""
+    """The application. `me_keys` replaces the realm keys of papaia Me's tokens and
+    `prefs_transport` the calls to the core service prefs (tests)."""
     settings = settings or get_settings()
     logging.basicConfig(
         level=settings.log_level.upper(), format="%(levelname)s %(name)s %(message)s"
@@ -171,6 +177,25 @@ def create_app(
             )
         else:
             logger.info("module API for papaia Me off: WORK_ME_ALLOWLIST_FILE is not set")
+        prefs = None
+        if settings.prefs_url and mcp_service.exchange is not None:
+            prefs = PlatformPreferences(
+                client=PreferencesClient(
+                    settings.prefs_url, transport=prefs_transport, timeout=PREFS_TIMEOUT
+                ),
+                exchange=mcp_service.exchange,
+                sessions=sessions,
+                keeper=keeper,
+                audit=audit,
+                sessionmaker=db.sessionmaker,
+                fallback=LocalPreferences(db.sessionmaker, time_zone=settings.time_zone),
+                azp=settings.oidc_client_id,
+                cookie_domain=settings.cookie_domain,
+            )
+            # The values held for a session go with it.
+            sessions.on_end(prefs.forget)
+        else:
+            logger.info("preferences in work-db: WORK_PREFS_URL is not set")
         app.state.work = AppState(
             settings=settings,
             db=db,
@@ -188,6 +213,7 @@ def create_app(
             catalog=catalog,
             me=me_gate,
             erasure=erasure,
+            prefs=prefs,
         )
         try:
             yield

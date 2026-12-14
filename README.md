@@ -263,6 +263,26 @@ realm's *SSO Session Idle* and *SSO Session Max* also limit a session in the wor
 `WORK_SESSION_IDLE_TIMEOUT` and `WORK_SESSION_MAX_AGE`. While the identity provider cannot be
 reached, sessions go on and the refresh is tried again a minute later.
 
+### Language and appearance across the suite
+
+Inside the papaia stack, the core service `prefs` (profile `me`) keeps every person's
+language, appearance and time zone for all modules. Set `WORK_PREFS_URL` (in the stack
+`http://prefs:8080`, on the network `papaia-net`) and the frame reads them from there with the
+person's own token, exchanged for the audience `papaia-prefs`, and compares the etag of the
+cookie `pk_ui` before every document, so a change in papaia Me or the manager shows on the
+workplace's next page. The footer and the account menu write to `prefs` and set `pk_ui`;
+`WORK_COOKIE_DOMAIN` (the platform domain, for example `papaia.example.org`) makes `pk_ui` and
+`pk_sidebar` cookies of every host below it, so the other modules follow. Empty, both stay
+cookies of the workplace's own host.
+
+Reading needs the pairing `papaia-work -> papaia-prefs (r)` of the core, the forms the pairing
+`papaia-work -> papaia-prefs (rw)`: without it the identity provider refuses the exchange (or
+`prefs` the write), and the forms answer `WORK-MCP-003` ("not completely set up") instead of
+keeping a value no other module would see. While `prefs` cannot be reached, pages render with
+the values last read, else with the personal settings in work-db. Without `WORK_PREFS_URL` the
+workplace keeps language and appearance in work-db and takes the time zone from
+`WORK_TIME_ZONE`, as before.
+
 ### Mail
 
 - `WORK_MAIL_CREDENTIALS_KEY` switches the mail module on. It encrypts the passwords and tokens of

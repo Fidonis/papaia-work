@@ -1,9 +1,11 @@
 """Routes the kit's frame expects of the workplace (kit `shell.md` §2, §4 and §7).
 
 - `POST /_kit/sidebar`, `/_kit/appearance`, `/_kit/language`: the forms of the footer and the
-  account menu, each with `pk_csrf`. The sidebar is a cookie of this browser; appearance and
-  language go to the person's preferences. Each answers `303` to the page the form was sent
-  from, when that page is one of the workplace, else to the start page.
+  account menu, each with `pk_csrf`. The sidebar is a cookie of this browser (for
+  `WORK_COOKIE_DOMAIN` when set); appearance and language go to the person's preferences, in
+  the core service `prefs` when `WORK_PREFS_URL` is set (the answer then sets `pk_ui`). Each
+  answers `303` to the page the form was sent from, when that page is one of the workplace,
+  else to the start page.
 - `GET /_kit/signed-out`: the page after signing out, for everyone (no session needed).
 - `GET /_kit/brand/logo`: the installation's logo next to the platform catalogue.
 - `GET /_kit/<kit version>/{css,js,fonts,icons}/<name>`: the kit's files, for local
@@ -123,6 +125,8 @@ async def sidebar(request: Request, state: State, post: SidebarForm) -> Response
         value,
         max_age=SIDEBAR_MAX_AGE,
         path="/",
+        # The platform domain, so every module below it shows the same sidebar.
+        domain=state.settings.cookie_domain,
         secure=state.settings.cookie_secure,
         httponly=True,
         samesite="lax",

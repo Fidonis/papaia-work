@@ -191,7 +191,8 @@ class FrameOut(BaseModel):
     not_found: FrameState
     # The label of a conversation without a title, as the panel shows it.
     untitled: str
-    # The zone of the panel's day groups (WORK_TIME_ZONE), the same as work-bff's rows.
+    # The zone of the panel's day groups (the person's in prefs, else WORK_TIME_ZONE), the
+    # same as work-bff's rows.
     time_zone: str
     panel: FramePanel
     # The platform catalogue's user interface entries (`{"services": [{id, state, ui}]}`) for

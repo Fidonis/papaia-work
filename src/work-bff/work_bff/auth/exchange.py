@@ -123,6 +123,11 @@ class TokenExchange:
                     ) from None
             return self._client
 
+    async def client(self, correlation_id: str | None = None) -> ExchangeClient:
+        """The kit's synchronous client, for callers that exchange inside a worker thread of
+        their own (the preferences of the frame); raises `ExchangeError` like `token`."""
+        return await self._ready(correlation_id)
+
     async def token(
         self, subject_token: str, audience: str, *, correlation_id: str | None = None
     ) -> ExchangedToken:
