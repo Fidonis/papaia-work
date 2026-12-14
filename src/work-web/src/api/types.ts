@@ -598,6 +598,10 @@ export interface AdminServer {
   approved_by: string | null;
   approved_at: string | null;
   tools: AdminTool[];
+  /** The workplace's client, which an operator pairs with the server's audience. */
+  work_client: string;
+  /** Only in the answer of an approval that could not list the tools: why. */
+  discovery_error?: string | null;
 }
 
 export interface AdminServerList {

@@ -184,6 +184,12 @@ class AdminServer(BaseModel):
     approved_by: str | None
     approved_at: datetime | None
     tools: list[AdminTool] = Field(default_factory=list)
+    # The workplace's client at the identity provider: the client an operator pairs with the
+    # server's audience when the catalogue or the exchange refuses it.
+    work_client: str = ""
+    # Set by an approval that listed the tools itself and failed: the code of the failure
+    # (for example `exchange_refused`, `sign_in_required`); no tools are known then.
+    discovery_error: str | None = None
 
 
 class AdminServerList(BaseModel):
@@ -215,6 +221,15 @@ class ServerPatch(BaseModel):
     key_scheme: Literal["bearer", "plain"] | None = None
     key_scope: Literal["admin", "personal"] | None = None
     scopes: list[str] | None = Field(default=None, max_length=100)
+
+
+class ApproveIn(BaseModel):
+    """Options of the approval, so that one step offers a reading server (§8.3)."""
+
+    # Approve every new tool proposed as reading (catalogue operations, else the server's hint).
+    read_tools: bool = False
+    # Switch the server on in new conversations; null: leave the setting as it is.
+    default_on: bool | None = None
 
 
 class ToolPatch(BaseModel):

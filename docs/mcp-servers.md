@@ -401,6 +401,24 @@ to nobody, whatever its approval state.
   never text fetched later.
 - **Writes.** Write tools always run after a confirmation card (W1 §7.4). On external servers they
   start "aus" (D24).
+- **One step for a reading server.** "Freigeben" offers two options next to it: "Alle lesenden
+  Werkzeuge freigeben" (on by default) approves every new tool proposed as "liest" as it was
+  last listed; "In neuen Gesprächen an" sets the default of §8.2. Changed, undeclared and
+  writing tools still wait for their own approval. A server whose tools are not known yet is
+  listed first, as the administrator, with the same call as "Werkzeuge abrufen"
+  (`POST …/approve` with `{"read_tools": true, "default_on": true}`).
+- **Approved without tools.** When that listing fails (no sign-in at the provider yet, no
+  pairing for the audience, server unreachable), the server is still approved, the answer names
+  the failure (`discovery_error`) and the page says that no tools are known and the model sees
+  none. The empty server instructions are pinned: the first listing that brings instructions
+  sends the server back to "neu prüfen", and the next "Freigeben" lists and approves the tools.
+  An approved server with tools but none approved shows the same kind of hint.
+- **Missing pairing.** When the catalogue entry's `azp` leaves out the workplace's client
+  (`not_approved`, §7.1), or the identity provider refuses the exchange on approval
+  (`exchange_refused`, no `azp` in the entry), the page names what the operator runs on the
+  host: `papaia-ctl pairing approve --client=<WORK_OIDC_CLIENT_ID> --audience=<audience>
+  --effects=r`, with `w` or `d` added for writing or deleting tools (a write pairing needs a
+  second host account; it takes effect with the next `papaia-ctl start`).
 
 ### 8.4 Pages
 

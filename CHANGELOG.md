@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **A tool server in one approval** (#31): "Freigeben" lists the tools as the administrator when
+  none are known, approves every new reading tool ("Alle lesenden Werkzeuge freigeben") and sets
+  "In neuen Gesprächen an" in the same step. A server approved without known or approved tools
+  says that the model sees none, and a server whose audience is not paired with the workplace's
+  client names the `papaia-ctl pairing approve` the operator runs.
+
 ### Fixed
 
 - **Language, appearance and time zone from `prefs`** (#26): with `WORK_PREFS_URL` the frame

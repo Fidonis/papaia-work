@@ -4,6 +4,7 @@ for administrators with WORK_ADMIN_ROLE."""
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Annotated, Any, get_args
 from urllib.parse import urlsplit
 
@@ -20,6 +21,7 @@ from work_bff.api.mcp_schemas import (
     AdminServer,
     AdminServerList,
     AdminTool,
+    ApproveIn,
     CatalogueBlock,
     KeyIn,
     RegisterIn,
@@ -173,6 +175,7 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
         approved_by=server.approved_by,
         approved_at=as_utc(server.approved_at) if server.approved_at else None,
         tools=tools,
+        work_client=state.settings.oidc_client_id,
     )
 
 
@@ -392,30 +395,62 @@ async def put_admin_key(server_id: str, body: KeyIn, admin: Admin, state: State)
         audited("approve_mcp_server", Effect.WRITE, object_type="mcp_server", param="server_id")
     ],
 )
-async def approve(server_id: str, admin: Admin, state: State) -> AdminServer:
-    """Approves the server as it was last listed; its instructions are pinned (D27)."""
+async def approve(
+    server_id: str, admin: Admin, state: State, body: ApproveIn | None = None
+) -> AdminServer:
+    """Approves the server as it was last listed; its instructions are pinned (D27).
+
+    A server without known tools is listed first, as the administrator. When that
+    fails (no sign-in at the provider yet, no pairing for the audience, ...), the server is
+    approved without known tools: the model sees none of them, the answer names the failure,
+    and the empty instructions are pinned, so the first listing that brings instructions sends
+    the server back to review. With `read_tools`, every new tool proposed as reading is approved
+    in the same step."""
+    options = body or ApproveIn()
     mcp = service(state)
+    current = await _get(state, server_id)
+    if current.state == "removed":
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="server_removed")
+    discovery_error: str | None = None
+    async with state.db.sessionmaker() as db:
+        known = await db.scalar(
+            select(func.count()).select_from(McpTool).where(McpTool.server_id == server_id)
+        )
+    if not (current.config or {}).get("discovered_at") or not known:
+        try:
+            await mcp.discover(admin, current)
+        except McpError as exc:
+            discovery_error = exc.code
+            logger.info("MCP server %s: tools not listed on approval (%s)", current.slug, exc.code)
+    names = declared(current)
     async with state.db.sessionmaker() as db, db.begin():
         server = await db.get(McpServer, server_id)
         if server is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         if server.state == "removed":
             raise HTTPException(status.HTTP_409_CONFLICT, detail="server_removed")
+        now = utcnow()
         config = dict(server.config or {})
-        if not config.get("discovered_at"):
-            raise HTTPException(status.HTTP_409_CONFLICT, detail="not_discovered")
         seen = str(config.get("seen_instructions") or "")
         config["approved_instructions"] = seen
         server.config = config
         server.instructions_hash = text_hash(seen)
         server.state = "approved"
         server.approved_by = admin.sub
-        server.approved_at = utcnow()
-        server.updated_at = utcnow()
+        server.approved_at = now
+        server.updated_at = now
+        if options.default_on is not None:
+            server.default_on = options.default_on
+        if options.read_tools:
+            for tool in await db.scalars(select(McpTool).where(McpTool.server_id == server_id)):
+                if _tool_state(tool, names) == "new" and tool.access == "read" and tool.seen:
+                    _enable(tool, admin.sub, now)
     logger.info("MCP server %s approved by %s", server.slug, admin.sub)
     mcp.changed()
     await mcp.probe(server_id)
-    return await _server_out(state, await _get(state, server_id), with_tools=True)
+    out = await _server_out(state, await _get(state, server_id), with_tools=True)
+    out.discovery_error = discovery_error
+    return out
 
 
 async def _set_state(state: AppState, server_id: str, new: str, allowed: tuple[str, ...]) -> None:
@@ -498,6 +533,20 @@ async def remove(server_id: str, admin: Admin, state: State) -> Response:
 # --- tools ----------------------------------------------------------------------------------
 
 
+def _enable(tool: McpTool, sub: str, now: datetime) -> None:
+    """Approves the tool as it was last listed: the model gets exactly this text (§8.3)."""
+    info = ToolInfo.from_wire(tool.seen)
+    tool.title = info.title
+    tool.description = info.description
+    tool.input_schema = info.input_schema
+    tool.output_schema = info.output_schema
+    tool.annotations = info.annotations
+    tool.fingerprint = tool.seen_fingerprint
+    tool.enabled = True
+    tool.approved_by = sub
+    tool.approved_at = now
+
+
 @router.patch(
     "/servers/{server_id}/tools",
     response_model=AdminServer,
@@ -522,16 +571,7 @@ async def patch_tools(server_id: str, body: ToolPatches, admin: Admin, state: St
             if item.access is not None:
                 tool.access = item.access
             if item.enabled is True:
-                info = ToolInfo.from_wire(tool.seen)
-                tool.title = info.title
-                tool.description = info.description
-                tool.input_schema = info.input_schema
-                tool.output_schema = info.output_schema
-                tool.annotations = info.annotations
-                tool.fingerprint = tool.seen_fingerprint
-                tool.enabled = True
-                tool.approved_by = admin.sub
-                tool.approved_at = now
+                _enable(tool, admin.sub, now)
             elif item.enabled is False:
                 tool.enabled = False
     logger.info("MCP tools of %s changed by %s", server_id, admin.sub)

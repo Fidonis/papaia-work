@@ -583,6 +583,107 @@ def test_operations_are_the_proposal_for_the_review(  # type: ignore[no-untyped-
     assert [t["name"] for t in person["tools"]] == ["search"]
 
 
+def test_one_approval_offers_a_reading_server(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer
+) -> None:
+    # The server also reports a tool its catalogue entry does not declare.
+    qdrant.tools.append(tool("export_all", read_only=True))
+    client = mcp_client()
+    sign_in(client)
+    server = admin_servers(client)["qdrant"]
+    assert (server["discovered"], server["default_on"]) == (False, False)
+    # One step: the tools are listed as the administrator, the reading ones approved, and the
+    # server is switched on in new conversations.
+    response = client.post(
+        f"/api/v1/admin/mcp/servers/{server['id']}/approve",
+        json={"read_tools": True, "default_on": True},
+    )
+    assert response.status_code == 200, response.text
+    approved = response.json()
+    assert (approved["state"], approved["discovered"], approved["default_on"]) == (
+        "approved",
+        True,
+        True,
+    )
+    assert approved["discovery_error"] is None
+    tools = {t["name"]: (t["state"], t["enabled"]) for t in approved["tools"]}
+    # Writing and undeclared tools wait for their own approval.
+    assert tools == {
+        "search": ("offered", True),
+        "delete_collection": ("new", False),
+        "export_all": ("undeclared", False),
+    }
+    # A person uses it in a new conversation without a further step.
+    sign_in(client, admin=False)
+    [person] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert (person["state"], [t["name"] for t in person["tools"]]) == ("connected", ["search"])
+    conversation = client.post("/api/v1/conversations", json={}).json()["id"]
+    [selected] = client.get(f"/api/v1/conversations/{conversation}/servers").json()["items"]
+    assert selected["server_id"] == approved["id"]
+
+
+def test_reading_tools_do_not_approve_a_changed_tool_again(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approved = approve(client, "qdrant", ["search"])
+    assert client.post(f"/api/v1/admin/mcp/servers/{approved['id']}/pause").status_code == 200
+    qdrant.tools[0] = tool("search", "Now does something else")
+    client.post(f"/api/v1/admin/mcp/servers/{approved['id']}/discover")
+    response = client.post(
+        f"/api/v1/admin/mcp/servers/{approved['id']}/approve", json={"read_tools": True}
+    )
+    tools = {t["name"]: t["state"] for t in response.json()["tools"]}
+    assert tools["search"] == "changed"
+
+
+def test_an_approval_without_known_tools_names_why(  # type: ignore[no-untyped-def]
+    mcp_client, issuer: FakeIssuer
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    # The workplace's client is not paired with the audience: the listing is refused.
+    issuer.refuse = "invalid_scope"
+    server = admin_servers(client)["qdrant"]
+    response = client.post(
+        f"/api/v1/admin/mcp/servers/{server['id']}/approve", json={"read_tools": True}
+    )
+    assert response.status_code == 200, response.text
+    approved = response.json()
+    assert (approved["state"], approved["discovered"], approved["tools"]) == ("approved", False, [])
+    # The answer names the failure and the client the operator pairs with the audience.
+    assert (approved["discovery_error"], approved["work_client"]) == (
+        "exchange_refused",
+        "papaia-work",
+    )
+    # Once paired, the server's instructions were never reviewed: back to review, approve again.
+    issuer.refuse = None
+    sign_in(client, token=issuer.person_token())
+    client.post(f"/api/v1/admin/mcp/servers/{server['id']}/discover")
+    assert client.get(f"/api/v1/admin/mcp/servers/{server['id']}").json()["state"] == "review"
+    again = client.post(
+        f"/api/v1/admin/mcp/servers/{server['id']}/approve", json={"read_tools": True}
+    ).json()
+    assert again["state"] == "approved"
+    assert {t["name"] for t in again["tools"] if t["enabled"]} == {"search"}
+
+
+def test_an_approval_of_a_blocked_entry_lists_nothing(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path, issuer: FakeIssuer
+) -> None:
+    write_catalogue(services_file, catalogue(qdrant_entry(azp=["flow-engine"])))
+    client = mcp_client()
+    sign_in(client)
+    server = admin_servers(client)["qdrant"]
+    approved = client.post(f"/api/v1/admin/mcp/servers/{server['id']}/approve").json()
+    assert (approved["catalogue"]["blocked"], approved["discovery_error"]) == (
+        "not_approved",
+        "not_approved",
+    )
+    assert issuer.exchanges == []
+
+
 def test_forward_stays_for_servers_added_by_hand(  # type: ignore[no-untyped-def]
     mcp_client, router: Router, issuer: FakeIssuer
 ) -> None:

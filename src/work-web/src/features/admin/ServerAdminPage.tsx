@@ -414,6 +414,9 @@ export function ServerAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState("");
   const [removing, setRemoving] = useState(false);
+  const [approveRead, setApproveRead] = useState(true);
+  const [defaultOn, setDefaultOn] = useState<boolean | null>(null);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
   useFrameTitle(server.data?.title);
 
@@ -429,6 +432,7 @@ export function ServerAdminPage() {
   };
   const call = async (path: string, method: string, body?: unknown) => {
     setError(null);
+    setDiscoveryError(null);
     try {
       const next = await api<AdminServer | undefined>(`/api/v1/admin/mcp/servers/${id}${path}`, { method, body });
       if (next) await store(next);
@@ -447,7 +451,24 @@ export function ServerAdminPage() {
     await queryClient.invalidateQueries({ queryKey: keys.adminServers });
     void navigate("/admin/integrations");
   };
-  const readable = data.tools.filter((tool) => tool.access === "read" && tool.state !== "offered");
+  // New reading tools only: a changed tool is reviewed on its own.
+  const readable = data.tools.filter((tool) => tool.access === "read" && tool.state === "new");
+  const approve = async () => {
+    setDiscoveryError(null);
+    const body = { read_tools: approveRead, default_on: defaultOn ?? data.default_on };
+    try {
+      const next = await api<AdminServer>(`/api/v1/admin/mcp/servers/${id}/approve`, { method: "POST", body });
+      setDiscoveryError(next.discovery_error ?? null);
+      await store(next);
+    } catch (caught) {
+      setError(errorText(caught));
+    }
+  };
+  const live = data.state === "approved";
+  const pairing =
+    data.audience && (data.catalogue?.blocked === "not_approved" || discoveryError === "exchange_refused")
+      ? `papaia-ctl pairing approve --client=${data.work_client} --audience=${data.audience} --effects=r`
+      : null;
 
   return (
     <section className="page">
@@ -483,6 +504,28 @@ export function ServerAdminPage() {
             {t("admin.blockedNote", { reason: t(`admin.blocked.${data.catalogue.blocked}` as MessageKey) })}
           </Notice>
         ) : null}
+        {pairing ? (
+          <Notice tone="error" role="status">
+            {t("admin.pairingNote", { client: data.work_client, audience: data.audience ?? "" })}
+            <br />
+            <code className="mono">{pairing}</code>
+            <br />
+            {t("admin.pairingMore")}
+          </Notice>
+        ) : null}
+        {discoveryError ? (
+          <Notice tone="error" role="status">
+            {t("admin.discoveryFailed", { reason: discoveryError })}
+          </Notice>
+        ) : live && !data.tools.length ? (
+          <Notice tone="warning" role="status">
+            {t("admin.noToolsKnown")}
+          </Notice>
+        ) : live && !data.tools.some((tool) => tool.state === "offered") ? (
+          <Notice tone="warning" role="status">
+            {t("admin.noToolsOffered")}
+          </Notice>
+        ) : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
 
         <div className="pk-cluster admin-actions">
@@ -493,9 +536,21 @@ export function ServerAdminPage() {
             {t("admin.discover")}
           </Button>
           {data.state !== "approved" && data.state !== "paused" ? (
-            <Button variant="primary" disabled={!data.discovered} onClick={() => void run("approve")}>
-              {t("admin.approve")}
-            </Button>
+            <>
+              <Button variant="primary" onClick={() => void approve()}>
+                {t("admin.approve")}
+              </Button>
+              <Check
+                label={t("admin.approveRead")}
+                checked={approveRead}
+                onChange={(e) => setApproveRead(e.target.checked)}
+              />
+              <Check
+                label={t("admin.approveDefaultOn")}
+                checked={defaultOn ?? data.default_on}
+                onChange={(e) => setDefaultOn(e.target.checked)}
+              />
+            </>
           ) : null}
           {data.state === "approved" ? (
             <Button variant="danger" onClick={() => void run("pause")}>
