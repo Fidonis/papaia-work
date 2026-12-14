@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/metrics` for the core's `doctor`** (#23): work-bff answers `GET /metrics` without sign-in
+  and outside the erasure journal's start gate, in the Prometheus text format, instead of
+  redirecting to the sign-in. It declares the gauge `revocations_age_seconds` of the kit contract,
+  which gets a value once work-bff applies the platform's revocation list (the kit has no loader
+  for it yet); until then `doctor revocations_age` reports that the module does not report the
+  gauge, instead of an answer `303`. `metrics` is a reserved path like `api` and never a document,
+  and work-web answers `/metrics` with 404, so the metrics stay on the stack network.
+
 ## [0.2.0] - 2026-12-12
 
 The workplace of suite 1.12.0. Each model request names its data class, and both images can

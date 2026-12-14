@@ -338,6 +338,13 @@ def test_nginx_serves_the_built_files_itself(uri: str) -> None:
     assert location.body.strip() == f"try_files {expected} =404;"
 
 
+def test_nginx_keeps_work_bffs_metrics_off_the_edge() -> None:
+    location = _pick(_locations(_render()), "/metrics")
+    assert location.body.strip() == "return 404;"
+    # Only the exact path: a document of that name prefix still reaches work-bff.
+    assert "proxy_pass" in _pick(_locations(_render()), "/metricsx").body
+
+
 def test_the_api_keeps_its_stream_settings() -> None:
     body = _pick(_locations(_render()), "/api/v1/conversations/1/messages").body
     for line in ("proxy_buffering off;", "proxy_read_timeout 900s;", "client_max_body_size 12m;"):
