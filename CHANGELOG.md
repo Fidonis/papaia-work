@@ -8,6 +8,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **`/metrics` for the core's `doctor`** (#23): work-bff answers `GET /metrics` without sign-in
+  and outside the erasure journal's start gate, in the Prometheus text format, instead of
+  redirecting to the sign-in. It declares the gauge `revocations_age_seconds` of the kit contract,
+  which gets a value once work-bff applies the platform's revocation list (the kit has no loader
+  for it yet); until then `doctor revocations_age` reports that the module does not report the
+  gauge, instead of an answer `303`. `metrics` is a reserved path like `api` and never a document,
+  and work-web answers `/metrics` with 404, so the metrics stay on the stack network.
 - **Release job without npm under emulation** (#25): the stages of both images that run npm
   (the front end's build, and the kit's files in work-web) run on the build platform, as their
   files do not depend on it; `npm ci` of the arm64 build no longer runs under QEMU, where it

@@ -73,6 +73,12 @@ server {
         return 200 "ok\n";
     }
 
+    # work-bff's metrics are for the core's doctor on the stack network; they never leave it
+    # through the edge proxy.
+    location = /metrics {
+        return 404;
+    }
+
     # The front end's build: entry script, stylesheets, fonts.
     location ^~ /assets/ {
         try_files $uri =404;

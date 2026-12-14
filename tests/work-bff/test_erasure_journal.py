@@ -236,6 +236,8 @@ def test_a_restored_database_is_refused_until_the_journal_is_replayed(
         assert _count(client, Conversation) == 2
         assert client.get("/healthz").status_code == 503
         assert client.get("/healthz").json() == {"status": "down"}
+        # The metrics read nothing of work-db and stay readable for doctor.
+        assert client.get("/metrics").status_code == 200
         assert_envelope(client.get("/api/v1/models"), "PK-UPSTREAM-001", 503)
         refused = client.get(f"{DATA}/summary", headers=bearer())
         assert refused.status_code == 503

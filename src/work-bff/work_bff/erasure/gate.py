@@ -1,6 +1,7 @@
 """The start gate in front of every request: while work-db is behind the erasure journal, work-bff
 answers 503 (`PK-UPSTREAM-001`, retry after 60 s) to everything but `/healthz`, which reports
-`down`. A plain ASGI middleware, so streamed answers pass unbuffered."""
+`down`, and `/metrics`, which reads nothing of work-db. A plain ASGI middleware, so streamed
+answers pass unbuffered."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from work_bff.correlation import current_correlation_id
 
-OPEN_PATHS = frozenset({"/healthz"})
+OPEN_PATHS = frozenset({"/healthz", "/metrics"})
 
 
 class ErasureGateMiddleware:
