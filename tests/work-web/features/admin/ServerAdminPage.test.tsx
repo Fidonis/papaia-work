@@ -152,6 +152,11 @@ describe("the approval of a tool server", () => {
     expect(screen.getByText(/--audience=mcp-espocrm/)).toBeInTheDocument();
   });
 
+  it("leaves the reading tools of a server added by hand to the administrator", () => {
+    setup({ ...SERVER, origin: "manual", catalogue: null }, SERVER);
+    expect(screen.getByRole("checkbox", { name: "Alle lesenden Werkzeuge freigeben" })).not.toBeChecked();
+  });
+
   it("warns about an approved server without an approved tool", () => {
     setup({ ...SERVER, state: "approved", discovered: true, tools: [tool("update", "write")] }, SERVER);
     expect(screen.getByText(/Kein Werkzeug dieses Servers ist freigegeben/)).toBeInTheDocument();

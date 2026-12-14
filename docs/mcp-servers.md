@@ -402,7 +402,8 @@ to nobody, whatever its approval state.
 - **Writes.** Write tools always run after a confirmation card (W1 §7.4). On external servers they
   start "aus" (D24).
 - **One step for a reading server.** "Freigeben" offers two options next to it: "Alle lesenden
-  Werkzeuge freigeben" (on by default) approves every new tool proposed as "liest" as it was
+  Werkzeuge freigeben" (on by default for a catalogue entry, whose operations propose "liest";
+  off for a server added by hand, where only the server's own `readOnlyHint` does) approves every new tool proposed as "liest" as it was
   last listed; "In neuen Gesprächen an" sets the default of §8.2. Changed, undeclared and
   writing tools still wait for their own approval. A server whose tools are not known yet is
   listed first, as the administrator, with the same call as "Werkzeuge abrufen"
@@ -417,8 +418,9 @@ to nobody, whatever its approval state.
   (`not_approved`, §7.1), or the identity provider refuses the exchange on approval
   (`exchange_refused`, no `azp` in the entry), the page names what the operator runs on the
   host: `papaia-ctl pairing approve --client=<WORK_OIDC_CLIENT_ID> --audience=<audience>
-  --effects=r`, with `w` or `d` added for writing or deleting tools (a write pairing needs a
-  second host account; it takes effect with the next `papaia-ctl start`).
+  --effects=r`, with `x`, `w` or `d` added for checking, writing or deleting tools (see the
+  README; a pairing that writes or deletes needs a second host account, and it takes effect
+  with the next `papaia-ctl start`).
 
 ### 8.4 Pages
 

@@ -673,7 +673,7 @@ export const de = {
   "admin.noToolsKnown": "Es sind noch keine Werkzeuge bekannt. Das Modell sieht keine Werkzeuge dieses Servers, bis Sie die Werkzeuge abrufen und freigeben.",
   "admin.noToolsOffered": "Kein Werkzeug dieses Servers ist freigegeben. Das Modell sieht keine Werkzeuge von ihm.",
   "admin.pairingNote": "Der Client des Arbeitsplatzes ({client}) ist für die Zielgruppe {audience} nicht freigegeben. Wer die Installation betreibt, gibt ihn auf dem Host frei:",
-  "admin.pairingMore": "Für schreibende Werkzeuge zusätzlich w, für löschende d; eine solche Kopplung bestätigt ein zweites Host-Konto. Sie wirkt mit dem nächsten papaia-ctl start.",
+  "admin.pairingMore": "Für prüfende Werkzeuge zusätzlich x, für schreibende w, für löschende d; eine schreibende oder löschende Kopplung bestätigt ein zweites Host-Konto. Sie wirkt mit dem nächsten papaia-ctl start.",
   "admin.pause": "Pausieren",
   "admin.resume": "Fortsetzen",
   "admin.disconnectAll": "Alle Anmeldungen trennen ({n})",

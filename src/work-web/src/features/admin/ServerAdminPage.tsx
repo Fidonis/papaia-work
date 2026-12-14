@@ -414,7 +414,9 @@ export function ServerAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState("");
   const [removing, setRemoving] = useState(false);
-  const [approveRead, setApproveRead] = useState(true);
+  // On by default where the catalogue's operations propose "liest"; a server added by hand only
+  // hints at it itself.
+  const [approveRead, setApproveRead] = useState<boolean | null>(null);
   const [defaultOn, setDefaultOn] = useState<boolean | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
@@ -451,11 +453,12 @@ export function ServerAdminPage() {
     await queryClient.invalidateQueries({ queryKey: keys.adminServers });
     void navigate("/admin/integrations");
   };
+  const readTools = approveRead ?? data.catalogue !== null;
   // New reading tools only: a changed tool is reviewed on its own.
   const readable = data.tools.filter((tool) => tool.access === "read" && tool.state === "new");
   const approve = async () => {
     setDiscoveryError(null);
-    const body = { read_tools: approveRead, default_on: defaultOn ?? data.default_on };
+    const body = { read_tools: readTools, default_on: defaultOn ?? data.default_on };
     try {
       const next = await api<AdminServer>(`/api/v1/admin/mcp/servers/${id}/approve`, { method: "POST", body });
       setDiscoveryError(next.discovery_error ?? null);
@@ -542,7 +545,7 @@ export function ServerAdminPage() {
               </Button>
               <Check
                 label={t("admin.approveRead")}
-                checked={approveRead}
+                checked={readTools}
                 onChange={(e) => setApproveRead(e.target.checked)}
               />
               <Check
