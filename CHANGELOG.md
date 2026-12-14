@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **Release job without npm under emulation** (#25): the stages of both images that run npm
+  (the front end's build, and the kit's files in work-web) run on the build platform, as their
+  files do not depend on it; `npm ci` of the arm64 build no longer runs under QEMU, where it
+  could hang after `uncaught target signal 4`. The release job of the workflow `Docker` stops
+  after 30 minutes instead of GitHub's six hours.
+
 ## [0.2.0] - 2026-12-12
 
 The workplace of suite 1.12.0. Each model request names its data class, and both images can

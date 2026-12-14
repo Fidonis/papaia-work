@@ -18,6 +18,9 @@ from the checked-out commit into `dist/release/`:
   separately and are attested to the images (below);
 - the bytecode of work-bff compiled from hashes of the sources, and without the install times uv
   records (`docker/reproducible_venv.py`).
+- the front end's build and the kit's files on the build platform (`--platform=$BUILDPLATFORM`):
+  they do not depend on the platform, and npm never runs under emulation, where `npm ci` of the
+  arm64 build could hang.
 
 It writes `release-digests.txt` with the index digest of each image and
 `release-manifests.txt` with the manifest digest of each image and platform. The build needs a
@@ -42,7 +45,7 @@ clean working tree and a fresh `dist/release/`; a fresh clone is the safest plac
    image for fixable HIGH and CRITICAL vulnerabilities and for secrets
    (`scripts/image-scan.sh`) and compares the digests with the tag
    (`scripts/release-images.sh compare`). Only when they match it pushes the same builds and
-   compares the pushed digests once more:
+   compares the pushed digests once more. The job stops after 30 minutes:
    - `ghcr.io/fidonis/papaia-work-bff:<version>` and `:<major>.<minor>`
    - `ghcr.io/fidonis/papaia-work-web:<version>` and `:<major>.<minor>`
    - `latest` for the highest version
