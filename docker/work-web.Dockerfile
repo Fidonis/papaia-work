@@ -7,7 +7,9 @@ ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.31.7-alpine3.24-slim@sha256:a8cb0f
 # --- web build: identical in work-web.Dockerfile and work-bff.Dockerfile ---
 # work-web serves the files of this build and work-bff links them from its manifest, so both
 # images build the front end the same way (tests/work-bff/test_images.py compares the stages).
-FROM ${NODE_IMAGE} AS web
+# The build's files do not depend on the platform: the stage runs on the build platform, so
+# no platform of a release runs npm under emulation.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
 WORKDIR /build
 ENV CI=true \
     npm_config_fund=false \
@@ -24,8 +26,9 @@ RUN npm run build --workspace src/work-web
 # --- end of the web build ---
 
 # The kit's stylesheets, scripts, fonts and symbols from the vendored wheel, checked against
-# kit.lock first, below the path its frame links (/_kit/<version>/).
-FROM ${NODE_IMAGE} AS kit
+# kit.lock first, below the path its frame links (/_kit/<version>/). Files only, so on the
+# build platform as well.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS kit
 WORKDIR /kit
 COPY kit.lock ./
 COPY vendor/papaia-kit/ vendor/papaia-kit/

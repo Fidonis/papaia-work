@@ -1,11 +1,11 @@
-"""The offered models and the health probe."""
+"""The offered models, the health probe and the metrics the core's `doctor` reads."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from work_bff.api.schemas import ModelList
 from work_bff.auth.deps import CurrentPrincipal
@@ -17,6 +17,19 @@ from work_bff.state import AppState, get_state
 router = APIRouter(tags=["meta"])
 State = Annotated[AppState, Depends(get_state)]
 
+# The Prometheus text format (0.0.4) the core's `doctor` reads.
+METRICS_MEDIA_TYPE: Final = "text/plain; version=0.0.4; charset=utf-8"
+# The gauge of the kit contract (`contract/exposes.md`, section Health): the age of the
+# revocation list the module last applied. work-bff applies none yet: the kit has no loader of
+# the signed list, and the check chain of papaia Me's module API skips that step
+# (`me/access.py`). So the gauge is declared without a value, which `doctor` reports as a
+# module that does not report it, instead of an age nobody measured.
+METRICS: Final = (
+    "# HELP revocations_age_seconds Age of the revocation list this module last applied,"
+    " in seconds.\n"
+    "# TYPE revocations_age_seconds gauge\n"
+)
+
 
 @router.get("/healthz", include_in_schema=False)
 async def healthz(state: State) -> JSONResponse:
@@ -24,6 +37,13 @@ async def healthz(state: State) -> JSONResponse:
     against the local copy only, down (503) while work-db is behind the journal."""
     health = state.erasure.gate.health() if state.erasure is not None else "ok"
     return JSONResponse({"status": health}, status_code=503 if health == "down" else 200)
+
+
+@router.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    """The module's metrics for `doctor` on the stack network, without sign-in and outside the
+    start gate, like `/healthz`. work-web does not forward the path, so it is never public."""
+    return Response(METRICS, media_type=METRICS_MEDIA_TYPE, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/v1/models", response_model=ModelList)
