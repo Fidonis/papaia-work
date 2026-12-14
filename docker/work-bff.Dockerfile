@@ -8,7 +8,9 @@ ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.28@sha256:0f36cb9361a3346885ca3677e376701
 # --- web build: identical in work-web.Dockerfile and work-bff.Dockerfile ---
 # work-web serves the files of this build and work-bff links them from its manifest, so both
 # images build the front end the same way (tests/work-bff/test_images.py compares the stages).
-FROM ${NODE_IMAGE} AS web
+# The build's files do not depend on the platform: the stage runs on the build platform, so
+# no platform of a release runs npm under emulation.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
 WORKDIR /build
 ENV CI=true \
     npm_config_fund=false \

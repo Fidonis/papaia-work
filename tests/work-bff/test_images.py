@@ -62,8 +62,19 @@ def test_both_images_build_the_front_end_alike() -> None:
     assert _arg(web, "NODE_IMAGE") == _arg(bff, "NODE_IMAGE")
     assert "@sha256:" in _arg(web, "NODE_IMAGE")
     stage = _web_stage(web)
-    assert "FROM ${NODE_IMAGE} AS web" in stage
+    assert "FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web" in stage
     assert "RUN npm ci --ignore-scripts --workspace src/work-web" in stage
+
+
+def test_npm_never_runs_on_an_emulated_platform() -> None:
+    # Under QEMU, npm ci of the arm64 build could hang for good (signal 4, Illegal instruction);
+    # every stage from the Node image runs on the build platform instead.
+    for name in ("work-web", "work-bff"):
+        stages = re.findall(r"^FROM (.+) AS (\S+)$", _dockerfile(name), re.M)
+        node = [(image, stage) for image, stage in stages if "${NODE_IMAGE}" in image]
+        assert node, name
+        for image, stage in node:
+            assert image == "--platform=$BUILDPLATFORM ${NODE_IMAGE}", (name, stage)
 
 
 def test_work_bff_carries_the_manifest_where_it_reads_it() -> None:
@@ -94,7 +105,9 @@ def test_work_web_serves_the_build_without_the_manifest() -> None:
 
 def test_work_web_takes_the_kits_files_from_the_locked_wheel() -> None:
     web = _dockerfile("work-web")
-    stage = web.split("FROM ${NODE_IMAGE} AS kit", 1)[1].split("\nFROM ", 1)[0]
+    stage = web.split("FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS kit", 1)[1].split(
+        "\nFROM ", 1
+    )[0]
     lock = tomllib.loads((ROOT / "kit.lock").read_text(encoding="utf-8"))
     # The version and the digest come from kit.lock, nothing is written down twice.
     assert lock["version"] not in stage
@@ -336,6 +349,13 @@ def test_nginx_serves_the_built_files_itself(uri: str) -> None:
     # The browser's own request for a symbol gets the workplace's.
     expected = "/favicon.svg" if uri == "/favicon.ico" else "$uri"
     assert location.body.strip() == f"try_files {expected} =404;"
+
+
+def test_nginx_keeps_work_bffs_metrics_off_the_edge() -> None:
+    location = _pick(_locations(_render()), "/metrics")
+    assert location.body.strip() == "return 404;"
+    # Only the exact path: a document of that name prefix still reaches work-bff.
+    assert "proxy_pass" in _pick(_locations(_render()), "/metricsx").body
 
 
 def test_the_api_keeps_its_stream_settings() -> None:

@@ -6,6 +6,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -67,12 +68,20 @@ def _put(
     return client.put(f"{BASE}/{group}", json=body, headers=headers)
 
 
-def _add_account(client: TestClient, label: str, address: str) -> str:
+def _add_account(
+    client: TestClient, label: str, address: str, *, created_at: datetime | None = None
+) -> str:
+    """A mailbox of `PERSON`. The listing orders by `created_at`, then by the random id: a test
+    that expects an order gives each mailbox its own time, as two inserts in a row may get the
+    same one on a coarse clock."""
+
     async def add() -> str:
         async with _state(client).db.sessionmaker() as db, db.begin():
             account = MailAccount(
                 owner=PERSON, kind="imap", label=label, address=address, secrets="x"
             )
+            if created_at is not None:
+                account.created_at = created_at
             db.add(account)
             await db.flush()
             return account.id
@@ -442,8 +451,9 @@ def test_undo_after_another_change_or_after_15_seconds_changes_nothing(
 
 
 def test_listing_and_deleting_a_mailbox(me_client: TestClient, settings: Settings) -> None:
-    work = _add_account(me_client, "Arbeit", "anna@example.org")
-    _add_account(me_client, "", "privat@example.net")
+    added = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    work = _add_account(me_client, "Arbeit", "anna@example.org", created_at=added)
+    _add_account(me_client, "", "privat@example.net", created_at=added + timedelta(seconds=1))
     page = me_client.get(f"{BASE}/mail_accounts/items?limit=1", headers=bearer())
     assert page.status_code == 200, page.text
     shape(page.json(), "items_page")
