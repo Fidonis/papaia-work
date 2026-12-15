@@ -27,7 +27,8 @@ All notable changes to this project are documented in this file. The format foll
   <platform> · Work <release>"). Running text takes the full width of the page.
 - **One sidebar state for all modules**: `pk_sidebar` is kept for the domain of
   `WORK_COOKIE_DOMAIN` through the kit's function. The first change removes the cookie an earlier
-  release set for the workplace's host alone, which could hide the shared one.
+  release set for the workplace's host alone, which could hide the shared one. A change of the
+  language or the appearance does the same for `pk_ui`.
 - **Language or appearance without the write pairing**: where the pairing `papaia-work ->
   papaia-prefs (rw)` is missing, the forms answer `PK-PREFS-001` (the setting cannot be saved here
   yet, the contact point helps) instead of `WORK-MCP-003`, whose text is about a tool server.

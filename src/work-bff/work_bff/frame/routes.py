@@ -29,10 +29,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from papaia_kit import ui_dist_dir
 from papaia_kit.ui.edge import MAX_LOGO_BYTES as EDGE_LOGO_BYTES
 from papaia_kit.ui.edge import EdgePageError, csp_style_source, fill_edge_page
+from papaia_kit.ui.prefs import COOKIE_NAME as UI_COOKIE
 from papaia_kit.ui.prefs import SIDEBAR_COOKIE, return_target, sidebar_set_cookie
 from papaia_kit.ui.shell import ASSET_ROOT, LOGO_PATH
 
 from work_bff.auth.deps import FORM_REFUSED, FormPost, form_principal
+from work_bff.config import Settings
 from work_bff.errors import WorkError
 from work_bff.frame.preferences import APPEARANCES, LANGUAGE_SETTINGS, Preferences, page_language
 from work_bff.frame.texts import Lang
@@ -95,11 +97,31 @@ def back_target(referer: str | None, public_url: str) -> str:
     return f"{path}?{parts.query}" if parts.query else path
 
 
+def _drop_host_cookie(
+    response: Response, settings: Settings, name: str, *, secure: bool, httponly: bool
+) -> None:
+    """Remove the frame cookie `name` kept for the workplace's own host only.
+
+    A cookie without `Domain` is another one than the shared cookie of `WORK_COOKIE_DOMAIN`: the
+    browser sends both, and one from before the setting could hide the shared one (kit shell.md
+    §7). It goes into the answer ahead of the shared cookie; without the setting the workplace's
+    cookie is host-only itself and nothing is removed."""
+    if settings.cookie_domain is not None:
+        response.delete_cookie(name, path="/", secure=secure, httponly=httponly, samesite="lax")
+
+
+def add_ui_cookie(response: Response, settings: Settings, set_cookie: str) -> None:
+    """`pk_ui` after a write to `prefs`; `set_cookie` is the kit's `Set-Cookie` value, always
+    `Secure` and readable by scripts."""
+    _drop_host_cookie(response, settings, UI_COOKIE, secure=True, httponly=False)
+    response.headers.append("set-cookie", set_cookie)
+
+
 def _back(request: Request, state: AppState, set_cookie: str | None = None) -> Response:
     target = back_target(request.headers.get("referer"), state.settings.public_url)
     response = RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
     if set_cookie:
-        response.headers.append("set-cookie", set_cookie)
+        add_ui_cookie(response, state.settings, set_cookie)
     return response
 
 
@@ -119,12 +141,9 @@ async def sidebar(request: Request, state: State, post: SidebarForm) -> Response
     value = _choice(post, "sidebar", SIDEBARS)
     response = _back(request, state)
     settings = state.settings
-    if settings.cookie_domain is not None:
-        # A host-only cookie from before the platform domain was set: the browser would send
-        # both, and the old one could hide the new one (kit shell.md §7).
-        response.delete_cookie(
-            SIDEBAR_COOKIE, path="/", secure=settings.cookie_secure, httponly=True, samesite="lax"
-        )
+    _drop_host_cookie(
+        response, settings, SIDEBAR_COOKIE, secure=settings.cookie_secure, httponly=True
+    )
     # For the domain of pk_ui, so every module below it opens the sidebar the same way.
     response.headers.append(
         "set-cookie",

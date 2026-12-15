@@ -168,6 +168,16 @@ def _set_cookie(response: httpx.Response, name: str) -> str:
     return found[0]
 
 
+def _shared_cookie(response: httpx.Response, name: str) -> str:
+    """The cookie `name` for the platform domain; the host-only one of an earlier release is
+    removed in the same answer, ahead of it."""
+    removal, cookie = (
+        c for c in response.headers.get_list("set-cookie") if c.startswith(f"{name}=")
+    )
+    assert "Max-Age=0" in removal and "Path=/" in removal and "Domain" not in removal
+    return cookie
+
+
 def _principal(client: TestClient) -> Principal:
     state = _state(client)
     cookie = client.cookies[state.settings.session_cookie_name]
@@ -366,7 +376,7 @@ def test_a_form_writes_to_prefs_with_if_match_and_sets_pk_ui(
     assert response.status_code == 303, response.text
     method, headers, body = prefs.calls[-1]
     assert (method, headers["If-Match"], body) == ("PUT", '"e1"', change)
-    assert _set_cookie(response, "pk_ui") == (
+    assert _shared_cookie(response, "pk_ui") == (
         f"pk_ui={cookie}.e2; Domain={DOMAIN}; Path=/; Secure; SameSite=Lax"
     )
     # Nothing goes to work-db.
@@ -458,12 +468,21 @@ def test_the_sidebar_cookie_takes_the_cookie_domain(
     client = make_client(cookie_domain=DOMAIN)
     client.get("/auth/login")
     response = _form(client, "/_kit/sidebar", "sidebar", "collapsed")
-    removal, cookie = (
-        c for c in response.headers.get_list("set-cookie") if c.startswith("pk_sidebar=")
-    )
-    # A host-only cookie of an earlier release goes in the same answer, ahead of the new one.
-    assert "Max-Age=0" in removal and "Domain" not in removal
+    cookie = _shared_cookie(response, "pk_sidebar")
     assert cookie.startswith("pk_sidebar=collapsed;") and f"Domain={DOMAIN}" in cookie
+
+
+@pytest.mark.parametrize("value", ["", "  ", None])
+def test_an_empty_cookie_domain_keeps_one_sidebar_cookie_for_the_host(
+    make_client: Callable[..., TestClient], value: str | None
+) -> None:
+    # As the start reads it: the fixture changes settings without validating them.
+    domain = _settings(auth_mode="dev", cookie_domain=value).cookie_domain
+    client = make_client(cookie_domain=domain)
+    client.get("/auth/login")
+    response = _form(client, "/_kit/sidebar", "sidebar", "collapsed")
+    cookie = _set_cookie(response, "pk_sidebar")
+    assert "domain=" not in cookie.lower() and "Max-Age=0" not in cookie
 
 
 def test_without_a_prefs_url_the_frame_keeps_work_db(
@@ -569,7 +588,7 @@ def test_the_settings_write_language_and_appearance_to_prefs(
         '"e1"',
         {"locale": "browser", "appearance": "system"},
     )
-    assert _set_cookie(response, "pk_ui") == (
+    assert _shared_cookie(response, "pk_ui") == (
         f"pk_ui=system.browser.e2; Domain={DOMAIN}; Path=/; Secure; SameSite=Lax"
     )
     answer = response.json()

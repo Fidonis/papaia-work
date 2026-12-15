@@ -27,7 +27,7 @@ from work_bff.dashboard import Dashboard
 from work_bff.engine.llm import LLMError
 from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import LanguageSetting, Theme
-from work_bff.frame.routes import me_page
+from work_bff.frame.routes import add_ui_cookie, me_page
 from work_bff.me.data import export_document
 from work_bff.preferences import PersonalSettings, SettingsPatch
 from work_bff.state import AppState, get_state
@@ -224,7 +224,7 @@ async def patch_settings(
         set_cookie = await state.prefs.set_settings(
             principal, language=language, theme=updated.theme if "theme" in shared else None
         )
-        response.headers.append("set-cookie", set_cookie)
+        add_ui_cookie(response, state.settings, set_cookie)
     # work-db keeps its own `locale` and `theme`: they are no longer the person's choice.
     local = current.model_copy(update={k: getattr(updated, k) for k in changes})
     if changes:
