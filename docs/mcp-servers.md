@@ -403,9 +403,12 @@ to nobody, whatever its approval state.
   start "aus" (D24).
 - **One step for a reading server.** "Freigeben" offers two options next to it: "Alle lesenden
   Werkzeuge freigeben" (on by default for a catalogue entry, whose operations propose "liest";
-  off for a server added by hand, where only the server's own `readOnlyHint` does) approves every new tool proposed as "liest" as it was
-  last listed; "In neuen Gesprächen an" sets the default of §8.2. Changed, undeclared and
-  writing tools still wait for their own approval. A server whose tools are not known yet is
+  off for a server added by hand, where only the server's own `readOnlyHint` does) approves every
+  new tool proposed as "liest" as it was last listed; "In neuen Gesprächen an" sets the default of
+  §8.2. The proposal is the present one: a tool first listed as "liest" whose hint or catalogue
+  operation says otherwise now is left alone. Changed, undeclared and writing tools still wait for
+  their own approval. The tools approved this way leave an audit row `approve_mcp_tools` next to
+  `approve_mcp_server`. A server whose tools are not known yet is
   listed first, as the administrator, with the same call as "Werkzeuge abrufen"
   (`POST …/approve` with `{"read_tools": true, "default_on": true}`).
 - **Approved without tools.** When that listing fails (no sign-in at the provider yet, no
@@ -419,8 +422,8 @@ to nobody, whatever its approval state.
   (`exchange_refused`, no `azp` in the entry), the page names what the operator runs on the
   host: `papaia-ctl pairing approve --client=<WORK_OIDC_CLIENT_ID> --audience=<audience>
   --effects=r`, with `x`, `w` or `d` added for checking, writing or deleting tools (see the
-  README; a pairing that writes or deletes needs a second host account, and it takes effect
-  with the next `papaia-ctl start`).
+  README; where the installation requires four eyes, a second host account confirms a pairing that
+  writes or deletes, and it takes effect with the next `papaia-ctl start`).
 
 ### 8.4 Pages
 

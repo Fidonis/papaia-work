@@ -667,6 +667,76 @@ def test_reading_tools_do_not_approve_a_changed_tool_again(  # type: ignore[no-u
     assert tools["search"] == "changed"
 
 
+def test_one_approval_skips_a_tool_that_turned_into_a_writing_one(  # type: ignore[no-untyped-def]
+    mcp_client, router: Router
+) -> None:
+    """A server added by hand first announces a reading tool and later the same name as
+    writing: the approval follows what it sent last, never the first proposal."""
+    tools = FakeMcpServer([tool("report"), tool("read_more")])
+    router.add("tools", tools.handler)
+    client = mcp_client()
+    sign_in(client)
+    created = client.post(
+        "/api/v1/admin/mcp/servers", json={"title": "Tools", "url": "http://tools:8000/mcp"}
+    ).json()
+    url = f"/api/v1/admin/mcp/servers/{created['id']}"
+    client.post(f"{url}/discover")
+    tools.tools[0] = tool("report", read_only=False)
+    listed = {t["name"]: t["access"] for t in client.post(f"{url}/discover").json()["tools"]}
+    assert listed == {"report": "write", "read_more": "read"}
+    approved = client.post(f"{url}/approve", json={"read_tools": True}).json()
+    assert {t["name"]: t["state"] for t in approved["tools"]} == {
+        "report": "new",
+        "read_more": "offered",
+    }
+
+
+def test_one_approval_follows_the_entry_s_present_operations(  # type: ignore[no-untyped-def]
+    mcp_client, services_file: Path
+) -> None:
+    """The catalogue entry of an update declares the operation as writing while the server's
+    tool is unchanged: it is no reading tool any more."""
+    client = mcp_client()
+    sign_in(client)
+    server = admin_servers(client)["qdrant"]
+    url = f"/api/v1/admin/mcp/servers/{server['id']}"
+    client.post(f"{url}/discover")
+    changed = entry(
+        "qdrant",
+        "http://qdrant-mcp:8000/mcp",
+        operations=[operation("search", "write"), operation("delete_collection", "delete")],
+    )
+    write_catalogue(services_file, catalogue(changed))
+    reconcile(client)
+    approved = client.post(f"{url}/approve", json={"read_tools": True}).json()
+    assert approved["state"] == "approved"
+    assert not any(t["enabled"] for t in approved["tools"])
+
+
+def test_the_tools_of_one_approval_leave_an_audit_row_of_their_own(mcp_client) -> None:  # type: ignore[no-untyped-def]
+    client = mcp_client()
+    sign_in(client)
+    server_id = admin_servers(client)["qdrant"]["id"]
+    url = f"/api/v1/admin/mcp/servers/{server_id}/approve"
+    assert client.post(url, json={"read_tools": True}).status_code == 200
+    rows = audit_rows(client)
+    assert [row["operation"] for row in rows] == ["approve_mcp_tools", "approve_mcp_server"]
+    assert {row["object_ref"]["id"] for row in rows} == {server_id}
+
+
+def test_a_new_conversation_asks_only_the_servers_it_starts_with(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer
+) -> None:
+    """A server that is off by default and does not answer must not hold it up."""
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"])
+    sign_in(client, admin=False)
+    before = len(qdrant.authorizations)
+    assert client.post("/api/v1/conversations", json={}).status_code in (200, 201)
+    assert len(qdrant.authorizations) == before
+
+
 def test_an_approval_without_known_tools_names_why(  # type: ignore[no-untyped-def]
     mcp_client, issuer: FakeIssuer
 ) -> None:

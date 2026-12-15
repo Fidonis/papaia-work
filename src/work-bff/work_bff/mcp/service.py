@@ -502,7 +502,6 @@ class McpService:
         now = utcnow()
         live = {t.name: t for t in tools}
         offered: list[Offered] = []
-        suggested = dict((server.config or {}).get("suggested_access") or {})
         # A catalogue server's tools that its entry does not declare are never offered.
         declared = directory.declared(server)
         async with self._sessionmaker() as db, db.begin():
@@ -532,17 +531,15 @@ class McpService:
             for name, info in live.items():
                 tool = existing.get(name)
                 if tool is None:
-                    # The catalogue's operations are the proposal; for a server added by hand
-                    # the server's own hint.
-                    hint = info.read_only_hint
-                    if declared is not None:
-                        access = suggested.get(name) or "write"
-                    else:
-                        access = suggested.get(name) or ("read" if hint is True else "write")
+                    access = directory.proposed_access(server, info)
                     tool = McpTool(server_id=server.id, name=name, access=access, enabled=False)
                     db.add(tool)
                 fp = info.fingerprint
                 if tool.seen_fingerprint != fp:
+                    if tool.fingerprint is None:
+                        # Never approved: the proposal follows what the server sends now, so a
+                        # tool first announced as reading does not keep that when it writes.
+                        tool.access = directory.proposed_access(server, info)
                     tool.seen = info.wire()
                     tool.seen_fingerprint = fp
                     if tool.fingerprint and tool.fingerprint != fp:
@@ -934,10 +931,21 @@ class McpService:
         """A new conversation starts with the administrator's defaults, changed by the
         person's own (§10.2)."""
         own = await self.defaults(principal)
-        chosen: dict[str, list[str] | None] = {
-            p.server.id: None
-            for p in await self.person_servers(principal)
-            if p.state not in ("request", "requested") and own.get(p.server.id, p.server.default_on)
-        }
+        granted, _ = await self.granted(principal.sub)
+        async with self._sessionmaker() as db:
+            servers = list(await db.scalars(select(McpServer).where(McpServer.state == "approved")))
+        wanted = [
+            s
+            for s in servers
+            if self.offered(s)
+            and self.allowed(s, principal.roles, granted)
+            and own.get(s.id, s.default_on)
+        ]
+        # Only the servers it would start with are asked whether they refuse the person: one
+        # that is off by default and does not answer must not hold up a new conversation.
+        people = await asyncio.gather(
+            *(self._person_state(principal, s, refresh=False) for s in wanted)
+        )
+        chosen: dict[str, list[str] | None] = {p.server.id: None for p in people if not p.refused}
         if chosen:
             await self.set_selection(conversation_id, chosen)

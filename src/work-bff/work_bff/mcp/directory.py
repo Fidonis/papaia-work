@@ -58,7 +58,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.db import McpServer, as_utc, utcnow
-from work_bff.mcp.model import DATA_CLASSES, class_rank
+from work_bff.mcp.model import DATA_CLASSES, ToolInfo, class_rank
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +213,17 @@ def declared(server: McpServer) -> frozenset[str] | None:
     if catalogue_of(server) is None:
         return None
     return frozenset((server.config or {}).get("suggested_access") or {})
+
+
+def proposed_access(server: McpServer, info: ToolInfo) -> str:
+    """``read`` or ``write`` as proposed now for a tool as the server sends it: from the
+    catalogue's operations, for a server added by hand from the server's own hint. Anything
+    that is not clearly reading is ``write``."""
+    suggested = (server.config or {}).get("suggested_access") or {}
+    access = suggested.get(info.name)
+    if access is None and declared(server) is None and info.read_only_hint is True:
+        return "read"
+    return "read" if access == "read" else "write"
 
 
 # --- reconciliation -------------------------------------------------------------------------

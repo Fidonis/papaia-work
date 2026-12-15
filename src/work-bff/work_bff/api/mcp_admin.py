@@ -30,6 +30,7 @@ from work_bff.api.mcp_schemas import (
     ServerPatch,
     ToolPatches,
 )
+from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import (
@@ -41,8 +42,15 @@ from work_bff.db import (
     as_utc,
     utcnow,
 )
-from work_bff.guard import audited
-from work_bff.mcp.directory import CATALOGUE_MODE, blocked, catalogue_of, declared, slugify
+from work_bff.guard import audited, require_effect
+from work_bff.mcp.directory import (
+    CATALOGUE_MODE,
+    blocked,
+    catalogue_of,
+    declared,
+    proposed_access,
+    slugify,
+)
 from work_bff.mcp.model import INTERNAL_ONLY, McpError, ToolInfo, text_hash
 from work_bff.mcp.net import is_internal_url
 from work_bff.state import AppState, get_state
@@ -405,8 +413,14 @@ async def approve(
     approved without known tools: the model sees none of them, the answer names the failure,
     and the empty instructions are pinned, so the first listing that brings instructions sends
     the server back to review. With `read_tools`, every new tool proposed as reading is approved
-    in the same step."""
+    in the same step, and the approval of the tools leaves an audit row of its own."""
     options = body or ApproveIn()
+    tools_approval = (
+        await require_effect(state, admin, "approve_mcp_tools", Effect.WRITE)
+        if options.read_tools
+        else None
+    )
+    enabled: list[str] = []
     mcp = service(state)
     current = await _get(state, server_id)
     if current.state == "removed":
@@ -443,9 +457,27 @@ async def approve(
             server.default_on = options.default_on
         if options.read_tools:
             for tool in await db.scalars(select(McpTool).where(McpTool.server_id == server_id)):
-                if _tool_state(tool, names) == "new" and tool.access == "read" and tool.seen:
+                # Reading as stored and as proposed for what the server sent last: the entry's
+                # operations may have changed since the tool was first listed.
+                if (
+                    _tool_state(tool, names) == "new"
+                    and tool.access == "read"
+                    and tool.seen
+                    and proposed_access(server, ToolInfo.from_wire(tool.seen)) == "read"
+                ):
                     _enable(tool, admin.sub, now)
+                    enabled.append(tool.name)
     logger.info("MCP server %s approved by %s", server.slug, admin.sub)
+    if tools_approval is not None and enabled:
+        logger.info("MCP server %s: %d reading tools approved", server.slug, len(enabled))
+        await state.audit.record_alone(
+            operation_event(
+                tools_approval.principal,
+                tools_approval.request,
+                object_ref={"type": "mcp_server", "id": server_id},
+            ),
+            state.db.sessionmaker,
+        )
     mcp.changed()
     await mcp.probe(server_id)
     out = await _server_out(state, await _get(state, server_id), with_tools=True)

@@ -674,7 +674,7 @@ export const en: Record<MessageKey, string> = {
   "admin.noToolsKnown": "No tools are known yet. The model sees no tools of this server until you list and approve them.",
   "admin.noToolsOffered": "No tool of this server is approved. The model sees none of its tools.",
   "admin.pairingNote": "The workplace's client ({client}) is not approved for the audience {audience}. Whoever runs the installation approves it on the host:",
-  "admin.pairingMore": "Add x for checking tools, w for writing and d for deleting ones; a pairing that writes or deletes is confirmed by a second host account. It takes effect with the next papaia-ctl start.",
+  "admin.pairingMore": "Add x for checking tools, w for writing and d for deleting ones; where the installation requires four eyes, a second host account confirms a pairing that writes or deletes. It takes effect with the next papaia-ctl start.",
   "admin.pause": "Pause",
   "admin.resume": "Resume",
   "admin.disconnectAll": "Disconnect everyone ({n})",

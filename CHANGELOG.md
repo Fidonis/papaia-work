@@ -12,7 +12,14 @@ All notable changes to this project are documented in this file. The format foll
   none are known, approves every new reading tool ("Alle lesenden Werkzeuge freigeben") and sets
   "In neuen Gesprächen an" in the same step. A server approved without known or approved tools
   says that the model sees none, and a server whose audience is not paired with the workplace's
-  client names the `papaia-ctl pairing approve` the operator runs.
+  client names the `papaia-ctl pairing approve` the operator runs. The tools approved this way
+  leave an audit row of their own (`approve_mcp_tools`).
+
+### Changed
+
+- **Proposal "liest" or "schreibt" of a tool not approved yet**: it follows what the server sends
+  now. Before, a tool first announced as reading kept that proposal after the server had turned
+  it into a writing one.
 
 ### Fixed
 
