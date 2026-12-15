@@ -20,9 +20,41 @@ All notable changes to this project are documented in this file. The format foll
   own call with 403 (no role for the module) no longer shows as "gestört" in "Werkzeuge"; it is
   left out of the person's servers, new conversations do not start with it, and a saved
   selection that still holds it drops it. Real outages keep their state.
+
+## [0.3.0] - 2026-12-14
+
+The workplace of suite 1.13.0. Language, appearance and time zone come from the core service
+`prefs`, so papaia Me, the manager and the workplace show the same choice; the pages sit in
+the kit's column and take the whole width; work-bff answers `/metrics` for the core's `doctor`;
+and the release job no longer runs npm under emulation.
+
+### Changed
+
+- **Pages in the kit's column** (#32): the pages and the start page keep only the room a focus
+  ring needs and start at the left edge of the kit's column, instead of adding their own padding
+  and a narrow centred column. List pages (analyses, accounts and sign-ins, help) take the whole
+  width; running text keeps its measure through the kit's base styles, and only forms stay at
+  44 rem. The composer is one raised box, the suggestions under it are light pills, and the
+  upload area of the analyses list is a raised surface like the kit's state pages.
+
+### Fixed
+
+- **`/metrics` for the core's `doctor`** (#23): work-bff answers `GET /metrics` without sign-in
+  and outside the erasure journal's start gate, in the Prometheus text format, instead of
+  redirecting to the sign-in. It declares the gauge `revocations_age_seconds` of the kit contract,
+  which gets a value once work-bff applies the platform's revocation list (the kit has no loader
+  for it yet); until then `doctor revocations_age` reports that the module does not report the
+  gauge, instead of an answer `303`. `metrics` is a reserved path like `api` and never a document,
+  and work-web answers `/metrics` with 404, so the metrics stay on the stack network.
+- **Release job without npm under emulation** (#25): the stages of both images that run npm
+  (the front end's build, and the kit's files in work-web) run on the build platform, as their
+  files do not depend on it; `npm ci` of the arm64 build no longer runs under QEMU, where it
+  could hang after `uncaught target signal 4`. The release job of the workflow `Docker` stops
+  after 30 minutes instead of GitHub's six hours.
 - **Language, appearance and time zone from `prefs`** (#26): with `WORK_PREFS_URL` the frame
   takes them from the core service `prefs` (papaia-kit `papaia_kit.ui.prefs`) with the person's
-  token exchanged for `papaia-prefs`, reads them again when the etag in `pk_ui` changes, and the
+  token exchanged for `papaia-prefs`, reads them again when the etag in `pk_ui` changes or a
+  minute after they were read (a cookie of another module's host never reaches it), and the
   forms `/_kit/appearance` and `/_kit/language` write there with `If-Match` and set `pk_ui`, so
   papaia Me, the manager and the workplace show the same choice. `WORK_COOKIE_DOMAIN` sets
   `pk_ui` and `pk_sidebar` for the platform domain. Without the write pairing
@@ -35,6 +67,13 @@ All notable changes to this project are documented in this file. The format foll
   audit row, never to work-db. A refused write answers like the frame's forms and stores
   nothing of the request, the other settings included. Other settings stay in work-db; the
   module API for papaia Me does not touch language and appearance.
+- **Cookie domain that does not cover the host** (#26): `WORK_COOKIE_DOMAIN` must be the host of
+  `WORK_PUBLIC_URL` or a domain above it. A browser drops a cookie whose domain does not cover
+  the host that sets it, so `pk_ui` and `pk_sidebar` were never stored and nothing said why;
+  work-bff now refuses to start with such a setting.
+- **Mailbox listing test** (#24): `test_listing_and_deleting_a_mailbox` gives its two mailboxes
+  times one second apart, so its expected order no longer depends on the clock (on a coarse
+  clock, such as the one of Windows, both could get the same time). The listing is unchanged.
 
 ## [0.2.0] - 2026-12-12
 

@@ -1,8 +1,8 @@
 """Every document of the workplace comes from work-bff, in the kit's frame.
 
-`GET` and `HEAD` of every path outside `api/`, `auth/`, `oauth/`, `_kit/` and `assets/`, and of
-the route table's pages below `_kit/`, answer here; the router is included after all others, so
-every other route wins:
+`GET` and `HEAD` of every path outside `api/`, `auth/`, `oauth/`, `_kit/`, `assets/` and
+`metrics`, and of the route table's pages below `_kit/`, answer here; the router is included
+after all others, so every other route wins:
 
 - No session, or one the identity provider has ended: `303` to
   `/auth/login?next=<path and query>`, so the person returns to the page after signing in.
@@ -86,8 +86,8 @@ router = APIRouter(include_in_schema=False)
 State = Annotated[AppState, Depends(get_state)]
 
 # First path segments that never name a document: the API, sign-in, the OAuth client document,
-# the kit's routes and files, the front end's built files.
-RESERVED: Final = ("api", "auth", "oauth", "_kit", "assets")
+# the kit's routes and files, the front end's built files and the metrics for `doctor`.
+RESERVED: Final = ("api", "auth", "oauth", "_kit", "assets", "metrics")
 LOGIN_PATH: Final = "/auth/login"
 # A longer `next` falls back to the start page, so the redirect stays within header limits.
 MAX_NEXT: Final = 2048

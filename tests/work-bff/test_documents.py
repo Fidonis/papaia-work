@@ -772,6 +772,7 @@ def test_vite_serves_the_modules_in_development(make_client: Callable[..., TestC
     ("path", "status"),
     [
         ("/healthz", 200),
+        ("/metrics", 200),
         ("/me", 303),
         ("/_kit/signed-out", 200),
         ("/_kit/0.3.1/css/papaia-kit.css", 200),
@@ -796,6 +797,7 @@ def test_the_other_routes_still_answer(signed_in: TestClient, path: str, status:
         "/_kit",
         "/_kit/nothing",
         "/assets/main-AbC123.js",
+        "/metrics/nothing",
     ],
 )
 def test_reserved_prefixes_are_never_documents(client: TestClient, path: str) -> None:
@@ -805,7 +807,7 @@ def test_reserved_prefixes_are_never_documents(client: TestClient, path: str) ->
     assert client.post(path, follow_redirects=False).status_code != 405
 
 
-@pytest.mark.parametrize("path", ["/apis", "/authors", "/_kitchen", "/assetsx/a"])
+@pytest.mark.parametrize("path", ["/apis", "/authors", "/_kitchen", "/assetsx/a", "/metricsx"])
 def test_similar_names_are_documents(client: TestClient, path: str) -> None:
     assert not is_reserved(path)
     assert client.get(path, follow_redirects=False).status_code == 303
