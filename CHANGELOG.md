@@ -6,6 +6,29 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+The workplace of papAIa core 1.14.0. An administrator offers a tool server in one step, the
+shell has the look the manager and papaia Me share, and language, appearance and the state of
+the sidebar follow the person between the modules.
+
+**Before the upgrade**
+
+- **Core version.** 0.4.0 is for papAIa core 1.14.0, whose release pins it. With core 1.13.0 the
+  workplace starts; that core sets no `WORK_COOKIE_DOMAIN`, and it joins work-bff to an add-on's
+  network only where the add-on attaches it itself, not through the confirmed pairing.
+- **Cookie domain.** The core sets `WORK_COOKIE_DOMAIN` to the domain its setup derives
+  (`PAPAIA_COOKIE_DOMAIN`). Where it is set by hand, it must be the host of `WORK_PUBLIC_URL` or a
+  domain above it, else work-bff does not start and names the variable (since 0.3.0). Empty, the
+  cookies stay with the workplace's own host.
+- **Pairing with `prefs`.** The forms of language and appearance need the pairing
+  `papaia-work -> papaia-prefs` with the effects `rw`. An installation that confirmed `r` keeps
+  it: revoke it and approve it again with `rw`, else the forms answer `PK-PREFS-001` and store
+  nothing.
+- **Together with the other modules.** Kit 0.4.0 is a visual release: papaia-manager 1.12.0,
+  papaia-me 0.3.0 and this release go together.
+- No migration runs in work-db.
+
 ### Added
 
 - **A tool server in one approval** (#31): "Freigeben" lists the tools as the administrator when

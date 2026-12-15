@@ -7,9 +7,9 @@ every module of the suite (papaia-kit `papaia_kit.ui.prefs`):
   entry; a failure there only means the first document reads them.
 - **Every document.** `current_preferences` compares the etag of the cookie `pk_ui` with the
   session's values and reads `prefs` again when another module changed them. The common case
-  costs no call and no token. A cookie another module sets for its own host only (the core
-  sets no cookie domain, so `WORK_COOKIE_DOMAIN` stays empty there) never reaches the
-  workplace: the values are therefore also read again at the first document after
+  costs no call and no token. A cookie another module sets for its own host only (a core
+  before 1.14.0 sets no cookie domain, so `WORK_COOKIE_DOMAIN` stays empty there) never reaches
+  the workplace: the values are therefore also read again at the first document after
   `REREAD_AFTER` seconds. A `pk_ui` that still names the etag the values were read for is no
   reason to read again, as the workplace's own cookie is older than a change made elsewhere.
   A failing `prefs` never breaks a page: the page renders with the values last read, else
