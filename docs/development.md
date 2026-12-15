@@ -195,7 +195,11 @@ version and every `WORK_MCP_RECONCILE_SECONDS`.
   other than `invalid_token`, `invalid_grant` and `invalid_client`, as Keycloak answers when the
   client lacks the scope `aud-<audience>`; in the papaia stack a missing pairing) is the internal
   code `exchange_refused`: `WORK-MCP-003` (403), the person's server state "unavailable", and one
-  warning in the log naming the audience. A rejected client secret (`invalid_client`) and an
+  warning in the log naming the audience. A server that answers the person's own listing with
+  403 (the module checks its rights itself, and the person has no role for it) is left out of
+  the person's servers, as the catalogue's `visible_for_roles` leaves the module out of the
+  switcher: no state "gestört", no default in new conversations, and a saved selection that
+  still holds it drops it. A rejected client secret (`invalid_client`) and an
   identity provider that fails or cannot be reached answer `WORK-AUTH-101`. The client authenticates with `WORK_OIDC_CLIENT_SECRET` as HTTP
   Basic, the kit's fallback: `private_key_jwt` needs a signing key and its registration at the
   identity provider, which work-bff does not have yet.

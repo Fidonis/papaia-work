@@ -461,6 +461,35 @@ def test_a_refused_exchange_shows_on_the_server_as_unavailable(  # type: ignore[
     assert (server["state"], server["detail"]) == ("unavailable", "exchange_refused")
 
 
+def test_a_server_that_refuses_the_person_is_not_listed(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approved = approve(client, "qdrant", ["search"], default_on=True)
+    kept = client.post(
+        "/api/v1/conversations", json={"servers": [{"server_id": approved["id"], "tools": None}]}
+    ).json()
+    # The module checks its rights itself: a person without a role for it gets 403. That is
+    # no outage to show, and the module stays hidden as it is in the module switcher.
+    qdrant.forbidden = True
+    assert client.get("/api/v1/mcp/servers?refresh=true").json()["items"] == []
+    assert admin_servers(client)["qdrant"]["state"] == "approved"
+    # A new conversation does not start with it, although it is on by default.
+    plain = client.post("/api/v1/conversations", json={}).json()
+    assert client.get(f"/api/v1/conversations/{plain['id']}/servers").json()["items"] == []
+    # An earlier selection that still holds it can be saved: the server is left out.
+    url = f"/api/v1/conversations/{kept['id']}/servers"
+    body = {"items": [{"server_id": approved["id"], "tools": None}]}
+    response = client.put(url, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["items"] == []
+    # A real outage still shows.
+    qdrant.forbidden = False
+    [server] = client.get("/api/v1/mcp/servers?refresh=true").json()["items"]
+    assert server["state"] == "connected"
+
+
 def test_an_entry_without_person_identity_is_not_offered(  # type: ignore[no-untyped-def]
     mcp_client, services_file: Path, issuer: FakeIssuer
 ) -> None:

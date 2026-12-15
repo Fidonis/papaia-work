@@ -16,6 +16,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **A tool server that refuses the person is not listed**: a server that answers the person's
+  own call with 403 (no role for the module) no longer shows as "gestört" in "Werkzeuge"; it is
+  left out of the person's servers, new conversations do not start with it, and a saved
+  selection that still holds it drops it. Real outages keep their state.
 - **Language, appearance and time zone from `prefs`** (#26): with `WORK_PREFS_URL` the frame
   takes them from the core service `prefs` (papaia-kit `papaia_kit.ui.prefs`) with the person's
   token exchanged for `papaia-prefs`, reads them again when the etag in `pk_ui` changes, and the

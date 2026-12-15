@@ -69,6 +69,8 @@ class FakeMcpServer:
         self.prm: dict[str, Any] | None = None
         # A JSON-RPC error for tools/call instead of a result.
         self.call_error: dict[str, Any] | None = None
+        # Answers a valid token with 403: the person has no right on the server.
+        self.forbidden = False
 
     def _answer(self, message: dict[str, Any], **headers: str) -> httpx.Response:
         if self.sse:
@@ -94,6 +96,8 @@ class FakeMcpServer:
             if self.resource_metadata:
                 challenge += f', resource_metadata="{self.resource_metadata}"'
             return httpx.Response(401, headers={"www-authenticate": challenge})
+        if self.forbidden:
+            return httpx.Response(403)
         body = json.loads(request.content)
         method = body.get("method")
         if method == "initialize":

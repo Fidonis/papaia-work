@@ -168,13 +168,17 @@ async def get_selection(
 async def checked_selection(
     state: AppState, principal: Principal, items: list[SelectionItem]
 ) -> dict[str, list[str] | None]:
-    """A selection the person may make: servers they may use, known tools, within the limit."""
+    """A selection the person may make: servers they may use, known tools, within the limit.
+    A server that refuses the person is left out: an earlier selection may still hold it, and
+    the person cannot see it to take it out."""
     mcp = service(state)
-    people = {p.server.id: p for p in await mcp.person_servers(principal)}
+    people = {p.server.id: p for p in await mcp.person_servers(principal, refused=True)}
     chosen: dict[str, list[str] | None] = {}
     count = 0
     for item in items:
         person_server = people.get(item.server_id)
+        if person_server is not None and person_server.refused:
+            continue
         if person_server is None or person_server.state in ("request", "requested"):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="server_not_allowed")
         names = {t.name for t in person_server.tools}

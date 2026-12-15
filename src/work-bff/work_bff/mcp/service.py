@@ -115,6 +115,10 @@ class Offered:
     access: str
 
 
+# The detail of a server that refused the person (HTTP 403 to their own call, `client.py`).
+REFUSED = "forbidden"
+
+
 @dataclass(slots=True)
 class PersonServer:
     server: McpServer
@@ -124,6 +128,11 @@ class PersonServer:
     tools: list[Offered] = field(default_factory=list)
     instructions: str = ""
     connected_account: str = ""
+
+    @property
+    def refused(self) -> bool:
+        """The server answered the person's own call with 403: it is there, but not for them."""
+        return self.state == "error" and self.detail == REFUSED
 
 
 @dataclass(slots=True)
@@ -381,10 +390,14 @@ class McpService:
         return server.id in granted
 
     async def person_servers(
-        self, principal: Principal, *, refresh: bool = False
+        self, principal: Principal, *, refresh: bool = False, refused: bool = False
     ) -> list[PersonServer]:
         """The approved servers the person may use or ask for, with their state (§9.4). A
-        server whose catalogue entry cannot be used now is not among them."""
+        server whose catalogue entry cannot be used now is not among them.
+
+        Nor is a server that refuses the person (403 to their own call): the module checks its
+        rights itself, and a person without a role for it should neither see it nor read it as
+        broken. `refused=True` keeps them, for the callers that clean a stored choice up."""
         async with self._sessionmaker() as db:
             approved = await db.scalars(
                 select(McpServer).where(McpServer.state == "approved").order_by(McpServer.title)
@@ -402,7 +415,7 @@ class McpService:
         warmed = await asyncio.gather(
             *(self._person_state(principal, s, refresh=refresh) for s in to_warm)
         )
-        results.extend(warmed)
+        results.extend(p for p in warmed if refused or not p.refused)
         order = {s.id: i for i, s in enumerate(servers)}
         results.sort(key=lambda p: order.get(p.server.id, 0))
         return results
@@ -921,15 +934,10 @@ class McpService:
         """A new conversation starts with the administrator's defaults, changed by the
         person's own (§10.2)."""
         own = await self.defaults(principal)
-        granted, _ = await self.granted(principal.sub)
-        async with self._sessionmaker() as db:
-            servers = list(await db.scalars(select(McpServer).where(McpServer.state == "approved")))
         chosen: dict[str, list[str] | None] = {
-            s.id: None
-            for s in servers
-            if self.offered(s)
-            and self.allowed(s, principal.roles, granted)
-            and own.get(s.id, s.default_on)
+            p.server.id: None
+            for p in await self.person_servers(principal)
+            if p.state not in ("request", "requested") and own.get(p.server.id, p.server.default_on)
         }
         if chosen:
             await self.set_selection(conversation_id, chosen)
