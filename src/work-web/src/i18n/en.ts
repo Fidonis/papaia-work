@@ -553,8 +553,8 @@ export const en: Record<MessageKey, string> = {
   // --- MCP servers (concept W2) ---
   "tools.button": "Tools",
   "tools.title": "Tools for this conversation",
-  "tools.lead": "{partner} may use the servers switched on in this conversation, always with your rights.",
-  "tools.active": "Servers switched on",
+  "tools.lead": "{partner} may use the connections switched on in this conversation, always with your rights.",
+  "tools.active": "Connections switched on",
   "tools.remove": "Switch off {server}",
   "tools.external": "external",
   "tools.writes": "writes",

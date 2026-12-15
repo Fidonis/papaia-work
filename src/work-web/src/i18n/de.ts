@@ -552,8 +552,8 @@ export const de = {
   // --- MCP servers (concept W2) ---
   "tools.button": "Werkzeuge",
   "tools.title": "Werkzeuge für dieses Gespräch",
-  "tools.lead": "Eingeschaltete Server darf {partner} in diesem Gespräch nutzen, immer mit Ihren Rechten.",
-  "tools.active": "Eingeschaltete Server",
+  "tools.lead": "Eingeschaltete Anbindungen darf {partner} in diesem Gespräch nutzen, immer mit Ihren Rechten.",
+  "tools.active": "Eingeschaltete Anbindungen",
   "tools.remove": "{server} ausschalten",
   "tools.external": "extern",
   "tools.writes": "schreibt",
