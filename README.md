@@ -320,7 +320,8 @@ workplace keeps language and appearance in work-db and takes the time zone from
   stack's bill of materials lists is confirmed with the list at `papaia-ctl setup`; any other is
   added with `papaia-ctl pairing approve --client=papaia-work --audience=<audience>
   --effects=<effects>`, for example `--audience=mcp-qdrant --effects=rwdx` for the Qdrant
-  add-ons. A pairing that writes or deletes waits until a second host account approves it with
+  add-ons. Where the installation requires four eyes (`approvals.four_eyes`, always in the profile
+  `kritis`), a pairing that writes or deletes waits until a second host account approves it with
   the same command through `sudo`; `papaia-ctl start` then assigns it. Until then the identity
   provider refuses the exchange, and listing the server's tools under *Anbindungen freischalten*
   answers `WORK-MCP-003`. The exchanged token carries only the roles `papaia-work` may pass on
