@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from importlib.resources import files
 from pathlib import Path
@@ -30,7 +31,8 @@ def _signed_in(client: TestClient) -> TestClient:
 
 def _nav_hrefs(page: str) -> list[str]:
     nav = page.split('data-pk-zone="nav"', 1)[1].split("</nav>", 1)[0]
-    return [part.split('"', 1)[0] for part in nav.split('href="')[1:]]
+    # The links only: the symbol of a row is a `use` with an `href` of its own.
+    return re.findall(r'<a\b[^>]*?\bhref="([^"]*)"', nav)
 
 
 @pytest.mark.parametrize(

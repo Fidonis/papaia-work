@@ -27,8 +27,8 @@ every module of the suite (papaia-kit `papaia_kit.ui.prefs`):
 Every call carries the person's own token, exchanged for the audience `papaia-prefs` with the
 workplace's client (`auth/exchange.py`, the same cache as the MCP servers). Until the core
 confirms the pairing `papaia-work -> papaia-prefs (rw)`, the identity provider refuses the
-exchange or `prefs` refuses the write; the forms then answer `WORK-MCP-003` ("not completely
-set up"), not a failure to try again later.
+exchange or `prefs` refuses the write; the forms then answer `PK-PREFS-001` (the setting cannot
+be saved here yet, the person asks the contact point), not a failure to try again later.
 
 The values read are kept per session in memory (the kit's session entry `pk_prefs`): they are
 a copy of `prefs`, read again after a restart, and dropped when the session ends.
@@ -95,7 +95,7 @@ MAX_SESSIONS: Final = 10_000
 
 # The write pairing with `prefs` is missing: the identity provider refuses the exchange, or
 # `prefs` refuses the workplace's client. A setup gap the person cannot fix by trying again.
-NOT_SET_UP: Final = Target("WORK-MCP-003", 403)
+NOT_SET_UP: Final = Target("PK-PREFS-001", 403)
 _TARGETS: Final = {
     ErrorClass.INVALID_INPUT: Target("PK-INPUT-001", 400),
     ErrorClass.CONFLICT: Target("PK-CONFLICT-001"),

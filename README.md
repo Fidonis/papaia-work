@@ -22,7 +22,7 @@ The first version runs on papaia-work's own conversation engine and contains:
   provider (Keycloak's account console) to change them;
 - signing out ends the session at the identity provider too.
 
-**The frame of the platform** (papaia-kit 0.3.1; after 0.1)
+**The frame of the platform** (papaia-kit 0.4.0; after 0.1)
 
 - every page stands in the same frame as the other modules of the platform: the installation's
   name and logo at the top of the sidebar, the module switcher ("Arbeitsplatz" next to "Chat"
@@ -280,7 +280,7 @@ cookies of the workplace's own host.
 
 Reading needs the pairing `papaia-work -> papaia-prefs (r)` of the core, the forms the pairing
 `papaia-work -> papaia-prefs (rw)`: without it the identity provider refuses the exchange (or
-`prefs` the write), and the forms answer `WORK-MCP-003` ("not completely set up") instead of
+`prefs` the write), and the forms answer `PK-PREFS-001` (it cannot be saved here yet) instead of
 keeping a value no other module would see. While `prefs` cannot be reached, pages render with
 the values last read, else with the personal settings in work-db. Without `WORK_PREFS_URL` the
 workplace keeps language and appearance in work-db and takes the time zone from

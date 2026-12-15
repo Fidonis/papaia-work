@@ -1,4 +1,4 @@
-"""The frame: route table, page list, texts, panel and shell input (kit 0.3.1)."""
+"""The frame: route table, page list, texts, panel and shell input (kit 0.4.0)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import yaml
 from papaia_kit.ui.pages import load_part
 from papaia_kit.ui.shell import shell_texts
 
+from work_bff import __version__
 from work_bff.frame import pages
 from work_bff.frame.panel import Row, panel
 from work_bff.frame.shell import (
@@ -182,7 +183,7 @@ def _input(path: str, **overrides: object) -> dict[str, object]:
 def test_a_conversation_page_renders_frame_panel_and_actions() -> None:
     data = _input("/c/c0")
     html = render(data, "<b>ignored markup</b>")
-    assert '<meta name="papaia-kit" content="0.3.1">' in html
+    assert '<meta name="papaia-kit" content="0.4.0">' in html
     assert 'data-pk-zone="panel"' in html
     assert "Neues Gespräch" in html and "Als Text exportieren" in html
     assert "&lt;b&gt;ignored markup&lt;/b&gt;" in html  # content is escaped
@@ -205,8 +206,34 @@ def test_the_administration_group_needs_the_role() -> None:
     assert labels(_input("/")) == ["Arbeiten"]
     assert labels(_input("/", admin=True)) == ["Arbeiten", "Verwaltung"]
     assert _input("/", admin=True)["nav"]["groups"][1]["items"] == [
-        {"label": "Anbindungen freischalten", "href": "/admin/integrations"}
+        {
+            "label": "Anbindungen freischalten",
+            "href": "/admin/integrations",
+            "symbol": "plug-zap",
+        }
     ]
+
+
+def test_every_row_has_a_symbol_and_the_footer_the_release() -> None:
+    """Kit 0.4.0, shell.md §13 to §15: a row without a symbol of the sprite would hide all of
+    them in the open sidebar, and the version line names the workplace's own release."""
+    reference = files("papaia_kit") / "_data/contract/shell/inputs/panel-anna-de-light.json"
+    catalog = json.loads(reference.read_text(encoding="utf-8"))["catalog"]
+    for data in (
+        _input("/", admin=True),
+        _input(
+            "/",
+            admin=True,
+            catalog=catalog,
+            audit_log="https://manager.example.test/ui/auditlog",
+        ),
+    ):
+        html = render(data)
+        nav = html[html.index('data-pk-zone="nav"') : html.index('class="pk-footer"')]
+        rows = 1 + sum(len(g["items"]) for g in data["nav"]["groups"])
+        assert nav.count("data-pk-nav-symbol") == rows
+        assert "pk-nav-mark" not in nav
+        assert f"Work {__version__}</span>" in html[html.index('class="pk-version"') :]
 
 
 def test_a_catalogue_the_kit_refuses_is_left_out(caplog: pytest.LogCaptureFixture) -> None:
@@ -219,8 +246,8 @@ def test_a_catalogue_the_kit_refuses_is_left_out(caplog: pytest.LogCaptureFixtur
 def test_the_build_goes_into_the_head() -> None:
     assets = {"styles": ["/assets/main.css"], "scripts": ["/assets/main.js"], "theme_sync": True}
     head = render(_input("/", assets=assets)).split("</head>", 1)[0]
-    assert head.index("/_kit/0.3.1/css/papaia-kit.css") < head.index("/assets/main.css")
-    assert '<script src="/_kit/0.3.1/js/theme-sync.js" defer></script>' in head
+    assert head.index("/_kit/0.4.0/css/papaia-kit.css") < head.index("/assets/main.css")
+    assert '<script src="/_kit/0.4.0/js/theme-sync.js" defer></script>' in head
     assert '<script type="module" src="/assets/main.js"></script>' in head
 
 

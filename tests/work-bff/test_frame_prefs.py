@@ -412,7 +412,7 @@ def test_a_refused_exchange_answers_not_set_up(
     client.app.state.work.mcp.exchange.forget("dev-user")  # type: ignore[attr-defined]
     issuer.refuse = "invalid_scope"
     response = _form(client, "/_kit/appearance", "appearance", "light")
-    assert_envelope(response, "WORK-MCP-003", 403)
+    assert_envelope(response, "PK-PREFS-001", 403)
     assert "PUT" not in prefs.methods()
     assert _work_db(client) == ("auto", "system")
     (row,) = [r for r in audit_rows(client) if r.get("aud") == "papaia-prefs"]
@@ -425,7 +425,7 @@ def test_prefs_refusing_the_write_answers_not_set_up(
     prefs.put_status = 403
     client = prefs_client()
     response = _form(client, "/_kit/language", "language", "de")
-    assert_envelope(response, "WORK-MCP-003", 403)
+    assert_envelope(response, "PK-PREFS-001", 403)
     assert _work_db(client) == ("auto", "system")
 
 
@@ -458,7 +458,12 @@ def test_the_sidebar_cookie_takes_the_cookie_domain(
     client = make_client(cookie_domain=DOMAIN)
     client.get("/auth/login")
     response = _form(client, "/_kit/sidebar", "sidebar", "collapsed")
-    assert f"Domain={DOMAIN}" in _set_cookie(response, "pk_sidebar")
+    removal, cookie = (
+        c for c in response.headers.get_list("set-cookie") if c.startswith("pk_sidebar=")
+    )
+    # A host-only cookie of an earlier release goes in the same answer, ahead of the new one.
+    assert "Max-Age=0" in removal and "Domain" not in removal
+    assert cookie.startswith("pk_sidebar=collapsed;") and f"Domain={DOMAIN}" in cookie
 
 
 def test_without_a_prefs_url_the_frame_keeps_work_db(
@@ -617,7 +622,7 @@ def test_a_refused_exchange_on_the_settings_answers_not_set_up(
     client.app.state.work.mcp.exchange.forget("dev-user")  # type: ignore[attr-defined]
     issuer.refuse = "invalid_scope"
     response = _patch(client, theme="light", send_on_enter=False)
-    assert_envelope(response, "WORK-MCP-003", 403)
+    assert_envelope(response, "PK-PREFS-001", 403)
     assert "PUT" not in prefs.methods()
     # Nothing of the request is stored, in work-db neither.
     stored = _stored(client)
@@ -632,7 +637,7 @@ def test_prefs_refusing_the_settings_answers_not_set_up(
     prefs.put_status = 403
     client = prefs_client()
     response = _patch(client, locale="de", about_me="Controlling")
-    assert_envelope(response, "WORK-MCP-003", 403)
+    assert_envelope(response, "PK-PREFS-001", 403)
     stored = _stored(client)
     assert (stored.locale, stored.about_me) == ("auto", "")
 

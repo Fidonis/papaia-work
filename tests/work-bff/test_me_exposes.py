@@ -24,7 +24,7 @@ def _entries() -> dict[str, dict[str, Any]]:
 def test_the_declaration_passes_the_kits_manifest_conformance() -> None:
     result = check_manifest_files([EXPOSES_FILE], core_profile=True)
     assert [(case.name, case.failures) for case in result.failed] == []
-    assert len(result.cases) == 10
+    assert len(result.cases) == 11
 
 
 def test_the_entries_are_those_the_code_serves() -> None:

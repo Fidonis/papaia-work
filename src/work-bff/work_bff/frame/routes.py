@@ -29,7 +29,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from papaia_kit import ui_dist_dir
 from papaia_kit.ui.edge import MAX_LOGO_BYTES as EDGE_LOGO_BYTES
 from papaia_kit.ui.edge import EdgePageError, csp_style_source, fill_edge_page
-from papaia_kit.ui.prefs import return_target
+from papaia_kit.ui.prefs import SIDEBAR_COOKIE, return_target, sidebar_set_cookie
 from papaia_kit.ui.shell import ASSET_ROOT, LOGO_PATH
 
 from work_bff.auth.deps import FORM_REFUSED, FormPost, form_principal
@@ -42,8 +42,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
 State = Annotated[AppState, Depends(get_state)]
 
-SIDEBAR_COOKIE: Final = "pk_sidebar"
-SIDEBAR_MAX_AGE: Final = 365 * 24 * 3600
 SIDEBARS: Final = ("pinned", "collapsed")
 SIGNED_OUT_PATH: Final = "/_kit/signed-out"
 # The file the core puts next to services.json; its digest is the catalogue's logo_sha256.
@@ -120,16 +118,17 @@ def _choice[T: str](post: FormPost, name: str, allowed: tuple[T, ...]) -> T:
 async def sidebar(request: Request, state: State, post: SidebarForm) -> Response:
     value = _choice(post, "sidebar", SIDEBARS)
     response = _back(request, state)
-    response.set_cookie(
-        SIDEBAR_COOKIE,
-        value,
-        max_age=SIDEBAR_MAX_AGE,
-        path="/",
-        # The platform domain, so every module below it shows the same sidebar.
-        domain=state.settings.cookie_domain,
-        secure=state.settings.cookie_secure,
-        httponly=True,
-        samesite="lax",
+    settings = state.settings
+    if settings.cookie_domain is not None:
+        # A host-only cookie from before the platform domain was set: the browser would send
+        # both, and the old one could hide the new one (kit shell.md §7).
+        response.delete_cookie(
+            SIDEBAR_COOKIE, path="/", secure=settings.cookie_secure, httponly=True, samesite="lax"
+        )
+    # For the domain of pk_ui, so every module below it opens the sidebar the same way.
+    response.headers.append(
+        "set-cookie",
+        sidebar_set_cookie(value, domain=settings.cookie_domain, secure=settings.cookie_secure),
     )
     return response
 

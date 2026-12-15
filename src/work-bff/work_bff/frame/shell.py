@@ -39,6 +39,7 @@ from papaia_kit.ui.shell import (
     shell_texts,
 )
 
+from work_bff import __version__
 from work_bff.frame.pages import INTEGRATIONS, Match, admin_map
 from work_bff.frame.texts import Lang, frame_texts
 
@@ -47,6 +48,16 @@ logger = logging.getLogger(__name__)
 MODULE_ID = "work"
 MODULE_TITLE = {"de": "Arbeitsplatz", "en": "Workplace"}
 MODULE_ICON = "work"
+# The kit's symbol of every navigation row (shell.md §15): the open sidebar shows the row
+# symbols only when every row has one.
+NAV_SYMBOLS = {
+    "/analyses": "chart-column",
+    "/mail": "mail",
+    "/connections": "plug",
+    "/settings": "settings",
+    INTEGRATIONS: "plug-zap",
+}
+AUDIT_LOG_SYMBOL = "history"
 MANAGER = "manager"
 AUDIT_LOG_ENTRY = "audit_log"
 MAX_LABEL = 200
@@ -138,6 +149,21 @@ def no_access_input(lang: Lang) -> dict[str, Any]:
     return {"title": title}
 
 
+def module_input() -> dict[str, Any]:
+    """The field `module`: the workplace with its own release, which the catalogue does not
+    carry for a core module (version line, shell.md §13)."""
+    return {
+        "id": MODULE_ID,
+        "title": dict(MODULE_TITLE),
+        "icon": MODULE_ICON,
+        "version": __version__,
+    }
+
+
+def _row(label_text: str, href: str) -> dict[str, Any]:
+    return {"label": label_text, "href": href, "symbol": NAV_SYMBOLS[href]}
+
+
 def _nav(
     texts: Mapping[str, str],
     *,
@@ -146,20 +172,27 @@ def _nav(
     settings_row: bool,
     audit_log: str | None = None,
 ) -> list[dict[str, Any]]:
-    work = [{"label": texts["nav.analyses"], "href": "/analyses"}]
+    work = [_row(texts["nav.analyses"], "/analyses")]
     if mail:
-        work.append({"label": texts["nav.mail"], "href": "/mail"})
-    work.append({"label": texts["nav.connections"], "href": "/connections"})
+        work.append(_row(texts["nav.mail"], "/mail"))
+    work.append(_row(texts["nav.connections"], "/connections"))
     if settings_row:
         # Only without papaia Me: the workplace keeps its own settings page (concept §9.4).
-        work.append({"label": texts["nav.settings"], "href": "/settings"})
+        work.append(_row(texts["nav.settings"], "/settings"))
     groups: list[dict[str, Any]] = [{"label": texts["nav.work"], "items": work}]
     if admin:
         # The entries of the kit's administration map that the workplace has, in its order.
-        items: list[dict[str, Any]] = [{"label": texts["nav.integrations"], "href": INTEGRATIONS}]
+        items = [_row(texts["nav.integrations"], INTEGRATIONS)]
         if audit_log is not None:
             # The kit adds "(in Manager)" and the manager's symbol to a row into the manager.
-            items.append({"label": texts["nav.audit_log"], "href": audit_log, "module": MANAGER})
+            items.append(
+                {
+                    "label": texts["nav.audit_log"],
+                    "href": audit_log,
+                    "module": MANAGER,
+                    "symbol": AUDIT_LOG_SYMBOL,
+                }
+            )
         groups.append({"label": texts["nav.admin"], "items": items})
     return groups
 
@@ -208,7 +241,7 @@ def shell_input(
     texts = frame_texts(lang)
     data: dict[str, Any] = {
         "format": INPUT_FORMAT,
-        "module": {"id": MODULE_ID, "title": dict(MODULE_TITLE), "icon": MODULE_ICON},
+        "module": module_input(),
         "catalog": dict(catalog) if catalog else None,
         "person": {"display_name": display_name, "roles": shown_roles(roles)},
         "locale": lang,

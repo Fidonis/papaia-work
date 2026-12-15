@@ -52,6 +52,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from papaia_kit.catalog import Catalog
 from papaia_kit.ui.macros import extend_environment
+from papaia_kit.ui.prefs import SIDEBAR_COOKIE
 from papaia_kit.ui.shell import shell_environment
 from papaia_kit.ui.specimen import specimen_body, specimen_panel
 from starlette.convertors import Convertor, register_url_convertor
@@ -63,7 +64,7 @@ from work_bff.correlation import request_correlation_id
 from work_bff.frame.pages import PAGES, admin_map, match, moved_to
 from work_bff.frame.panel import panel, recent_rows
 from work_bff.frame.preferences import Preferences
-from work_bff.frame.routes import SIDEBAR_COOKIE, SIDEBARS, catalog_branding, me_page
+from work_bff.frame.routes import SIDEBARS, catalog_branding, me_page
 from work_bff.frame.shell import (
     MODULE_ID,
     audit_log_href,

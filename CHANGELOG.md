@@ -20,6 +20,17 @@ All notable changes to this project are documented in this file. The format foll
 - **Proposal "liest" or "schreibt" of a tool not approved yet**: it follows what the server sends
   now. Before, a tool first announced as reading kept that proposal after the server had turned
   it into a writing one.
+- **papaia-kit 0.4.0**, whose shell has the look every module now shares. The brand names the
+  workplace ("papAIa Work") while the installation keeps the product name, and leads to the start
+  page instead of Mein Bereich, which stays in the account menu. Every row of the navigation has
+  a symbol in the open sidebar too, and a line at its foot names the releases ("papAIa
+  <platform> · Work <release>"). Running text takes the full width of the page.
+- **One sidebar state for all modules**: `pk_sidebar` is kept for the domain of
+  `WORK_COOKIE_DOMAIN` through the kit's function. The first change removes the cookie an earlier
+  release set for the workplace's host alone, which could hide the shared one.
+- **Language or appearance without the write pairing**: where the pairing `papaia-work ->
+  papaia-prefs (rw)` is missing, the forms answer `PK-PREFS-001` (the setting cannot be saved here
+  yet, the contact point helps) instead of `WORK-MCP-003`, whose text is about a tool server.
 
 ### Fixed
 
