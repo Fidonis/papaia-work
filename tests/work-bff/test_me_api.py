@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
+import socket
 import sqlite3
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from papaia_kit.correlation import CORRELATION_HEADER
 
-from conftest import assert_envelope, audit_rows
+from conftest import FakeLiteLLM, assert_envelope, audit_rows
 from mefakes import (
     BASE,
     DATA,
@@ -31,6 +36,7 @@ from mefakes import (
 )
 from work_bff.config import Settings
 from work_bff.db import Conversation, MailAccount, McpServer
+from work_bff.engine.llm import LLMClient
 from work_bff.state import AppState
 
 
@@ -339,6 +345,127 @@ def test_values_that_do_not_pass_are_field_errors(me_client: TestClient) -> None
         400,
         "malformed_request",
     )
+
+
+@contextlib.contextmanager
+def _hanging_gateway(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str
+) -> Iterator[None]:
+    """A model gateway whose name is not resolved, or that takes the request and never answers:
+    a real client and real sockets. Its own limit of 8 seconds only ends a failing test."""
+    state = _state(client)
+    reachable = state.llm
+    over = threading.Event()
+    lookup = socket.getaddrinfo
+
+    def slow_lookup(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host in ("litellm.test", b"litellm.test"):
+            over.wait(10)
+            raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+        return lookup(host, *args, **kwargs)
+
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        host = "litellm.test" if at == "name lookup" else "127.0.0.1"
+        hanging = LLMClient(
+            base_url=f"http://{host}:{silent.getsockname()[1]}",
+            api_key="",
+            timeout=8.0,
+            allowlist=[],
+            default_model="",
+            cache_seconds=60,
+        )
+        monkeypatch.setattr(socket, "getaddrinfo", slow_lookup)
+        state.llm = hanging
+        try:
+            yield
+        finally:
+            over.set()
+            state.llm = reachable
+            run(client, hanging.aclose)
+            monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
+
+@pytest.mark.parametrize("at", ["name lookup", "answer"])
+def test_a_hanging_model_gateway_leaves_the_settings_readable(
+    me_client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    _sign_in(me_client)
+    me_client.patch("/api/v1/me/settings", json={"default_model": "chat-small"})
+    before = _read(me_client)["groups"]
+    offered = [o["value"] for o in before["conversation"]["runtime"]["options"]["default_model"]]
+    assert offered == ["org-default", "chat-large", "chat-small"]
+
+    with _hanging_gateway(me_client, monkeypatch, at):
+        started = time.monotonic()
+        groups = _read(me_client)["groups"]
+        # papaia Me waits two seconds for the whole answer (ME_MODULE_TIMEOUT).
+        assert time.monotonic() - started < 2.0
+        assert groups.keys() == before.keys()
+        view = groups["conversation"]
+        # The same values and ETag; of the models, the default and the person's own.
+        assert (view["values"], view["etag"]) == (
+            before["conversation"]["values"],
+            before["conversation"]["etag"],
+        )
+        options = view["runtime"]["options"]["default_model"]
+        assert [o["value"] for o in options] == ["org-default", "chat-small"]
+
+        # A model nobody can check now is not stored; the rest of the group is.
+        started = time.monotonic()
+        refused = _put(
+            me_client,
+            "conversation",
+            view["values"] | {"default_model": "chat-large"},
+            etag=view["etag"],
+            key=new_key(),
+        )
+        assert time.monotonic() - started < 2.0
+        answer = contract_error(refused, 422, "invalid")
+        assert answer["errors"] == [{"pointer": "/default_model", "code": "not_an_option"}]
+        kept = view["values"] | {"send_on_enter": not view["values"]["send_on_enter"]}
+        stored = _put(me_client, "conversation", kept, etag=view["etag"], key=new_key())
+        assert stored.status_code == 200, stored.text
+
+    after = _read(me_client)["groups"]["conversation"]
+    assert after["values"] == kept
+    assert [o["value"] for o in after["runtime"]["options"]["default_model"]] == offered
+
+
+def test_the_models_are_back_once_the_gateway_answers_again(
+    me_client: TestClient, fake_llm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The limit ends the request, so the next caller asks the same client anew."""
+    hangs = [True]
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if hangs:
+            await asyncio.sleep(8)
+        return fake_llm.handler(request)
+
+    state = _state(me_client)
+    monkeypatch.setattr(
+        state,
+        "llm",
+        LLMClient(
+            base_url="http://litellm.test",
+            api_key="",
+            timeout=8.0,
+            allowlist=[],
+            default_model="",
+            cache_seconds=60,
+            transport=httpx.MockTransport(answer),
+        ),
+    )
+    for _ in range(2):
+        options = _read(me_client)["groups"]["conversation"]["runtime"]["options"]
+        assert [o["value"] for o in options["default_model"]] == ["org-default"]
+    hangs.clear()
+    options = _read(me_client)["groups"]["conversation"]["runtime"]["options"]
+    assert [o["value"] for o in options["default_model"]] == [
+        "org-default",
+        "chat-large",
+        "chat-small",
+    ]
 
 
 def test_tools_of_new_conversations(me_client: TestClient) -> None:

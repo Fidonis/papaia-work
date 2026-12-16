@@ -13,6 +13,7 @@ ETags are hashes of the values as answered, so every change by whatever route ch
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -35,6 +36,10 @@ from work_bff.state import AppState
 ORG_DEFAULT = "org-default"
 MAX_OPTIONS = 64
 TITLE_MAX = 80
+# Seconds for the model list, from the lookup of the gateway's name to its answer. papaia Me gives
+# a module two seconds for all its groups (ME_MODULE_TIMEOUT) and shows none of them after that;
+# the limits of `LLMClient` are those of a chat.
+MODELS_TIMEOUT = 1.0
 _OPTION_VALUE = re.compile(r"[a-z0-9/][a-z0-9_./-]{0,254}")
 # Plain text of the contract (`$defs/plain_text`): no control, zero-width or direction
 # characters, no markup, no links.
@@ -102,10 +107,12 @@ class SettingsView:
 
 async def _model_options(state: AppState, stored: str | None) -> list[dict[str, Any]]:
     try:
-        offered = await state.llm.models()
-        default = await state.llm.default_model()
-    except LLMError:
-        # Without the model service: the default and the person's own choice stay possible.
+        async with asyncio.timeout(MODELS_TIMEOUT):
+            offered = await state.llm.models()
+            default = await state.llm.default_model()
+    except (LLMError, TimeoutError):
+        # Without the model service: the default and the person's own choice stay possible. A write
+        # takes no other model then, as nothing says that the person may use it.
         offered, default = ([stored] if stored else []), None
     named = plain(default, 40) if default else None
     options: list[dict[str, Any]] = [

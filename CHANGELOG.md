@@ -58,6 +58,11 @@ the sidebar follow the person between the modules.
 
 ### Fixed
 
+- **The workplace's settings in papaia Me without the model gateway**: papaia Me showed none of the
+  workplace's groups while the gateway could not be found or was slow, as reading them waited for
+  the list of models longer than papaia Me waits for a module. The list now has one second,
+  name lookup included; after that the groups come with the organisation's default and the
+  person's own model. Another model cannot be chosen until the gateway answers again.
 - **work-web follows work-bff's address** (#37): nginx looked up the name of work-bff once, when
   it started. A recreated work-bff (an upgrade of that service alone, an add-on that joins it to
   its network) got another address, and people's requests with their cookies went on to the old
