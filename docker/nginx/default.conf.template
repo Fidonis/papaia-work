@@ -3,10 +3,13 @@
 # cookie never crosses sites.
 #
 # Rendered at start by the image's entrypoint (envsubst) with:
-#   WORK_BFF_UPSTREAM  work-bff's address, e.g. http://work-bff:8000 or https://work-bff:8000
 #   WORK_OIDC_ISSUER   the identity provider's issuer, as for work-bff. Its origin is allowed as
 #                      form-action, because signing out posts a form whose 303 leads there.
 #                      Empty (dev sign-in): form-action 'self' only.
+# with what /docker-entrypoint.d/16-work-upstream.envsh (docker/nginx/work-upstream.envsh) makes
+# of WORK_BFF_UPSTREAM, work-bff's address, e.g. http://work-bff:8000 or https://work-bff:8000:
+#   WORK_NGINX_RESOLVER      the container's name servers, whose answers hold for 10 seconds
+#   WORK_NGINX_BFF           the address to forward to
 # and with what /docker-entrypoint.d/15-work-tls.envsh (docker/nginx/work-tls.envsh) makes of
 # WORK_TLS_CERT_FILE, WORK_TLS_KEY_FILE and WORK_BFF_CA_FILE:
 #   WORK_NGINX_LISTEN        8080, or 8080 ssl with a certificate and its key
@@ -56,6 +59,13 @@ server {
     server_tokens off;
     client_max_body_size 2m;
 
+    # work-bff's address, in a variable: nginx then looks the name up again once the answer is
+    # older than 10 seconds, instead of once at its start. A recreated work-bff is reached at its
+    # new address, and no request goes on to the container that has taken its old one. Without
+    # a path in the variable, proxy_pass forwards path and query as the browser sent them.
+    ${WORK_NGINX_RESOLVER}
+    set $work_bff "${WORK_NGINX_BFF}";
+
     # With an https WORK_BFF_UPSTREAM, the check of work-bff's certificate; both locations that
     # forward to work-bff inherit it.
     ${WORK_NGINX_UPSTREAM_TLS}
@@ -101,7 +111,7 @@ server {
     location /api/ {
         # Uploads for analyses; work-bff applies its own, configurable limit (10 MB by default).
         client_max_body_size 12m;
-        proxy_pass ${WORK_BFF_UPSTREAM};
+        proxy_pass $work_bff;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -118,7 +128,7 @@ server {
     # the kit's routes below /_kit/ (forms, page after signing out, logo, specimen), /me,
     # /help and papaia-work's OAuth client document /oauth/client-metadata.json.
     location / {
-        proxy_pass ${WORK_BFF_UPSTREAM};
+        proxy_pass $work_bff;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

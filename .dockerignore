@@ -18,6 +18,7 @@ docker
 !docker/nginx/default.conf.template
 !docker/nginx/healthcheck.sh
 !docker/nginx/work-tls.envsh
+!docker/nginx/work-upstream.envsh
 !docker/reproducible_venv.py
 
 # Python / uv artifacts

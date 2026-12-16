@@ -28,10 +28,14 @@ END = "# --- end of the web build ---"
 UPSTREAM = "http://work-bff:8000"
 ISSUER = "https://auth.example.org/realms/papaia"
 TLS_SCRIPT = DOCKER / "nginx" / "work-tls.envsh"
-# The template's variables: settings with a default in the image, and what the TLS script
-# exports from WORK_TLS_CERT_FILE, WORK_TLS_KEY_FILE, WORK_BFF_UPSTREAM and WORK_BFF_CA_FILE.
+UPSTREAM_SCRIPT = DOCKER / "nginx" / "work-upstream.envsh"
+# The settings with a default in the image; the template takes the second as it is, and the
+# start scripts make the rest of its variables from WORK_BFF_UPSTREAM and the TLS settings.
 SETTINGS = {"WORK_BFF_UPSTREAM", "WORK_OIDC_ISSUER"}
-RENDERED = {"WORK_NGINX_LISTEN", "WORK_NGINX_TLS", "WORK_NGINX_UPSTREAM_TLS"}
+RENDERED = {
+    TLS_SCRIPT: {"WORK_NGINX_LISTEN", "WORK_NGINX_TLS", "WORK_NGINX_UPSTREAM_TLS"},
+    UPSTREAM_SCRIPT: {"WORK_NGINX_RESOLVER", "WORK_NGINX_BFF"},
+}
 
 
 def _dockerfile(name: str) -> str:
@@ -123,15 +127,16 @@ def test_work_web_takes_the_kits_files_from_the_locked_wheel() -> None:
 def test_work_web_defines_every_variable_of_the_template() -> None:
     template = (DOCKER / "nginx" / "default.conf.template").read_text(encoding="utf-8")
     names = set(re.findall(r"\$\{([A-Z_]+)\}", template))
-    assert names == SETTINGS | RENDERED
+    assert names == {"WORK_OIDC_ISSUER"}.union(*RENDERED.values())
     final = _final_stage(_dockerfile("work-web"))
     # The entrypoint substitutes defined variables only: each setting needs a default in the
-    # image, and the TLS script exports the others on every start.
+    # image, and the start scripts export the others on every start.
     for name in SETTINGS:
         assert re.search(rf"\b{name}=", final), name
-    exported = re.findall(r"^export (.+)$", TLS_SCRIPT.read_text(encoding="utf-8"), re.M)
-    assert len(exported) == 1
-    assert set(exported[0].split()) == RENDERED
+    for script, rendered in RENDERED.items():
+        exported = re.findall(r"^export (.+)$", script.read_text(encoding="utf-8"), re.M)
+        assert len(exported) == 1
+        assert set(exported[0].split()) == rendered
     compose = yaml.safe_load((DOCKER / "docker-compose.yml").read_text(encoding="utf-8"))
     web = compose["services"]["work-web"]
     assert web["environment"]["WORK_OIDC_ISSUER"] == "${WORK_OIDC_ISSUER:-}"
@@ -147,16 +152,19 @@ def test_every_file_the_images_copy_from_docker_is_in_the_build_context() -> Non
         for name in ("work-bff", "work-web")
         for source in re.findall(r"^COPY (?:--chmod=\S+ )?(docker/\S+) ", _dockerfile(name), re.M)
     ]
-    assert len(sources) == 4
+    assert len(sources) == 5
     assert [(name, source) for name, source in sources if f"!{source}" not in ignored] == []
 
 
-def test_work_web_sources_the_tls_script_before_the_template_is_rendered() -> None:
+@pytest.mark.parametrize("script", RENDERED, ids=lambda script: script.name)
+def test_work_web_sources_the_start_scripts_before_the_template_is_rendered(script: Path) -> None:
     final = _final_stage(_dockerfile("work-web"))
     # The entrypoint sources the executable *.envsh files of /docker-entrypoint.d/ and runs its
     # scripts in sorted order; 20-envsubst-on-templates.sh renders the template.
     copied = re.search(
-        r"^COPY --chmod=0755 docker/nginx/work-tls\.envsh /docker-entrypoint\.d/(\S+)$", final, re.M
+        rf"^COPY --chmod=0755 docker/nginx/{re.escape(script.name)} /docker-entrypoint\.d/(\S+)$",
+        final,
+        re.M,
     )
     assert copied
     assert copied.group(1).endswith(".envsh")
@@ -223,6 +231,7 @@ def test_the_labels_name_version_commit_and_commit_time(name: str) -> None:
 
 
 PLAIN = {"WORK_NGINX_LISTEN": "8080", "WORK_NGINX_TLS": "", "WORK_NGINX_UPSTREAM_TLS": ""}
+RESOLVER = "resolver 127.0.0.11 valid=10s;\n    resolver_timeout 5s;"
 
 
 def _render(
@@ -230,7 +239,12 @@ def _render(
 ) -> str:
     """The template as the entrypoint renders it; without `rendered`, as for plain HTTP."""
     conf = (DOCKER / "nginx" / "default.conf.template").read_text(encoding="utf-8")
-    values = {"WORK_BFF_UPSTREAM": upstream, "WORK_OIDC_ISSUER": issuer, **(rendered or PLAIN)}
+    values = {
+        "WORK_OIDC_ISSUER": issuer,
+        "WORK_NGINX_RESOLVER": RESOLVER,
+        "WORK_NGINX_BFF": upstream.removesuffix("/"),
+        **(rendered or PLAIN),
+    }
     for name, value in values.items():
         conf = conf.replace(f"${{{name}}}", value)
     return conf
@@ -339,8 +353,18 @@ SERVED = [
 @pytest.mark.parametrize("uri", FORWARDED)
 def test_nginx_forwards_documents_and_routes_to_work_bff(uri: str) -> None:
     location = _pick(_locations(_render()), uri)
-    assert f"proxy_pass {UPSTREAM};" in location.body
+    # Through the variable, so that nginx looks the name up again (test_work_web_address.py).
+    assert "proxy_pass $work_bff;" in location.body
     assert "try_files" not in location.body
+
+
+def test_work_bffs_address_is_looked_up_again_after_ten_seconds() -> None:
+    conf = _render()
+    server_level = _server(conf).split("\n    location ", 1)[0]
+    assert f'    set $work_bff "{UPSTREAM}";\n' in server_level
+    assert "    resolver 127.0.0.11 valid=10s;\n" in server_level
+    # A fixed name anywhere would be looked up once, when nginx starts.
+    assert set(re.findall(r"proxy_pass ([^;]+);", conf)) == {"$work_bff"}
 
 
 @pytest.mark.parametrize("uri", SERVED)
@@ -588,6 +612,62 @@ def test_a_key_the_user_cannot_read_stops_the_start(files: dict[str, str]) -> No
     Path(files["key"]).chmod(0)
     message = _refused(WORK_TLS_CERT_FILE=files["cert"], WORK_TLS_KEY_FILE=files["key"])
     assert message.startswith(f"work-web: WORK_TLS_KEY_FILE ({files['key']}) is not a file")
+
+
+# Prints what work-upstream.envsh makes of WORK_BFF_UPSTREAM.
+SOURCE_UPSTREAM = '. "$1" && printf "%s\\n@@\\n" "$WORK_NGINX_BFF" "$WORK_NGINX_RESOLVER"'
+
+
+def _source_upstream(upstream: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed arguments, the script of this repository
+        ["sh", "-c", SOURCE_UPSTREAM, "sh", str(UPSTREAM_SCRIPT)],  # noqa: S607 - sh from PATH
+        env={"PATH": os.environ.get("PATH", ""), "WORK_BFF_UPSTREAM": upstream},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    ("upstream", "address"),
+    [
+        ("http://papaia-work-bff:8000", "http://papaia-work-bff:8000"),
+        ("https://papaia-work-bff:8000/", "https://papaia-work-bff:8000"),
+        ("http://work_bff", "http://work_bff"),
+        ("http://192.0.2.10:8000", "http://192.0.2.10:8000"),
+        ("http://[2001:db8::10]:8000", "http://[2001:db8::10]:8000"),
+        # A name of /etc/hosts, which nginx's resolver does not read.
+        ("http://localhost:8000", "http://127.0.0.1:8000"),
+    ],
+)
+def test_the_address_of_work_bff_for_nginx(upstream: str, address: str) -> None:
+    run = _source_upstream(upstream)
+    assert run.returncode == 0, run.stderr
+    given, resolver, rest = run.stdout.split("\n@@\n")
+    assert (given, rest) == (address, "")
+    servers, timeout = _directives(resolver)
+    assert re.fullmatch(r"resolver (?:(?:[0-9.]+|\[[0-9a-f:]+\]) )+valid=10s;", servers)
+    assert timeout == "resolver_timeout 5s;"
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    ("upstream", "message"),
+    [
+        ("", "must be an http or https URL"),
+        ("work-bff:8000", "must be an http or https URL"),
+        ("http://", "is <scheme>://<host>[:<port>], without a path"),
+        ("http://:8000", "is <scheme>://<host>[:<port>], without a path"),
+        ("http://work-bff:8000/work", "is <scheme>://<host>[:<port>], without a path"),
+        ('http://work-bff:8000";return 200', "is <scheme>://<host>[:<port>], without a path"),
+        ("http://work-bff:8000/$uri", "is <scheme>://<host>[:<port>], without a path"),
+    ],
+)
+def test_an_address_nginx_cannot_take_stops_the_start(upstream: str, message: str) -> None:
+    run = _source_upstream(upstream)
+    assert (run.returncode, run.stdout) == (1, "")
+    assert run.stderr.strip() == f"work-web: WORK_BFF_UPSTREAM {message}"
 
 
 @needs_sh

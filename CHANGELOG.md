@@ -58,6 +58,13 @@ the sidebar follow the person between the modules.
 
 ### Fixed
 
+- **work-web follows work-bff's address** (#37): nginx looked up the name of work-bff once, when
+  it started. A recreated work-bff (an upgrade of that service alone, an add-on that joins it to
+  its network) got another address, and people's requests with their cookies went on to the old
+  one, which another container could have taken. nginx now looks the name up again after 10
+  seconds and answers `502` while there is none; over TLS it still checks work-bff's certificate
+  and name. work-web also starts while work-bff cannot be found yet. `WORK_BFF_UPSTREAM` takes no
+  path any more: `http(s)://<host>[:<port>]`.
 - **A tool server that refuses the person is not listed**: a server that answers the person's
   own call with 403 (no role for the module) no longer shows as "gestört" in "Werkzeuge"; it is
   left out of the person's servers, new conversations do not start with it, and a saved
