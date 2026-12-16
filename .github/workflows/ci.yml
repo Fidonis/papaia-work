@@ -67,6 +67,10 @@ jobs:
         with:
           version: "0.11.28"
           python-version: "3.12"
+      # tests/work-bff/test_work_web_address.py pulls the nginx of work-web from Docker Hub.
+      - name: Check the runner's sign-in to Docker Hub
+        working-directory: ${{ github.workspace }}
+        run: .github/scripts/check-docker-hub-sign-in.sh
       # testpaths in src/work-bff/pyproject.toml points at tests/work-bff.
       - name: Run pytest
         run: uv run --frozen pytest -q
