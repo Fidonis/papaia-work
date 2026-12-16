@@ -58,6 +58,10 @@ the sidebar follow the person between the modules.
 
 ### Fixed
 
+- **work-bff image**: takes login and passwd 1:4.13.1+dfsg1-0+deb12u1 (CVE-2026-150246) from
+  bookworm-security, next to PAM, zstd, zlib, glibc and util-linux; the pinned
+  `python:3.12-slim-bookworm` digest still ships 1:4.13+dfsg1-1+deb12u2. work-web is built on
+  Alpine and does not contain them.
 - **The workplace's settings in papaia Me without the model gateway**: papaia Me showed none of the
   workplace's groups while the gateway could not be found or was slow, as reading them waited for
   the list of models longer than papaia Me waits for a module. The list now has one second,

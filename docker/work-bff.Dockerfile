@@ -60,9 +60,9 @@ LABEL org.opencontainers.image.title="papaia-work-bff" \
 # Debian security fixes the pinned base does not carry yet: libpam-modules, libpam-modules-bin,
 # libpam-runtime and libpam0g 1.5.2-6+deb12u3 (CVE-2025-6020), libzstd1 1.5.4+dfsg2-5+deb12u1
 # (CVE-2026-124851), zlib1g 1:1.2.13.dfsg-1+deb12u1 (CVE-2026-85091), libc6 and libc-bin
-# 2.36-9+deb12u15 (CVE-2026-136270) and bsdutils, libblkid1, libmount1, libsmartcols1,
-# libuuid1, mount, util-linux and util-linux-extra 2.38.1-5+deb12u4 (CVE-2026-53613), all from
-# bookworm-security. The step upgrades exactly these packages; a version the archive no longer
+# 2.36-9+deb12u15 (CVE-2026-136270), bsdutils, libblkid1, libmount1, libsmartcols1,
+# libuuid1, mount, util-linux and util-linux-extra 2.38.1-5+deb12u4 (CVE-2026-53613) and login
+# and passwd 1:4.13.1+dfsg1-0+deb12u1 (CVE-2026-150246), all from bookworm-security. The step upgrades exactly these packages; a version the archive no longer
 # serves fails the build. It removes the package lists, logs and caches apt and dpkg write, and
 # the log in which update-alternatives (run by the util-linux upgrade) records the time of the
 # build, so builds of one commit stay alike. Remove it once the base digest carries them.
@@ -84,6 +84,8 @@ RUN apt-get update \
     mount=2.38.1-5+deb12u4 \
     util-linux=2.38.1-5+deb12u4 \
     util-linux-extra=2.38.1-5+deb12u4 \
+    login=1:4.13.1+dfsg1-0+deb12u1 \
+    passwd=1:4.13.1+dfsg1-0+deb12u1 \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt /var/log/dpkg.log \
     /var/log/alternatives.log /var/cache/debconf/*-old /var/lib/dpkg/*-old \
