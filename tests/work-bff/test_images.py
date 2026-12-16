@@ -364,7 +364,7 @@ def test_work_bffs_address_is_looked_up_again_after_ten_seconds() -> None:
     assert f'    set $work_bff "{UPSTREAM}";\n' in server_level
     assert "    resolver 127.0.0.11 valid=10s;\n" in server_level
     # A fixed name anywhere would be looked up once, when nginx starts.
-    assert set(re.findall(r"proxy_pass ([^;]+);", conf)) == {"$work_bff"}
+    assert set(re.findall(r"^\s+proxy_pass ([^;]+);", conf, re.M)) == {"$work_bff"}
 
 
 @pytest.mark.parametrize("uri", SERVED)

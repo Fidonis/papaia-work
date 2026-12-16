@@ -272,7 +272,7 @@ def test_path_query_and_headers_arrive_as_they_were_sent(net: Net) -> None:
     web = net.work_web(20, f"http://{NAME}:8000")
     for uri in (
         "/",
-        "/api/v1/conversations?limit=20&cursor=a%2Fb%3D&q=%C3%BC+x",
+        "/api/v1/conversations?limit=20&after=a%2Fb%3D&q=%C3%BC+x",
         "/api/v1/files/a%2Fb%20c.csv",
         "/api//v1/../v1/me",
         "/c/1?",
