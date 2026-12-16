@@ -62,6 +62,9 @@ the sidebar follow the person between the modules.
   bookworm-security, next to PAM, zstd, zlib, glibc and util-linux; the pinned
   `python:3.12-slim-bookworm` digest still ships 1:4.13+dfsg1-1+deb12u2. work-web is built on
   Alpine and does not contain them.
+- **work-web image**: takes busybox, busybox-binsh and ssl_client 1.37.0-r34 (CVE-2026-38753,
+  CVE-2026-38754) on linux/amd64. Alpine does not publish r34 for aarch64 yet, so the
+  linux/arm64 image keeps 1.37.0-r32.
 - **The workplace's settings in papaia Me without the model gateway**: papaia Me showed none of the
   workplace's groups while the gateway could not be found or was slow, as reading them waited for
   the list of models longer than papaia Me waits for a module. The list now has one second,

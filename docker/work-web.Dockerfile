@@ -46,14 +46,16 @@ RUN set -eu; \
     done
 
 # Alpine security fixes the pinned nginx base does not carry yet: busybox, busybox-binsh and
-# ssl_client 1.37.0-r32 (CVE-2026-140044), libcrypto3 and libssl3 3.5.10-r0 (CVE-2026-107494,
-# CVE-2026-124709), musl and musl-utils 1.2.6-r3 (CVE-2026-107891) and zlib 1.4-r0
-# (CVE-2026-85091). The alpine-fixes stage runs on the build platform: apk fetches exactly
+# ssl_client 1.37.0-r34 (CVE-2026-140044, CVE-2026-38753, CVE-2026-38754), libcrypto3 and libssl3
+# 3.5.10-r0 (CVE-2026-107494, CVE-2026-124709), musl and musl-utils 1.2.6-r3 (CVE-2026-107891)
+# and zlib 1.4-r0 (CVE-2026-85091). Alpine publishes per architecture: aarch64 still serves
+# busybox 1.37.0-r32 (CVE-2026-140044 only), so the version of busybox is set per platform until
+# r34 is there as well. The alpine-fixes stage runs on the build platform: apk fetches exactly
 # these versions for the target architecture from the Alpine repositories of the base, checks
 # them with the base's signing keys and installs them into a copy of the target base without
-# running any of their programs; only the files of the packages and the apk database reach
-# the final stage. A version the repositories no longer serve fails the build. Remove the two
-# stages and the COPY from alpine-fixes once the base digest carries these versions.
+# running any of their programs; only the files of the packages and the apk database reach the
+# final stage. A version the repositories no longer serve fails the build. Remove the two stages
+# and the COPY from alpine-fixes once the base digest carries these versions.
 FROM ${NGINX_IMAGE} AS alpine-base
 
 FROM --platform=$BUILDPLATFORM ${NGINX_IMAGE} AS alpine-fixes
@@ -65,15 +67,15 @@ USER 0
 COPY --from=alpine-base / /target/
 RUN set -eu; \
     case "$TARGETARCH" in \
-        amd64) arch=x86_64 ;; \
-        arm64) arch=aarch64 ;; \
+        amd64) arch=x86_64; busybox=1.37.0-r34 ;; \
+        arm64) arch=aarch64; busybox=1.37.0-r32 ;; \
         *) echo "unsupported platform $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     test "$(cat /target/etc/apk/arch)" = "$arch"; \
     apk add --root=/target --arch="$arch" --no-scripts --no-cache --no-interactive \
-        "busybox=1.37.0-r32" \
-        "busybox-binsh=1.37.0-r32" \
-        "ssl_client=1.37.0-r32" \
+        "busybox=$busybox" \
+        "busybox-binsh=$busybox" \
+        "ssl_client=$busybox" \
         "libcrypto3=3.5.10-r0" \
         "libssl3=3.5.10-r0" \
         "musl=1.2.6-r3" \
