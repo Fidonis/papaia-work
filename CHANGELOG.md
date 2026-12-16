@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-16
+## [0.4.0] - 2026-12-17
 
 The workplace of papAIa core 1.14.0. An administrator offers a tool server in one step, the
 shell has the look the manager and papaia Me share, and language, appearance and the state of
