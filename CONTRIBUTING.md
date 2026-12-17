@@ -144,7 +144,7 @@ To keep the project freely redistributable under MIT, **contributions containing
 
 ## Trademarks
 
-"Fidonis" and "papaia-work" are trademarks of Fidonis GmbH (in Gründung). See [TRADEMARK.md](TRADEMARK.md) for the rules on how you may and may not use them.
+"Fidonis" and "papaia-work" are trademarks of Fidonis GmbH. See [TRADEMARK.md](TRADEMARK.md) for the rules on how you may and may not use them.
 
 ---
 
