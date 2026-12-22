@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+A patch release for the image of work-web. work-bff does not change apart from its version.
+
+### Security
+
+- **work-web image**: takes busybox, busybox-binsh and ssl_client 1.37.0-r35 (CVE-2026-124747)
+  on linux/amd64 and linux/arm64. linux/arm64 thereby also gets the fix for CVE-2026-38753 and
+  CVE-2026-38754, which 0.4.0 lists as open for that platform.
+
 ## [0.4.0] - 2026-12-17
 
 The workplace of papAIa core 1.14.0. An administrator offers a tool server in one step, the
