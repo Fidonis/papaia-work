@@ -73,7 +73,7 @@ def create_app(
         # Before anything else: without the front end's files no document can be written.
         web = load_web_assets(settings)
         db = Database(settings.database_url)
-        await db.create_schema()
+        await db.migrate()
         recovered = await recover_interrupted(db.sessionmaker)
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
