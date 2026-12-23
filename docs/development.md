@@ -37,6 +37,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-bff/work_bff/me/` | The module API for papaia Me (personal-area contract, version 2): the declaration (`personal-settings.yaml`, `declaration.py`), the check chain and the error body (`access.py`), groups and values (`groups.py`), stored answers of `Idempotency-Key` (`idempotency.py`), undo (`undo.py`), summary, export and erasure (`data.py`, `work-export-1.json`), the routes (`api.py`) |
 | `src/work-bff/work_bff/preferences.py` | Personal settings: closed model, load and save |
 | `src/work-bff/work_bff/dashboard.py` | The start page: closed widget kinds with their places on the grid, the default layout, load and save |
+| `src/work-bff/work_bff/widgets.py` | The widgets the platform catalogue declares: who has one, the call as the person, the bounded answer and its links |
 | `src/work-web/src/App.tsx` | Routes and the effects that apply language and colour scheme |
 | `src/work-web/src/main.tsx`, `src/work-web/src/mount.tsx`, `src/work-web/src/dev-preamble.ts` | The build's entry, which loads the stylesheets and mounts the front end (`mountWork` in `mount.tsx`: into `#work-root`, which work-bff writes into the main region of the kit's frame, or the specimen page's sections); the React refresh preamble the document loads before it while developing with Vite |
 | `src/work-web/src/frame/` | The front end inside the kit's frame: matching a path against work-bff's route table, `pkShell.update` and the status region (`bridge.ts`), keeping the frame in step with the router, the takeover of the frame's links, the header actions of pages the router opened and the reaction to `pk:preferences` (`FrameBridge.tsx`), the rows of the module panel (`ConversationPanel.tsx`, `panel.ts`, taking over written children in `own.ts`), the kit's symbols (`Icon.tsx`: the kit's icon markup with the sprite as the frame serves it under `/_kit/<version>/`, and the list of symbols the workplace draws), the kit's loading and "not found" states, actions menu, dialog of a deletion and the sign-out form (`parts.tsx`), the split view with the side panel beside a view (`side-panel.tsx`) |
@@ -158,10 +159,10 @@ version and every `WORK_MCP_RECONCILE_SECONDS`.
   is present without `WORK_OIDC_CLIENT_ID`, `no_person` when `identity` lacks `person`, `stopped`
   for `state: stopped`. The administration shows the reason; `McpService.offered` leaves such a
   server out for people (menu, defaults, selection, tool calls), and `identity` refuses before any
-  exchange (`WORK-MCP-003`, or `WORK-MCP-101` with 503 for a stopped module). Without `azp` the
-  exchange is tried (the papaia core writes no `azp` into the entries yet): an identity
-  provider that refuses it, because the client has no exchange right for the audience, answers
-  `WORK-MCP-003` as well.
+  exchange (`WORK-MCP-003`, or `WORK-MCP-101` with 503 for a stopped module). Without `azp` (a
+  core before 1.15.0, or no approved pairing for the audience) the exchange is tried: an
+  identity provider that refuses it, because the client has no exchange right for the audience,
+  answers `WORK-MCP-003` as well.
 - **Approval.** A server is offered to nobody until a `work-admin` lists its tools as themselves
   (`POST …/discover`, which stores what the server sent) and approves it; each tool is approved
   on its own, also when the catalogue proposes it. `McpTool.fingerprint` is the approved
@@ -238,6 +239,13 @@ analysis is saved at once. A widget stores what to show (an analysis id, an acco
 never data: it reads again through the normal API as the person, and shows "Nicht mehr
 verfügbar" when the analysis or account is gone (concept §9.3). New kinds need a model in
 `dashboard.py`, an entry in `kinds.ts`, a component in `widgets/` and texts in both languages.
+
+The kind `catalog` (`entry`, `widget_id`) stands for every widget an entry of the platform
+catalogue declares (`widgets.py`, `widgets/CatalogWidget.tsx`). Who has one, the call as the
+person, the answer's shape and the links are `docs/mcp-servers.md` §10.6. `GET /api/v1/me/widgets`
+lists the person's widgets without asking a module, and
+`GET /api/v1/me/widgets/{entry}/{widget_id}` reads one. A change to these checks changes what a
+widget may do without a confirmation: `tests/work-bff/test_catalog_widgets.py` holds each of them.
 
 ### Data class of model requests
 

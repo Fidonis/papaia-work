@@ -1,4 +1,4 @@
-import type { WidgetType } from "../../api/types";
+import type { CatalogWidgetInfo, WidgetType } from "../../api/types";
 import { Button, Notice } from "../../frame/controls";
 import { Dialog } from "../../frame/dialog";
 import { List, ListRow } from "../../frame/lists";
@@ -9,17 +9,22 @@ import { KIND_ORDER, KINDS } from "./kinds";
 export function WidgetCatalog({
   mail,
   full,
+  offered = [],
   onAdd,
+  onAddOffered,
   onClose,
 }: {
   /** The mail module is on. */
   mail: boolean;
   /** The page holds as many widgets as it may. */
   full: boolean;
+  /** The catalogue widgets the person has. */
+  offered?: CatalogWidgetInfo[];
   onAdd: (type: WidgetType) => void;
+  onAddOffered?: (info: CatalogWidgetInfo) => void;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const types = KIND_ORDER.filter((type) => mail || !KINDS[type].mail);
 
   return (
@@ -52,6 +57,25 @@ export function WidgetCatalog({
             />
           );
         })}
+        {offered.map((info) => (
+          <ListRow
+            key={`${info.entry}/${info.widget_id}`}
+            symbol={KINDS.catalog.icon}
+            primary={info.title[locale]}
+            meta={t(KINDS.catalog.description)}
+            trail={
+              <Button
+                icon="plus"
+                size="sm"
+                disabled={full}
+                aria-label={`${t("dash.catalog.add")}: ${info.title[locale]}`}
+                onClick={() => onAddOffered?.(info)}
+              >
+                {t("dash.catalog.add")}
+              </Button>
+            }
+          />
+        ))}
       </List>
       <div className="pk-dialog-actions">
         <Button onClick={onClose}>{t("dash.close")}</Button>

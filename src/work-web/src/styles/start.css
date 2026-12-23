@@ -224,6 +224,14 @@
   font-size: var(--text-lg);
 }
 
+/* Catalogue widgets --------------------------------------------------------------- */
+.widget-count {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .widget-table {
   width: 100%;
   border-collapse: collapse;

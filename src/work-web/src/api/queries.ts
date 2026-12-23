@@ -12,6 +12,9 @@ import type {
   AccessRequest,
   AdminServer,
   AdminServerList,
+  CatalogWidgetData,
+  CatalogWidgetInfo,
+  CatalogWidgetList,
   Dashboard,
   Frame,
   McpConnection,
@@ -39,6 +42,8 @@ export const keys = {
   analysisRows: (id: string) => ["analysis-rows", id] as const,
   analysisContext: (id: string) => ["analysis-context", id] as const,
   dashboard: ["dashboard"] as const,
+  catalogWidgets: ["catalog-widgets"] as const,
+  catalogWidget: (entry: string, widgetId: string) => ["catalog-widget", entry, widgetId] as const,
   mailAccounts: ["mail-accounts"] as const,
   mailFolders: (account: string) => ["mail-folders", account] as const,
   /** All lists of an account, or of one folder. */
@@ -251,6 +256,37 @@ export function useDashboard() {
     queryKey: keys.dashboard,
     queryFn: () => api<Dashboard>("/api/v1/me/dashboard"),
     staleTime: 5 * 60_000,
+  });
+}
+
+/** The catalogue widgets the person has; no module is asked for this list. An open page reads it
+ * again every minute, so a widget work-bff no longer offers (a paused or blocked server) is gone
+ * from it within that time, whatever the widget's `refresh`. */
+export function useCatalogWidgets(enabled = true) {
+  return useQuery({
+    queryKey: keys.catalogWidgets,
+    queryFn: () => api<CatalogWidgetList>("/api/v1/me/widgets"),
+    enabled,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+}
+
+/** The data of one catalogue widget, read again after its `refresh` time (at least a minute);
+ * after a module did not answer, after a minute. */
+export function useCatalogWidgetData(info: CatalogWidgetInfo | undefined) {
+  const entry = info?.entry ?? "";
+  const widgetId = info?.widget_id ?? "";
+  const refresh = Math.max(60, info?.refresh ?? 60) * 1000;
+  return useQuery({
+    queryKey: keys.catalogWidget(entry, widgetId),
+    queryFn: () =>
+      api<CatalogWidgetData>(`/api/v1/me/widgets/${encodeURIComponent(entry)}/${encodeURIComponent(widgetId)}`),
+    enabled: Boolean(info),
+    staleTime: refresh,
+    refetchInterval: (query) => (query.state.data?.state === "error" ? 60_000 : refresh),
+    retry: false,
   });
 }
 

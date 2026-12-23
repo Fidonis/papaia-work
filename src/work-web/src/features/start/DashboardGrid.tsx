@@ -11,14 +11,17 @@ import {
   type RefObject,
 } from "react";
 
+import { useCatalogWidgets } from "../../api/queries";
 import type { Widget } from "../../api/types";
 import { IconButton } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { properties, setProperties, type Properties } from "../../lib/properties";
+import { catalogWidget } from "./catalog";
 import { COLUMNS, bottom, moveTo, readingOrder, resizeTo, type Rect } from "./grid";
 import { kindOf } from "./kinds";
 import { AnalysesWidget } from "./widgets/AnalysesWidget";
 import { AnalysisWidget } from "./widgets/AnalysisWidget";
+import { CatalogWidget } from "./widgets/CatalogWidget";
 import { MailWidget } from "./widgets/MailWidget";
 import { NoteWidget } from "./widgets/NoteWidget";
 import { RecentWidget } from "./widgets/RecentWidget";
@@ -100,7 +103,8 @@ export function DashboardGrid({
   onConfigure,
   onStacked,
 }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const catalog = useCatalogWidgets(widgets.some((w) => w.type === "catalog"));
   const ref = useRef<HTMLDivElement>(null);
   const width = useWidth(ref);
   const stacked = width > 0 && width < MIN_GRID_WIDTH;
@@ -124,7 +128,8 @@ export function DashboardGrid({
     return () => window.removeEventListener("keydown", onKey);
   }, [dragging]);
 
-  const labelOf = (widget: Widget) => widget.title || t(kindOf(widget).title);
+  const labelOf = (widget: Widget) =>
+    widget.title || catalogWidget(catalog.data, widget)?.title[locale] || t(kindOf(widget).title);
 
   const announce = (before: Widget, after: Widget | undefined, mode: "move" | "resize") => {
     if (!after) return;
@@ -322,5 +327,7 @@ function Content({
       return <MailWidget widget={widget} {...props} />;
     case "note":
       return <NoteWidget widget={widget} {...props} />;
+    case "catalog":
+      return <CatalogWidget widget={widget} {...props} />;
   }
 }

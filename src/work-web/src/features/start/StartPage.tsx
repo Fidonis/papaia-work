@@ -3,8 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api } from "../../api/client";
-import { keys, useDashboard, useMe, useSettings, withConversation } from "../../api/queries";
-import type { Conversation, ConversationList, ConversationSummary, Widget, WidgetType } from "../../api/types";
+import { keys, useCatalogWidgets, useDashboard, useMe, useSettings, withConversation } from "../../api/queries";
+import type {
+  CatalogWidgetInfo,
+  Conversation,
+  ConversationList,
+  ConversationSummary,
+  Widget,
+  WidgetType,
+} from "../../api/types";
 import { announced } from "../../frame/bridge";
 import { Button, Notice } from "../../frame/controls";
 import { ConfirmDialog } from "../../frame/dialog";
@@ -142,6 +149,7 @@ function Dashboard({ mail }: { mail: boolean }) {
   const [draft, setDraft] = useState<Widget[] | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
   const [catalog, setCatalog] = useState(false);
+  const offered = useCatalogWidgets(catalog);
   const [resetting, setResetting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -201,14 +209,21 @@ function Dashboard({ mail }: { mail: boolean }) {
     }
   };
 
-  const add = (type: WidgetType) => {
-    const widget = createWidget(type, widgets);
+  const place = (widget: Widget) => {
     setDraft([...widgets, widget]);
     setCatalog(false);
     setAdded(widget.id);
+  };
+
+  const add = (type: WidgetType) => {
+    const widget = createWidget(type, widgets);
+    place(widget);
     // An analysis widget is useless until one is chosen.
     if (type === "analysis") setConfiguring(widget.id);
   };
+
+  const addOffered = (info: CatalogWidgetInfo) =>
+    place(createWidget("catalog", widgets, { entry: info.entry, widget_id: info.widget_id }));
 
   if (dashboard.isError && !editing) {
     return <ErrorMessage failure={failureOf(dashboard.error)} onRetry={() => void dashboard.refetch()} />;
@@ -301,7 +316,9 @@ function Dashboard({ mail }: { mail: boolean }) {
         <WidgetCatalog
           mail={mail}
           full={widgets.length >= MAX_WIDGETS}
+          offered={offered.data?.items}
           onAdd={add}
+          onAddOffered={addOffered}
           onClose={() => setCatalog(false)}
         />
       ) : null}

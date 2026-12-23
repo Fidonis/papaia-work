@@ -226,6 +226,11 @@ class McpService:
         self._task: asyncio.Task[None] | None = None
         self._reconciled_at = 0.0
 
+    @property
+    def sessionmaker(self) -> async_sessionmaker[AsyncSession]:
+        """work-db, where the approvals are."""
+        return self._sessionmaker
+
     # --- lifecycle ----------------------------------------------------------------------------
 
     async def start(self) -> None:
@@ -419,6 +424,11 @@ class McpService:
         order = {s.id: i for i, s in enumerate(servers)}
         results.sort(key=lambda p: order.get(p.server.id, 0))
         return results
+
+    async def person_server(self, principal: Principal, server: McpServer) -> PersonServer:
+        """One server as the person has it (`person_servers`), without asking the others. The
+        caller has checked that it is offered and allowed to the person."""
+        return await self._person_state(principal, server, refresh=False)
 
     async def _person_state(
         self, principal: Principal, server: McpServer, *, refresh: bool

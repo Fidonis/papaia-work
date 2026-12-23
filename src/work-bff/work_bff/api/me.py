@@ -232,18 +232,22 @@ async def patch_settings(
     return await _settings(request, state, principal, written=bool(shared))
 
 
-async def _dashboard(state: AppState, sub: str) -> DashboardOut:
-    own = await dashboard.load(state.db.sessionmaker, sub)
+async def _dashboard(state: AppState, principal: Principal) -> DashboardOut:
+    own = await dashboard.load(state.db.sessionmaker, principal.sub)
     if own is not None:
         return DashboardOut(widgets=own.widgets, customized=True)
-    default = dashboard.default_dashboard(mail=state.mail is not None)
+    offered = await state.widgets.offered(principal) if state.widgets is not None else []
+    default = dashboard.default_dashboard(
+        mail=state.mail is not None,
+        catalog=[(o.widget.entry_id, o.widget.widget_id) for o in offered],
+    )
     return DashboardOut(widgets=default.widgets, customized=False)
 
 
 @router.get("/dashboard", response_model=DashboardOut)
 async def get_dashboard(principal: CurrentPrincipal, state: State) -> DashboardOut:
     """The start page: the person's own layout, or the default while they keep it."""
-    return await _dashboard(state, principal.sub)
+    return await _dashboard(state, principal)
 
 
 @router.put("/dashboard", response_model=DashboardOut)
@@ -256,7 +260,7 @@ async def put_dashboard(body: Dashboard, principal: CurrentPrincipal, state: Sta
 async def reset_dashboard(principal: CurrentPrincipal, state: State) -> DashboardOut:
     """Back to the default start page."""
     await dashboard.delete(state.db.sessionmaker, principal.sub)
-    return await _dashboard(state, principal.sub)
+    return await _dashboard(state, principal)
 
 
 @router.get("/export")

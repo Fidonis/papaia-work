@@ -11,6 +11,29 @@ All notable changes to this project are documented in this file. The format foll
 - **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
   both platforms and scans them on a pull request that changes them, and every night for the
   default branch and the newest release branch once it is on `main`.
+- **Widgets of modules on the start page**: entries of the platform catalogue may declare
+  widgets (`widgets`, papaia-kit 0.4.0), shown as a count or a list to the persons with one of
+  their roles. work-bff reads them as the person, only while the server is approved and only
+  through a reading tool that is approved, enabled and unchanged; the texts are shown as plain
+  text and links come from the catalogue's targets (#34). New routes: `GET /api/v1/me/widgets`
+  and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
+
+### Fixed
+
+- **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
+  changed `azp` does not send an approved server back to review.
+
+**Before the upgrade**
+
+- No migration and no new setting.
+- The widgets appear once a module declares them and the core copies them into
+  `platform/services.json` (Fidonis/papaia#938).
+- Widgets are part of what an approval covers: a server whose entry gains or changes widgets
+  goes back to "neu prüfen" and is offered to nobody until an administrator approves it again.
+- A widget's roles have to be among the roles modules show their pages to (`visible_for_roles`
+  of their user interfaces); another role does not reach the workplace.
+- The default start page holds the person's module widgets; a start page a person has arranged
+  is not changed. They add such widgets with "Widget hinzufügen".
 
 ## [0.5.0] - 2026-12-23
 

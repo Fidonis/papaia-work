@@ -58,8 +58,9 @@ The first version runs on papaia-work's own conversation engine and contains:
   mailbox and folder, …) and remove widgets, or go back to the default;
 - widgets: *Ihre Dienste* (the areas the person may use), *Zuletzt* (latest conversations),
   *Analysen* (latest analyses), *Angeheftete Analyse* (figures and chart of one analysis, pinned
-  from the analysis page with "Auf Startseite"), *Post* (the latest mails of one folder) and
-  *Notiz* (a note written in place);
+  from the analysis page with "Auf Startseite"), *Post* (the latest mails of one folder),
+  *Notiz* (a note written in place) and the widgets modules declare in the platform catalogue
+  (a count or a short list, read as the person through an approved, reading tool);
 - the layout is stored per person in work-db and follows them across devices; a widget stores
   what to show, never the data: every visit reads again as the person, and a widget whose
   analysis or mailbox is gone says "Nicht mehr verfügbar";

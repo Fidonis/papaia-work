@@ -16,7 +16,17 @@ from papaia_kit.halt import PlatformHalted
 from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
 from work_bff import __version__
-from work_bff.api import analyses, conversations, frame, mail, mcp, mcp_admin, me, meta
+from work_bff.api import (
+    analyses,
+    catalog_widgets,
+    conversations,
+    frame,
+    mail,
+    mcp,
+    mcp_admin,
+    me,
+    meta,
+)
 from work_bff.audit import WorkAudit
 from work_bff.auth import routes as auth_routes
 from work_bff.auth.keeper import SessionKeeper
@@ -43,6 +53,7 @@ from work_bff.me import api as me_api
 from work_bff.me.access import MeGate
 from work_bff.security import Crypto
 from work_bff.state import AppState
+from work_bff.widgets import WidgetService
 
 logger = logging.getLogger("work_bff")
 
@@ -140,6 +151,8 @@ def create_app(
         # A person's exchanged tokens and tool lists go with each session that ends.
         sessions.on_end(mcp_service.signed_out)
         await mcp_service.start()
+        widget_service = WidgetService(mcp_service, catalog)
+        sessions.on_end(widget_service.forget)
         erasure = None
         listener = None
         stop_watch = asyncio.Event()
@@ -210,6 +223,7 @@ def create_app(
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
+            widgets=widget_service,
             catalog=catalog,
             me=me_gate,
             erasure=erasure,
@@ -247,6 +261,7 @@ def create_app(
     app.add_middleware(CorrelationMiddleware)
     app.include_router(meta.router)
     app.include_router(me.router)
+    app.include_router(catalog_widgets.router)
     app.include_router(auth_routes.router)
     app.include_router(conversations.router)
     app.include_router(analyses.router)

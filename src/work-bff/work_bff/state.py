@@ -22,6 +22,7 @@ from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
 from work_bff.me.access import MeGate
 from work_bff.security import Crypto
+from work_bff.widgets import WidgetService
 
 if TYPE_CHECKING:
     # The journal imports the kit's erasure journal, which needs Linux.
@@ -49,6 +50,8 @@ class AppState:
     mail: MailService | None = None
     # MCP servers of the installation and external servers (concept W2).
     mcp: McpService | None = None
+    # The start page widgets of the platform catalogue, read through `mcp`.
+    widgets: WidgetService | None = None
     # The platform catalogue (WORK_MCP_DIRECTORY_FILE) as the kit reads it: the MCP directory's
     # source and the branding of the frame; None without a catalogue path.
     catalog: ServicesReader | None = None

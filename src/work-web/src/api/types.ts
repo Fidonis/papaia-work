@@ -431,7 +431,7 @@ export interface MailAssistResult {
 
 // --- Start page ------------------------------------------------------------------------------
 
-export type WidgetType = "services" | "recent" | "analyses" | "analysis" | "mail" | "note";
+export type WidgetType = "services" | "recent" | "analyses" | "analysis" | "mail" | "note" | "catalog";
 
 interface WidgetBase {
   id: string;
@@ -457,7 +457,9 @@ export type Widget =
       unread_only: boolean;
       limit: number;
     })
-  | (WidgetBase & { type: "note"; text: string });
+  | (WidgetBase & { type: "note"; text: string })
+  /** A widget an entry of the platform catalogue declares; only its name is kept. */
+  | (WidgetBase & { type: "catalog"; entry: string; widget_id: string });
 
 export type WidgetOf<K extends WidgetType> = Extract<Widget, { type: K }>;
 
@@ -465,6 +467,34 @@ export interface Dashboard {
   widgets: Widget[];
   /** False: the default start page. */
   customized: boolean;
+}
+
+/** An address of a target of the platform catalogue, built by work-bff. */
+export interface WidgetLink {
+  href: string;
+  new_tab: boolean;
+}
+
+/** A catalogue widget the person has. */
+export interface CatalogWidgetInfo {
+  entry: string;
+  widget_id: string;
+  title: { de: string; en: string };
+  content_type: "count" | "list";
+  /** Seconds the data holds. */
+  refresh: number;
+  link: WidgetLink | null;
+}
+
+export interface CatalogWidgetList {
+  items: CatalogWidgetInfo[];
+}
+
+/** The data of a catalogue widget; its texts are the module's, to be shown as plain text. */
+export interface CatalogWidgetData {
+  state: "ok" | "error";
+  count: number | null;
+  items: { title: string; time: string | null; link: WidgetLink | null }[];
 }
 
 // --- MCP servers (concept W2) -------------------------------------------------------------

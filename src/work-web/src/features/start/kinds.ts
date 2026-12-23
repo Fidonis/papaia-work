@@ -80,8 +80,19 @@ export const KINDS: Kinds = {
     min: { w: 2, h: 2 },
     defaults: { type: "note", title: "", text: "" },
   },
+  // One kind for every widget of the platform catalogue; which one it is, the widget says.
+  catalog: {
+    type: "catalog",
+    icon: "list",
+    title: "widget.catalog",
+    description: "widget.catalog.desc",
+    size: { w: 4, h: 4 },
+    min: { w: 3, h: 2 },
+    defaults: { type: "catalog", title: "", entry: "", widget_id: "" },
+  },
 };
 
+/** The kinds the picker offers as such; catalogue widgets are offered one by one. */
 export const KIND_ORDER: WidgetType[] = ["services", "recent", "analyses", "analysis", "mail", "note"];
 
 export function kindOf(widget: Widget): WidgetKind {
