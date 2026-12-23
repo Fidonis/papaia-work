@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+The release of the workplace for papAIa core 1.15.0. It has no functional change against 0.4.1.
+
+### Changed
+
+- **Company name**: the license, trademark and contributing notices name Fidonis GmbH without the
+  founding suffix (#50).
+
+**Before the upgrade**
+
+- No change in behaviour, configuration or database. No migration runs in work-db.
+- Built on 0.4.1: the image of work-web keeps the fixed busybox of that release.
+- What 0.4.0 says about the cookie domain and the pairing with `prefs` applies unchanged.
+
 ## [0.4.1] - 2026-12-22
 
 A patch release for the image of work-web. work-bff does not change apart from its version.
