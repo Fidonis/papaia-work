@@ -36,7 +36,7 @@ async def _filled(settings: Settings) -> None:
     """Anna and Ben with a row in every table; Anna approved the server and decided for Ben."""
     db = Database(settings.database_url)
     try:
-        await db.create_schema()
+        await db.migrate()
         async with db.sessionmaker() as session, session.begin():
             server_id = await add_server(session, "crm", approved_by=ANNA)
             await add_person(session, ANNA, server_id, decided_by="sub-admin-c4e1")
@@ -250,7 +250,7 @@ def test_an_export_without_tools_has_empty_tool_categories(settings: Settings) -
     async def empty() -> dict[str, Any]:
         db = Database(settings.database_url)
         try:
-            await db.create_schema()
+            await db.migrate()
         finally:
             await db.dispose()
         return await _export(settings, ANNA)
@@ -269,7 +269,7 @@ def test_a_category_entry_deletes_only_what_was_there_at_its_time(settings: Sett
     async def replayed() -> list[str]:
         db = Database(settings.database_url)
         try:
-            await db.create_schema()
+            await db.migrate()
             async with db.sessionmaker() as session, session.begin():
                 session.add_all(
                     [

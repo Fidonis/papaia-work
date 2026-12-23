@@ -302,8 +302,9 @@ def audit_rows(client: TestClient) -> list[dict[str, Any]]:
 
 @pytest.fixture
 def postgres_url() -> Iterator[str]:
-    """A fresh database on the PostgreSQL of `WORK_TEST_POSTGRES_URL` (CI's service container),
-    dropped afterwards; skipped when the variable is unset or the server does not answer."""
+    """A fresh database on the PostgreSQL of `WORK_TEST_POSTGRES_URL` (the PostgreSQL the CI
+    job `test` starts), dropped afterwards; skipped when the variable is unset or the server
+    does not answer."""
     import asyncio
     import os
     import uuid

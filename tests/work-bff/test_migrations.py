@@ -1,7 +1,7 @@
 """Versioned migrations of work-db (`work_bff.migrations`), on SQLite and on PostgreSQL.
 
-The PostgreSQL cases run against `WORK_TEST_POSTGRES_URL` (CI's service container) and are
-skipped where no PostgreSQL answers.
+The PostgreSQL cases run against `WORK_TEST_POSTGRES_URL` (the PostgreSQL the CI job `test`
+starts) and are skipped where no PostgreSQL answers.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, func, inspect, insert, select, text
+from sqlalchemy import Connection, delete, func, insert, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from work_bff import migrations
@@ -30,6 +30,7 @@ from work_bff.migrations import (
     SchemaTooNewError,
     baseline,
 )
+from work_bff.migrations.model import schema_version
 
 ROOT = Path(__file__).resolve().parents[2]
 HEAD = MIGRATIONS[-1].revision
@@ -84,8 +85,8 @@ async def _reflect(engine: AsyncEngine) -> dict[str, Any]:
 
 async def _revisions(engine: AsyncEngine) -> list[str]:
     async with engine.connect() as conn:
-        rows = await conn.execute(text(f"SELECT revision FROM {VERSION_TABLE} ORDER BY revision"))
-        return [row[0] for row in rows]
+        rows = await conn.execute(select(schema_version.c.revision).order_by("revision"))
+        return list(rows.scalars())
 
 
 async def _drop_everything(engine: AsyncEngine) -> None:
@@ -362,8 +363,7 @@ async def test_a_gap_in_the_applied_revisions_stops_the_start(database_url: str)
         await db.migrate()
         async with db.engine.begin() as conn:
             await conn.execute(
-                text(f"DELETE FROM {VERSION_TABLE} WHERE revision = :r"),
-                {"r": MIGRATIONS[0].revision},
+                delete(schema_version).where(schema_version.c.revision == MIGRATIONS[0].revision)
             )
 
         with pytest.raises(MigrationError, match=MIGRATIONS[0].revision):
