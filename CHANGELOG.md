@@ -6,6 +6,17 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **work-db migrations**: work-bff versions the schema of work-db and migrates it at start,
+  before the first request, under a lock of the database, so only one process migrates. A
+  database of 0.1.0 to 0.4.x is adopted with its rows; the first migration adds the empty column
+  `messages.edited_at`. A failed migration leaves the previous schema and stops the start naming
+  the revision; a database newer than the image stops the start as well. Make a backup before
+  the upgrade; 0.4.x still starts on the migrated database, and a return to an older version with
+  migrations is a restore of that backup followed by `erasure-replay`
+  ([development.md](docs/development.md#work-db-migrations)).
+
 ## [0.4.1] - 2026-12-22
 
 A patch release for the image of work-web. work-bff does not change apart from its version.

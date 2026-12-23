@@ -27,6 +27,7 @@ The layout follows the other papaia repositories: code in `src/`, tests in `test
 | `src/work-bff/work_bff/config.py` | All settings (`WORK_*` environment variables), pydantic-settings |
 | `src/work-bff/work_bff/errors.py`, `error_handlers.py` | Error answers: the table that translates internal codes into the kit's envelope codes, and the exception handlers |
 | `src/work-bff/work_bff/db.py` | Tables: conversations, messages, analyses, preferences, start pages, mail accounts, their conversations, POP3 read marks, sessions; MCP servers, their tools, grants and requests, people's credentials, OAuth registrations, the selection per conversation, people's defaults, tool lines of answers and writes waiting for a decision |
+| `src/work-bff/work_bff/migrations/` | Versioned migrations of work-db: the runner with the version table `schema_version` and the lock (`__init__.py`, `model.py`), the frozen schema of 0.4.1 as the first revision (`baseline.py`) and one file per later revision (`m0001_add_messages_edited_at.py`, …) |
 | `src/work-bff/work_bff/auth/` | OIDC client (`oidc.py`: code flow with PKCE, refresh, userinfo, logout tokens), server-side sessions (`sessions.py`), keeping a session in step with the identity provider (`keeper.py`), the guards (`deps.py`: session, the API's role and CSRF header, the frame's forms with `pk_csrf`), dev sign-in, sign-out, back-channel logout (`routes.py`) |
 | `src/work-bff/work_bff/frame/` | The kit's frame: route table (`pages.py`), texts (`texts.py`, `messages/`), shell input (`shell.py`), module panel (`panel.py`), language, appearance and time zone (`preferences.py`), the routes the frame expects (`routes.py`), every document (`documents.py`) and the front end's files it links (`assets.py`: the Vite manifest or Vite's dev server) |
 | `src/work-bff/work_bff/engine/` | Conversation engine: system prompt, LiteLLM client (with tool calls), turns (context budget, streaming, stop, the tool loop, confirmation of writes and the step after the decision), the `ToolBox` protocol and the framing of tool results (`tools.py`) |
@@ -428,6 +429,25 @@ uv run papaia-kit conformance manifest --core-profile work_bff/me/exposes.yaml
 **What the core's profile provides** (Fidonis/papaia#521, in a later version of the core; until then `papaia-ctl person export|erase` does not reach the workplace and the journal is off in the stack, exactly as in 0.1.0): the key `security/erasure-hmac` mounted read only as `WORK_ERASURE_KEY_FILE`, the backup target's `erasure-journal` folder at `WORK_ERASURE_TARGET_DIR`, the volume `work-erasure`, the commands above in `restore`, `rollback` and `recover-snapshot` and in `papaia-ctl person export|erase`, and the copy of `exposes.yaml`.
 
 The journal tests (`tests/work-bff/test_erasure_journal.py`) need Linux, since the kit locks the journal with `fcntl`; on other systems they are skipped. They restore a copy of the database after deletions and check the gate, the replay through `/internal/lifecycle` and the command, the erasure of a person, the move of old receipts and the listener's mutual TLS.
+
+
+### work-db migrations
+
+The schema of work-db is versioned (`work_bff/migrations/`). At every start, before the first request is served, work-bff (and each command of `cli.py`) brings work-db to the last revision of the image; the lifespan does not go on until it is done.
+
+- **The chain.** `MIGRATIONS` lists the revisions in order. The first, `0000_baseline_041`, is the schema of 0.4.1, frozen in `baseline.py`; each later one is a file `mNNNN_<what>.py` with a function that changes the schema (and, where needed, the data) on PostgreSQL and SQLite. The table `schema_version` holds one row per applied revision with its time.
+- **Adoption.** A database of 0.1.0 to 0.4.x has no `schema_version`. The baseline then creates only the tables that are missing (every release before added tables beside the existing ones, never columns) and changes no row; the later revisions follow. A new installation runs the same chain from an empty database, so both end with the same schema.
+- **One process at a time.** On PostgreSQL the run holds an advisory lock of the database; a second process waits for it and then finds nothing left to do. On SQLite every step takes the writer lock (`BEGIN IMMEDIATE`).
+- **A failed migration.** Each revision runs in a transaction of its own and is recorded in it. A failing one rolls back, so the schema of the revision before stays; the start stops with `MigrationError`, and the log names the revision (`work-db: migration <revision> failed, the schema stays at <revision>`). Fix the cause and start again: the run continues with that revision.
+- **A database newer than the image** (it carries a revision the image does not know) stops the start with `SchemaTooNewError`: `work-db is at revision <revision>, newer than this image, whose last revision is <revision>`. A revision missing in the middle of `schema_version` stops the start as well.
+- **A change of a model** in `db.py` needs a new revision appended to `MIGRATIONS`; the baseline never changes. `tests/work-bff/test_migrations.py` compares the schema the chain builds with the models and a new with an upgraded 0.4.1 database, and fails when they differ. Its cases run against SQLite and, with `WORK_TEST_POSTGRES_URL` (a PostgreSQL user that may create databases; the PostgreSQL the CI job `test` starts), against PostgreSQL; without the variable the PostgreSQL cases are skipped.
+
+**What an upgrade does to work-db.** Make a backup of work-db before the upgrade, as for every release. The new image adopts the database as described above and applies the revisions after the database's one; the rows stay. The first revision after the baseline adds the empty column `messages.edited_at`.
+
+**A return to the previous version.** Migrations only go forward; there is no down migration.
+
+- To 0.4.x: the revisions so far only add, and 0.4.x ignores what it does not know (`schema_version`, `messages.edited_at`), so the previous image starts on the migrated database. A later start of the newer image finds its revisions recorded and changes nothing.
+- To a version with migrations that is older than the database: it refuses to start (`SchemaTooNewError`). Restore the backup made before the upgrade and run `erasure-replay`, as after every restore (see the erasure journal above), so deletions made since the backup are applied again; what was written in between is lost.
 
 ---
 

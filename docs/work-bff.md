@@ -29,6 +29,12 @@ uv run papaia-work-bff        # listens on WORK_LISTEN_PORT
 `WORK_AUTH_MODE=dev` signs everybody in as one fixed person without an identity provider. Use it
 for local development only.
 
+At start, before the first request, work-bff brings work-db to its schema version with the
+versioned migrations in `work_bff/migrations/`; a failed migration or a database newer than the
+image stops the start and names the revision (see
+[development.md](development.md#work-db-migrations), also for an upgrade and a return to the
+previous version).
+
 work-bff writes every document and does not start without the front end's files: either
 `WORK_WEB_MANIFEST`, the Vite manifest of a build (in the image `/opt/work-web/manifest.json`),
 or `WORK_WEB_DEV_URL`, the address of Vite's dev server that people open and that forwards
