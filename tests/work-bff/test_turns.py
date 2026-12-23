@@ -46,7 +46,7 @@ class SlowLLM:
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
     database = Database(f"sqlite+aiosqlite:///{tmp_path / 'turns.db'}")
-    await database.create_schema()
+    await database.migrate()
     yield database
     await database.dispose()
 

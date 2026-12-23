@@ -333,7 +333,7 @@ def test_the_erasure_of_a_person_is_journaled_and_replayed(
 def test_post_restore_ends_the_sessions_of_the_backup(journal: Settings) -> None:
     async def fill() -> None:
         db = Database(journal.database_url)
-        await db.create_schema()
+        await db.migrate()
         async with db.sessionmaker() as session, session.begin():
             session.add(WebSession(id_hash="h", sub=ANNA, csrf_token="t", expires_at=utcnow()))
         await db.dispose()

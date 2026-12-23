@@ -11,6 +11,14 @@ All notable changes to this project are documented in this file. The format foll
 - **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
   both platforms and scans them on a pull request that changes them, and every night for the
   default branch and the newest release branch once it is on `main`.
+- **work-db migrations**: work-bff versions the schema of work-db and migrates it at start,
+  before the first request, under a lock of the database, so only one process migrates. A
+  database of 0.1.0 to 0.5.0 is adopted with its rows; the first migration adds the empty column
+  `messages.edited_at`. A failed migration leaves the previous schema and stops the start naming
+  the revision; a database newer than the image stops the start as well. Make a backup before
+  the upgrade; 0.5.0 still starts on the migrated database, and a return to an older version with
+  migrations is a restore of that backup followed by `erasure-replay`
+  ([development.md](docs/development.md#work-db-migrations)).
 - **Widgets of modules on the start page**: entries of the platform catalogue may declare
   widgets (`widgets`, papaia-kit 0.4.0), shown as a count or a list to the persons with one of
   their roles. work-bff reads them as the person, only while the server is approved and only
@@ -25,7 +33,8 @@ All notable changes to this project are documented in this file. The format foll
 
 **Before the upgrade**
 
-- No migration and no new setting.
+- Make a backup: work-db is migrated at start (work-db migrations above). The widgets
+  themselves need no migration and no new setting.
 - The widgets appear once a module declares them and the core copies them into
   `platform/services.json` (Fidonis/papaia#938).
 - Widgets are part of what an approval covers: a server whose entry gains or changes widgets

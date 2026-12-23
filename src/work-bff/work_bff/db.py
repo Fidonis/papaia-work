@@ -1,15 +1,16 @@
 """Database tables of work-db and the async engine.
 
-PostgreSQL in production, SQLite for development and tests. The schema is
-created at start-up; versioned migrations follow once it settles.
+PostgreSQL in production, SQLite for development and tests. The schema is brought up to date
+at start-up by the versioned migrations in `work_bff.migrations`: a change of a model here needs
+a migration there (`tests/work-bff/test_migrations.py` compares both).
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
@@ -31,6 +32,9 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+if TYPE_CHECKING:
+    from work_bff.migrations import Migration
 
 
 def utcnow() -> datetime:
@@ -81,6 +85,8 @@ class Message(Base):
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # When the person last edited the message (migration 0001); None: never edited.
+    edited_at: Mapped[datetime | None] = mapped_column(default=None)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
@@ -88,8 +94,8 @@ class Message(Base):
 class ConversationClass(Base):
     """The highest data class the model requests of a conversation carried
     (`x-papaia-data-class`, `engine/classes.py`). It is raised and never lowered, so the class
-    of a conversation does not drop between steps. A table of its own: the schema is created
-    without migrations, which adds missing tables but never missing columns."""
+    of a conversation does not drop between steps. A table of its own: until 0.5.0 the schema was
+    created without migrations, which added missing tables but never missing columns."""
 
     __tablename__ = "conversation_classes"
 
@@ -205,8 +211,8 @@ class MailSeen(Base):
 
 
 # --- MCP servers (concept W2) ----------------------------------------------------------------
-# All of them are new tables: the schema is created without migrations, so existing tables are
-# not changed (create_all adds missing tables, never missing columns).
+# All of them are new tables: until 0.5.0 the schema was created without migrations, so existing
+# tables were not changed (create_all added missing tables, never missing columns).
 
 
 class McpServer(Base):
@@ -440,8 +446,8 @@ class WebSession(Base):
     """A signed-in browser. The cookie holds a random value; only its hash is stored."""
 
     # Was "sessions" before the identity provider's session id and the refresh time were added.
-    # Without migrations yet, the new name gives existing databases a fresh table: everybody
-    # signs in once more, and the old table is left unused.
+    # Without migrations then, the new name gave existing databases a fresh table: everybody
+    # signed in once more, and the old table is left unused.
     __tablename__ = "web_sessions"
 
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -529,9 +535,12 @@ class Database:
             _enable_sqlite_foreign_keys(self.engine)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 
-    async def create_schema(self) -> None:
-        async with self.engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+    async def migrate(self, chain: Sequence[Migration] | None = None) -> list[str]:
+        """Bring the schema to this image's version (`work_bff.migrations`); return the
+        revisions applied. Raises `MigrationError` when it cannot."""
+        from work_bff import migrations
+
+        return await migrations.migrate(self.engine, chain)
 
     async def dispose(self) -> None:
         await self.engine.dispose()

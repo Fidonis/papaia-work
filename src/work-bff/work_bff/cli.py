@@ -75,7 +75,7 @@ async def _with_db(
 ) -> dict[str, Any]:
     db = Database(settings.database_url)
     try:
-        await db.create_schema()
+        await db.migrate()
         audit = WorkAudit(settings, db.engine)
         # The running service delivers the rows; the command only writes them.
         await audit.start(deliver=False)
