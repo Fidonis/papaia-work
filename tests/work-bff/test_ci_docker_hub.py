@@ -17,9 +17,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SCRIPT = ".github/scripts/check-docker-hub-sign-in.sh"
-# Steps that pull from Docker Hub: the nginx of test_work_web_address.py, QEMU, and BuildKit, the
-# base images and the scanner of the release script.
-PULLS = re.compile(r"pytest -q|release-images\.sh|image-scan\.sh|docker/setup-qemu-action@")
+# Steps that pull from Docker Hub: the PostgreSQL of the migration tests, the nginx of
+# test_work_web_address.py, QEMU, and BuildKit, the base images and the scanner of the release
+# script.
+PULLS = re.compile(
+    r"docker run|pytest -q|release-images\.sh|image-scan\.sh|docker/setup-qemu-action@"
+)
 TOKEN = "https://auth.docker.io/token"
 
 

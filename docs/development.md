@@ -513,7 +513,7 @@ Targeted pytest runs from `src/work-bff` name the files relative to it, e.g. `uv
 
 ### CI runner
 
-Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node. The job `Browser checks` of `ci.yml` runs there in the Playwright image the kit pins, with its Node and Chromium.
+Every workflow runs on GitHub's hosted runner (`runs-on: ubuntu-latest`); `astral-sh/setup-uv` and `actions/setup-node` provide the pinned Python and Node. The job `Browser checks` of `ci.yml` runs there in the Playwright image the kit pins, with its Node and Chromium. The job `Pytest` starts PostgreSQL 18.3, pinned by digest, in a step after the check of the Docker Hub sign-in (not as a service of the job, which the runner would pull before that check) and sets `WORK_TEST_POSTGRES_URL` for the tests that run against it.
 
 `THIRD_PARTY_LICENSES.md` is checked, not refreshed, by `license-check.yml`: a pull request that changes a dependency regenerates it with `papaia-kit licenses render` (see CONTRIBUTING.md).
 

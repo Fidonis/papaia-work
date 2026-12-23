@@ -6,7 +6,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "releases/**"]
   pull_request:
 
 permissions:
@@ -71,8 +71,24 @@ jobs:
       - name: Check the runner's sign-in to Docker Hub
         working-directory: ${{ github.workspace }}
         run: .github/scripts/check-docker-hub-sign-in.sh
+      # The migration tests of work-db run against PostgreSQL as well. A step starts it, not a
+      # service of the job: the runner would pull a service before the check of the sign-in.
+      - name: Start PostgreSQL
+        run: |
+          docker run --detach --name work-test-postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_USER=work --env POSTGRES_PASSWORD=work-test --env POSTGRES_DB=work \
+            postgres:18.3-alpine@sha256:54451ecb8ab38c24c3ec123f2fd501303a3a1856a5c66e98cecf2460d5e1e9d7
+          # Over TCP: the temporary server of the image's initialisation has no TCP listener.
+          for _ in $(seq 60); do
+            docker exec work-test-postgres pg_isready --host 127.0.0.1 --username work && exit 0
+            sleep 1
+          done
+          docker logs work-test-postgres
+          exit 1
       # testpaths in src/work-bff/pyproject.toml points at tests/work-bff.
       - name: Run pytest
+        env:
+          WORK_TEST_POSTGRES_URL: postgresql+asyncpg://work:work-test@localhost:5432/work
         run: uv run --frozen pytest -q
 
   web:
