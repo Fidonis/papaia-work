@@ -298,3 +298,38 @@ def audit_rows(client: TestClient) -> list[dict[str, Any]]:
     with sqlite3.connect(url.split("///", 1)[1]) as conn:
         bodies = conn.execute("SELECT body FROM audit_outbox ORDER BY source_seq").fetchall()
     return [json.loads(body) for (body,) in bodies]
+
+
+@pytest.fixture
+def postgres_url() -> Iterator[str]:
+    """A fresh database on the PostgreSQL of `WORK_TEST_POSTGRES_URL` (CI's service container),
+    dropped afterwards; skipped when the variable is unset or the server does not answer."""
+    import asyncio
+    import os
+    import uuid
+
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    server = os.environ.get("WORK_TEST_POSTGRES_URL", "")
+    if not server:
+        pytest.skip("WORK_TEST_POSTGRES_URL is not set")
+    name = f"work_test_{uuid.uuid4().hex[:12]}"
+
+    async def run(statement: str) -> None:
+        engine = create_async_engine(server, isolation_level="AUTOCOMMIT")
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text(statement))
+        finally:
+            await engine.dispose()
+
+    try:
+        asyncio.run(run(f'CREATE DATABASE "{name}"'))
+    except (OSError, ConnectionError) as exc:
+        pytest.skip(f"no PostgreSQL answers at WORK_TEST_POSTGRES_URL: {exc}")
+    try:
+        yield make_url(server).set(database=name).render_as_string(hide_password=False)
+    finally:
+        asyncio.run(run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
