@@ -303,8 +303,8 @@ def audit_rows(client: TestClient) -> list[dict[str, Any]]:
 @pytest.fixture
 def postgres_url() -> Iterator[str]:
     """A fresh database on the PostgreSQL of `WORK_TEST_POSTGRES_URL` (the PostgreSQL the CI
-    job `test` starts), dropped afterwards; skipped when the variable is unset or the server
-    does not answer."""
+    job `test` starts), dropped afterwards. Skipped only when the variable is unset; when it is set
+    and the server does not answer, the test fails, so a broken database in CI does not pass."""
     import asyncio
     import os
     import uuid
@@ -329,7 +329,7 @@ def postgres_url() -> Iterator[str]:
     try:
         asyncio.run(run(f'CREATE DATABASE "{name}"'))
     except (OSError, ConnectionError) as exc:
-        pytest.skip(f"no PostgreSQL answers at WORK_TEST_POSTGRES_URL: {exc}")
+        pytest.fail(f"no PostgreSQL answers at WORK_TEST_POSTGRES_URL: {exc}")
     try:
         yield make_url(server).set(database=name).render_as_string(hide_password=False)
     finally:

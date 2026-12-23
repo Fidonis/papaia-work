@@ -1,7 +1,8 @@
 """Versioned migrations of work-db (`work_bff.migrations`), on SQLite and on PostgreSQL.
 
 The PostgreSQL cases run against `WORK_TEST_POSTGRES_URL` (the PostgreSQL the CI job `test`
-starts) and are skipped where no PostgreSQL answers.
+starts); they are skipped only when the variable is unset and fail when its server does not
+answer.
 """
 
 from __future__ import annotations
