@@ -1,9 +1,10 @@
-"""The schema of work-db as release 0.4.1 left it, frozen: never change this file.
+"""The schema of work-db as releases 0.4.1 and 0.5.0 left it, frozen: never change this file.
 
 The first revision of the chain. On an empty database it creates these tables; on a database of
-0.1.0 to 0.4.1, which has no version yet, it adds only the tables that are missing (an earlier
+0.1.0 to 0.5.0, which has no version yet, it adds only the tables that are missing (an earlier
 release added tables, never columns) and touches no row, so the database is adopted as it is.
-Every later change of the schema is a migration of its own.
+Every later change of the schema is a migration of its own: a database that has passed this
+revision never runs it again.
 """
 
 from __future__ import annotations
@@ -409,4 +410,4 @@ def _apply(conn: Connection) -> None:
     metadata.create_all(conn, checkfirst=True)
 
 
-MIGRATION = Migration("0000_baseline_041", "the schema of 0.4.1", _apply)
+MIGRATION = Migration("0000_baseline_041", "the schema of 0.4.1 and 0.5.0", _apply)

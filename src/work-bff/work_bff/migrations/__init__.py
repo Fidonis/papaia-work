@@ -1,24 +1,26 @@
 """Versioned migrations of work-db, applied at start before the first request is served.
 
-`MIGRATIONS` is the chain in order; its first revision is the frozen schema of 0.4.1
-(`baseline.py`), which adopts a database of 0.1.0 to 0.4.1 without touching a row. Every applied
+`MIGRATIONS` is the chain in order; its first revision is the frozen schema of 0.4.1 and 0.5.0
+(`baseline.py`), which adopts a database of 0.1.0 to 0.5.0 without touching a row. Every applied
 revision gets a row in `schema_version`.
 
 Only one process migrates at a time: on PostgreSQL a session advisory lock is held for the whole
-run, on SQLite each step takes the writer lock (`BEGIN IMMEDIATE`). Each step reads the applied
-revisions again inside its own transaction, so a second process waits and then finds nothing
-left to do. A failed step rolls back, leaves the schema of the step before and raises
-`MigrationError` naming the revision; a revision this image does not know raises
-`SchemaTooNewError`.
+run, on SQLite each step takes the writer lock (`BEGIN IMMEDIATE`), which a second process waits
+for up to the driver's busy timeout. Each step reads the applied revisions again inside its own
+transaction, so a second process finds nothing left to do. A failed step rolls back, leaves the
+schema of the step before and raises `MigrationError` naming the revision; a revision this image
+does not know raises `SchemaTooNewError`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import Connection, insert, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from work_bff.migrations import baseline, m0001_add_messages_edited_at
@@ -86,9 +88,10 @@ async def _migrate_postgresql(
             await conn.exec_driver_sql(f"SELECT pg_advisory_unlock({LOCK_KEY})")
             await conn.commit()
         except Exception:
-            # Never hand a connection that may still hold the lock back to the pool.
+            # Closing the connection releases the lock as well, and the error of the run, which
+            # names the revision, must not be replaced by this one.
+            logger.warning("work-db: releasing the migration lock failed", exc_info=True)
             await conn.invalidate()
-            raise
 
 
 async def _migrate_sqlite(
@@ -101,7 +104,9 @@ async def _migrate_sqlite(
         try:
             revision = await conn.run_sync(_step, steps)
         except BaseException:
-            await conn.exec_driver_sql("ROLLBACK")
+            # SQLite ends the transaction itself after some errors; the ROLLBACK then fails.
+            with contextlib.suppress(DBAPIError):
+                await conn.exec_driver_sql("ROLLBACK")
             raise
         await conn.exec_driver_sql("COMMIT")
         if revision is None:

@@ -7,6 +7,8 @@ answer.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
 import subprocess
@@ -18,8 +20,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, delete, func, insert, inspect, select, text
+from sqlalchemy import Connection, MetaData, delete, func, insert, inspect, select, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.schema import CreateIndex, CreateTable
 
 from work_bff import migrations
 from work_bff.db import Base, Database, Message
@@ -36,6 +40,8 @@ from work_bff.migrations.model import schema_version
 ROOT = Path(__file__).resolve().parents[2]
 HEAD = MIGRATIONS[-1].revision
 MOMENT = datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
+# The DDL of the frozen baseline, which is that of the models of releases 0.4.1 and 0.5.0.
+BASELINE_DIGEST = "1b192dd444dd57dcb7356e847b9b3b3ef9117e5e44f2465c3af191ce4752da45"
 
 
 @pytest.fixture(params=["sqlite", "postgresql"])
@@ -54,10 +60,11 @@ def _schema(conn: Connection) -> dict[str, Any]:
         if table == VERSION_TABLE:
             continue
         schema[table] = {
-            "columns": [
+            # By name: ALTER TABLE appends a column wherever the model declares it.
+            "columns": sorted(
                 (c["name"], str(c["type"].compile(conn.dialect)), c["nullable"])
                 for c in inspector.get_columns(table)
-            ],
+            ),
             "primary_key": inspector.get_pk_constraint(table)["constrained_columns"],
             "foreign_keys": sorted(
                 (
@@ -97,8 +104,9 @@ async def _drop_everything(engine: AsyncEngine) -> None:
 
 
 async def _a_041_database(engine: AsyncEngine) -> dict[str, int]:
-    """work-db as 0.4.1 left it: the schema of the release without a version, with rows in
-    conversations, messages, tool servers, mail accounts and analyses. Returns the row counts."""
+    """work-db as 0.4.1 and 0.5.0 left it: the schema of those releases without a version, with
+    rows in conversations, messages, tool servers, mail accounts and analyses. Returns the row
+    counts."""
     t = baseline.metadata.tables
     async with engine.begin() as conn:
         await conn.run_sync(baseline.metadata.create_all)
@@ -326,6 +334,41 @@ async def test_a_failing_migration_stops_the_start_and_names_it(
         await db.dispose()
 
 
+async def test_a_failing_step_is_named_when_sqlite_has_already_rolled_back(
+    tmp_path: Path,
+) -> None:
+    def rolls_back_and_fails(conn: Connection) -> None:
+        conn.exec_driver_sql("ROLLBACK")
+        raise RuntimeError("the database ended the transaction")
+
+    db = Database(f"sqlite+aiosqlite:///{tmp_path / 'work.db'}")
+    try:
+        with pytest.raises(MigrationError, match="9003_rolls_back"):
+            await db.migrate(
+                [*MIGRATIONS, Migration("9003_rolls_back", "rolls back", rolls_back_and_fails)]
+            )
+    finally:
+        await db.dispose()
+
+
+async def test_a_lost_connection_still_names_the_revision_and_frees_the_lock(
+    postgres_url: str,
+) -> None:
+    def loses_the_connection(conn: Connection) -> None:
+        conn.execute(text("SELECT pg_terminate_backend(pg_backend_pid())"))
+
+    db = Database(postgres_url)
+    try:
+        with pytest.raises(MigrationError, match="9004_disconnect"):
+            await db.migrate(
+                [*MIGRATIONS, Migration("9004_disconnect", "loses it", loses_the_connection)]
+            )
+        # The lock went with the connection: the next start does not wait for it.
+        assert await asyncio.wait_for(db.migrate(), timeout=30) == []
+    finally:
+        await db.dispose()
+
+
 async def test_a_failing_baseline_leaves_an_empty_database_without_a_version(
     database_url: str,
 ) -> None:
@@ -376,8 +419,6 @@ async def test_a_gap_in_the_applied_revisions_stops_the_start(database_url: str)
 def test_the_start_stops_on_a_database_newer_than_the_image(
     make_client: Callable[..., TestClient], tmp_path: Path
 ) -> None:
-    import asyncio
-
     url = f"sqlite+aiosqlite:///{tmp_path / 'newer.db'}"
 
     async def stamp() -> None:
@@ -400,11 +441,29 @@ def test_the_start_stops_on_a_failing_migration(
         make_client()
 
 
-def test_the_chain_is_ordered_and_unique() -> None:
+def test_the_chain_is_numbered_without_a_gap_and_complete() -> None:
     revisions = [m.revision for m in MIGRATIONS]
-    assert revisions == sorted(revisions)
-    assert len(set(revisions)) == len(revisions)
+    assert [int(r.split("_", 1)[0]) for r in revisions] == list(range(len(revisions)))
     assert revisions[0] == baseline.MIGRATION.revision
+    # A file mNNNN_<what>.py that was not appended to MIGRATIONS would never run.
+    package = Path(migrations.__file__).parent
+    assert {f.stem[1:] for f in package.glob("m[0-9]*.py")} == set(revisions[1:])
+
+
+def _ddl(metadata: MetaData) -> str:
+    dialect = postgresql.dialect()  # type: ignore[no-untyped-call]
+    statements: list[str] = []
+    for table in sorted(metadata.tables.values(), key=lambda t: t.name):
+        statements.append(str(CreateTable(table).compile(dialect=dialect)))
+        statements += sorted(str(CreateIndex(i).compile(dialect=dialect)) for i in table.indexes)
+    return "\n".join(statements)
+
+
+def test_the_baseline_is_frozen() -> None:
+    """A database that has passed the baseline never runs it again, so a change there would
+    not reach it, and no comparison of schemas would notice: add a migration instead. Should
+    only SQLAlchemy render the same schema differently, take the new digest."""
+    assert hashlib.sha256(_ddl(baseline.metadata).encode()).hexdigest() == BASELINE_DIGEST
 
 
 def test_the_docs_name_the_upgrade_and_the_return() -> None:

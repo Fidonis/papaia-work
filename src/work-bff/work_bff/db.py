@@ -94,7 +94,7 @@ class Message(Base):
 class ConversationClass(Base):
     """The highest data class the model requests of a conversation carried
     (`x-papaia-data-class`, `engine/classes.py`). It is raised and never lowered, so the class
-    of a conversation does not drop between steps. A table of its own: until 0.4.1 the schema was
+    of a conversation does not drop between steps. A table of its own: until 0.5.0 the schema was
     created without migrations, which added missing tables but never missing columns."""
 
     __tablename__ = "conversation_classes"
@@ -211,7 +211,7 @@ class MailSeen(Base):
 
 
 # --- MCP servers (concept W2) ----------------------------------------------------------------
-# All of them are new tables: until 0.4.1 the schema was created without migrations, so existing
+# All of them are new tables: until 0.5.0 the schema was created without migrations, so existing
 # tables were not changed (create_all added missing tables, never missing columns).
 
 
