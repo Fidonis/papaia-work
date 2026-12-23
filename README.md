@@ -150,7 +150,8 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   new conversations start with the administrator's and the person's own defaults;
 - reading tools run at once as the person and show as a line in the answer; writing tools wait
   for a confirmation card ("Ausführen" / "Ablehnen"); results reach the model framed as foreign
-  content, and a server is not offered in a conversation whose results exceed its data class;
+  content, and a server is not offered in a conversation whose content (typed text, files, mail,
+  tool results) exceeds its data class, which the conversation says;
 - *Konten und Anmeldungen › Werkzeuge und Anmeldungen*: own defaults, sign-ins at providers
   with "Trennen", personal keys.
 

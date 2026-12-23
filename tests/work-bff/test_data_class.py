@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -106,8 +107,8 @@ def test_every_model_path_names_one_class(
         assert answer.status_code == 200, answer.text
 
     assert len(fake_llm.requests) == 6
-    # Without other settings everything people put in counts as the declared ceiling.
-    assert _one_class_each(fake_llm) == ["professional_secret"] * 6
+    # Without other settings typed text is internal; a file and mail take the highest class.
+    assert _one_class_each(fake_llm) == ["internal"] * 2 + ["professional_secret"] * 4
     # The class travels in the header only, never in the body.
     assert all("data_class" not in json.dumps(request) for request in fake_llm.requests)
 
@@ -198,7 +199,9 @@ def test_the_catalogue_refuses_before_anything_is_stored_or_sent(
         for alias in ("papaia-chat", "papaia-structured")
     ]
     services = _catalogue(tmp_path, **{"papaia-chat": "internal", "papaia-structured": "special"})
-    client = _mail_client(make_client, store, mcp_directory_file=str(services))
+    client = _mail_client(
+        make_client, store, mcp_directory_file=str(services), text_data_class="confidential"
+    )
     cid = client.post("/api/v1/conversations", json={}).json()["id"]
     refused = client.post(
         f"/api/v1/conversations/{cid}/messages", json={"content": "Hallo", "locale": "de"}
@@ -213,7 +216,7 @@ def test_the_catalogue_refuses_before_anything_is_stored_or_sent(
     # The workplace names the class of each offered route, and the classes of its settings.
     body = client.get("/api/v1/models").json()
     assert body["route_classes"] == {"papaia-chat": "internal", "papaia-structured": "special"}
-    assert (body["input_class"], body["mail_class"]) == ("professional_secret",) * 2
+    assert (body["text_class"], body["mail_class"]) == ("confidential", "professional_secret")
 
 
 def test_a_route_the_catalogue_does_not_name_is_left_to_the_gateway(
@@ -224,17 +227,120 @@ def test_a_route_the_catalogue_does_not_name_is_left_to_the_gateway(
     cid = client.post("/api/v1/conversations", json={}).json()["id"]
     assert _ask(client, cid)[-1][0] == "turn.finished"
     assert client.get("/api/v1/models").json()["route_classes"] == {}
-    assert fake_llm.classes == ["professional_secret"]
+    assert fake_llm.classes == ["internal"]
+
+
+# --- typed text and files have classes of their own -------------------------------------------
+
+
+def test_typed_text_goes_to_a_route_up_to_internal_and_a_file_does_not(
+    make_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    fake_llm.model_info = [{"model_name": "papaia-chat", "model_info": {"mode": "chat"}}]
+    services = _catalogue(tmp_path, **{"papaia-chat": "internal"})
+    client = _signed_in(make_client(mcp_directory_file=str(services)))
+    cid = client.post("/api/v1/conversations", json={}).json()["id"]
+    assert _ask(client, cid)[-1][0] == "turn.finished"
+    assert fake_llm.classes == ["internal"]
+
+    beside_file = upload(client).json()["conversation_id"]
+    detail = client.get(f"/api/v1/conversations/{beside_file}").json()
+    assert detail["data_class"] == "professional_secret"
+    refused = client.post(
+        f"/api/v1/conversations/{beside_file}/messages",
+        json={"content": "Welche Region liegt vorn?", "locale": "de"},
+    )
+    assert_envelope(refused, "PK-CLASS-001", 403)
+    assert fake_llm.classes == ["internal"]
+
+
+@pytest.mark.parametrize(
+    ("given", "text", "file"),
+    [
+        ({}, "internal", "professional_secret"),
+        ({"input_data_class": "professional_secret"}, *["professional_secret"] * 2),
+        ({"input_data_class": "personal"}, "personal", "personal"),
+        ({"input_data_class": "confidential", "text_data_class": "public"}, "public",
+         "confidential"),
+        ({"input_data_class": "confidential", "file_data_class": "special"}, "confidential",
+         "special"),
+        ({"text_data_class": "personal", "file_data_class": "employee"}, "personal", "employee"),
+        ({"text_data_class": "", "file_data_class": "", "input_data_class": ""}, "internal",
+         "professional_secret"),
+    ],
+)  # fmt: skip
+def test_the_class_of_typed_text_and_of_files(
+    make_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    given: dict[str, str],
+    text: str,
+    file: str,
+) -> None:
+    client = _signed_in(make_client(**given))
+    cid = client.post("/api/v1/conversations", json={}).json()["id"]
+    _ask(client, cid)
+    _ask(client, upload(client).json()["conversation_id"], "Was steht in der Datei?")
+    assert _one_class_each(fake_llm) == [text, max(text, file, key=DATA_CLASSES.index)]
+
+
+def test_the_settings_are_read_from_the_environment(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given = {k: v for k, v in settings.model_dump().items() if not k.endswith("_data_class")}
+    # An empty variable, as a compose file passes an unset one, counts as not set.
+    monkeypatch.setenv("WORK_TEXT_DATA_CLASS", "")
+    monkeypatch.setenv("WORK_FILE_DATA_CLASS", "")
+    monkeypatch.setenv("WORK_INPUT_DATA_CLASS", "confidential")
+    read = Settings(**given)
+    assert (read.text_class, read.file_class) == ("confidential", "confidential")
+    monkeypatch.setenv("WORK_TEXT_DATA_CLASS", "public")
+    assert Settings(**given).text_class == "public"
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [({}, "professional_secret"), ({"input_data_class": "personal"}, "personal")],
+)
+def test_a_conversation_without_a_stored_class_keeps_the_former_one(
+    make_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    tmp_path: Path,
+    given: dict[str, str],
+    kept: str,
+) -> None:
+    client = _signed_in(make_client(**given))
+    # The class of typed text is lower than the former one class: it must not reach this
+    # conversation.
+    lower = _signed_in(make_client(text_data_class="public", **given))
+    cid = client.post("/api/v1/conversations", json={}).json()["id"]
+    empty = client.post("/api/v1/conversations", json={}).json()["id"]
+    _ask(client, cid)
+    # As 0.1.0 left it: messages, but no class of its own.
+    with sqlite3.connect(tmp_path / "work.db") as db:
+        db.execute("DELETE FROM conversation_classes")
+    db.close()
+
+    assert lower.get(f"/api/v1/conversations/{cid}").json()["data_class"] == kept
+    assert lower.get(f"/api/v1/conversations/{empty}").json()["data_class"] == "public"
+    events = _ask(lower, cid, "Und weiter?")
+    assert events[0][1]["data_class"] == kept
+    assert fake_llm.classes[-1] == kept
+    assert lower.get(f"/api/v1/conversations/{cid}").json()["data_class"] == kept
 
 
 # --- settings and parts -----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", ["", "Internal", " internal", "secret", "internal,public"])
+@pytest.mark.parametrize("value", ["Internal", " internal", "secret", "internal,public"])
 def test_a_class_off_the_scale_is_refused_in_the_settings(settings: Settings, value: str) -> None:
-    for name in ("input_data_class", "mail_data_class"):
+    for name in ("text_data_class", "file_data_class", "input_data_class", "mail_data_class"):
         with pytest.raises(ValueError, match=f"WORK_{name.upper()} must be one of"):
             Settings(**(settings.model_dump() | {name: value}))
+
+
+def test_an_empty_mail_class_is_refused(settings: Settings) -> None:
+    with pytest.raises(ValueError, match="WORK_MAIL_DATA_CLASS must be one of"):
+        Settings(**(settings.model_dump() | {"mail_data_class": ""}))
 
 
 def test_the_class_helpers() -> None:

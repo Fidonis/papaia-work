@@ -5,8 +5,10 @@ route its model alias leads to (papaia ADR 0031). A request names its own class 
 `x-papaia-data-class`; without it the gateway counts the class the workplace declared for the
 alias, the highest of the scale. So every model request names the class of what it carries:
 
-- what the person puts in (messages, uploaded tables, notes for the model):
-  `WORK_INPUT_DATA_CLASS`;
+- what a person types (messages, personal notes): `WORK_TEXT_DATA_CLASS`, else
+  `WORK_INPUT_DATA_CLASS`, else `internal`;
+- uploaded files and tables (`holds_files`): `WORK_FILE_DATA_CLASS`, else
+  `WORK_INPUT_DATA_CLASS`, else the highest class;
 - the mail in the mail assistant and in the conversation beside a mailbox:
   `WORK_MAIL_DATA_CLASS`;
 - every tool result in the context: the class the server named (`papaia/data_class`), else the
@@ -15,7 +17,9 @@ alias, the highest of the scale. So every model request names the class of what 
 The request class is the highest of these. A conversation keeps the highest class one of its
 requests carried in `conversation_classes`, so its class never drops: the context is sent again
 with every step, and a regenerated answer, a shorter context or a lower setting changes nothing.
-The class is never taken from a model's answer.
+The class is never taken from a model's answer. The same class decides which tool servers a
+conversation offers: a server whose class is below it is left out, at the start of a step and
+again before every model call of it (`takes`).
 
 The class of a route is known where the platform catalogue lists the model alias in its `models`
 block (`max_class`); the workplace refuses a request above it before it calls the model, as the
@@ -30,7 +34,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from work_bff.db import ConversationClass, Message, MessageTool, utcnow
+from work_bff.db import Analysis, ConversationClass, Message, MessageTool, utcnow
 from work_bff.mcp.model import DATA_CLASSES, class_rank
 
 HEADER = "x-papaia-data-class"
@@ -59,6 +63,30 @@ def highest(values: Iterable[str | None]) -> str:
 
 def above(value: str, limit: str) -> bool:
     return class_rank(value) > class_rank(limit)
+
+
+def takes(limit: str, data_class: str) -> bool:
+    """Whether a tool server of class `limit` may be offered to content of `data_class`."""
+    return not above(data_class, limit)
+
+
+async def holds_files(db: AsyncSession, conversation_id: str) -> bool:
+    """Whether the conversation holds content of an uploaded file, which takes the class of
+    files: today the table of its analysis. Whatever else brings a file into a conversation
+    answers here as well."""
+    found = await db.scalar(select(Analysis.id).where(Analysis.conversation_id == conversation_id))
+    return found is not None
+
+
+async def holds_content_without_class(db: AsyncSession, conversation_id: str) -> bool:
+    """A conversation with messages but no stored class: written by 0.1.0 and not continued
+    since. Every later release stores the class in the transaction that stores a message."""
+    if await db.get(ConversationClass, conversation_id) is not None:
+        return False
+    found = await db.scalar(
+        select(Message.id).where(Message.conversation_id == conversation_id).limit(1)
+    )
+    return found is not None
 
 
 async def stored_class(db: AsyncSession, conversation_id: str) -> str | None:

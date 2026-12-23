@@ -6,6 +6,26 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Before the upgrade**
+
+- **Model routes.** Typed text and personal notes have a class of their own,
+  `WORK_TEXT_DATA_CLASS`, which is `internal` by default; until now they were sent as
+  `professional_secret`. A model route declared only up to `internal`, for example one of an
+  external provider, can therefore receive typed text that the gateway refused so far. Uploaded
+  files, mail and higher tool results keep their class, so such a route still refuses a
+  conversation that holds them.
+- **Keeping the former classes.** Set `WORK_INPUT_DATA_CLASS=professional_secret`. An
+  installation that already sets the variable keeps its value for typed text and files. A copy of
+  the former `.env.example` sets it: remove the line to get the new defaults. A core before
+  1.16.0 always passes `professional_secret`.
+- **Web search.** What a person types can reach a search query. Where web search is on, people
+  must not type content above `internal`, or `WORK_TEXT_DATA_CLASS` is raised.
+- **Tool servers.** A server is offered by the class of the whole conversation, no longer by its
+  tool results alone. A conversation continued under 0.2.0 to 0.5.0 with the default settings
+  holds `professional_secret` and keeps it, so servers below that class are no longer offered
+  there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
+  and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
+
 ### Added
 
 - **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
@@ -19,6 +39,16 @@ All notable changes to this project are documented in this file. The format foll
   the upgrade; 0.5.0 still starts on the migrated database, and a return to an older version with
   migrations is a restore of that backup followed by `erasure-replay`
   ([development.md](docs/development.md#work-db-migrations)).
+
+### Changed
+
+- **Separate data classes for typed text and files** (#56): `WORK_TEXT_DATA_CLASS` (default
+  `internal`) and `WORK_FILE_DATA_CLASS` (default `professional_secret`) replace the one default
+  of `WORK_INPUT_DATA_CLASS`, which now applies only where it is set, to each of the two that is
+  not set itself. An empty value counts as not set. No conversation loses the class it had.
+- **Tool servers by the class of the conversation** (#56): a server whose class is below it is not
+  offered, also within a step once a tool result raises the class. The conversation names the
+  server and the reason instead of leaving it out silently.
 
 ## [0.5.0] - 2026-12-23
 

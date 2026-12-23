@@ -46,7 +46,11 @@ services:
       WORK_LITELLM_API_KEY: ${WORK_LITELLM_API_KEY:-}
       WORK_MODELS: ${WORK_MODELS:-}
       WORK_DEFAULT_MODEL: ${WORK_DEFAULT_MODEL:-}
-      WORK_INPUT_DATA_CLASS: ${WORK_INPUT_DATA_CLASS:-professional_secret}
+      # Empty counts as not set: typed text is `internal`, files `professional_secret`.
+      WORK_TEXT_DATA_CLASS: ${WORK_TEXT_DATA_CLASS:-}
+      WORK_FILE_DATA_CLASS: ${WORK_FILE_DATA_CLASS:-}
+      # One class for both, for each of the two that is not set itself.
+      WORK_INPUT_DATA_CLASS: ${WORK_INPUT_DATA_CLASS:-}
       WORK_MAIL_DATA_CLASS: ${WORK_MAIL_DATA_CLASS:-professional_secret}
       WORK_PARTNER_NAME: ${WORK_PARTNER_NAME:-papaia}
       WORK_ME_URL: ${WORK_ME_URL:-}
