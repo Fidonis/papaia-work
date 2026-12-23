@@ -10,12 +10,27 @@ All notable changes to this project are documented in this file. The format foll
 
 - **work-db migrations**: work-bff versions the schema of work-db and migrates it at start,
   before the first request, under a lock of the database, so only one process migrates. A
-  database of 0.1.0 to 0.4.x is adopted with its rows; the first migration adds the empty column
+  database of 0.1.0 to 0.5.0 is adopted with its rows; the first migration adds the empty column
   `messages.edited_at`. A failed migration leaves the previous schema and stops the start naming
   the revision; a database newer than the image stops the start as well. Make a backup before
-  the upgrade; 0.4.x still starts on the migrated database, and a return to an older version with
+  the upgrade; 0.5.0 still starts on the migrated database, and a return to an older version with
   migrations is a restore of that backup followed by `erasure-replay`
   ([development.md](docs/development.md#work-db-migrations)).
+
+## [0.5.0] - 2026-12-23
+
+The release of the workplace for papAIa core 1.15.0. It has no functional change against 0.4.1.
+
+### Changed
+
+- **Company name**: the license, trademark and contributing notices name Fidonis GmbH without the
+  founding suffix (#50).
+
+**Before the upgrade**
+
+- No change in behaviour, configuration or database. No migration runs in work-db.
+- Built on 0.4.1: the image of work-web keeps the fixed busybox of that release.
+- What 0.4.0 says about the cookie domain and the pairing with `prefs` applies unchanged.
 
 ## [0.4.1] - 2026-12-22
 
