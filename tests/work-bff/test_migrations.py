@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
@@ -22,7 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, MetaData, delete, func, insert, inspect, select, text
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from work_bff import migrations
@@ -306,6 +307,52 @@ def test_two_processes_migrate_once(database_url: str) -> None:
         applied += json.loads(out.strip().splitlines()[-1])
 
     assert sorted(applied) == [m.revision for m in MIGRATIONS]
+
+
+async def test_a_start_waits_for_the_migration_lock_and_releases_it(postgres_url: str) -> None:
+    """While another session holds the lock nothing is migrated, and a finished start leaves the
+    lock free for the next process although its connection stays in the pool."""
+    other = create_async_engine(postgres_url, isolation_level="AUTOCOMMIT")
+    db = Database(postgres_url)
+    try:
+        async with other.connect() as holder:
+            await holder.execute(text(f"SELECT pg_advisory_lock({migrations.LOCK_KEY})"))
+            start = asyncio.create_task(db.migrate())
+            done, _ = await asyncio.wait({start}, timeout=2)
+            assert not done
+            assert await _reflect(db.engine) == {}
+
+            await holder.execute(text(f"SELECT pg_advisory_unlock({migrations.LOCK_KEY})"))
+            assert await asyncio.wait_for(start, timeout=30) == [m.revision for m in MIGRATIONS]
+            free = await holder.scalar(text(f"SELECT pg_try_advisory_lock({migrations.LOCK_KEY})"))
+            assert free is True
+    finally:
+        await db.dispose()
+        await other.dispose()
+
+
+async def test_a_step_holds_the_writer_lock_of_sqlite(tmp_path: Path) -> None:
+    """From its first statement on, so a second process cannot start the same step beside it."""
+    path = tmp_path / "work.db"
+    refused: list[str] = []
+
+    def second_writer(conn: Connection) -> None:
+        other = sqlite3.connect(path, timeout=0, isolation_level=None)
+        try:
+            other.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            refused.append(str(exc))
+        finally:
+            other.close()
+
+    db = Database(f"sqlite+aiosqlite:///{path}")
+    try:
+        # With the version table in place the next step has written nothing before its own code.
+        await db.migrate()
+        await db.migrate([*MIGRATIONS, Migration("9006_writer", "one writer", second_writer)])
+    finally:
+        await db.dispose()
+    assert refused == ["database is locked"]
 
 
 def _add_and_fail(conn: Connection) -> None:
