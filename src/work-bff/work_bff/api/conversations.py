@@ -460,11 +460,11 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
 
 
 async def _toolbox(
-    state: AppState, principal: Principal, conversation_id: str, model: str, data_class: str
+    state: AppState, principal: Principal, conversation_id: str, model: str, data_class: str | None
 ) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
     """The tools of the servers switched on in the conversation (concept W2 §10.3) that take
-    content of the conversation's `data_class`, and the approved instructions of those
-    servers."""
+    content of the conversation's `data_class` (None: of all of them; the engine applies the
+    class at every model call), and the approved instructions of those servers."""
     mcp = state.mcp
     if mcp is None:
         return None, []
@@ -514,11 +514,11 @@ async def decide(
             confirmed=body.decision == "confirm",
             data_class=data_class,
         )
-        # The confirmed write runs even if its server is no longer switched on or offered; the
-        # rest of the step offers what is switched on and takes the class now.
-        turn.toolbox, _ = await _toolbox(
-            state, principal, conversation_id, turn.model, turn.data_class
-        )
+        # The confirmed write runs even if its server is no longer switched on, but not on a
+        # server below the conversation's class (`stream_turn`). No class filter here: the
+        # engine applies it at each model call, and the step, which holds tool calls, can
+        # still name the tools where no server is left.
+        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None)
         turn.max_calls = state.settings.mcp_max_calls
     except BaseException:
         state.turn_locks.release(conversation_id)
