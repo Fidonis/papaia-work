@@ -25,6 +25,7 @@ All notable changes to this project are documented in this file. The format foll
   holds `professional_secret` and keeps it, so servers below that class are no longer offered
   there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
   and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
+  A write that still waits for confirmation on such a server is not run.
 
 ### Added
 

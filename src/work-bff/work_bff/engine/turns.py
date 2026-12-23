@@ -17,7 +17,9 @@ with the class the caller computed and the class the conversation already holds,
 result raises it for the calls after it. The class is kept with the conversation and never
 drops; turn.started, turn.finished and turn.failed carry it as `data_class`. Each model call
 gets the tools of the servers that take its class; a server below it drops out of the calls
-after the result that raised the class, and a call to it is not run.
+after the result that raised the class, and a call to it is not run. A write is proposed only
+to a server that still takes the class after the step's reads, and a confirmed one runs only if
+the server, as declared then, takes the conversation's class.
 """
 
 from __future__ import annotations
@@ -36,7 +38,14 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.correlation import current_correlation_id
-from work_bff.db import Conversation, Message, MessageTool, PendingAction, utcnow
+from work_bff.db import (
+    Conversation,
+    McpServer,
+    Message,
+    MessageTool,
+    PendingAction,
+    utcnow,
+)
 from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
@@ -333,6 +342,9 @@ async def prepare_resume(
         )
         db.add(assistant)
         conversation.updated_at = utcnow()
+        # The server's class as declared now, not as when the write was proposed: it decides
+        # whether the write still runs, and stands for a result that names no class.
+        server = await db.get(McpServer, action.server_id)
         ref = ToolRef(
             model_name="",
             server_id=action.server_id,
@@ -341,7 +353,7 @@ async def prepare_resume(
             tool_title=row.tool_title,
             access="write",
             external=row.external,
-            max_class=row.data_class,
+            max_class=server.max_class if server is not None else row.data_class,
         )
         resume = Resume(
             message_tool_id=row.id,
@@ -522,7 +534,11 @@ async def stream_turn(
         resume = turn.resume
         if resume is not None:
             used_tools = True
-            if resume.confirmed and toolbox is not None:
+            # Also a confirmed write is not run on a server below the class: the server may
+            # have been lowered or a class setting raised while it waited, or it waited since
+            # before servers were offered by the class of the conversation.
+            withheld = not takes(resume.ref.max_class, request_class)
+            if resume.confirmed and toolbox is not None and not withheld:
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "confirmed"})
                 running.add(resume.message_tool_id)
                 outcome = await toolbox.run(resume.ref, resume.arguments, may_repeat=False)
@@ -536,11 +552,14 @@ async def stream_turn(
                     else frame(resume.ref, outcome.text, outcome.data_class)
                 )
             else:
-                declined = ToolOutcome("", resume.ref.max_class, tool_text=False)
-                await finish_tool(resume.message_tool_id, declined, status="declined")
-                yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "declined"})
+                status = "expired" if resume.confirmed and withheld else "declined"
+                not_run = ToolOutcome("", resume.ref.max_class, tool_text=False)
+                await finish_tool(resume.message_tool_id, not_run, status=status)
+                yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": status})
                 content = (
-                    "The person declined this action; it was not run. Do not run it again "
+                    _withheld_note(resume.ref)
+                    if status == "expired"
+                    else "The person declined this action; it was not run. Do not run it again "
                     "unless the person asks for it."
                 )
             messages.append({"role": "tool", "tool_call_id": resume.call_id, "content": content})
@@ -611,7 +630,7 @@ async def stream_turn(
             messages.append(
                 {"role": "assistant", "content": step_text or None, "tool_calls": tool_calls}
             )
-            write: tuple[ToolRef, str, dict[str, Any]] | None = None
+            writes: list[tuple[ToolRef, str, dict[str, Any]]] = []
             for call in tool_calls:
                 calls_left -= 1
                 call_id = str(call["id"])
@@ -623,13 +642,7 @@ async def stream_turn(
                 # Against the class of the call that asked: the arguments of the other calls
                 # it made were written before any of their results.
                 if not takes(ref.max_class, asked):
-                    messages.append(
-                        _tool_note(
-                            call_id,
-                            f"{ref.server_title} is not offered: the conversation holds "
-                            "content above its data class. It was not run.",
-                        )
-                    )
+                    messages.append(_tool_note(call_id, _withheld_note(ref)))
                     continue
                 try:
                     arguments = json.loads(call["function"]["arguments"] or "{}")
@@ -639,22 +652,30 @@ async def stream_turn(
                     messages.append(_tool_note(call_id, "The arguments are not a JSON object."))
                     continue
                 if ref.access == "write":
-                    if write is None:
-                        write = (ref, call_id, arguments)
-                    else:
-                        messages.append(
-                            _tool_note(
-                                call_id,
-                                "Only one writing action per step; it was not run. Propose "
-                                "it again after the person decided on the first one.",
-                            )
-                        )
+                    writes.append((ref, call_id, arguments))
                     continue
                 async for item in run_tool(ref, arguments, call_id):
                     if isinstance(item, bytes):
                         yield item
                     else:
                         messages.append(item)
+
+            # The write is chosen after the reads: a result may have raised the class above a
+            # server, and no confirmation is asked for what would not run.
+            write: tuple[ToolRef, str, dict[str, Any]] | None = None
+            for ref, call_id, arguments in writes:
+                if not takes(ref.max_class, request_class):
+                    messages.append(_tool_note(call_id, _withheld_note(ref)))
+                elif write is None:
+                    write = (ref, call_id, arguments)
+                else:
+                    messages.append(
+                        _tool_note(
+                            call_id,
+                            "Only one writing action per step; it was not run. Propose "
+                            "it again after the person decided on the first one.",
+                        )
+                    )
 
             if write is not None:
                 ref, call_id, arguments = write
@@ -739,6 +760,13 @@ def _taking(
         return []
     refs = [(spec, toolbox.lookup(spec["function"]["name"])) for spec in specs]
     return [spec for spec, ref in refs if ref is not None and takes(ref.max_class, data_class)]
+
+
+def _withheld_note(ref: ToolRef) -> str:
+    return (
+        f"{ref.server_title} is not offered: the conversation holds content above its data "
+        "class. It was not run."
+    )
 
 
 def _tool_note(call_id: str, text: str) -> dict[str, Any]:

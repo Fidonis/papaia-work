@@ -613,6 +613,7 @@ What the person sees per server in the menu:
 - **Data class.** A server below the conversation's class (typed text, files, mail, tool results)
   is not offered, also within a step once a result raises the class. It stays switched on: its
   chip is marked and a note names the server, the conversation's class and the server's maximum.
+  A write that waits for confirmation on such a server is not run.
 - **Where the menu is.** Wherever the person talks to the partner (decided 2026-11-22):
   - in the composer of the start page, before the conversation exists; the selection starts with
     the defaults and is sent along when the conversation is created;

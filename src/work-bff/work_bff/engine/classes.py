@@ -19,7 +19,7 @@ requests carried in `conversation_classes`, so its class never drops: the contex
 with every step, and a regenerated answer, a shorter context or a lower setting changes nothing.
 The class is never taken from a model's answer. The same class decides which tool servers a
 conversation offers: a server whose class is below it is left out, at the start of a step and
-again before every model call of it (`takes`).
+again before every model call of it, and a waiting write does not run on it (`takes`).
 
 The class of a route is known where the platform catalogue lists the model alias in its `models`
 block (`max_class`); the workplace refuses a request above it before it calls the model, as the
