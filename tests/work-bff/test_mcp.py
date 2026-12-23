@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import json
+import sqlite3
 import time
 from collections.abc import Callable
 from importlib.resources import files
@@ -1555,3 +1556,138 @@ def test_when_every_server_drops_out_of_a_step_nothing_more_can_be_called(  # ty
     fake_llm.queue = []
     _say(client, cid, "Danke")
     assert "tools" not in fake_llm.requests[-1]
+
+
+def _declare(client: TestClient, slug: str, max_class: str) -> None:
+    server_id = admin_servers(client)[slug]["id"]
+    response = client.patch(f"/api/v1/admin/mcp/servers/{server_id}", json={"max_class": max_class})
+    assert response.status_code == 200, response.text
+
+
+def _waiting_write(client: TestClient, fake_llm: FakeLiteLLM, cid: str) -> dict[str, Any]:
+    fake_llm.queue = [[tool_call("qdrant__delete_collection", {"q": "alt"}), "[DONE]"]]
+    events = _say(client, cid)
+    return dict(next(data for name, data in events if name == "confirm.requested"))
+
+
+@pytest.mark.parametrize("change", ["server_lowered", "setting_raised", "class_held_before"])
+def test_a_waiting_write_is_not_run_on_a_server_below_the_class(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, tmp_path: Path, change: str
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    requested = _waiting_write(client, fake_llm, cid)
+    if change == "server_lowered":
+        _declare(client, "qdrant", "public")
+    elif change == "setting_raised":
+        client = mcp_client(text_data_class="special")
+        sign_in(client)
+    else:
+        # As 0.5.0 left it: the write waits, and the conversation holds the former one class.
+        with sqlite3.connect(tmp_path / "work.db") as db:
+            db.execute("UPDATE conversation_classes SET data_class = 'professional_secret'")
+        db.close()
+
+    fake_llm.queue = [[delta("Nichts getan."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    events = read_events(client.post(action, json={"decision": "confirm"}))
+
+    assert qdrant.calls == []
+    assert ("confirm.resolved", {"id": requested["id"], "status": "expired"}) in events
+    assert events[-1][0] == "turn.finished"
+    resumed = fake_llm.requests[-1]
+    assert resumed["messages"][-1]["role"] == "tool"
+    assert "not offered" in resumed["messages"][-1]["content"]
+    # The step holds tool calls, so the tools stay named, but none may be called.
+    assert resumed["tools"] and resumed["tool_choice"] == "none"
+    messages = client.get(f"/api/v1/conversations/{cid}").json()["messages"]
+    assert [t["status"] for m in messages for t in m["tools"]] == ["expired"]
+    assert_envelope(client.post(action, json={"decision": "confirm"}), "WORK-CHAT-006", 409)
+
+
+def test_a_confirmed_write_counts_the_class_its_server_has_now(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    _declare(client, "qdrant", "internal")
+    requested = _waiting_write(client, fake_llm, cid)
+    _declare(client, "qdrant", "confidential")
+
+    # The result names no class, so it counts as the highest its server may hold.
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    client.post(action, json={"decision": "confirm"})
+
+    assert len(qdrant.calls) == 1
+    assert fake_llm.classes[-1] == "confidential"
+    assert client.get(f"/api/v1/conversations/{cid}").json()["data_class"] == "confidential"
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (1, 2, 0)], ids=["read_first", "writes_first"])
+def test_a_write_is_not_proposed_to_a_server_a_result_of_the_step_is_above(  # type: ignore[no-untyped-def]
+    mcp_client,
+    qdrant: FakeMcpServer,
+    router: Router,
+    services_file: Path,
+    fake_llm: FakeLiteLLM,
+    order: tuple[int, int, int],
+) -> None:
+    notes = FakeMcpServer([tool("save", read_only=False)], check=exchanged_for("mcp-notes"))
+    router.add("notes", notes.handler)
+    declared = entry("notes", "http://notes:8000/mcp", operations=[operation("save", "write")])
+    write_catalogue(services_file, catalogue(qdrant_entry(), declared))
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search", "delete_collection"], default_on=True)
+    approve(client, "notes", ["save"], default_on=True)
+    cid = _new_conversation(client)
+    qdrant.result_class = "confidential"
+    asked = [
+        tool_call("qdrant__search", {"q": "Vertrag"}, "read"),
+        tool_call("notes__save", {"q": "Notiz"}, "below"),
+        tool_call("qdrant__delete_collection", {"q": "alt"}, "within"),
+    ]
+    calls = [asked[position] for position in order]
+    for index, call in enumerate(calls):
+        call["choices"][0]["delta"]["tool_calls"][0]["index"] = index
+    fake_llm.queue = [[*calls, "[DONE]"]]
+    events = _say(client, cid)
+
+    # The server up to `internal` gets no confirmation card; the other write takes its place.
+    requested = [data for name, data in events if name == "confirm.requested"]
+    assert [data["tool"] for data in requested] == ["delete_collection"]
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested[0]['action_id']}"
+    client.post(action, json={"decision": "confirm"})
+    assert notes.calls == []
+    assert qdrant.calls[-1] == ("delete_collection", {"q": "alt"})
+    results = {
+        m["tool_call_id"]: m["content"]
+        for m in fake_llm.requests[-1]["messages"]
+        if m["role"] == "tool"
+    }
+    assert "not offered" in results["below"]
+
+
+def test_a_step_goes_on_when_its_only_write_is_above_its_server(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search", "delete_collection"], default_on=True,
+            max_class="internal")  # fmt: skip
+    qdrant.result_class = "confidential"
+    write = tool_call("qdrant__delete_collection", {"q": "alt"}, "call_2")
+    write["choices"][0]["delta"]["tool_calls"][0]["index"] = 1
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), write, "[DONE]"],
+        [delta("Nicht ausgeführt."), "[DONE]"],
+    ]
+    events = _say(client, _new_conversation(client))
+    assert "confirm.requested" not in [name for name, _ in events]
+    assert events[-1][0] == "turn.finished" and not events[-1][1]["paused"]
+    assert [name for name, _ in qdrant.calls] == ["search"]
+    assert "not offered" in fake_llm.requests[-1]["messages"][-1]["content"]
