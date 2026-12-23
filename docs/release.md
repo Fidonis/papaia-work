@@ -46,6 +46,10 @@ Every scan loads the vulnerability database anew and fails when it cannot. Befor
 run scans two seeded ones (`scripts/image-scan-selftest.sh`): an image with a fixable HIGH
 finding has to fail, and the scan has to fail without a database.
 
+The scan sees what the images hold. The front end reaches them as a built bundle, so its npm
+packages are not scanned and an advisory against one of them does not show up here. A change of the
+npm files still scans the images, as their build runs on these files.
+
 A finding is fixed before the release: update the pinned base image, package or lock file in a
 pull request. That pull request scans the images it changes.
 

@@ -11,8 +11,9 @@
 set -euo pipefail
 
 # What the Dockerfiles copy (tests/work-bff/test_ci_image_scan.py compares), the Dockerfiles and
-# their ignore file, and everything that takes part in the scan.
-IMAGE_INPUTS='^(docker/|src/|vendor/|security/|\.dockerignore$|package\.json$|package-lock\.json$|kit\.lock$|scripts/(image-scan|image-scan-selftest|release-images)\.sh$|\.github/scripts/(image-scan-plan|check-docker-hub-sign-in)\.sh$|\.github/workflows/image-scan\.yml$)'
+# their ignore file, and everything that takes part in the scan. The optional quote: git prints a
+# name with '"', '\' or a control character as "src/...".
+IMAGE_INPUTS='^"?(docker/|src/|vendor/|security/|\.dockerignore$|package\.json$|package-lock\.json$|kit\.lock$|scripts/(image-scan|image-scan-selftest|release-images)\.sh$|\.github/scripts/(image-scan-plan|check-docker-hub-sign-in)\.sh$|\.github/workflows/image-scan\.yml$)'
 
 die() {
   echo "image-scan-plan: $*" >&2
@@ -27,7 +28,14 @@ case "${TARGET:-}" in
       || die "HEAD is not the merge commit of a pull request"
     # Without rename detection, a file moved away from an image counts with its old path.
     changed="$(git -c core.quotePath=false diff --name-only --no-renames 'HEAD^1' HEAD)"
-    grep -Eq "${IMAGE_INPUTS}" <<< "${changed}" || scan=false
+    # Exit status 1 alone means "no match": a failing grep is not "nothing to scan".
+    found=0
+    grep -Eq "${IMAGE_INPUTS}" <<< "${changed}" || found=$?
+    case "${found}" in
+      0) ;;
+      1) scan=false ;;
+      *) die "grep failed on the changed files with exit status ${found}" ;;
+    esac
     ;;
   default)
     heads="$(git ls-remote --symref origin HEAD)"

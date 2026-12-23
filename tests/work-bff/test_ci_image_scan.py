@@ -156,12 +156,12 @@ def _merge(repo: Path) -> None:
     _git(repo, "merge", "--quiet", "--no-ff", "--message", "merge", "change")
 
 
-def _plan(repo: Path, target: str) -> subprocess.CompletedProcess[str]:
+def _plan(repo: Path, target: str, **variables: str) -> subprocess.CompletedProcess[str]:
     env = {key: value for key, value in os.environ.items() if key != "GITHUB_OUTPUT"}
     return subprocess.run(  # noqa: S603
         ["bash", str(PLAN)],  # noqa: S607
         cwd=repo,
-        env={**env, "TARGET": target},
+        env={**env, **variables, "TARGET": target},
         capture_output=True,
         text=True,
         check=False,
@@ -190,6 +190,11 @@ def _plan(repo: Path, target: str) -> subprocess.CompletedProcess[str]:
         ("scripts/browser-check.sh", "false"),
         (".github/workflows/ci.yml", "false"),
         ("docs/src/notes.md", "false"),
+        # git quotes these names in its output.
+        ('src/work-bff/a"b.py', "true"),
+        ("src/work-web/a\\b.tsx", "true"),
+        ("vendor/a\tb.txt", "true"),
+        ('docs/a"b.md', "false"),
     ],
 )
 def test_a_pull_request_is_scanned_when_it_changes_an_image(
@@ -210,6 +215,19 @@ def test_a_file_moved_out_of_an_image_counts(tmp_path: Path) -> None:
     (repo / "src" / "work-bff" / "old.py").rename(repo / "docs" / "old.py")
     _merge(repo)
     assert _plan(repo, "change").stdout == "scan=true\nref=\n"
+
+
+@shell
+def test_a_failing_grep_is_not_nothing_to_scan(tmp_path: Path) -> None:
+    repo = _base(tmp_path)
+    _write(repo, "src/work-bff/new.py")
+    _merge(repo)
+    (tmp_path / "grep").write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+    (tmp_path / "grep").chmod(0o755)
+    result = _plan(repo, "change", PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    assert result.returncode == 1
+    assert "grep failed" in result.stderr
+    assert "scan=" not in result.stdout
 
 
 @shell
