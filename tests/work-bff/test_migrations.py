@@ -369,6 +369,28 @@ async def test_a_lost_connection_still_names_the_revision_and_frees_the_lock(
         await db.dispose()
 
 
+async def test_a_failing_lock_release_does_not_replace_the_error_of_the_migration(
+    postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = migrations.LOCK_KEY
+
+    def fails_and_breaks_the_unlock(conn: Connection) -> None:
+        monkeypatch.setattr(migrations, "LOCK_KEY", "no_such_key")
+        raise RuntimeError("the step broke")
+
+    db = Database(postgres_url)
+    try:
+        with pytest.raises(MigrationError, match="9005_unlock"):
+            await db.migrate(
+                [*MIGRATIONS, Migration("9005_unlock", "no unlock", fails_and_breaks_the_unlock)]
+            )
+        monkeypatch.setattr(migrations, "LOCK_KEY", key)
+        # The connection was closed instead, which released the lock: no wait for it.
+        assert await asyncio.wait_for(db.migrate(), timeout=30) == []
+    finally:
+        await db.dispose()
+
+
 async def test_a_failing_baseline_leaves_an_empty_database_without_a_version(
     database_url: str,
 ) -> None:
