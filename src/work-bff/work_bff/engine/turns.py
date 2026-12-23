@@ -15,7 +15,9 @@ the step with turn.failed and `PK-HALT-001`.
 Every model call names the data class of what it carries (`engine/classes.py`): the step starts
 with the class the caller computed and the class the conversation already holds, and a tool
 result raises it for the calls after it. The class is kept with the conversation and never
-drops; turn.started, turn.finished and turn.failed carry it as `data_class`.
+drops; turn.started, turn.finished and turn.failed carry it as `data_class`. Each model call
+gets the tools of the servers that take its class; a server below it drops out of the calls
+after the result that raised the class, and a call to it is not run.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.correlation import current_correlation_id
 from work_bff.db import Conversation, Message, MessageTool, PendingAction, utcnow
-from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class
+from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
@@ -512,6 +514,7 @@ async def stream_turn(
         specs = toolbox.specs if toolbox is not None else []
         calls_left = turn.max_calls
         used_tools = False
+        calls_made = turn.resume is not None
         paused = False
         error: LLMError | None = None
         halted = False
@@ -545,7 +548,12 @@ async def stream_turn(
         for step in range(turn.max_calls + 1):
             calls: dict[int, dict[str, Any]] = {}
             current = []
-            offer = bool(specs)
+            asked = request_class
+            allowed = _taking(toolbox, specs, asked)
+            offer = bool(allowed)
+            # Once the step holds tool calls, some model services want the tools named even
+            # where none may be called any more.
+            named = allowed if offer else (specs if calls_made else [])
             if check_model is not None:
                 try:
                     check_model()
@@ -557,9 +565,9 @@ async def stream_turn(
                     model=turn.model,
                     messages=messages,
                     user=pseudonym,
-                    data_class=request_class,
-                    tools=specs if offer else None,
-                    tool_choice="none" if offer and calls_left <= 0 else None,
+                    data_class=asked,
+                    tools=named or None,
+                    tool_choice="none" if named and (not offer or calls_left <= 0) else None,
                 ):
                     if chunk.prompt_tokens is not None:
                         usage["prompt_tokens"] = chunk.prompt_tokens
@@ -591,6 +599,7 @@ async def stream_turn(
                 break
 
             used_tools = True
+            calls_made = True
             tool_calls: list[dict[str, Any]] = [
                 {
                     "id": str(call["id"] or f"call_{step}_{index}"),
@@ -610,6 +619,17 @@ async def stream_turn(
                 ref = toolbox.lookup(name) if toolbox is not None else None
                 if ref is None:
                     messages.append(_tool_note(call_id, f"There is no tool named {name!r}."))
+                    continue
+                # Against the class of the call that asked: the arguments of the other calls
+                # it made were written before any of their results.
+                if not takes(ref.max_class, asked):
+                    messages.append(
+                        _tool_note(
+                            call_id,
+                            f"{ref.server_title} is not offered: the conversation holds "
+                            "content above its data class. It was not run.",
+                        )
+                    )
                     continue
                 try:
                     arguments = json.loads(call["function"]["arguments"] or "{}")
@@ -709,6 +729,16 @@ async def stream_turn(
                 except Exception:
                     logger.exception("could not store the stopped answer")
         locks.release(turn.conversation_id)
+
+
+def _taking(
+    toolbox: ToolBox | None, specs: list[dict[str, Any]], data_class: str
+) -> list[dict[str, Any]]:
+    """The tools of `specs` whose server takes content of `data_class`."""
+    if toolbox is None:
+        return []
+    refs = [(spec, toolbox.lookup(spec["function"]["name"])) for spec in specs]
+    return [spec for spec, ref in refs if ref is not None and takes(ref.max_class, data_class)]
 
 
 def _tool_note(call_id: str, text: str) -> dict[str, Any]:

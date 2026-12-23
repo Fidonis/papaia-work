@@ -192,10 +192,18 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
           autoFocus
           toolbar={
             toolsOn ? (
-              <ToolsMenu selection={toolSelection} model={conversation.data?.model ?? null} />
+              <ToolsMenu
+                selection={toolSelection}
+                model={conversation.data?.model ?? null}
+                dataClass={conversation.data?.data_class}
+              />
             ) : undefined
           }
-          above={toolsOn ? <ToolChips selection={toolSelection} /> : undefined}
+          above={
+            toolsOn ? (
+              <ToolChips selection={toolSelection} dataClass={conversation.data?.data_class} />
+            ) : undefined
+          }
           partner={<ConversationModelSelect conversationId={conversationId} disabled={busy} />}
         />
         <p className="disclaimer">{t("chat.disclaimer", { partner })}</p>

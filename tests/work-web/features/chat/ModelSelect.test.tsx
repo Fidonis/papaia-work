@@ -10,7 +10,7 @@ const MODELS: ModelList = {
   models: ["papaia-chat", "papaia-structured"],
   default: "papaia-structured",
   route_classes: { "papaia-chat": "internal", "papaia-structured": "professional_secret" },
-  input_class: "confidential",
+  text_class: "confidential",
   mail_class: "professional_secret",
 };
 
@@ -31,7 +31,7 @@ function option(name: RegExp): HTMLOptionElement {
 }
 
 describe("ModelSelect and data classes", () => {
-  it("marks a model whose route is below the class of what people put in", () => {
+  it("marks a model whose route is below the class of what a person types", () => {
     setup({});
     expect(option(/^papaia-chat/)).toBeDisabled();
     expect(option(/^papaia-chat/)).toHaveTextContent("papaia-chat (nicht für diese Daten freigegeben)");

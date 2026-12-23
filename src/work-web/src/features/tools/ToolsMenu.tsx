@@ -5,6 +5,9 @@
 // conversation (the chat page, the conversation beside an analysis or the mailbox);
 // `useDraftTools` holds it for the start page, where the conversation does not exist yet and
 // the selection is sent along when it is created.
+//
+// A server whose data class is below the conversation's is not offered (work-bff decides,
+// `engine/classes.py`); the chips and the menu say which one and why.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +21,7 @@ import { List, ListRow } from "../../frame/lists";
 import { Popover } from "../../frame/parts";
 import { useToast } from "../../frame/toasts";
 import { useI18n, type MessageKey } from "../../i18n";
+import { isDataClass, routeTakes } from "../../lib/dataClasses";
 import { connectServer } from "./connect";
 
 export const STATE_KEYS: Record<McpServer["state"], MessageKey> = {
@@ -108,35 +112,74 @@ export function useDraftTools(): ToolSelection {
   };
 }
 
-export function ToolChips({ selection }: { selection: ToolSelection }) {
+/**
+ * The data class the servers are measured against: the conversation's, and for one that has
+ * none yet the class of what a person types. With the title of a class for the texts.
+ */
+function useConversationClass(dataClass: string | null | undefined) {
+  const { t } = useI18n();
+  const models = useModels();
+  const held = dataClass ?? models.data?.text_class;
+  const title = (value: string) => (isDataClass(value) ? t(`dataClass.${value}`) : value);
+  return { held, title };
+}
+
+interface ChipsProps {
+  selection: ToolSelection;
+  /** The data class of the conversation; without it the class of what a person types. */
+  dataClass?: string | null;
+}
+
+export function ToolChips({ selection, dataClass }: ChipsProps) {
   const { t } = useI18n();
   const servers = useMcpServers();
+  const { held, title } = useConversationClass(dataClass);
   const { items, save } = selection;
   const active = items
     .map((item) => servers.data?.items.find((s) => s.id === item.server_id))
     .filter((s): s is McpServer => Boolean(s));
   if (!active.length) return null;
+  const withheld = active.filter((server) => !routeTakes(server.max_class, held));
   return (
-    <ul className="tool-chips" aria-label={t("tools.active")}>
-      {active.map((server) => (
-        <li key={server.id}>
-          <Badge tone={server.state === "connected" ? "neutral" : "warning"} icon="plug">
-            {server.title}
-            {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
-          </Badge>
-          <IconButton
-            label={t("tools.remove", { server: server.title })}
-            icon="close"
-            onClick={() => void save(items.filter((i) => i.server_id !== server.id))}
-          />
-        </li>
+    <>
+      <ul className="tool-chips" aria-label={t("tools.active")}>
+        {active.map((server) => (
+          <li key={server.id}>
+            <Badge
+              tone={server.state === "connected" && !withheld.includes(server) ? "neutral" : "warning"}
+              icon="plug"
+            >
+              {server.title}
+              {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
+            </Badge>
+            <IconButton
+              label={t("tools.remove", { server: server.title })}
+              icon="close"
+              onClick={() => void save(items.filter((i) => i.server_id !== server.id))}
+            />
+          </li>
+        ))}
+      </ul>
+      {withheld.map((server) => (
+        <Notice key={server.id} tone="warning">
+          {t("tools.withheld", {
+            server: server.title,
+            held: title(held ?? ""),
+            max: title(server.max_class),
+          })}
+        </Notice>
       ))}
-    </ul>
+    </>
   );
 }
 
-export function ToolsMenu({ selection, model }: { selection: ToolSelection; model: string | null }) {
+interface MenuProps extends ChipsProps {
+  model: string | null;
+}
+
+export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
   const { t } = useI18n();
+  const { held, title } = useConversationClass(dataClass);
   const queryClient = useQueryClient();
   const me = useMe();
   const models = useModels();
@@ -247,6 +290,7 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
               {list.items.map((server) => {
                 const on = isOn(server.id);
                 const usable = server.state === "connected";
+                const takes = routeTakes(server.max_class, held);
                 return (
                   <ListRow
                     key={server.id}
@@ -262,13 +306,19 @@ export function ToolsMenu({ selection, model }: { selection: ToolSelection; mode
                         ) : null}
                       </>
                     }
-                    meta={t(STATE_KEYS[server.state])}
+                    meta={
+                      usable && !takes
+                        ? t("tools.state.withheld", { max: title(server.max_class) })
+                        : t(STATE_KEYS[server.state])
+                    }
                     trail={
                       usable ? (
                         <input
                           type="checkbox"
                           role="switch"
                           checked={on}
+                          // A withheld server can still be switched off.
+                          disabled={!takes && !on}
                           aria-label={server.title}
                           onChange={() => toggle(server)}
                         />
