@@ -44,7 +44,7 @@ def test_models_without_embeddings(signed_in: TestClient) -> None:
         "default": "chat-large",
         "no_tools": [],
         "route_classes": {},
-        "input_class": "professional_secret",
+        "text_class": "internal",
         "mail_class": "professional_secret",
     }
 
@@ -57,7 +57,7 @@ def test_models_allowlist_and_default(make_client) -> None:  # type: ignore[no-u
         "default": "chat-small",
         "no_tools": [],
         "route_classes": {},
-        "input_class": "professional_secret",
+        "text_class": "internal",
         "mail_class": "professional_secret",
     }
 

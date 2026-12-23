@@ -131,8 +131,8 @@ export interface ModelList {
   no_tools?: string[];
   /** The class of each model's route where the platform catalogue names it (papaia ADR 0031). */
   route_classes?: Record<string, string>;
-  /** The data class of what people put in, and of mail (WORK_INPUT_DATA_CLASS, WORK_MAIL_DATA_CLASS). */
-  input_class?: string;
+  /** The data class of what a person types, and of mail (WORK_TEXT_DATA_CLASS, WORK_MAIL_DATA_CLASS). */
+  text_class?: string;
   mail_class?: string;
 }
 

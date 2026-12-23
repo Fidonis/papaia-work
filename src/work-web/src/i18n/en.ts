@@ -575,6 +575,8 @@ export const en: Record<MessageKey, string> = {
   "tools.state.unavailable": "not available",
   "tools.state.request": "on request",
   "tools.state.requested": "requested",
+  "tools.state.withheld": "not offered: cleared only up to “{max}”",
+  "tools.withheld": "{server} is not offered in this conversation: the conversation has the data class “{held}”, and the connection is cleared only up to “{max}”.",
   "toolLine.label": "Tool",
   "toolLine.running": "running …",
   "toolLine.done": "done",
