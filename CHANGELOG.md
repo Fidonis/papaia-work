@@ -8,6 +8,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
+  both platforms and scans them on a pull request that changes them, and every night for the
+  default branch and the newest release branch once it is on `main`.
 - **work-db migrations**: work-bff versions the schema of work-db and migrates it at start,
   before the first request, under a lock of the database, so only one process migrates. A
   database of 0.1.0 to 0.5.0 is adopted with its rows; the first migration adds the empty column
