@@ -26,6 +26,29 @@ It writes `release-digests.txt` with the index digest of each image and
 `release-manifests.txt` with the manifest digest of each image and platform. The build needs a
 clean working tree and a fresh `dist/release/`; a fresh clone is the safest place.
 
+## Image scans before a release
+
+The workflow `Image scan` (`.github/workflows/image-scan.yml`) builds both images for both
+platforms with `scripts/release-images.sh build` and scans them with `scripts/image-scan.sh`, so
+that a finding shows up before the release tag is set:
+
+- **Pull requests** that change what goes into an image (`docker/`, `src/`, `vendor/`, the npm
+  files, `kit.lock`, `.dockerignore`) or how it is scanned (`security/`, the scripts and the
+  workflow). Every pull request reports the check `Image scan`; for other changes it passes
+  without building.
+- **Every night** for the default branch and the newest `releases/<x.y.z>` branch, because a new
+  advisory needs no change in the repository. GitHub runs a schedule from the default branch
+  only: the nightly scan starts once the workflow is on `main`, and from there it can also be
+  started by hand. GitHub suspends the schedule of a public repository after 60 days without
+  activity.
+
+Every scan loads the vulnerability database anew and fails when it cannot. Before the images, each
+run scans two seeded ones (`scripts/image-scan-selftest.sh`): an image with a fixable HIGH
+finding has to fail, and the scan has to fail without a database.
+
+A finding is fixed before the release: update the pinned base image, package or lock file in a
+pull request. That pull request scans the images it changes.
+
 ## Steps
 
 1. The version is the same in `src/work-bff/pyproject.toml`, `src/work-bff/work_bff/__init__.py`

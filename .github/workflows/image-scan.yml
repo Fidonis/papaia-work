@@ -1,0 +1,88 @@
+name: Image scan
+
+# Builds work-bff and work-web for linux/amd64 and linux/arm64 as a release does
+# (scripts/release-images.sh) and scans them with scripts/image-scan.sh, so that a finding shows
+# up before a release tag is set (docs/release.md):
+# - on a pull request that changes what goes into an image or how it is scanned;
+# - every night for the default branch and the newest releases/<x.y.z> branch, as a new advisory
+#   needs no change in the repository. GitHub runs a schedule from the default branch only.
+# The trigger has no path filter: a filtered run reports no check, which would leave a required
+# check pending. The job always runs and skips its steps where there is nothing to scan.
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-scan-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scan:
+    # "Image scan" on a pull request: the name a required check refers to.
+    name: >-
+      ${{ github.event_name == 'pull_request' && 'Image scan'
+      || format('Image scan of the {0} branch', matrix.target) }}
+    runs-on: ubuntu-latest
+    # A run that scans takes about ten minutes; a hung step ends here instead of after six hours.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '["change"]'
+          || '["default", "release"]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit of a pull request with its parents, for the changed files.
+          fetch-depth: 2
+
+      - name: Plan the scan
+        id: plan
+        env:
+          TARGET: ${{ matrix.target }}
+        run: .github/scripts/image-scan-plan.sh
+
+      - name: Checkout the branch to scan
+        if: steps.plan.outputs.ref != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.plan.outputs.ref }}
+
+      # QEMU, BuildKit, the base images and the scanner all come from Docker Hub.
+      - name: Check the runner's sign-in to Docker Hub
+        if: steps.plan.outputs.scan == 'true'
+        run: .github/scripts/check-docker-hub-sign-in.sh
+
+      - name: Set up QEMU
+        if: steps.plan.outputs.scan == 'true'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      # A seeded finding and a database that cannot be loaded still fail the scan.
+      - name: Self-test of the scan
+        if: steps.plan.outputs.scan == 'true'
+        run: scripts/image-scan-selftest.sh
+
+      - name: Build
+        if: steps.plan.outputs.scan == 'true'
+        run: scripts/release-images.sh build
+
+      # One call for all four images, so that a run reports every finding.
+      - name: Scan
+        if: steps.plan.outputs.scan == 'true'
+        run: |
+          images=()
+          for image in bff web; do
+            for arch in amd64 arm64; do
+              docker load --input "dist/release/work-${image}.${arch}.tar"
+              images+=("papaia-work-${image}:release-${arch}")
+            done
+          done
+          scripts/image-scan.sh "${images[@]}"

@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
+  both platforms and scans them on a pull request that changes them, and every night for the
+  default branch and the newest release branch once it is on `main`.
+
 ## [0.5.0] - 2026-12-23
 
 The release of the workplace for papAIa core 1.15.0. It has no functional change against 0.4.1.
