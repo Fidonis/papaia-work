@@ -36,7 +36,7 @@ Each form prefills the right labels and structure, so please use them rather tha
    - `chore/<short-name>` — maintenance
 3. Make your change in small, reviewable commits.
 4. Open a pull request. The PR template is filled in automatically; please complete each section, especially **Linked issues**, **Type of change**, and **Test plan**.
-5. CI runs the YAML lint (Yamllint), the back end's lint, type check and tests (Ruff, Mypy, Pytest), the front end's lint, type check, tests and build (Web), the Dockerfile lint (Hadolint), the license check and the PR-title check. Address any failures. Once green, request a review.
+5. CI runs the YAML lint (Yamllint), the back end's lint, type check and tests (Ruff, Mypy, Pytest), the front end's lint, type check, tests and build (Web), the Dockerfile lint (Hadolint), the license check, the scan of the images (Image scan, see [docs/release.md](docs/release.md#image-scans-before-a-release)) and the PR-title check. Address any failures. Once green, request a review.
 6. PRs are merged via **Squash & Merge**. The PR title becomes the squash commit message — make sure it follows Conventional Commits (see below). Only the integration of a milestone branch into `main` at release time is a merge commit, so the squash commits of its pull requests stay visible.
 
 ## Commit and PR title convention

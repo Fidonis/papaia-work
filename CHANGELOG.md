@@ -26,6 +26,12 @@ All notable changes to this project are documented in this file. The format foll
   there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
   and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
 
+### Added
+
+- **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
+  both platforms and scans them on a pull request that changes them, and every night for the
+  default branch and the newest release branch once it is on `main`.
+
 ### Changed
 
 - **Separate data classes for typed text and files** (#56): `WORK_TEXT_DATA_CLASS` (default
