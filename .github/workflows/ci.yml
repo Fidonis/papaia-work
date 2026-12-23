@@ -89,7 +89,7 @@ jobs:
       - name: Run pytest
         env:
           WORK_TEST_POSTGRES_URL: postgresql+asyncpg://work:work-test@localhost:5432/work
-        run: uv run --frozen pytest -q
+        run: uv run --frozen pytest -q -rs
 
   web:
     name: Web
