@@ -22,6 +22,9 @@ The list of a person's widgets needs the catalogue and work-db only, so the star
 for a module. Each widget then reads its data on its own, within one deadline, and an answer is
 kept for that person alone and at most `refresh` seconds. It is foreign content: only the two
 shapes of the contract are taken, as bounded plain text, and nothing of it is stored or logged.
+
+All servers of the installation share one HTTP client with conversations and probes, so only a
+few widget reads go to one server at a time: a slow one cannot take the connections of the rest.
 """
 
 from __future__ import annotations
@@ -64,6 +67,8 @@ MAX_COUNT = 2**53 - 1
 FAILURE_KEPT = 30
 # Answers kept at most, of all persons together.
 MAX_KEPT = 1000
+# Widget reads running against one server at a time, of all persons together.
+SERVER_READS = 16
 
 _KEY = re.compile(r"[A-Za-z0-9-]{1,64}")
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,9})?([Zz]|[+-]\d{2}:\d{2})")
@@ -267,6 +272,8 @@ class WidgetService:
         self._catalog = catalog
         self._kept: dict[_Key, tuple[float, Answer]] = {}
         self._locks: weakref.WeakValueDictionary[_Key, asyncio.Lock] = weakref.WeakValueDictionary()
+        # One per server of the directory, by its id.
+        self._reads: dict[str, asyncio.Semaphore] = {}
 
     def forget(self, sub: str) -> None:
         """A session of the person ended: their answers go with it."""
@@ -276,6 +283,7 @@ class WidgetService:
     async def offered(self, principal: Principal) -> list[Offered]:
         """The person's widgets, by entry and in the order it declares them. Reads the catalogue
         and work-db, never a module."""
+        self._drop_expired()
         reader = self._catalog
         catalog = await anyio.to_thread.run_sync(reader.get) if reader is not None else None
         if catalog is None:
@@ -371,43 +379,61 @@ class WidgetService:
             self._keep(key, time.monotonic() + seconds, result)
             return result
 
+    def _drop_expired(self) -> None:
+        """An answer is not held beyond its time: every request clears the ones past it."""
+        now = time.monotonic()
+        for key in [k for k, (until, _) in self._kept.items() if until <= now]:
+            self._kept.pop(key, None)
+
     def _keep(self, key: _Key, until: float, result: Answer) -> None:
-        if len(self._kept) >= MAX_KEPT:
-            now = time.monotonic()
-            for old in [k for k, (expires, _) in self._kept.items() if expires <= now]:
-                self._kept.pop(old, None)
-            while len(self._kept) >= MAX_KEPT:
-                self._kept.pop(next(iter(self._kept)))
+        while len(self._kept) >= MAX_KEPT:
+            self._kept.pop(next(iter(self._kept)))
         self._kept[key] = (until, result)
 
     async def _fetch(self, principal: Principal, item: Offered) -> Answer:
         widget, server = item.widget, item.server
+        reads = self._reads.setdefault(server.id, asyncio.Semaphore(SERVER_READS))
+        level = logging.INFO
         try:
-            # One deadline for everything: the timeouts of the client bound single requests.
+            # One deadline for everything, the wait for a free read included: the timeouts of
+            # the client bound single requests.
             with anyio.fail_after(self._mcp.settings.mcp_list_timeout):
-                # The tools as listed for the person: the same check a conversation gets.
-                person = await self._mcp.person_server(principal, server)
-                if person.refused:
-                    raise WidgetGone
-                if person.state == "connected":
-                    if not any(
-                        t.name == widget.operation and t.access == "read" for t in person.tools
-                    ):
+                async with reads:
+                    # The tools as listed for the person: the same check a conversation gets.
+                    person = await self._mcp.person_server(principal, server)
+                    if person.refused:
                         raise WidgetGone
-                    result = await self._mcp.call(
-                        principal,
-                        server,
-                        widget.operation,
-                        dict(widget.arguments),
-                        may_repeat=True,
-                    )
-                    return answer(result, widget, item.catalog, principal.roles)
-                code = person.detail or person.state
+                    if person.state == "connected":
+                        if not any(
+                            t.name == widget.operation and t.access == "read" for t in person.tools
+                        ):
+                            raise WidgetGone
+                        # The waits above may have outlived the approval: the row is read
+                        # again, as before every tool call of a conversation.
+                        current = await self._mcp.server(server.id)
+                        if current is None or not self._mcp.offered(current):
+                            raise WidgetGone
+                        result = await self._mcp.call(
+                            principal,
+                            server,
+                            widget.operation,
+                            dict(widget.arguments),
+                            may_repeat=True,
+                        )
+                        return answer(result, widget, item.catalog, principal.roles)
+                    code = person.detail or person.state
         except TimeoutError:
             code = "timeout"
         except McpError as exc:
             code = exc.code
-        logger.info(
+        except WidgetGone:
+            raise
+        except Exception as exc:
+            # Whatever else a module's answer trips over, such as a number where a list belongs,
+            # is its error too. Only the kind is logged, never what it sent.
+            level, code = logging.WARNING, type(exc).__name__
+        logger.log(
+            level,
             "widget %s/%s not read: %s correlation_id=%s",
             widget.entry_id,
             widget.widget_id,

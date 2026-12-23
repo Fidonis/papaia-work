@@ -31,6 +31,7 @@ from papaia_kit.correlation import mcp_meta
 from papaia_kit.errors import ErrorClass
 from papaia_kit.exchange import ExchangeError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.auth.exchange import TokenExchange
@@ -509,6 +510,16 @@ class McpService:
         self, server: McpServer, tools: list[ToolInfo], instructions: str
     ) -> list[Offered] | None:
         """Stores what the server sent and returns the tools that may be offered."""
+        try:
+            return await self._store_seen(server, tools, instructions)
+        except IntegrityError:
+            # Another listing of the server recorded a new tool at the same moment (two widgets
+            # or two persons): its row is there now.
+            return await self._store_seen(server, tools, instructions)
+
+    async def _store_seen(
+        self, server: McpServer, tools: list[ToolInfo], instructions: str
+    ) -> list[Offered] | None:
         now = utcnow()
         live = {t.name: t for t in tools}
         offered: list[Offered] = []

@@ -682,7 +682,9 @@ given:
 **The call.** As the person, with the declared input, like any tool call (§9): for a catalogue
 entry with a token exchanged for its audience. Listing the widgets and loading the start page
 call no module; each widget then reads on its own, within 10 s (the deadline of a tool
-listing), so a slow server delays nothing but its own widget. A read writes no audit row.
+listing). At most 16 widget reads run against one server at a time, the wait for one counting
+against the 10 s, so a slow server delays its own widgets and leaves the connections to the
+other servers free. A read writes no audit row.
 
 **The answer** is the module's and therefore foreign content: the structured content of the
 result, or its single text read as JSON.
@@ -692,8 +694,8 @@ result, or its single text read as JSON.
 | `count` | `{"count": 12}`, a whole number from 0 on |
 | `list` | `{"items": [{"title", "key"?, "time"?}]}`: at most 10 entries are shown, `title` plain text of at most 200 characters, `key` `[A-Za-z0-9-]{1,64}`, `time` RFC 3339 |
 
-Anything else, an error result and a timeout show "Gerade nicht erreichbar"; the raw result is
-never shown. Control, direction and invisible characters are removed from titles, and the front end writes
+Anything else, an error result, an answer the workplace cannot read and a timeout show "Gerade
+nicht erreichbar"; the raw result is never shown. Control, direction and invisible characters are removed from titles, and the front end writes
 them as text, never as HTML or Markdown. work-bff keeps an answer per person for `refresh`
 seconds (60 to 86400), a failure for 30 s, in memory only and until one of the person's sessions
 ends; it is never stored or logged. An open start page reads the person's list of widgets every

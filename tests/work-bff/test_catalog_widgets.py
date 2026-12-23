@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -30,6 +31,7 @@ from test_mcp import (
 )
 from work_bff import widgets as widgets_module
 from work_bff.dashboard import MAX_WIDGETS, default_dashboard
+from work_bff.mcp.model import ToolInfo
 
 ROLE = "archive-member"
 DOCS_URL = "https://docs.example.org"
@@ -699,6 +701,149 @@ def test_a_failing_call_is_the_error_state(  # type: ignore[no-untyped-def]
     assert body.status_code == 200
     assert body.json() == {"state": "error", "count": None, "items": []}
     assert "secret internals" not in body.text
+
+
+def _rpc(request: httpx.Request) -> dict[str, Any]:
+    return json.loads(request.content) if request.method == "POST" else {}
+
+
+@pytest.mark.parametrize(
+    ("method", "broken"),
+    [
+        ("tools/call", lambda rpc: {"json": rpc | {"result": {"content": 5}}}),
+        ("tools/list", lambda rpc: {"json": rpc | {"result": {"tools": 7}}}),
+        (
+            "tools/call",
+            lambda _: {"content": b"[" * 100_000, "headers": {"content-type": "application/json"}},
+        ),
+    ],
+    ids=["content of another type", "tools of another type", "nested too deep"],
+)
+def test_an_answer_the_client_cannot_read_is_the_error_state(  # type: ignore[no-untyped-def]
+    widget_client, router: Router, method: str, broken: Callable[[dict[str, Any]], dict[str, Any]]
+) -> None:
+    asked = [0]
+    on = [False]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        rpc = _rpc(request)
+        if on[0] and rpc.get("method") == method:
+            asked[0] += 1
+            return httpx.Response(200, **broken({"jsonrpc": "2.0", "id": rpc["id"]}))
+        return router.handler(request)
+
+    client = ready(widget_client, mcp_transport=httpx.MockTransport(handler))
+    sign_in_as(client, "work-user", ROLE, sub="someone")
+    on[0] = True
+    for _ in range(2):
+        response = client.get(INBOX)
+        assert (response.status_code, response.json()["state"]) == (200, "error")
+    # Kept like any other failure: the module is not asked at every look.
+    assert asked[0] == 1
+
+
+def test_one_server_is_asked_by_a_bounded_number_of_reads(  # type: ignore[no-untyped-def]
+    widget_client, router: Router, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(widgets_module, "SERVER_READS", 2)
+    on = [False]
+    running = [0, 0]  # now, at most
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if not (on[0] and request.method == "POST" and "authorization" in request.headers):
+            return router.handler(request)
+        running[0] += 1
+        running[1] = max(running)
+        try:
+            await asyncio.sleep(0.05)
+            return router.handler(request)
+        finally:
+            running[0] -= 1
+
+    client = ready(widget_client, mcp_transport=httpx.MockTransport(handler))
+    name = client.app.state.work.settings.session_cookie_name  # type: ignore[attr-defined]
+    cookies: list[str] = []
+    for i in range(6):
+        sign_in_as(client, "work-user", ROLE, sub=f"person-{i}")
+        cookies.append(f"{name}={client.cookies[name]}")
+    client.cookies.clear()
+    states: list[str] = []
+
+    def look(cookie: str) -> None:
+        states.append(client.get(INBOX, headers={"Cookie": cookie}).json()["state"])
+
+    on[0] = True
+    threads = [threading.Thread(target=look, args=(cookie,)) for cookie in cookies]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    # Everyone got their answer; the server never had more than two reads at once.
+    assert states == ["ok"] * 6
+    assert running[1] == 2
+
+
+def test_a_server_paused_while_a_read_waits_is_not_called(  # type: ignore[no-untyped-def]
+    widget_client, archive: FakeMcpServer
+) -> None:
+    client = ready(widget_client)
+    identifier = server_id(client)
+    sign_in_as(client, "work-user", ROLE)
+    name = client.app.state.work.settings.session_cookie_name  # type: ignore[attr-defined]
+    cookie = f"{name}={client.cookies[name]}"
+    client.cookies.clear()
+    # No read of this server is free until the test releases one.
+    reads = asyncio.Semaphore(0)
+    client.app.state.work.widgets._reads[identifier] = reads  # type: ignore[attr-defined]
+    answers: list[int] = []
+    waiting = threading.Thread(
+        target=lambda: answers.append(client.get(INBOX, headers={"Cookie": cookie}).status_code)
+    )
+    waiting.start()
+    until = time.monotonic() + 5
+    while not reads._waiters and time.monotonic() < until:
+        time.sleep(0.01)
+    sign_in_as(client, "work-user", "work-admin")
+    assert client.post(f"/api/v1/admin/mcp/servers/{identifier}/pause").status_code == 200
+    client.portal.call(reads.release)  # type: ignore[union-attr]
+    waiting.join()
+    assert answers == [404]
+    assert archive.calls == []
+
+
+def test_listings_at_the_same_moment_record_a_new_tool_once(  # type: ignore[no-untyped-def]
+    widget_client,
+) -> None:
+    client = ready(widget_client)
+    identifier = server_id(client)
+    service = client.app.state.work.mcp  # type: ignore[attr-defined]
+
+    async def both() -> None:
+        server = await service.server(identifier)
+        # Several rounds: each on its own has to hit the moment between look-up and insert.
+        for i in range(10):
+            seen = [ToolInfo.from_wire(tool(f"added_{i}"))]
+            await asyncio.gather(
+                service._record_seen(server, seen, ""), service._record_seen(server, seen, "")
+            )
+
+    client.portal.call(both)  # type: ignore[union-attr]
+
+
+def test_expired_answers_are_dropped(  # type: ignore[no-untyped-def]
+    widget_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = ready(widget_client)
+    now = [1000.0]
+    monkeypatch.setattr(widgets_module.time, "monotonic", lambda: now[0])
+    assert client.get(INBOX).json()["state"] == "ok"
+    kept = client.app.state.work.widgets._kept  # type: ignore[attr-defined]
+    assert len(kept) == 1
+    now[0] += 301
+    # Any request drops them, also one of someone without the widget.
+    sign_in_as(client, "work-user", sub="someone-else")
+    assert listed(client) == []
+    assert kept == {}
 
 
 # --- the layout -------------------------------------------------------------------------------
