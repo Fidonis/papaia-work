@@ -250,6 +250,13 @@ class MessageCreate(BaseModel):
     mail: MailView | None = None
 
 
+class MessageEdit(MessageCreate):
+    """An own message with new text; it is sent again and every later message is removed."""
+
+    # The newest message the person saw; another one means the conversation changed since.
+    last_message_id: str = Field(min_length=1, max_length=36)
+
+
 class Regenerate(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     locale: str = Field(default="de", max_length=10)

@@ -175,6 +175,7 @@ async def export_document(
                         "status": m.status,
                         "model": m.model,
                         "created_at": as_utc(m.created_at).isoformat(),
+                        "edited_at": _at(m.edited_at),
                     }
                     for m in c.messages
                 ],

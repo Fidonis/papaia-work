@@ -51,6 +51,7 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (H, "message_empty", A, "PK-INPUT-001", 422),
     (H, "turn_running", A, "WORK-CHAT-004", 409),
     (T, "nothing_to_regenerate", A, "PK-CONFLICT-001", 409),
+    (T, "conversation_changed", A, "PK-CONFLICT-001", 409),
     (T, "action_not_found", A, "WORK-CHAT-006", 409),
     (H, "invalid_settings", A, "PK-INPUT-001", 422),
     # Analyses.

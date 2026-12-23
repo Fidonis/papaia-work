@@ -76,6 +76,8 @@ page when those sources exist.
   them, rename, delete, export as text;
 - answers streamed as server-sent events (§6.4), with the model's reasoning collapsible;
 - stop an answer (the partial text is kept as "stopped"), regenerate the last answer;
+- edit an own message and send it again: the later messages are removed, after a notice when
+  more than one answer or a write that has run goes with them;
 - Markdown with tables, code blocks and formulas; no HTML from the model, images shown as links
   and never loaded;
 - model choice where more than one model is offered, below the prompt box;

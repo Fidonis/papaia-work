@@ -6,6 +6,10 @@ tool.started, tool.finished, confirm.requested, confirm.resolved and connection.
 The answer is stored when the step ends, also when the person stops it (status "stopped") or
 the model fails (status "failed").
 
+A step also starts from a message the person edited (`Edit`): the message keeps its place with
+the new text, everything after it is removed, and the conversation keeps its class. A write
+waiting for a decision expires with it; a write that ran stays done at its server.
+
 A failure carries the code and class of the kit's error envelope (turn.failed, tool.finished,
 connection.required) and the request's correlation id (turn.failed, tool.finished); the model
 service's own error text goes to the log only. Every model call of a step, the first and each
@@ -28,8 +32,9 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import anyio
@@ -83,6 +88,20 @@ class TurnLocks:
 
     def release(self, conversation_id: str) -> None:
         self._busy.pop(conversation_id, None)
+
+
+@dataclass(frozen=True, slots=True)
+class Edit:
+    """A message of the person to change and send again.
+
+    `last_message_id` is the newest message the person saw: with any other one the conversation
+    changed since, and nothing is removed unseen. `at` is the moment of the change, stored as
+    the message's `edited_at`.
+    """
+
+    message_id: str
+    last_message_id: str
+    at: datetime
 
 
 @dataclass(slots=True)
@@ -202,6 +221,29 @@ def derive_title(text: str) -> str:
     return cut.rstrip(" ,.;:") + "…"
 
 
+def _edit_target(messages: list[Message], edit: Edit) -> Message:
+    """The message `edit` changes: one of the person's, in a conversation as they saw it."""
+    target = next((m for m in messages if m.id == edit.message_id and m.role == "user"), None)
+    if target is None:
+        raise TurnError("not_found", 404)
+    if messages[-1].id != edit.last_message_id:
+        raise TurnError("conversation_changed", 409)
+    return target
+
+
+async def check_edit(
+    sessionmaker: async_sessionmaker[AsyncSession], conversation_id: str, edit: Edit
+) -> None:
+    """Refuses an edit before anything of it is written down (the erasure journal)."""
+    async with sessionmaker() as db:
+        _edit_target(await _messages(db, conversation_id), edit)
+
+
+async def _messages(db: AsyncSession, conversation_id: str) -> list[Message]:
+    query = select(Message).where(Message.conversation_id == conversation_id)
+    return list(await db.scalars(query.order_by(Message.position)))
+
+
 async def prepare_turn(
     sessionmaker: async_sessionmaker[AsyncSession],
     *,
@@ -212,8 +254,13 @@ async def prepare_turn(
     system: str,
     char_budget: int,
     data_class: str,
+    edit: Edit | None = None,
+    record_edit: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
+
+    With `edit`, `content` replaces the text of that message and every later message is removed;
+    `record_edit` gets the number removed and writes in the same transaction.
 
     `data_class` is the class of what this step adds (the person's input, a mailbox); the step
     carries at least the class the conversation already holds, and the conversation keeps it."""
@@ -225,17 +272,11 @@ async def prepare_turn(
         )
         if conversation is None:
             raise TurnError("not_found", 404)
-        # Before a regenerated answer goes: its tool results were in the context once.
+        # Before a removed answer goes: its tool results were in the context once.
         turn_class = await keep_class(
             db, conversation_id, highest([data_class, await stored_class(db, conversation_id)])
         )
-        messages = list(
-            await db.scalars(
-                select(Message)
-                .where(Message.conversation_id == conversation_id)
-                .order_by(Message.position)
-            )
-        )
+        messages = await _messages(db, conversation_id)
 
         # A write still waiting for a decision expires when the person goes on without one.
         waiting = list(
@@ -250,7 +291,24 @@ async def prepare_turn(
             await db.delete(action)
 
         user_message: Message | None = None
-        if content is not None:
+        if edit is not None and content is not None:
+            user_message = _edit_target(messages, edit)
+            # The expired writes are stored before the rows they belong to go.
+            await db.flush()
+            removed = 0
+            while messages[-1] is not user_message:
+                # The database removes what hangs on a message (tool lines, waiting writes).
+                await db.delete(messages.pop())
+                removed += 1
+            # A title taken from the old text goes with it; one the person chose stays.
+            first = next(m for m in messages if m.role == "user")
+            if first is user_message and conversation.title == derive_title(first.content):
+                conversation.title = ""
+            user_message.content = content
+            user_message.edited_at = edit.at
+            if record_edit is not None:
+                await record_edit(db, removed)
+        elif content is not None:
             user_message = Message(
                 conversation_id=conversation_id,
                 position=(messages[-1].position + 1) if messages else 0,

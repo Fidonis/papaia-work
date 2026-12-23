@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import Annotated
 from urllib.parse import quote
 
@@ -27,6 +29,7 @@ from work_bff.api.schemas import (
     DeletedCount,
     MailView,
     MessageCreate,
+    MessageEdit,
     MessageOut,
     MessageToolOut,
     Regenerate,
@@ -52,7 +55,10 @@ from work_bff.engine.classes import (
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import system_prompt
 from work_bff.engine.turns import (
+    Edit,
     PreparedTurn,
+    TurnError,
+    check_edit,
     message_error,
     prepare_resume,
     prepare_turn,
@@ -61,11 +67,11 @@ from work_bff.engine.turns import (
 )
 from work_bff.erasure import journaled
 from work_bff.erasure.applied import store_applied
-from work_bff.erasure.person import OWN_CONVERSATIONS, category_ref, object_ref
+from work_bff.erasure.person import OWN_CONVERSATIONS, category_ref, message_ref, object_ref
 from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
-from work_bff.guard import require_effect, require_model, require_route_class
+from work_bff.guard import Acting, require_effect, require_model, require_route_class
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -373,16 +379,36 @@ async def delete_conversation(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _check_content(state: AppState, content: str) -> None:
+    if len(content) > state.settings.max_message_chars:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_too_long")
+    if not content.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_empty")
+
+
 @router.post("/{conversation_id}/messages")
 async def post_message(
     conversation_id: str, body: MessageCreate, principal: CurrentPrincipal, state: State
 ) -> StreamingResponse:
-    if len(body.content) > state.settings.max_message_chars:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_too_long")
-    if not body.content.strip():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_empty")
+    _check_content(state, body.content)
     return await _run(
         state, principal, conversation_id, body.model, body.locale, body.content, body.mail
+    )
+
+
+@router.post("/{conversation_id}/messages/{message_id}/edit")
+async def edit_message(
+    conversation_id: str,
+    message_id: str,
+    body: MessageEdit,
+    principal: CurrentPrincipal,
+    state: State,
+) -> StreamingResponse:
+    """An own message with new text, sent again: every later message is removed."""
+    _check_content(state, body.content)
+    edit = Edit(message_id=message_id, last_message_id=body.last_message_id, at=utcnow())
+    return await _run(
+        state, principal, conversation_id, body.model, body.locale, body.content, body.mail, edit
     )
 
 
@@ -401,14 +427,21 @@ async def _run(
     locale: str,
     content: str | None,
     mail: MailView | None = None,
+    edit: Edit | None = None,
 ) -> StreamingResponse:
     conversation = await _owned(state, principal, conversation_id)
+    acting: Acting | None = None
+    if edit is not None:
+        # An edit removes messages: a deletion, refused and audited like one.
+        acting = await require_effect(state, principal, "edit_message", Effect.DELETE)
     require_model(state)
     personal = await preferences.load(state.db.sessionmaker, principal.sub)
     model = await _resolve_model(state, requested_model, conversation.model, personal.default_model)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
+        if edit is not None:
+            await check_edit(state.db.sessionmaker, conversation_id, edit)
         extra = await analysis_context(state, principal.sub, conversation_id, locale)
         if extra is None:
             extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
@@ -428,7 +461,8 @@ async def _run(
             tools=offering,
             servers=servers,
         )
-        turn = await prepare_turn(
+        prepare = partial(
+            prepare_turn,
             state.db.sessionmaker,
             conversation_id=conversation_id,
             owner=principal.sub,
@@ -438,12 +472,52 @@ async def _run(
             char_budget=state.settings.context_char_budget,
             data_class=data_class,
         )
+        if edit is None or acting is None:
+            turn = await prepare()
+        else:
+            turn = await _prepare_edit(state, principal, conversation_id, edit, acting, prepare)
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise
     return _stream(state, principal, turn)
+
+
+async def _prepare_edit(
+    state: AppState,
+    principal: Principal,
+    conversation_id: str,
+    edit: Edit,
+    acting: Acting,
+    prepare: Callable[..., Awaitable[PreparedTurn]],
+) -> PreparedTurn:
+    """The removal as a deletion of the person's data: its journal line first, then the applied
+    seq and the audit row in the transaction that removes the messages."""
+    journal_seq = await journaled(
+        state.erasure,
+        message_ref(edit.message_id, edit.at),
+        principal.sub,
+        correlation_id=acting.request.correlation_id,
+    )
+
+    async def record(db: AsyncSession, removed: int) -> None:
+        await store_applied(db, journal_seq)
+        event = operation_event(
+            acting.principal,
+            acting.request,
+            object_ref={"type": "conversation", "id": conversation_id},
+            detail={"count": removed},
+        )
+        await state.audit.record(db, event)
+
+    try:
+        return await prepare(edit=edit, record_edit=record)
+    except TurnError:
+        # The conversation went meanwhile: nothing is left that the line would still remove.
+        async with state.db.sessionmaker() as db, db.begin():
+            await store_applied(db, journal_seq)
+        raise
 
 
 def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> StreamingResponse:
