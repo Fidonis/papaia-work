@@ -19,9 +19,9 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 SCRIPT = ".github/scripts/check-docker-hub-sign-in.sh"
 # Steps that pull from Docker Hub: the PostgreSQL of the migration tests, the nginx of
 # test_work_web_address.py, QEMU, and BuildKit, the base images and the scanner of the release
-# script.
+# script and the image scan.
 PULLS = re.compile(
-    r"docker run|pytest -q|release-images\.sh|image-scan\.sh|docker/setup-qemu-action@"
+    r"docker run|pytest -q|release-images\.sh|image-scan(-selftest)?\.sh|docker/setup-qemu-action@"
 )
 TOKEN = "https://auth.docker.io/token"
 
@@ -45,7 +45,7 @@ def test_the_sign_in_is_checked_before_the_first_pull() -> None:
         pulling.add((workflow, name))
         checks = [i for i, text in enumerate(steps) if SCRIPT in text]
         assert checks and checks[0] < pulls[0], (workflow, name)
-    assert pulling == {("ci.yml", "test"), ("docker.yml", "release")}
+    assert pulling == {("ci.yml", "test"), ("docker.yml", "release"), ("image-scan.yml", "scan")}
 
 
 @pytest.mark.skipif(

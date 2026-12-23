@@ -63,3 +63,9 @@ def test_the_scan_keeps_the_secret_scanner_and_pins_trivy() -> None:
     assert "--secret-config /config/trivy-secret.yaml" in script
     assert "--exit-code 1" in script
     assert "--severity HIGH,CRITICAL" in script
+
+
+def test_the_scan_loads_the_database_in_every_run() -> None:
+    script = SCRIPT.read_text(encoding="utf-8")
+    assert "--skip-db-update" not in script
+    assert "/root/.cache" not in script, "no database kept from an earlier run"
