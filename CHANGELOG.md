@@ -31,7 +31,8 @@ All notable changes to this project are documented in this file. The format foll
   A write that still waits for confirmation on such a server is not run.
 - **Automatic choice of tool servers.** It is on in new conversations: each question there costs
   one more request to the conversation's model, with the question and the titles, descriptions and
-  tool names of the approved servers, and a server can be used without the person switching it on.
+  tool names of the approved servers, and a server can be used without the person switching it on. The web
+  search is never switched on this way.
   Its writes are confirmed as before. `WORK_TOOL_CHOICE=off` switches it off for the whole
   installation. Exclude a single server under *Verwaltung › Werkzeuge* ("Darf automatisch gewählt
   werden"); people switch the choice off per conversation or as their default.

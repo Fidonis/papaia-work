@@ -256,10 +256,10 @@ async def _choose(
             and not websearch.off_in_new(
                 server, settings.web_search_server, settings.web_search_default
             )
-            # Switched off in this conversation, as far as anyone can tell: it stays off.
+            # The choice never switches the web search on: what is searched for leaves the
+            # installation, so only the administrator's default or the person does that.
             and not (
-                own_selection
-                and server.id not in selection
+                server.id not in selection
                 and websearch.is_search(server, settings.web_search_server)
             )
             and (server.id not in selection or crowded)

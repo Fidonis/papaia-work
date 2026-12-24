@@ -839,11 +839,11 @@ start without it.
 - **Candidates.** Only servers the person could switch on: approved, offered to their roles,
   cleared for the class of the conversation, with approved tools that fit beside what stays on
   within `WORK_MCP_MAX_TOOLS`. Never a server an administrator excluded ("Darf automatisch gewählt
-  werden"), one the person set to "aus" as their default, or the web search where
-  `WORK_WEB_SEARCH_DEFAULT` is off. Once a person has made their own selection in a conversation,
-  the choice no longer adds the web search there; this also holds for conversations from before the
-  upgrade. The calculation tools keep their own switch, and a server set
-  to "an" is on anyway. Without a candidate, or with a model without tools, nothing is asked.
+  werden"), or one the person set to "aus" as their default. The choice never switches the web
+  search on: a search sends what is searched for out of the installation, so a conversation has it
+  only where `WORK_WEB_SEARCH_DEFAULT`, the administrator's default for the server and the person
+  switch it on. The calculation tools keep their own switch, and a server set to "an" is on anyway.
+  Without a candidate, or with a model without tools, nothing is asked.
 - **Saved defaults from before the upgrade.** "Als Standard für neue Gespräche speichern" used to
   store every server. A stored value from then that only repeats the administrator's default may
   never have been chosen: it stays stored, but neither keeps a server out of the choice nor counts

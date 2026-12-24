@@ -378,15 +378,13 @@ def test_what_the_person_switched_on_stays_beside_the_choice(
 
 
 @pytest.mark.parametrize(
-    ("setting", "person", "chosen"),
-    [("on", None, True), ("on", False, False), ("off", None, False), ("", None, False)],
+    ("setting", "person"), [("on", None), ("on", False), ("off", None), ("", None)]
 )
-def test_the_web_search_is_chosen_only_where_it_is_not_switched_off(
+def test_the_choice_never_switches_the_web_search_on(
     mcp_client: Callable[..., TestClient],
     fake_llm: FakeLiteLLM,
     setting: str,
     person: bool | None,
-    chosen: bool,
 ) -> None:
     client = _client(mcp_client, web_search_server="websearch.web", web_search_default=setting)
     approve(client, "websearch-web", ["web_search"], default_on=False)
@@ -398,8 +396,22 @@ def test_the_web_search_is_chosen_only_where_it_is_not_switched_off(
 
     _say(client, _new_conversation(client))
 
-    assert ("websearch-web" in _candidates(fake_llm)) is chosen
-    assert (_offered(fake_llm.requests[-1]) == [SEARCH]) is chosen
+    assert _candidates(fake_llm) == {"qdrant"}
+    assert "tools" not in fake_llm.requests[-1]
+
+
+def test_a_web_search_that_is_on_by_default_is_offered_without_being_chosen(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
+) -> None:
+    client = _client(mcp_client, web_search_server="websearch.web", web_search_default="on")
+    approve(client, "websearch-web", ["web_search"], default_on=True)
+    approve(client, "qdrant", ["search"])
+    fake_llm.choice = "[]"
+
+    _say(client, _new_conversation(client))
+
+    assert _candidates(fake_llm) == {"qdrant"}
+    assert _offered(fake_llm.requests[-1]) == [SEARCH]
 
 
 def test_a_web_search_the_person_removed_stays_off_when_the_choice_is_on_again(
