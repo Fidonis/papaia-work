@@ -13,6 +13,7 @@ import { ActionsMenu } from "../../frame/parts";
 import { EmptyState, ErrorMessage, Skeleton } from "../../frame/states";
 import { useI18n } from "../../i18n";
 import { failureOf, type Failure } from "../../lib/errors";
+import { DeletionMark, RetentionNote } from "../chat/Retention";
 
 const ACCEPT = ".csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -96,6 +97,7 @@ export function AnalysesPage() {
               </span>
             ) : null}
           </div>
+          <RetentionNote />
           {analyses.isPending ? <Skeleton /> : null}
           {analyses.isError ? (
             <ErrorMessage failure={failureOf(analyses.error)} onRetry={() => void analyses.refetch()} />
@@ -135,7 +137,8 @@ function AnalysisRow({ item }: { item: AnalysisSummary }) {
           {" · "}
           {t("analyses.size", { rows: formats.number(item.row_count), columns: formats.number(item.column_count) })}
           {" · "}
-          {t("analyses.updatedAt")} <Moment value={item.updated_at} />
+          {t("analyses.updatedAt")} <Moment value={item.updated_at} />{" "}
+          <DeletionMark at={item.delete_after} />
         </>
       }
       trail={

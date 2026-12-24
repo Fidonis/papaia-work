@@ -103,6 +103,29 @@ address of the result, exactly as in the result, for example [source](https://�
 links is allowed and wanted. Link only addresses of the results and never invent one; say so \
 when the results do not support a statement."""
 
+_KNOWLEDGE_DE = """- Wissenssuche: Belegen Sie jede Aussage aus einem Dokument unmittelbar \
+dahinter mit einem Markdown-Link auf den Wert `cite` des Treffers, genau wie im Ergebnis, zum \
+Beispiel [Quelle](#source-1a2b3c4d5e). Nennen Sie im Satz die Seite, wenn der Treffer eine hat \
+(`page_start`, `page_end`) und es auf die Stelle ankommt. Setzen Sie nur Werte aus den Treffern \
+ein und erfinden Sie keine; belegen die Treffer eine Aussage nicht, sagen Sie das."""
+
+_KNOWLEDGE_EN = """- Knowledge search: support every statement taken from a document right after \
+it with a Markdown link to the value `cite` of the hit, exactly as in the result, for example \
+[source](#source-1a2b3c4d5e). Name the page in the sentence where the hit has one (`page_start`, \
+`page_end`) and the place matters. Use only values of the hits and never invent one; say so when \
+the hits do not support a statement."""
+
+_CALCULATION_DE = """- Rechnen: Berechnen Sie Zahlen, Daten, Einheiten und Summen mit den \
+Rechenwerkzeugen statt im Kopf, auch einfache. Vergleichen Sie die Eingabe, die das Werkzeug \
+zurückgibt (`input`), mit dem, was gemeint war, und übernehmen Sie das Ergebnis unverändert oder \
+sagen Sie, wie Sie gerundet haben. Lehnt ein Werkzeug eine mehrdeutige Angabe ab, schreiben Sie \
+sie eindeutig oder fragen Sie nach."""
+
+_CALCULATION_EN = """- Calculation: compute figures, dates, units and totals with the calculation \
+tools instead of in your head, simple ones too. Compare the input the tool returns (`input`) with \
+what was meant, and take over the result unchanged or say how you rounded it. When a tool refuses \
+an ambiguous value, write it unambiguously or ask."""
+
 _SERVERS = {
     "de": ("## Hinweise der eingeschalteten Server", "Hinweise von {title}:"),
     "en": ("## Notes of the servers switched on", "Notes from {title}:"),
@@ -200,13 +223,16 @@ def system_prompt(
     results: bool = False,
     unsent: bool = False,
     web_search: bool = False,
+    knowledge: bool = False,
+    calculation: bool = False,
     files: bool = False,
     preset: tuple[str, str] | None = None,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
     of earlier calls; `unsent`: there are some this model does not get. `web_search`: the web
-    search is among the tools. `files`: the context holds attached files. `preset`: title and
+    search is among the tools; `knowledge`: the knowledge search is; `calculation`: the
+    calculation tools are. `files`: the context holds attached files. `preset`: title and
     instructions of the preset the conversation was started with; they follow the rules and
     never replace them."""
     english = locale.startswith("en")
@@ -223,6 +249,10 @@ def system_prompt(
         parts.append(_FILES_EN if english else _FILES_DE)
     if tools and web_search:
         parts.append(_SEARCH_EN if english else _SEARCH_DE)
+    if tools and knowledge:
+        parts.append(_KNOWLEDGE_EN if english else _KNOWLEDGE_DE)
+    if tools and calculation:
+        parts.append(_CALCULATION_EN if english else _CALCULATION_DE)
     if preset is not None:
         parts.append(_preset(*preset, locale))
     instructions = [(t, x) for t, x in servers or [] if x.strip()]

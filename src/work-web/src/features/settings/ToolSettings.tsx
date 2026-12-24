@@ -13,8 +13,9 @@ import { useFormats } from "../../frame/formats";
 import { List, ListRow, TableScroll } from "../../frame/lists";
 import { EmptyState } from "../../frame/states";
 import { useI18n } from "../../i18n";
+import { serverTitle } from "../tools/builtin";
 import { connectServer } from "../tools/connect";
-import { STATE_KEYS } from "../tools/ToolsMenu";
+import { stateKey } from "../tools/ToolsMenu";
 
 function KeyForm({ server, onSaved }: { server: McpServer; onSaved: () => void }) {
   const { t } = useI18n();
@@ -110,11 +111,11 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
             {list.map((server) => (
               <tr key={server.id}>
                 <th scope="row">
-                  {server.title}
+                  {serverTitle(server, t)}
                   {server.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                 </th>
                 <td>
-                  {t(STATE_KEYS[server.state])}
+                  {t(stateKey(server))}
                   {server.state === "sign_in" && server.mode === "oauth" && credentials ? (
                     <Button icon="plug" size="sm" onClick={() => void connect(server)}>
                       {t("tools.connect")}
@@ -124,7 +125,7 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
                 <td>
                   {server.new_off ? <p className="muted">{t("toolSettings.newOff")}</p> : null}
                   <select
-                    aria-label={t("toolSettings.defaultFor", { server: server.title })}
+                    aria-label={t("toolSettings.defaultFor", { server: serverTitle(server, t) })}
                     value={server.personal_default === null ? "admin" : server.personal_default ? "on" : "off"}
                     onChange={(event) => void setDefault(server, event.target.value)}
                     disabled={server.new_off || server.state === "request" || server.state === "requested"}

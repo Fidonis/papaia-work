@@ -50,6 +50,14 @@ class FilesInfo(BaseModel):
     extraction: bool
 
 
+class VoiceInfo(BaseModel):
+    """Which speech functions the core's model gateway offers, and how long a recording may be."""
+
+    dictation: bool
+    read_aloud: bool
+    max_seconds: int
+
+
 class Me(BaseModel):
     sub: str
     name: str
@@ -67,6 +75,10 @@ class Me(BaseModel):
     admin: bool = False
     mcp: McpInfo | None = None
     files: FilesInfo
+    voice: VoiceInfo
+    # The organisation's retention period in days: conversations without activity for longer
+    # are deleted (`work_bff.retention`). 0: none.
+    retention_days: int = 0
 
 
 class Profile(BaseModel):
@@ -168,8 +180,28 @@ class ModelList(BaseModel):
 
 
 class Source(BaseModel):
+    """A page the web search returned."""
+
     title: str
     url: str
+
+
+class DocumentSource(BaseModel):
+    """A document the knowledge search returned, with the places of its hits."""
+
+    kind: Literal["document"]
+    # What an answer cites it by, `#source-…`; the same document has the same one.
+    ref: str
+    # The file name, else the title of the document. Plain text.
+    title: str
+    url: str | None = None
+    # None for the person's own documents (`personal`).
+    collection: str | None = None
+    personal: bool = False
+    # First and last page of each range, from 1, both inclusive.
+    pages: list[tuple[int, int]] = Field(default_factory=list)
+    # `chunk_index` of the hits, from 0.
+    chunks: list[int] = Field(default_factory=list)
 
 
 class MessageToolOut(BaseModel):
@@ -190,8 +222,11 @@ class MessageToolOut(BaseModel):
     error_class: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
     action_id: str | None = None
-    # A web search: title and address of what it returned; null for every other call.
-    sources: list[Source] | None = None
+    # A web search: title and address of what it returned; a knowledge search: the documents.
+    # Null for every other call.
+    sources: list[DocumentSource | Source] | None = None
+    # The answer of a calculation tool of the workplace, with the input as it was understood.
+    calculation: dict[str, Any] | None = None
 
 
 class FileOut(BaseModel):
@@ -303,6 +338,8 @@ class ConversationSummary(BaseModel):
     model: str | None
     created_at: datetime
     updated_at: datetime
+    # From when the retention period deletes it unless there is activity; null: never.
+    delete_after: datetime | None = None
 
 
 class ConversationDetail(ConversationSummary):
@@ -437,8 +474,13 @@ class AnalysisSummary(BaseModel):
     updated_at: datetime
 
 
+class AnalysisListItem(AnalysisSummary):
+    # From when the retention period deletes it unless there is activity; null: never.
+    delete_after: datetime | None = None
+
+
 class AnalysisList(BaseModel):
-    items: list[AnalysisSummary]
+    items: list[AnalysisListItem]
 
 
 class AnalysisDetail(AnalysisSummary):

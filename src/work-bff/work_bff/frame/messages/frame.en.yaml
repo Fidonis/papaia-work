@@ -42,4 +42,7 @@ conversation.untitled: Untitled conversation
 export.user: You
 export.searched: "Searched:"
 export.sources: "Sources:"
+export.page: page
+export.pages: pages
+export.personal: personal documents
 export.files: "Files:"

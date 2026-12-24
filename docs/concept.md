@@ -377,8 +377,9 @@ Rules against injection:
 
 ### 7.5 Limits and budgets
 
-- Tool calls per step: default 8; per result at most 256 kB from the server (as in Studio and
-  Assist); 20 s per call; redirects are not followed.
+- Tool calls per step: default 8, also counted within one round of parallel calls; an optional
+  token budget per step after which the model answers without further tools; per result at most
+  256 kB from the server (as in Studio and Assist); 20 s per call; redirects are not followed.
 - Model budgets per person and per organisation through LiteLLM's attribution (the overview of M17
   shows them).
 - Daily tool calls per person, configurable.
@@ -864,8 +865,9 @@ conversation; Fido acts *for* the person, also in mail, chat tools and while the
   servers).
 - There are no usage analytics per person (which modules someone opens, for how long). Operations
   get aggregate counts per module and tool only.
-- Conversations, analyses, memory, pins, layouts and personal settings have a retention period per
-  organisation and are deleted with the person. The person downloads them as one JSON file and
+- Conversations and analyses have a retention period per organisation
+  (`WORK_RETENTION_DAYS`, off by default); memory, pins, layouts and personal settings are kept
+  while the account exists. All of them are deleted with the person. The person downloads them as one JSON file and
   deletes all conversations or all analyses on the settings page of papaia-work. Whether papaia
   Me's data export ("Meine Daten") gathers them as well depends on the clarification of Me's
   responsibilities (§6.2).
@@ -955,7 +957,7 @@ waits for the tools and the token exchange.
 | MCP tools of the six servers | tool catalogue, one audience per call | 1 |
 | MCP OAuth (MediaWiki) | account in the connection registry or token exchange; consent once per person | 3 |
 | Shared links | rules of §11.3 | 4 |
-| Clearing history (`papaia-ctl librechat clear-history`) | retention per organisation in papaia-work | 4 |
+| Clearing history (`papaia-ctl librechat clear-history`) | retention period per organisation, and `history-clear` for one account (`papaia-ctl work clear-history`) | 4 |
 
 ## 16. Alternatives considered
 

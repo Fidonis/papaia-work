@@ -771,6 +771,71 @@ The web search of the core is a catalogue server like any other (`websearch.web`
 - **Export and erasure.** Terms and results are part of the stored tool calls: the person export
   holds them, deletion removes them, and the text export of a conversation lists terms and sources.
 
+### 10.8 Knowledge search
+
+The knowledge search of the core is a catalogue server like any other (`qdrant.collections`, served
+by qdrant-mcp-rbac from 0.7.0 on); `WORK_KNOWLEDGE_SERVER` names its entry. Approval, selection and
+data class follow the rules above. What differs is that its hits are listed as sources:
+
+- **Which results.** Those of `search_collection_by_text`, `search_my_collections`,
+  `search_collection_by_keyword`, `read_document` and `search_personal_documents`, and only of the
+  server that follows this catalogue entry. A result of the same shape, a title or a tool name that
+  reads alike makes no other server's result a knowledge source. A stored answer shows its document
+  sources while the directory still holds the server (30 days after it left the catalogue).
+- **What is listed.** Each document once: the file name (`file_name`), else its title, else the last
+  part of its path; its collection, or "your personal documents"; the pages of all hits together
+  (`page_start`, `page_end`), as in "handbuch.pdf, page 3-5". A link only where the payload carries
+  a `web_url` that passes the rule of the web search (`http(s)`, no credentials); any other
+  `web_url` is removed before the model sees the result. The index of each piece (`chunk_index`) is
+  part of the source in the API, as the stable place where a document has no pages.
+- **Numbers.** Pages of the web search and documents share one numbered list. work-bff adds a
+  reference `cite` (`#source-…`, computed from collection and document) to each hit, the model links
+  a statement to it, and the front end shows the number of the source instead. A reference the
+  search did not return gets no number and is never a link.
+- **Foreign text.** Names, paths and collections come from the documents: control and direction
+  characters are removed, they are cut at 200 characters and shown as text only.
+- **Long results** keep whole hits; `left_out` tells the model how many are missing, and
+  `next_offset` then points at the first one: its `chunk_index` for `read_document`, its point id
+  for `search_collection_by_keyword`.
+- **Export.** The text export lists the documents with their references. The search terms are not
+  listed there, as they stay in the installation.
+
+A `resource_link` in the result of any server reaches the model as text with its name and URI. The
+workplace neither opens it nor lists it as a source.
+
+### 10.9 Calculation tools
+
+Models compute unreliably, so the workplace has tools of its own for it (`work_bff/calc`): pure
+functions over their arguments, without network, files, clock or evaluated code. They are an entry
+of the server list ("Rechnen") and are offered, selected per conversation, saved as a person's
+default and counted against the limits like the tools of a server. What differs:
+
+- **On and off.** `WORK_CALCULATION_TOOLS=on` (default): new conversations start with them. A person
+  switches them off per conversation or by default. `off`: they are offered nowhere. Conversations
+  from before the upgrade keep their selection. There is nothing to approve, and the administration
+  does not list them.
+- **Confirmation.** They only read their arguments, so none asks for a confirmation.
+- **Data class.** Nothing leaves work-bff, so a conversation of any class may use them. A result
+  says nothing the conversation does not hold and does not change its class.
+- **To be checked.** Each answer holds `result` and `input`, the arguments as they were understood;
+  the opened tool line shows both. A refusal is `{"error": {"code", "message"}}` and shows as a
+  failed call.
+
+| Tool | What it does | Rules and limits |
+|---|---|---|
+| `calculate` | `+ - * / // % **`, brackets, `sqrt abs round floor ceil min max sum avg ln log10 exp sin cos tan`, `pi`, `e` | decimal with 60 digits; an inexact result is rounded half up to 28 digits and marked `exact: false`; `round` rounds half up; angles in radians, 28 places; 1000 characters, 40 levels, exponents up to 1000, values up to about 10^1000 |
+| `date_calculate` | difference of two dates, adding and subtracting days, weeks, months, years and working days, weekday, ISO week | ISO dates; the end of a month is kept within the month; working days are Monday to Friday without the holidays given with the call, no holiday is known otherwise; the answer names the rules applied |
+| `convert_unit` | length, mass, area, volume, temperature, time, speed, energy, power, pressure, data size | exact factors; symbols are case-sensitive, names German and English |
+| `aggregate_table` | count, sum, avg, min, max, median over numbers or a column of rows, per group on request | 5000 rows, 200 groups; empty cells are left out and counted |
+
+**Refused instead of guessed:**
+
+- numbers that can be read in two ways, such as `1,234`, `1.234,56` or, with a decimal comma,
+  `1.234`. Numbers have a decimal point; the argument `decimal_separator` sets a decimal comma,
+  and arguments of a function are then separated by `;` only;
+- a percentage that is added or subtracted (`100 + 19%`); `100 * 119%` is clear;
+- units that share a name, such as gallon, ton, Pfund, hp or KB, with the choices.
+
 ## 11. External servers and OAuth
 
 ### 11.1 Adding a server

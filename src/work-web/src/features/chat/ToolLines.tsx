@@ -11,6 +11,7 @@ import { Badge, Button, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { CLASS_EXCEEDED, ErrorText, failureParts, storedFailure } from "../../lib/errors";
+import { isBuiltin, serverTitle, toolTitle } from "../tools/builtin";
 import { connectServer } from "../tools/connect";
 
 const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
@@ -113,7 +114,8 @@ export function ToolLines({
         // kit's text speaks of a destination; here the person chooses the model.
         const refused = line.error === CLASS_EXCEEDED;
         const reference = failed?.correlationId ? failureParts(failed, locale, t).slice(-1) : [];
-        // What left the installation, visible without opening the line.
+        // What was searched for, visible without opening the line: the terms of a web search left
+        // the installation.
         const query = line.sources ? line.arguments.query : null;
         return line.status === "pending" && line.action_id && onDecide ? (
           <li key={line.id}>
@@ -125,9 +127,11 @@ export function ToolLines({
               <summary>
                 <StatusIcon status={line.status} />
                 <span className="ellipsis">
-                  {t("toolLine.label")}: {line.server} · {line.title}
+                  {t("toolLine.label")}: {serverTitle({ id: line.server_id, title: line.server }, t)} ·{" "}
+                  {toolTitle(line.server_id, { name: line.tool, title: line.title }, t)}
                 </span>
-                <Badge>{line.data_class}</Badge>
+                {/* A calculation brings no data into the conversation, so it has no class to show. */}
+                {isBuiltin(line.server_id) ? null : <Badge>{line.data_class}</Badge>}
                 {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
                 {typeof query === "string" ? <span className="tool-query">{t("toolLine.searched", { query })}</span> : null}
@@ -144,6 +148,12 @@ export function ToolLines({
                 </p>
               ) : null}
               <Arguments values={line.arguments} />
+              {line.calculation ? (
+                <>
+                  <p className="tool-result">{t("toolLine.result")}</p>
+                  <Arguments values={line.calculation} />
+                </>
+              ) : null}
             </details>
           </li>
         );

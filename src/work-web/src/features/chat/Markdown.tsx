@@ -59,9 +59,13 @@ export type CodeRenderers = Record<string, (text: string) => ReactNode | null>;
 const CodeRenderersContext = createContext<CodeRenderers>({});
 export const CodeRenderersProvider = CodeRenderersContext.Provider;
 
-/** The numbers of an answer's sources by address: a link to one of them carries its number. */
+/** The numbers of an answer's sources by address, for documents by reference (`#source-…`): a
+ * link to one of them carries its number. */
 const CitationsContext = createContext<ReadonlyMap<string, number>>(new Map());
 export const CitationsProvider = CitationsContext.Provider;
+
+/** The reference of a document of the knowledge search (work-bff, `mcp/knowledge.py`). */
+const DOCUMENT_REFERENCE = /^#source-/;
 
 /** A link text that only says "source" or names a number is replaced by the number. */
 const BARE_CITATION = /^\s*(\[?\d+\]?|quelle|source)\s*\d*\s*$/i;
@@ -84,11 +88,19 @@ function useComponents(): Components {
       return <>{children}</>;
     },
     a({ href, children }) {
-      const cited = href ? citations.get(webAddress(href) ?? "") : undefined;
-      return (
-        <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+      const document = DOCUMENT_REFERENCE.test(href ?? "");
+      const cited = href ? citations.get(document ? href : (webAddress(href) ?? "")) : undefined;
+      const text = (
+        <>
           {cited && typeof children === "string" && BARE_CITATION.test(children) ? null : children}
           {cited ? <sup className="cite">[{cited}]</sup> : null}
+        </>
+      );
+      // A reference is no address; the list below the answer names the document.
+      if (document) return text;
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+          {text}
         </a>
       );
     },

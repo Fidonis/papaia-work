@@ -29,6 +29,11 @@ The text of a tool result is kept with its tool line, and later steps send it ag
 (`engine/history.py`). A writing call waits for the person's confirmation in every step, also one
 that follows on from an earlier result.
 
+A step is bounded: it runs at most `max_calls` tool calls, also when one answer of the model asks
+for more at once, and with a `token_budget` it starts no tool call after its model calls used that
+many tokens. A call that was not run is answered with a note, and the model then writes its answer
+without tools.
+
 A message of the person may carry files (`engine/attachments.py`): the step attaches the uploaded
 ones to it, and the context holds their text, or a picture, as foreign content. The data class of
 files then counts for the step and for the conversation.
@@ -67,7 +72,6 @@ from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
-from work_bff.mcp import websearch
 
 logger = logging.getLogger(__name__)
 
@@ -146,8 +150,8 @@ class PreparedTurn:
     # The tools of the servers switched on in the conversation; None without MCP.
     toolbox: ToolBox | None = None
     max_calls: int = 8
-    # The catalogue entry of the web search (`mcp/websearch.py`); empty: none.
-    web_search: str = ""
+    # Tokens of all model calls of the step after which no tool runs any more; 0: no limit.
+    token_budget: int = 0
     resume: Resume | None = None
     # The data class of the step's first model call; tool results raise it for the next ones.
     data_class: str = HIGHEST
@@ -187,10 +191,12 @@ def message_dict(message: Message, files: Sequence[MessageFile] = ()) -> dict[st
 def tool_dict(
     row: MessageTool,
     action_id: str | None = None,
-    sources: list[dict[str, str]] | None = None,
+    sources: list[dict[str, Any]] | None = None,
+    calculation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A tool line as the browser shows it (event payload and stored message alike). `sources`
-    is a list for a web search, also an empty one, and None for every other call."""
+    is a list for a web or knowledge search, also an empty one, and None for every other call;
+    `calculation` the answer of a calculation tool. The result of any other tool stays here."""
     status, error = row.status, row.error
     if error == "stopped":
         # Lines stopped before the status "stopped" existed kept it as their error.
@@ -211,6 +217,7 @@ def tool_dict(
         "arguments": row.arguments,
         "action_id": action_id,
         "sources": sources,
+        "calculation": calculation,
     }
 
 
@@ -228,17 +235,14 @@ def connection_required(ref: ToolRef, outcome: ToolOutcome) -> bytes:
     )
 
 
-def tool_finished(row_id: str, outcome: ToolOutcome, *, search: bool = False) -> bytes:
+def tool_finished(row_id: str, outcome: ToolOutcome) -> bytes:
     """The event of a finished tool call; a failure carries the request's correlation id, a web
-    search its sources."""
+    or knowledge search its sources, a calculation its answer."""
     failed = outcome.error is not None
-    found = {}
-    if search:
-        found["sources"] = [] if failed else websearch.sources(outcome.text)
     return sse(
         "tool.finished",
         {
-            **found,
+            **outcome.shown,
             "id": row_id,
             "status": "failed" if failed else "done",
             "error": outcome.error,
@@ -333,14 +337,14 @@ async def prepare_turn(
     of what this step adds (the person's input, a mailbox); the step carries at least the class
     the conversation already holds, and the conversation keeps it."""
     async with sessionmaker() as db, db.begin():
-        query = select(Conversation).where(
-            Conversation.id == conversation_id, Conversation.owner == owner
+        # A deletion takes no turn lock. On PostgreSQL one of the two waits for this row: a
+        # deletion cannot take messages away once the edit is in the erasure journal, and a
+        # message sent while its conversation is deleted (also by its age) finds none.
+        conversation = await db.scalar(
+            select(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.owner == owner)
+            .with_for_update()
         )
-        if edit is not None:
-            # A deletion takes no turn lock. On PostgreSQL it waits for this row, so it cannot
-            # take the messages away once the edit is in the erasure journal.
-            query = query.with_for_update()
-        conversation = await db.scalar(query)
         if conversation is None:
             raise TurnError("not_found", 404)
         # Before a removed answer goes: its tool results were in the context once.
@@ -479,7 +483,7 @@ async def prepare_resume(
         if action is None:
             raise TurnError("action_not_found", 404)
         row = await db.get(MessageTool, action.message_tool_id)
-        conversation = await db.get(Conversation, conversation_id)
+        conversation = await db.get(Conversation, conversation_id, with_for_update=True)
         if row is None or conversation is None:
             raise TurnError("action_not_found", 404)
         last = await db.scalar(
@@ -552,15 +556,17 @@ async def stream_turn(
     locks: TurnLocks,
     check_model: Callable[[], None] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Streams one step. With tools, the model may call them up to `max_calls` times: reading
-    tools run at once as the person; a writing tool stops the step with a confirmation card
-    (W1 §7.4), and `prepare_resume` continues it after the person's decision.
+    """Streams one step. With tools, the model may call them up to `max_calls` times and within
+    the `token_budget`: reading tools run at once as the person; a writing tool stops the step
+    with a confirmation card (W1 §7.4), and `prepare_resume` continues it after the person's
+    decision.
 
     `check_model` runs before every model call and raises `PlatformHalted` to refuse it."""
     text_parts: list[str] = []
     current: list[str] = []
     reasoning: list[str] = []
-    usage: dict[str, int | None] = {}
+    # Tokens of all model calls of the step.
+    usage: dict[str, int] = {}
     persisted = False
     running: set[str] = set()
     positions = iter(range(1_000))
@@ -649,13 +655,12 @@ async def stream_turn(
         """Runs a reading tool; yields events and, last, the tool message for the model."""
         row = await add_tool(ref, "running", arguments)
         running.add(row.id)
-        search = websearch.is_search_call(ref.model_name, turn.web_search)
-        yield sse("tool.started", tool_dict(row, sources=[] if search else None))
+        yield sse("tool.started", tool_dict(row, sources=[] if ref.lists_sources else None))
         if turn.toolbox is None:  # only called with a toolbox
             raise RuntimeError("tool call without a toolbox")
         outcome = await turn.toolbox.run(ref, arguments, may_repeat=True)
         await finish_tool(row.id, outcome)
-        yield tool_finished(row.id, outcome, search=search)
+        yield tool_finished(row.id, outcome)
         if outcome.sign_in:
             yield connection_required(ref, outcome)
         yield {"role": "tool", "tool_call_id": call_id, "content": _content(ref, outcome)}
@@ -721,6 +726,7 @@ async def stream_turn(
         for step in range(turn.max_calls + 1):
             calls: dict[int, dict[str, Any]] = {}
             current = []
+            used = dict(usage)
             asked = request_class
             allowed = _taking(toolbox, specs, asked)
             offer = bool(allowed)
@@ -747,9 +753,11 @@ async def stream_turn(
                 ):
                     locks.renew(turn.conversation_id)
                     if chunk.prompt_tokens is not None:
-                        usage["prompt_tokens"] = chunk.prompt_tokens
+                        usage["prompt_tokens"] = used.get("prompt_tokens", 0) + chunk.prompt_tokens
                     if chunk.completion_tokens is not None:
-                        usage["completion_tokens"] = chunk.completion_tokens
+                        usage["completion_tokens"] = (
+                            used.get("completion_tokens", 0) + chunk.completion_tokens
+                        )
                     if chunk.reasoning:
                         reasoning.append(chunk.reasoning)
                         yield sse("reasoning.delta", {"delta": chunk.reasoning})
@@ -775,6 +783,9 @@ async def stream_turn(
             if not offer or calls_left <= 0 or not calls:
                 break
 
+            spent = 0 < turn.token_budget <= sum(usage.values())
+            if spent:
+                calls_left = 0
             used_tools = True
             calls_made = True
             tool_calls: list[dict[str, Any]] = [
@@ -790,8 +801,11 @@ async def stream_turn(
             )
             writes: list[tuple[ToolRef, str, dict[str, Any]]] = []
             for call in tool_calls:
-                calls_left -= 1
                 call_id = str(call["id"])
+                if calls_left <= 0:
+                    messages.append(_tool_note(call_id, _limit_note(spent=spent)))
+                    continue
+                calls_left -= 1
                 name = str(call["function"]["name"])
                 ref = toolbox.lookup(name) if toolbox is not None else None
                 if ref is None:
@@ -803,11 +817,10 @@ async def stream_turn(
                     messages.append(_tool_note(call_id, _withheld_note(ref)))
                     continue
                 try:
-                    arguments = json.loads(call["function"]["arguments"] or "{}")
-                    if not isinstance(arguments, dict):
-                        raise ValueError("arguments are not an object")
+                    arguments = _call_arguments(call["function"]["arguments"])
                 except ValueError:
-                    messages.append(_tool_note(call_id, "The arguments are not a JSON object."))
+                    note = "The arguments are not a usable JSON object; not run."
+                    messages.append(_tool_note(call_id, note))
                     continue
                 if ref.access == "write":
                     writes.append((ref, call_id, arguments))
@@ -910,6 +923,34 @@ async def stream_turn(
         locks.release(turn.conversation_id)
 
 
+# Levels of objects and lists the arguments of a call may nest. Writing a conversation for the
+# browser fails somewhere below a hundred; documents handed to a tool stay well below this.
+_ARGUMENT_LEVELS = 64
+
+
+def _call_arguments(raw: str) -> dict[str, Any]:
+    """The arguments of a tool call as the model wrote them. ValueError for anything but a JSON
+    object, and for what `json` reads but no answer can carry: a lone surrogate (not UTF-8), NaN
+    and Infinity (not JSON) and deep nesting. Kept with a tool line, they would break the event
+    stream and every later reading of the conversation."""
+    try:
+        arguments = json.loads(raw or "{}")
+    except RecursionError:
+        raise ValueError("arguments are nested too deeply") from None
+    if not isinstance(arguments, dict) or not _nested_within(arguments, _ARGUMENT_LEVELS):
+        raise ValueError("arguments are not an object of a few levels")
+    json.dumps(arguments, ensure_ascii=False, allow_nan=False).encode()
+    return arguments
+
+
+def _nested_within(value: object, levels: int) -> bool:
+    if isinstance(value, dict):
+        value = list(value.values())
+    if not isinstance(value, list):
+        return True
+    return levels > 0 and all(_nested_within(item, levels - 1) for item in value)
+
+
 def _taking(
     toolbox: ToolBox | None, specs: list[dict[str, Any]], data_class: str
 ) -> list[dict[str, Any]]:
@@ -924,6 +965,14 @@ def _withheld_note(ref: ToolRef) -> str:
     return (
         f"{ref.server_title} is not offered: the conversation holds content above its data "
         "class. It was not run."
+    )
+
+
+def _limit_note(*, spent: bool) -> str:
+    limit = "the token budget" if spent else "the limit of tool calls"
+    return (
+        f"Not run: {limit} of this answer is reached. Call no more tools; answer with what you "
+        "have and say what is missing."
     )
 
 

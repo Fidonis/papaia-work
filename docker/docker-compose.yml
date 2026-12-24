@@ -46,6 +46,11 @@ services:
       WORK_LITELLM_API_KEY: ${WORK_LITELLM_API_KEY:-}
       WORK_MODELS: ${WORK_MODELS:-}
       WORK_DEFAULT_MODEL: ${WORK_DEFAULT_MODEL:-}
+      # Dictation and reading aloud: the gateway's speech routes; empty: neither is offered.
+      WORK_VOICE_STT_MODEL: ${WORK_VOICE_STT_MODEL:-}
+      WORK_VOICE_TTS_MODEL: ${WORK_VOICE_TTS_MODEL:-}
+      WORK_VOICE_TTS_VOICE_DE: ${WORK_VOICE_TTS_VOICE_DE:-Karlsson.wav}
+      WORK_VOICE_TTS_VOICE_EN: ${WORK_VOICE_TTS_VOICE_EN:-Emily.wav}
       # Empty counts as not set: typed text is `internal`, files `professional_secret`.
       WORK_TEXT_DATA_CLASS: ${WORK_TEXT_DATA_CLASS:-}
       WORK_FILE_DATA_CLASS: ${WORK_FILE_DATA_CLASS:-}
@@ -62,6 +67,8 @@ services:
       WORK_WEB_MANIFEST: ${WORK_WEB_MANIFEST:-/opt/work-web/manifest.json}
       # Local development with Vite only; empty in the containers.
       WORK_WEB_DEV_URL: ${WORK_WEB_DEV_URL:-}
+      # Retention period in days for conversations without activity; 0: nothing is deleted.
+      WORK_RETENTION_DAYS: ${WORK_RETENTION_DAYS:-0}
       WORK_ANALYSIS_MAX_BYTES: ${WORK_ANALYSIS_MAX_BYTES:-10485760}
       WORK_ANALYSIS_MAX_ROWS: ${WORK_ANALYSIS_MAX_ROWS:-20000}
       # Files of a conversation. The URL of the core's text extraction (profile `work` sets
@@ -87,8 +94,11 @@ services:
       WORK_MCP_ALLOW_EXTERNAL: ${WORK_MCP_ALLOW_EXTERNAL:-false}
       WORK_MCP_CREDENTIALS_KEY: ${WORK_MCP_CREDENTIALS_KEY:-}
       WORK_MCP_CA_FILE: ${WORK_MCP_CA_FILE:-}
+      WORK_TURN_TOKEN_BUDGET: ${WORK_TURN_TOKEN_BUDGET:-0}
       WORK_WEB_SEARCH_SERVER: ${WORK_WEB_SEARCH_SERVER:-}
       WORK_WEB_SEARCH_DEFAULT: ${WORK_WEB_SEARCH_DEFAULT:-}
+      WORK_KNOWLEDGE_SERVER: ${WORK_KNOWLEDGE_SERVER-qdrant.collections}
+      WORK_CALCULATION_TOOLS: ${WORK_CALCULATION_TOOLS:-on}
       PAPAIA_HALT_DIR: ${PAPAIA_HALT_DIR:-}
       WORK_AUDIT_URL: ${WORK_AUDIT_URL:-https://papaia-audit:8443/v1/ingest}
       WORK_AUDIT_CERT_FILE: ${WORK_AUDIT_CERT_FILE:-}

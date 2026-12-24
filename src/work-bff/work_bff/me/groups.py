@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from work_bff import preferences
 from work_bff.db import MailAccount, McpPersonDefault, McpServer, as_utc
 from work_bff.engine.llm import LLMError
-from work_bff.mcp import websearch
+from work_bff.mcp import builtin, websearch
 from work_bff.mcp.service import McpService
 from work_bff.me import declaration
 from work_bff.me.access import MeActing, MeError, malformed
@@ -195,7 +195,13 @@ async def settings_view(state: AppState, acting: MeActing, group_id: str) -> Set
             "options": {
                 "default_model": models,
                 "default_tools": [
-                    {"value": s.id, "title": _title(s.title, "Werkzeug")} for s in servers
+                    {
+                        "value": s.id,
+                        "title": builtin.TITLES
+                        if builtin.is_builtin(s.id)
+                        else _title(s.title, "Werkzeug"),
+                    }
+                    for s in servers
                 ],
             }
         },

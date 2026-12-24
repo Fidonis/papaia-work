@@ -95,6 +95,19 @@ class Settings(BaseSettings):
     input_data_class: str = ""
     mail_data_class: str = "professional_secret"
 
+    # --- Speech (the core's profile voice) ----------------------------------
+    # The speech routes of the model gateway the key holds, written by the core while its
+    # profile voice is on. Empty: no button to dictate or to read an answer aloud.
+    voice_stt_model: str = ""
+    voice_tts_model: str = ""
+    # The voice an answer is read in, by the language of the interface: names of the speech
+    # engine behind `voice_tts_model`. The defaults are voices of the engine the core ships.
+    voice_tts_voice_de: str = "Karlsson.wav"
+    voice_tts_voice_en: str = "Emily.wav"
+
+    def voice_for(self, locale: str) -> str:
+        return self.voice_tts_voice_en if locale == "en" else self.voice_tts_voice_de
+
     # --- Conversation -------------------------------------------------------
     partner_name: str = "papaia"
     # Replaces the built-in instructions of the default partner when set.
@@ -105,6 +118,13 @@ class Settings(BaseSettings):
     # Above `mcp_result_chars`, so a result of the last answer still fits.
     context_result_chars: int = Field(default=120_000, ge=0)
     max_message_chars: int = 100_000
+    # Tokens (prompt and answer) all model calls of one answer may use before no further tool
+    # runs and the model writes its answer; 0: no limit. The call that passes the budget and the
+    # final answer still count on top, and a model service that reports no usage has no budget.
+    turn_token_budget: int = Field(default=0, ge=0)
+    # Retention period in days: conversations, those of analyses and mailboxes included,
+    # without activity for longer are deleted (`work_bff.retention`). 0 or empty: none.
+    retention_days: int = Field(default=0, ge=0, le=36_500)
 
     # --- Analysis -----------------------------------------------------------
     analysis_max_bytes: int = 10 * 1024 * 1024
@@ -236,6 +256,12 @@ class Settings(BaseSettings):
     # it is off in every new conversation, whatever an administrator or person chose.
     web_search_server: str = ""
     web_search_default: str = ""
+    # The catalogue entry of the knowledge search, whose hits are listed as sources with document
+    # and pages; empty: its results are shown like those of any other server.
+    knowledge_server: str = "qdrant.collections"
+    # The calculation tools of the workplace (`mcp/builtin.py`): `on` (also where it is empty),
+    # new conversations start with them; `off`: they are offered nowhere.
+    calculation_tools: str = "on"
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -266,6 +292,11 @@ class Settings(BaseSettings):
     # (`papaia-work-bff erasure-replay`, `post-restore`).
     lifecycle_port: int = Field(default=0, ge=0, le=65535)
     lifecycle_client_ca_file: str = ""
+
+    @field_validator("retention_days", mode="before")
+    @classmethod
+    def _empty_is_no_period(cls, value: object) -> object:
+        return 0 if value == "" else value
 
     @field_validator(
         "public_url",
@@ -298,6 +329,13 @@ class Settings(BaseSettings):
         if value not in ("", "on", "off"):
             raise ValueError("WORK_WEB_SEARCH_DEFAULT is on or off")
         return value
+
+    @field_validator("calculation_tools")
+    @classmethod
+    def _check_calculation_tools(cls, value: str) -> str:
+        if value not in ("", "on", "off"):
+            raise ValueError("WORK_CALCULATION_TOOLS is on or off")
+        return value or "on"
 
     @field_validator("text_data_class", "file_data_class", "input_data_class", "mail_data_class")
     @classmethod

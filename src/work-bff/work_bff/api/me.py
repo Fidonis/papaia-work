@@ -27,7 +27,9 @@ from work_bff.api.schemas import (
     Me,
     MePages,
     Profile,
+    VoiceInfo,
 )
+from work_bff.api.voice import MAX_SECONDS
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.oidc import OIDCError, display_name, profile_claims
 from work_bff.auth.sessions import Principal
@@ -104,6 +106,12 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
             per_message=state.settings.files_per_message,
             extraction=state.extractor.configured,
         ),
+        voice=VoiceInfo(
+            dictation=bool(state.settings.voice_stt_model),
+            read_aloud=bool(state.settings.voice_tts_model),
+            max_seconds=MAX_SECONDS,
+        ),
+        retention_days=state.settings.retention_days,
     )
 
 

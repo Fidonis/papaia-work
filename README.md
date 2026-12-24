@@ -87,6 +87,8 @@ page when those sources exist.
   extraction reads PDF, Office and picture files (without it, text files only), the model gets
   them as foreign content with their data class, and the conversation says when a file was used
   only in part ([work-bff.md](docs/work-bff.md#files-of-a-conversation));
+- dictation and reading aloud over the speech routes of the model gateway (the core's profile
+  `voice`), nothing of the audio kept ([work-bff.md](docs/work-bff.md#dictation-and-reading-aloud));
 - German and English, light and dark, phone width.
 
 **Analysis module** (concept §10.2, with the person's own files as the first source)
@@ -351,6 +353,12 @@ workplace keeps language and appearance in work-db and takes the time zone from
   operator confirmed the pairing (`papaia-ctl pairing approve --client=papaia-work
   --audience=mcp-websearch --effects=rx`) and an administrator approved the server and its tool
   `web_search` under *Anbindungen freischalten*. Search terms go to external search engines.
+- Calculation (expressions, dates, units, totals) needs no server: work-bff computes it itself, and
+  new conversations start with it. `WORK_CALCULATION_TOOLS=off` takes it away for everybody.
+- Hits of the knowledge search (the catalogue entry `qdrant.collections`, `WORK_KNOWLEDGE_SERVER`)
+  are listed below the answer with document, pages and collection. It needs the server
+  (qdrant-mcp-rbac from 0.7.0 on) approved like any other; pages appear for documents whose ingest
+  recorded them.
 - `WORK_MCP_INTERNAL_HOSTS` lists the hosts besides container names where the person's papaia
   token may go (for example `host.docker.internal`).
 - External servers need `WORK_MCP_ALLOW_EXTERNAL=true`, outgoing HTTPS from work-bff and

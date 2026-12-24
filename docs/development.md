@@ -97,7 +97,7 @@ work-bff answers `GET` and `HEAD` of every path outside `api/`, `auth/`, `oauth/
 - No inline script and no inline style anywhere, so `script-src 'self'` and `style-src 'self'` hold. The front end writes no style attribute: what takes a few values is a class or a data attribute (the width of the conversation beside a view in steps of 2rem, folder depths, series colours), what changes continuously (a widget's place on the start page while it is dragged, a chart's tooltip) a custom property set through the CSSOM (`lib/properties.ts`). KaTeX's formulas and the alignment of Markdown tables reach the page the same way, through React.
 - **The build's files** (`frame/assets.py`) come from the Vite manifest (`build.manifest: true`, entry `src/main.tsx`): the entry's `file` as module script and the stylesheets of the chunks it imports and its own (`css`, at most four). work-bff reads `WORK_WEB_MANIFEST` once at start-up and does not start without it; every name must be a `.js` or `.css` file directly below `assets/`. They go into the frame's head through the shell input's `assets` (after the kit's own stylesheet and scripts, with the kit's `theme-sync.js`); the kit's head has no place for `modulepreload`, the entry imports its chunks itself.
 - **Images.** Both Dockerfiles build the front end in the same stage `web` (same base image digest, same commands, compared by `tests/work-bff/test_images.py`): work-web copies `assets/` and `favicon.svg`, work-bff only `.vite/manifest.json` to `/opt/work-web/manifest.json`. Build both images from the same commit and run them together; a work-bff of another build links files work-web does not have. work-web also carries the kit's `css`, `js`, `fonts` and `icons` from the vendored wheel under `/_kit/<version>/`, checked against the digest in `kit.lock` first.
-- **nginx** (`docker/nginx/default.conf.template`) serves `/assets/`, `/_kit/<version>/`, `/favicon.svg` and `/favicon.ico` (the same symbol; the kit's frame links none) itself (the first two cached as immutable) and forwards everything else to work-bff: documents, `/api` (streams unbuffered), `/auth`, the kit's routes below `/_kit/`, `/me`, `/help` and `/oauth/client-metadata.json`. It adds the security headers to every answer: the Content Security Policy (`form-action 'self'` and the origin of `WORK_OIDC_ISSUER`, because the sign-out form ends at the identity provider), `Referrer-Policy: same-origin` (the forms' `303` back reads `Referer`), `X-Content-Type-Options` and `Permissions-Policy`. Where work-bff sets its own policy or referrer policy (the page after signing out, the logo), nginx adds none.
+- **nginx** (`docker/nginx/default.conf.template`) serves `/assets/`, `/_kit/<version>/`, `/favicon.svg` and `/favicon.ico` (the same symbol; the kit's frame links none) itself (the first two cached as immutable) and forwards everything else to work-bff: documents, `/api` (streams unbuffered), `/auth`, the kit's routes below `/_kit/`, `/me`, `/help` and `/oauth/client-metadata.json`. It adds the security headers to every answer: the Content Security Policy (`form-action 'self'` and the origin of `WORK_OIDC_ISSUER`, because the sign-out form ends at the identity provider), `Referrer-Policy: same-origin` (the forms' `303` back reads `Referer`), `X-Content-Type-Options` and `Permissions-Policy` (the microphone for the workplace's own pages, for dictation; camera and location for none). `/api/v1/dictation` takes a recording of at most 5 MB and passes it on unbuffered. Where work-bff sets its own policy or referrer policy (the page after signing out, the logo), nginx adds none.
 
 ### Development with Vite
 
@@ -132,6 +132,8 @@ A session (`web_sessions`) holds the person's subject, name, address and roles i
 - **Without a tool to call.** Where a step may call none (no server on, or the conversation's class above every server), the request still names the tools of the earlier calls, with `tool_choice: none`, and the instructions carry the rule for foreign content. A model without tools gets no earlier calls and is told so.
 - **Writes and class.** A writing call waits for the person's confirmation in every step, also one that follows on from an earlier result. The class of a stored result is part of the conversation's class ([Data class of model requests](#data-class-of-model-requests)).
 - **Stored data.** The results are kept in work-db in plain text, like the messages, until the conversation is deleted or the answer is removed (regenerate, or the edit of an earlier message), and are part of the person's export and erasure.
+
+**Limits of an answer.** At most `WORK_MCP_MAX_CALLS` tool calls run (default 8), also when the model asks for more than are left in one go: the first ones run in their order, each further one gets a note that the limit is reached in place of a result, and the next model call may call no tool (`tool_choice: none`). `WORK_TURN_TOKEN_BUDGET` does the same once the model calls of the answer used that many tokens. It is checked after each model call, so the call that passes the budget and the final answer come on top. The tokens stored with the answer and sent in `turn.finished` are the sum over all its model calls; a model service that reports no usage has no budget. After a decision on a write a new answer starts, with limits of its own.
 
 **Editing an own message** (`POST …/messages/{message}/edit`) keeps one line of messages, without branches: the message keeps its place with the new text (`messages.edited_at`), every later message is deleted with what hangs on it (`ON DELETE CASCADE`: tool lines, waiting writes), and the answer is written again. A conversation title derived from the old text is derived anew; one the person chose stays. The class of the conversation does not drop, a waiting write expires, and a write that ran stays done at its server: its audit row is kept, and the front end names it before it sends (`features/chat/editLosses.ts`). It runs under the lock of a step, so not while an answer is being written, and `last_message_id` must still be the newest message (`409` otherwise), so nothing the person has not seen is removed. Nothing is deleted when the request is refused (halt, class of the route, journal). The edit is a deletion: `require_effect` with `edit_message`, one audit row with the number of removed messages, and a line of the [erasure journal](#erasure-journal).
 
@@ -428,7 +430,7 @@ Deleted data must not come back with a backup. work-bff writes every deletion of
 - **Places.** The journal `papaia-work.jsonl` is kept twice: in the backup target's folder `erasure-journal` (`WORK_ERASURE_TARGET_DIR`, bound by the core) and as a local copy on the volume `work-erasure` (`WORK_ERASURE_LOCAL_DIR`, `/var/lib/papaia-work/erasure`), which no backup holds, so a restore cannot take the journal back with the database. The image creates the folder for uid 999; a new volume takes it over. Neither folder is created by work-bff. A line names the deleted object and the person only as `HMAC-SHA256(erasure-hmac, sub)`, never content or the subject itself.
 - **What writes a line** (`work_bff/erasure/`). Through papaia Me: the erasure of a category (`category:<category>:<time>:<receipt id>`) and the deletion of a mailbox (`mail_account:<id>:<receipt id>`); the receipt id is the line's. In the workplace: deleting a conversation (`conversation:<id>`), editing a message (`message:<id>:<time>`: the replay removes that message and every later one, unless the message was edited at or after `<time>`), all conversations or all analyses (`category:…:<time>`), an analysis (`analysis:<id>`), one or all mailboxes, and signing out of a tool or deleting a personal key for it (`tool_sign_in:<server id>`). The erasure of a person writes one `erase_subject` line (`person:<correlation id>`). The line is written first; the deletion and the journal's sequence number then go into one transaction of work-db (table `erasure_state`). A journal that cannot be written deletes nothing: papaia Me gets `503` `maintenance`, the workplace `503` `PK-UPSTREAM-001`, both with `Retry-After: 60`.
 - **Start gate.** At start-up and every 60 seconds the kit's `StartGate` compares the sequence number work-db has applied with the journal. While work-db is behind (a restored or rolled-back database), every request but `/healthz` answers `503` `PK-UPSTREAM-001` with `Retry-After: 60`, and `/healthz` answers `503` `{"status": "down"}`; while the check is only provisional (for example, one place of the journal cannot be read) work-bff serves and `/healthz` reports `degraded`.
-- **Replay.** `erasure-replay` applies every line after work-db's sequence number again, through the same deletions; a category line deletes only what existed at its time, so later conversations stay. A line work-bff cannot apply stops the replay; 0.5.0 and older cannot apply a `message:` line, so replay it with the newer version before going back to one of them. The result is one `erasure_replayed` audit row with the counts per kind, which the core reads from the command's output.
+- **Replay.** `erasure-replay` applies every line after work-db's sequence number again, through the same deletions; a category line deletes only what existed at its time, so later conversations stay. A line work-bff cannot apply stops the replay; 0.5.0 and older cannot apply a `message:` or `conversations:` line, so replay it with the newer version before going back to one of them. The result is one `erasure_replayed` audit row with the counts per kind, which the core reads from the command's output.
 - **After a restore** `post-restore` ends every web session and drops the stored answers of papaia Me (`me_requests`) of the backup: people sign in again.
 - **Receipts of 0.1.0.** On the first start with the key, the receipts in `me_receipts` move into the journal, one line each, and leave the table; a receipt of an unknown form stays, with a warning in the log.
 
@@ -441,6 +443,8 @@ The core reaches the actions two ways:
   papaia-work-bff post-restore
   papaia-work-bff person-export    # PAPAIA_PERSON_SUB: the papaia.work-export/1 document of the person
   papaia-work-bff person-erase     # PAPAIA_PERSON_SUB, PAPAIA_CORRELATION_ID: the receipt
+  papaia-work-bff history-count    # PAPAIA_PERSON_SUB, PAPAIA_HISTORY_BEFORE: counts only
+  papaia-work-bff history-clear    # the same, and PAPAIA_CORRELATION_ID: deletes (below)
   ```
 
 - **`POST /internal/lifecycle`** with `{"action": "erasure-replay"}` or `{"action": "post-restore"}` and the header `X-Papaia-Correlation-Id`, served by the kit's `LifecycleHandler` on a listener of its own (`WORK_LIFECYCLE_PORT`, off by default) with mutual TLS: the server certificate of `WORK_TLS_CERT_FILE`, client certificates of `WORK_LIFECYCLE_CLIENT_CA_FILE`, and only the caller `papaia-lifecycle` (common name or DNS name) is served.
@@ -458,6 +462,46 @@ uv run papaia-kit conformance manifest --core-profile work_bff/me/exposes.yaml
 
 The journal tests (`tests/work-bff/test_erasure_journal.py`) need Linux, since the kit locks the journal with `fcntl`; on other systems they are skipped. They restore a copy of the database after deletions and check the gate, the replay through `/internal/lifecycle` and the command, the erasure of a person, the move of old receipts and the listener's mutual TLS.
 
+
+### Retention period and clearing a history
+
+`work_bff/retention.py` deletes conversations by their age, in two ways that share one path:
+
+- **The retention period** `WORK_RETENTION_DAYS` (default 0: nothing is deleted). The service
+  applies it a minute after its start and then once a day.
+- **The history of one account**: `history-count` and `history-clear` for the core
+  (`papaia-ctl work clear-history`). `PAPAIA_PERSON_SUB` names the account;
+  `PAPAIA_HISTORY_BEFORE` (`YYYY-MM-DD`) keeps what had activity from 00:00 UTC of that day on,
+  unset means all of it. Both print one line, `{"conversations": n, "messages": n, "files": n,
+  "tool_calls": n, "skipped": n, "dry_run": true|false, "journaled": true|false}`, counted by the
+  same code. An account without conversations gives zeros. They remove conversations, also those
+  beside mailboxes, and no analysis: analyses are a category of their own.
+
+Rules of both:
+
+- **Activity** is a change of the conversation (a message, an answer, a new name or model), for an
+  analysis also a change of its view, and the upload of a file that waits to be sent. Opening and
+  reading is none.
+- **One period, no exemption.** Conversations, analyses and the conversations beside mailboxes
+  follow the same retention period, and a person cannot protect one: the organisation has to be able to keep
+  the period it states. Renaming a conversation or writing in it counts as activity.
+- **What goes** is the conversation with its messages, files, tool calls and results, search
+  entries, class and waiting confirmations; where the period takes the conversation of an
+  analysis, the analysis goes with it. Settings, notes, sign-ins, mail accounts and audit rows
+  stay.
+- **A running answer is kept.** A conversation with an answer being written is left out and
+  reported as `skipped`; the next run takes it.
+- **Small steps.** At most six conversations of one person per transaction, with a pause at least
+  as long as the step before, so the workplace stays usable. A run that was interrupted can simply
+  be run again.
+- **Journal.** Each step writes one line, `conversations:<id>.<id>…`, before it commits: several
+  per line, because the kit reads the whole journal for every line it writes (about 45 ms per
+  thousand lines on a developer machine). After a restore, `erasure-replay` removes exactly the
+  named conversations again. While work-db is behind the journal, or the platform is halted, the
+  service deletes nothing; `history-clear` refuses while work-db is behind.
+- **Audit.** One row per step: `retention_delete` (writer's service account `papaia-work`) or
+  `clear_history` (`papaia-ctl`), effect `delete`, the person as object, the number of
+  conversations. No title and no content.
 
 ### work-db migrations
 
@@ -645,9 +689,12 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_FILES_PERSON_MAX_BYTES` | What one person's files and their text may take in work-db (default 200 MiB) |
 | `WORK_FILE_CONTEXT_CHARS` | Characters of the files of a conversation sent with each question (default 100,000) |
 | `WORK_FILE_PICTURE_MAX_BYTES` | Largest picture given to a model that sees pictures (default 5 MiB) |
+| `WORK_VOICE_STT_MODEL`, `WORK_VOICE_TTS_MODEL` | The speech routes of the model gateway (the core's profile `voice`: `voice-stt`, `voice-tts`); empty: no dictation, no reading aloud ([work-bff.md](work-bff.md#dictation-and-reading-aloud)) |
+| `WORK_VOICE_TTS_VOICE_DE`, `WORK_VOICE_TTS_VOICE_EN` | The voice an answer is read in, by the language of the interface (default `Karlsson.wav`, `Emily.wav`) |
 | `WORK_INPUT_DATA_CLASS` | One class for typed text and files, for each of the two that is not set itself; no default of its own |
 | `WORK_MAIL_DATA_CLASS` | The data class of mail (default `professional_secret`) |
 | `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |
+| `WORK_RETENTION_DAYS` | Retention period in days for conversations without activity (default 0: none; [Retention period](#retention-period-and-clearing-a-history)) |
 | `WORK_ANALYSIS_MAX_BYTES`, `WORK_ANALYSIS_MAX_ROWS` | Limits of an uploaded table |
 | `WORK_ME_URL` | Link to papaia Me on the settings page and the target of `/me` (empty: no link, `/me` leads to `/settings`) |
 | `WORK_ME_ALLOWLIST_FILE` | The allow list of the audience `papaia-work-me` (`azp-allowlist.json`, mounted read only from `WORK_ME_AZP_DIR`); switches on the module API for papaia Me and needs an https `WORK_OIDC_ISSUER`. Empty: off |
@@ -670,6 +717,9 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_MCP_CREDENTIALS_KEY` | Encrypts provider tokens, personal keys and client secrets; without it no sign-in at providers and no keys |
 | `WORK_MCP_MAX_TOOLS`, `WORK_MCP_MAX_CALLS`, `WORK_MCP_RESULT_CHARS` | Active tools per conversation, tool calls per step, characters of a result sent to the model |
 | `WORK_CONTEXT_RESULT_CHARS` | Characters of earlier tool results sent with later steps of a conversation (default 120,000; see [A conversation turn](#a-conversation-turn)) |
+| `WORK_KNOWLEDGE_SERVER` | The catalogue entry of the knowledge search, whose hits are listed as sources with document and pages (default `qdrant.collections`; see [mcp-servers.md](mcp-servers.md) §10.8). Empty: its results are shown like those of any other server |
+| `WORK_CALCULATION_TOOLS` | The calculation tools of the workplace: `on` (default) starts new conversations with them, `off` offers them nowhere (see [mcp-servers.md](mcp-servers.md) §10.9) |
+| `WORK_TURN_TOKEN_BUDGET` | Tokens (prompt and answer) all model calls of one answer may use before no further tool runs and the model writes its answer. `0` (default): no limit |
 | `PAPAIA_HALT_DIR`, `PAPAIA_MODE` | The core's folder `state/`, mounted read-only, with the platform halt; empty: halt off (stand-alone). With `PAPAIA_MODE=suite` the folder is required |
 | `WORK_AUDIT_URL`, `WORK_AUDIT_CERT_FILE`, `WORK_AUDIT_KEY_FILE`, `WORK_AUDIT_CA_FILE` | Delivery of audit rows to papaia-audit over mutual TLS with a client certificate of the audit ingest CA; without a certificate the rows stay in the outbox of work-db |
 | `WORK_ERASURE_KEY_FILE` | The installation key `erasure-hmac` (64 to 2048 hex digits); switches the erasure journal on. Empty: off, receipts in work-db |

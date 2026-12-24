@@ -197,6 +197,9 @@ def settings(tmp_path: Path) -> Settings:
         litellm_url="http://litellm.test",
         litellm_api_key="sk-test",
         public_url="http://testserver",
+        # On by default in the product: the tests of the tool servers and of the model requests
+        # look at those alone, and `test_calculation_tools.py` switches the tools on.
+        calculation_tools="off",
         # The dev person is an administrator only where a test asks for it.
         dev_user_roles="",
     )

@@ -85,9 +85,9 @@ async def add(
     )
     async with lock, sessionmaker() as db, db.begin():
         found = await db.scalar(
-            select(Conversation.id).where(
-                Conversation.id == conversation_id, Conversation.owner == owner
-            )
+            select(Conversation.id)
+            .where(Conversation.id == conversation_id, Conversation.owner == owner)
+            .with_for_update()
         )
         # Deleted while the file was read: nothing is kept.
         if found is None:

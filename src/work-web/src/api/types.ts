@@ -37,6 +37,14 @@ export interface FilesInfo {
   extraction: boolean;
 }
 
+/** The speech functions the core's model gateway offers (profile voice). */
+export interface VoiceInfo {
+  dictation: boolean;
+  read_aloud: boolean;
+  /** The longest recording; the browser stops it there. */
+  max_seconds: number;
+}
+
 export interface Me {
   sub: string;
   name: string;
@@ -53,6 +61,9 @@ export interface Me {
   admin?: boolean;
   mcp?: McpInfo | null;
   files?: FilesInfo;
+  voice?: VoiceInfo;
+  /** The organisation's retention period in days; 0: none. */
+  retention_days?: number;
 }
 
 /** A header action of the kit's frame; `href` may hold `{name}` of a path parameter. */
@@ -218,14 +229,37 @@ export interface ToolLine {
   correlation_id?: string | null;
   arguments: Record<string, unknown>;
   action_id: string | null;
-  /** A web search: what it returned; null or absent for every other call. */
+  /** A web or knowledge search: what it returned; null or absent for every other call. */
   sources?: Source[] | null;
+  /** A calculation tool of the workplace: its answer with the input as it was understood. */
+  calculation?: Record<string, unknown> | null;
 }
 
-export interface Source {
+/** A page the web search returned. */
+export interface WebSource {
+  kind?: undefined;
   title: string;
   url: string;
 }
+
+/** A document the knowledge search returned, with the places of its hits. */
+export interface DocumentSource {
+  kind: "document";
+  /** What an answer cites it by, `#source-…`; the same document has the same one. */
+  ref: string;
+  /** The file name, else the title. Text of the document's origin: shown as text only. */
+  title: string;
+  url: string | null;
+  /** Null for the person's own documents (`personal`). */
+  collection: string | null;
+  personal: boolean;
+  /** First and last page of each range, from 1, both inclusive. */
+  pages: [number, number][];
+  /** Index of each piece of the document that was found, from 0. */
+  chunks: number[];
+}
+
+export type Source = WebSource | DocumentSource;
 
 export interface ConversationSummary {
   id: string;
@@ -233,6 +267,8 @@ export interface ConversationSummary {
   model: string | null;
   created_at: string;
   updated_at: string;
+  /** From when the retention period deletes it unless there is activity; null: never. */
+  delete_after?: string | null;
 }
 
 export interface Conversation extends ConversationSummary {
@@ -333,6 +369,8 @@ export interface AnalysisSummary {
   column_count: number;
   created_at: string;
   updated_at: string;
+  /** In the list: from when the retention period deletes it; null: never. */
+  delete_after?: string | null;
 }
 
 export interface AnalysisList {

@@ -6,9 +6,10 @@ import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
+import { ReadAloud } from "../voice/ReadAloud";
 import { FileNotes, MessageFiles } from "./FileList";
 import { CitationsProvider, Markdown } from "./Markdown";
-import { answerSources, SourceList, webAddress } from "./Sources";
+import { answerSources, citationKey, SourceList } from "./Sources";
 import { ToolLines } from "./ToolLines";
 
 export interface ViewMessage {
@@ -49,6 +50,8 @@ interface Props {
   dataClass?: string | null;
   /** What earlier answers searched, for an answer that cites it again. */
   earlierSources?: Source[];
+  /** Offers to read an answer aloud (the core's profile voice). */
+  readAloud?: boolean;
 }
 
 const NO_SOURCES: Source[] = [];
@@ -67,6 +70,7 @@ export function MessageView({
   onDecide,
   dataClass,
   earlierSources = NO_SOURCES,
+  readAloud = false,
 }: Props) {
   const { t } = useI18n();
   const sources = useMemo(
@@ -74,7 +78,7 @@ export function MessageView({
     [message.tools, message.content, earlierSources],
   );
   const citations = useMemo(
-    () => new Map(sources.map((source, index) => [webAddress(source.url) ?? "", index + 1])),
+    () => new Map(sources.map((source, index) => [citationKey(source) ?? "", index + 1])),
     [sources],
   );
   const [copied, setCopied] = useState(false);
@@ -179,6 +183,9 @@ export function MessageView({
                   }
                 }}
               />
+            ) : null}
+            {readAloud && message.content && message.id !== "live" ? (
+              <ReadAloud conversationId={conversationId} messageId={message.id} />
             ) : null}
             {isLast && onRegenerate ? (
               <IconButton

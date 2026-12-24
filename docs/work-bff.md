@@ -158,7 +158,12 @@ waits for the person; carries `action_id`), `confirm.resolved` and `connection.r
 server needs the person to sign in at its provider). Closing the connection stops the step; the partial answer is stored as `stopped`.
 
 A tool line (in a stored message, `tool.started` and `tool.finished`) of a web search carries
-`sources` (`[{"title", "url"}]`, also empty); it is `null` or absent for every other call. In the
+`sources` (`[{"title", "url"}]`, also empty). One of the knowledge search carries documents there:
+`{"kind": "document", "ref", "title", "url", "collection", "personal", "pages", "chunks"}`, with
+`pages` as ranges `[first, last]` from 1, `chunks` from 0, `url` and `collection` possibly `null`
+([mcp-servers.md](mcp-servers.md) §10.8). `sources` is `null` or absent for every other call. A line of the calculation tools (`server_id`
+`builtin-calculation`) carries their answer in `calculation` ([mcp-servers.md](mcp-servers.md) §10.9),
+`null` or absent for every other call. In the
 server list, `web_search` marks the core's search server and `new_off` says that
 `WORK_WEB_SEARCH_DEFAULT` keeps it off in new conversations
 ([mcp-servers.md](mcp-servers.md) §10.7).
@@ -166,6 +171,12 @@ server list, `web_search` marks the core's search server and `new_off` says that
 Errors answer with the kit's envelope (`application/problem+json`, codes `PK-*` and `WORK-*`,
 see [development.md](development.md#errors)); what a mail server or the model service said is
 logged with the correlation id and not sent.
+
+With a retention period (`WORK_RETENTION_DAYS`), `GET /api/v1/me` carries it as
+`retention_days`, and conversations (list, search, one) and listed analyses carry `delete_after`:
+from when they are deleted unless there is activity
+([development.md](development.md#retention-period-and-clearing-a-history)). The conversation list
+and the analyses state the period and mark what goes within a week.
 
 ### Files of a conversation
 
@@ -244,6 +255,41 @@ The download in the workplace (Settings) holds every file. papaia Me takes at mo
 module (`ME_EXPORT_MAX_BYTES` of the core, default) and `papaia-ctl person export` 100 MiB, and
 both leave out a larger answer as a whole. So in these two the content and the text that do not
 fit are null and the entry says `left_out`; name, type, size and date of every file stay.
+
+### Dictation and reading aloud
+
+Both use the speech routes of the model gateway, which the core provides with its profile `voice`
+(Fidonis/papaia#956). `WORK_VOICE_STT_MODEL` and `WORK_VOICE_TTS_MODEL` name them; the core
+writes both while the profile is on. Empty, `GET /api/v1/me` says so (`voice`), no button is
+shown and the two requests answer 404. The browser never calls the gateway or a speech engine,
+and its own speech recognition is not used.
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/v1/dictation?conversation_id=` | the recording as the request body (`audio/webm`, `audio/ogg` or `audio/mp4`, at most 4 MiB); answers `{"text"}` |
+| `POST /api/v1/conversations/{id}/messages/{message_id}/speech` | one part of a stored answer as MP3; body `{"part": 0, "locale": "de"}`, `X-Speech-Parts` names the number of parts, 204 where nothing can be read |
+
+- **Nothing is kept.** A recording is read into memory, sent on and dropped with the request;
+  the audio of an answer is made when it is asked for. work-bff puts neither into work-db, a
+  file or a log, and `work-web` passes a recording on without writing it to disk (a proxy in
+  front of the workplace may buffer a request while it passes it on). An error body of the
+  speech service is not logged, since it can repeat what it was sent.
+- **At a time.** A person has at most 2 recordings and 3 parts of answers in work at once; one
+  more is refused (429, `PK-RATE-001`). The length of a recording is limited by its size on the
+  server, so a request made by hand can carry far more than 2 minutes at a low bit rate.
+- **Data class.** A recording has the class of typed text (`WORK_TEXT_DATA_CLASS`), in a
+  conversation the class of the conversation. An answer read aloud has the class of its
+  conversation. The gateway refuses a request above the class of its route (`PK-CLASS-001`).
+- **Dictation.** The browser asks for the microphone when the button is pressed, records at most
+  2 minutes (work-bff limits the size, not the length), and puts the text into the field at
+  the caret. Nothing is sent as a message.
+- **Reading aloud.** The browser names the message, never the text. Code blocks, tables, block
+  formulas and web and mail addresses are left out; a link keeps its words. The answer is read
+  in parts of at most 600 characters, the next one asked for while one plays.
+- **Voices and language.** The voice follows the language of the interface
+  (`WORK_VOICE_TTS_VOICE_DE`, `WORK_VOICE_TTS_VOICE_EN`; defaults `Karlsson.wav` and
+  `Emily.wav` of the engine the core ships). The gateway passes no language to the speech engine,
+  so how a text is pronounced follows the engine's own setting.
 
 ### Presets
 

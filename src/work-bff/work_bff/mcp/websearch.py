@@ -118,7 +118,7 @@ def result_text(payload: object, limit: int) -> str | None:
         results.pop()
 
 
-def sources(text: str | None) -> list[dict[str, str]]:
+def sources(text: str | None) -> list[dict[str, Any]]:
     """Title and address of the results in the stored text of a search; none for a failed or
     unreadable one."""
     try:
