@@ -59,7 +59,7 @@ from work_bff.db import (
 from work_bff.engine.classes import route_exceeded
 from work_bff.erasure import journaled
 from work_bff.erasure.applied import store_applied
-from work_bff.erasure.person import object_ref
+from work_bff.erasure.person import erase_preset, object_ref
 from work_bff.errors import WorkError
 from work_bff.guard import require_effect
 from work_bff.presets import offer
@@ -298,7 +298,11 @@ async def draft(
     choices = await _choices(state, principal) if source.refs else offer.ToolChoices()
     refs, left_out, left_out_other = choices.split(source.refs)
     left_out_other += len(refs[TOOLS_MAX:])
-    model, model_left_out = await model_for(state, source.model)
+    try:
+        model, model_left_out = await model_for(state, source.model)
+    except WorkError:
+        # Without the model gateway the draft names none: saving one would have to ask it.
+        model, model_left_out = None, source.model
     return OwnPresetDraft(
         content=OwnPresetText(
             language=language,
@@ -422,11 +426,9 @@ async def remove(preset_id: str, principal: CurrentPrincipal, state: State) -> R
         correlation_id=acting.request.correlation_id,
     )
     async with state.db.sessionmaker() as db, db.begin():
-        result = await db.execute(
-            delete(Preset).where(Preset.id == found, Preset.owner == principal.sub)
-        )
+        removed = await erase_preset(db, found, principal.sub)
         await store_applied(db, journal_seq)
-        if getattr(result, "rowcount", 0):
+        if removed:
             await state.audit.record(
                 db,
                 operation_event(

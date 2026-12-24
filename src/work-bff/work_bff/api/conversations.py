@@ -69,7 +69,7 @@ from work_bff.engine.classes import (
     stored_class,
 )
 from work_bff.engine.llm import LLMError
-from work_bff.engine.prompts import system_prompt
+from work_bff.engine.prompts import preset_section, system_prompt
 from work_bff.engine.turns import (
     Edit,
     PreparedTurn,
@@ -763,6 +763,13 @@ async def _run(
         # Switched off, a person's own instructions are not sent; their preset is kept.
         if preset is not None and preset.own and not state.settings.own_presets:
             preset = None
+        texts = None
+        if preset is not None:
+            texts = (
+                localized(preset.content.title, locale),
+                localized(preset.content.instructions, locale),
+            )
+        own = preset is not None and preset.own
         system = partial(
             system_prompt,
             name=state.settings.partner_name,
@@ -776,13 +783,8 @@ async def _run(
             web_search=toolbox is not None and toolbox.web_search,
             knowledge=toolbox is not None and toolbox.knowledge,
             calculation=toolbox is not None and toolbox.calculation,
-            preset=None
-            if preset is None
-            else (
-                localized(preset.content.title, locale),
-                localized(preset.content.instructions, locale),
-            ),
-            own_preset=preset is not None and preset.own,
+            preset=texts,
+            own_preset=own,
         )
         prepare = partial(
             prepare_turn,
@@ -798,6 +800,7 @@ async def _run(
             data_class=data_class,
             file_terms=_file_terms(state, model, vision=await state.llm.vision(model)),
             files=files or [],
+            own_section=preset_section(*texts, locale, own=True) if own and texts else "",
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -917,6 +920,7 @@ async def decide(
             action_id=action_id,
             confirmed=body.decision == "confirm",
             data_class=data_class,
+            own_presets=state.settings.own_presets,
         )
         # The confirmed write runs even if its server is no longer switched on, but not on a
         # server below the conversation's class (`stream_turn`). No class filter here: the

@@ -13,6 +13,7 @@ import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,7 +74,10 @@ async def find(
 
 
 async def content_of(db: AsyncSession, version_id: str) -> PresetContent:
-    version = await db.get_one(PresetVersion, version_id)
+    version = await db.get(PresetVersion, version_id)
+    if version is None:
+        # Its owner deleted or saved the preset since its row was read.
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="preset_changed")
     return PresetContent.model_validate(version.content)
 
 
@@ -209,10 +213,16 @@ class Kept:
 
 
 async def kept(db: AsyncSession, conversation_id: str) -> Kept | None:
-    chosen = await db.get(ConversationPreset, conversation_id)
-    if chosen is None:
+    # In one statement: the owner of an own preset may delete it at any moment.
+    found = await db.execute(
+        select(ConversationPreset, PresetVersion, Preset.owner)
+        .join(PresetVersion, PresetVersion.id == ConversationPreset.version_id)
+        .join(Preset, Preset.id == PresetVersion.preset_id)
+        .where(ConversationPreset.conversation_id == conversation_id)
+    )
+    row = found.one_or_none()
+    if row is None:
         return None
-    version = await db.get_one(PresetVersion, chosen.version_id)
-    preset = await db.get_one(Preset, version.preset_id)
+    chosen, version, owner = row
     content = PresetContent.model_validate(version.content)
-    return Kept(chosen, version.label, content, preset.owner is not None)
+    return Kept(chosen, version.label, content, owner is not None)

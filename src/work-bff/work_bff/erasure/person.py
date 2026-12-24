@@ -32,6 +32,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from work_bff.db import (
     Analysis,
     Conversation,
+    ConversationPreset,
     DashboardLayout,
     MailAccount,
     MailConversation,
@@ -50,6 +51,7 @@ from work_bff.db import (
     WebSession,
     as_utc,
 )
+from work_bff.engine.prompts import held_context
 from work_bff.engine.turns import derive_title
 from work_bff.erasure.applied import MODULE
 from work_bff.mail.service import remove_accounts
@@ -281,6 +283,25 @@ async def erase_category(
     return erased
 
 
+async def erase_preset(db: AsyncSession, preset_id: str, sub: str) -> int:
+    """One preset of the person's own; returns the number removed. Its versions go with it, and
+    with them the instructions of the conversations started with it (foreign keys). A write that
+    still waits for a decision keeps the instructions of its step: they are taken out."""
+    started = (
+        select(ConversationPreset.conversation_id)
+        .join(Preset, Preset.id == ConversationPreset.preset_id)
+        .where(Preset.id == preset_id, Preset.owner == sub)
+    )
+    # Held, so that a decision taken at the same time waits.
+    for action in await db.scalars(
+        select(PendingAction).where(PendingAction.conversation_id.in_(started)).with_for_update()
+    ):
+        action.context = held_context(action.context or [], keep=False)[0]
+    await db.flush()
+    result = await db.execute(delete(Preset).where(Preset.id == preset_id, Preset.owner == sub))
+    return _rows(result)
+
+
 async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
     """Delete the one object `ref` names, if it is still there and the person's."""
     erased = Erased()
@@ -312,10 +333,7 @@ async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
         )
         erased.add("tool_sign_ins", _rows(result))
     elif ref.type == "preset":
-        # Its versions go with it, and with them the instructions of the conversations started
-        # with it (foreign keys).
-        result = await db.execute(delete(Preset).where(Preset.id == ref.id, Preset.owner == sub))
-        erased.add("presets", _rows(result))
+        erased.add("presets", await erase_preset(db, ref.id, sub))
     elif ref.type == "message" and ref.before is not None:
         await _remove_from(db, sub, ref.id, ref.before)
     else:

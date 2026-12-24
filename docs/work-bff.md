@@ -322,12 +322,15 @@ servers such as the web search, are not part of it.
 
 **Changes and deletion.** A conversation keeps the version it was started with; a version no
 conversation holds is deleted at the next change. Deleting a preset removes it with all its
-versions: conversations started with it are kept and go on without its instructions.
+versions: conversations started with it are kept and go on without its instructions. A write
+that still waits for confirmation goes on without them too, and the copy of the instructions it
+held is removed.
 
 **Switched off** (`WORK_OWN_PRESETS=false`): nobody can create, change, draft or start one, and
-conversations started with one go on without its instructions, which they say. The presets are
-kept: the person still lists and deletes them and finds their content in the data export, and
-switching them on again restores everything.
+conversations started with one go on without its instructions, which they say, also after a
+write that waited for confirmation. The presets are kept: the person still lists and deletes
+them and finds their content in the data export, and switching them on again restores
+everything.
 
 ### Search and list of conversations
 

@@ -5,15 +5,17 @@ from __future__ import annotations
 
 import functools
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
-from conftest import FakeLiteLLM, assert_envelope, audit_rows, delta
+from conftest import FakeLiteLLM, assert_envelope, audit_rows, delta, read_events
 from mcpfakes import FakeMcpServer, tool_call
 from test_mcp import admin_servers, issuer, mcp_client, qdrant, router, services_file
 from test_presets import (
@@ -32,7 +34,7 @@ from test_presets import (
 from work_bff import preferences
 from work_bff.api import own_presets
 from work_bff.config import Settings
-from work_bff.db import ConversationPreset, Preset, PresetVersion
+from work_bff.db import ConversationPreset, PendingAction, Preset, PresetVersion
 from work_bff.engine.llm import LLMError
 from work_bff.erasure.person import apply_ref, erase_person
 from work_bff.me.declaration import EXPORT_SCHEMA_FILE
@@ -463,6 +465,9 @@ def test_the_editor_works_while_the_model_gateway_is_down(
     held = work.get(f"{BASE}/{created['id']}").json()
     assert held["model_available"] is True
     assert save(work, held, title="Ohne Gateway").status_code == 200
+    # A draft names no model then, and says which one it left out.
+    draft = work.get(f"{BASE}/draft", params={"copy": created["id"]}).json()
+    assert (draft["content"]["model"], draft["model_left_out"]) == (None, "chat-small")
 
 
 def test_audit_rows_name_the_preset_never_its_content(work: TestClient) -> None:
@@ -520,3 +525,116 @@ async def _replay(db: Any, own_id: str, other_id: str) -> tuple[dict[str, int], 
         first = await apply_ref(session, "erase", f"preset:{own_id}", "dev-user")
         second = await apply_ref(session, "erase", f"preset:{own_id}", "dev-user")
     return {k: v for k, v in theirs.counts.items() if v}, first.counts, second.counts
+
+
+def _propose_write(client: TestClient, fake_llm: FakeLiteLLM, conversation: str) -> str:
+    """A turn that stops at a write; the id of the action that waits for the decision."""
+    fake_llm.queue = [[tool_call("qdrant__delete_collection", {"q": "alt"}), "[DONE]"]]
+    assert "confirm.requested" in ask(client, conversation)
+    lines = detail(client, conversation)["messages"][-1]["tools"]
+    return str(lines[-1]["action_id"])
+
+
+def _confirm(client: TestClient, fake_llm: FakeLiteLLM, conversation: str, action: str) -> None:
+    fake_llm.queue = [[delta("Gut."), "[DONE]"]]
+    url = f"/api/v1/conversations/{conversation}/actions/{action}"
+    response = client.post(url, json={"decision": "confirm"})
+    assert response.status_code == 200, response.text
+    assert "turn.finished" in [name for name, _ in read_events(response)]
+
+
+def _waiting(client: TestClient) -> str:
+    """Everything the writes that wait for a decision keep in work-db."""
+    db = client.app.state.work.db  # type: ignore[attr-defined]
+
+    async def read() -> str:
+        async with db.sessionmaker() as session:
+            found = await session.scalars(select(PendingAction.context))
+            return json.dumps(list(found), ensure_ascii=False)
+
+    return str(client.portal.call(read))  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("gone", ["deleted", "switched_off", "kept"])
+def test_a_waiting_write_goes_on_with_the_instructions_only_while_they_apply(
+    work: TestClient, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, gone: str
+) -> None:
+    sign_in(work, admin=False)
+    created = create(work)
+    conversation = start_own(work, created["id"])["id"]
+    action = _propose_write(work, fake_llm, conversation)
+    assert SECRET in instructions(fake_llm)
+    if gone == "deleted":
+        assert work.delete(f"{BASE}/{created['id']}").status_code == 204
+        assert "Nordwind" not in _waiting(work)
+    elif gone == "switched_off":
+        switch(work, False)
+
+    _confirm(work, fake_llm, conversation, action)
+
+    assert len(qdrant.calls) == 1
+    sent = fake_llm.requests[-1]["messages"]
+    assert (SECRET in instructions(fake_llm)) is (gone == "kept")
+    assert ("eigenen Vorlage der Person" in instructions(fake_llm)) is (gone == "kept")
+    # Nothing but what a model request takes.
+    assert set(sent[0]) == {"role", "content"}
+
+
+def test_the_replay_of_a_deletion_leaves_no_copy_of_the_instructions(
+    work: TestClient, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    sign_in(work, admin=False)
+    created = create(work)
+    conversation = start_own(work, created["id"])["id"]
+    _propose_write(work, fake_llm, conversation)
+    assert "Nordwind" in _waiting(work)
+    db = work.app.state.work.db  # type: ignore[attr-defined]
+
+    async def replay() -> None:
+        async with db.sessionmaker() as session, session.begin():
+            await apply_ref(session, "erase", f"preset:{created['id']}", "dev-user")
+
+    work.portal.call(replay)  # type: ignore[union-attr]
+    assert "Nordwind" not in _waiting(work)
+
+
+def test_a_version_removed_between_two_reads_answers_as_a_conflict(work: TestClient) -> None:
+    """The owner saves or deletes the preset while another request of theirs reads it."""
+    created = create(work)
+    db = work.app.state.work.db  # type: ignore[attr-defined]
+
+    async def prune() -> None:
+        async with db.sessionmaker() as session, session.begin():
+            await session.execute(delete(PresetVersion))
+
+    work.portal.call(prune)  # type: ignore[union-attr]
+    for response in (
+        work.get(f"{BASE}/{created['id']}"),
+        work.get(f"{BASE}/draft", params={"copy": created["id"]}),
+        work.get(f"/api/v1/presets/{created['id']}"),
+        work.post("/api/v1/conversations", json={"preset": created["id"]}),
+    ):
+        assert_envelope(response, "PK-CONFLICT-001", 409)
+
+
+def test_a_preset_deleted_while_the_model_answers_is_not_kept_with_the_waiting_write(
+    work: TestClient, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    sign_in(work, admin=False)
+    created = create(work)
+    conversation = start_own(work, created["id"])["id"]
+    path = work.app.state.work.settings.database_url.split("///", 1)[1]  # type: ignore[attr-defined]
+
+    class DeletedMeanwhile(list[Any]):
+        def pop(self, index: Any = -1) -> Any:
+            with closing(sqlite3.connect(path)) as conn:
+                conn.execute("PRAGMA foreign_keys = ON")
+                conn.execute("DELETE FROM presets WHERE id = ?", (created["id"],))
+                conn.commit()
+            return super().pop(index)
+
+    fake_llm.queue = DeletedMeanwhile([[tool_call("qdrant__delete_collection", {}), "[DONE]"]])
+    assert "confirm.requested" in ask(work, conversation)
+    assert SECRET in instructions(fake_llm)
+    assert rows(work, ConversationPreset) == 0
+    assert "Nordwind" not in _waiting(work)
