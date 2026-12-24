@@ -115,6 +115,8 @@ class Offered:
     description: str
     input_schema: dict[str, Any]
     access: str
+    # The id of the catalogue entry its server follows; empty for a server added by hand.
+    entry: str = ""
 
 
 # The detail of a server that refused the person (HTTP 403 to their own call, `client.py`).
@@ -560,6 +562,7 @@ class McpService:
             }
             # Of the web search the model gets the search alone.
             search = websearch.is_search(row, self.settings.web_search_server)
+            entry = str((directory.catalogue_of(row) or {}).get("entry") or "")
             for name, info in live.items():
                 tool = existing.get(name)
                 if tool is None:
@@ -595,6 +598,7 @@ class McpService:
                             description=tool.description,
                             input_schema=tool.input_schema or {"type": "object"},
                             access=tool.access,
+                            entry=entry,
                         )
                     )
         return offered

@@ -153,8 +153,28 @@ class ModelList(BaseModel):
 
 
 class Source(BaseModel):
+    """A page the web search returned."""
+
     title: str
     url: str
+
+
+class DocumentSource(BaseModel):
+    """A document the knowledge search returned, with the places of its hits."""
+
+    kind: Literal["document"]
+    # What an answer cites it by, `#source-…`; the same document has the same one.
+    ref: str
+    # The file name, else the title of the document. Plain text.
+    title: str
+    url: str | None = None
+    # None for the person's own documents (`personal`).
+    collection: str | None = None
+    personal: bool = False
+    # First and last page of each range, from 1, both inclusive.
+    pages: list[tuple[int, int]] = Field(default_factory=list)
+    # `chunk_index` of the hits, from 0.
+    chunks: list[int] = Field(default_factory=list)
 
 
 class MessageToolOut(BaseModel):
@@ -175,8 +195,9 @@ class MessageToolOut(BaseModel):
     error_class: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
     action_id: str | None = None
-    # A web search: title and address of what it returned; null for every other call.
-    sources: list[Source] | None = None
+    # A web search: title and address of what it returned; a knowledge search: the documents.
+    # Null for every other call.
+    sources: list[DocumentSource | Source] | None = None
 
 
 class MessageOut(BaseModel):

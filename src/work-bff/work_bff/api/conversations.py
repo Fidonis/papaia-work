@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, date, datetime
 from functools import partial
 from typing import Annotated, Any, Literal
@@ -42,9 +42,11 @@ from work_bff.api.schemas import (
 from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
+from work_bff.config import Settings
 from work_bff.db import (
     Conversation,
     MailConversation,
+    McpServer,
     MessageTool,
     PendingAction,
     as_utc,
@@ -77,7 +79,7 @@ from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
-from work_bff.mcp import websearch
+from work_bff.mcp import knowledge, websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -262,9 +264,7 @@ async def export_conversation(
         )
     if conversation is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
-    searches = await _searches(
-        state, [m.id for m in conversation.messages], state.settings.web_search_server
-    )
+    searches = await _searches(state, [m.id for m in conversation.messages])
     current = await preferences.current(
         principal, accept_language=request.headers.get("accept-language")
     )
@@ -280,11 +280,14 @@ async def export_conversation(
         if message.content.strip():
             lines.append(message.content.strip())
         # What left the installation and what the answer rests on.
-        lines += [f"{texts['export.searched']} {query}" for query, _ in searched]
-        sources = {s["url"]: s["title"] for _, found in searched for s in found}
-        if sources:
+        lines += [f"{texts['export.searched']} {query}" for query, _ in searched if query]
+        found = [source for _, sources in searched for source in sources]
+        pages = {s["url"]: s["title"] for s in found if s.get("kind") != "document"}
+        documents = knowledge.joined([s for s in found if s.get("kind") == "document"])
+        if pages or documents:
             lines.append(texts["export.sources"])
-            lines += [f"- {title}: {url}" for url, title in sources.items()]
+            lines += [f"- {title}: {url}" for url, title in pages.items()]
+            lines += [_document_line(document, texts) for document in documents]
         lines.append("")
     # The name of the file: the title in UTF-8 (RFC 6266), a fixed ASCII name before it.
     name = quote(f"{title[:80]}.txt", safe="")
@@ -296,11 +299,28 @@ async def export_conversation(
     )
 
 
+def _document_line(document: dict[str, Any], texts: Mapping[str, str]) -> str:
+    """A document in the text export: its name with the pages, its collection and what the
+    answer cites it by."""
+    line = f"- {document['title']}"
+    if document["pages"]:
+        spans = [str(a) if a == b else f"{a}-{b}" for a, b in document["pages"]]
+        single = len(document["pages"]) == 1
+        line += f", {texts['export.page' if single else 'export.pages']} {', '.join(spans)}"
+    where = texts["export.personal"] if document["personal"] else document["collection"]
+    if where:
+        line += f" ({where})"
+    if document["url"]:
+        line += f": {document['url']}"
+    return f"{line} [{document['ref']}]"
+
+
 async def _searches(
-    state: AppState, message_ids: list[str], entry: str
-) -> dict[str, list[tuple[str, list[dict[str, str]]]]]:
-    """The web searches of these messages: by message the sent terms and the sources."""
-    if not entry or not message_ids:
+    state: AppState, message_ids: list[str]
+) -> dict[str, list[tuple[str, list[dict[str, Any]]]]]:
+    """The searches of these messages: by message the terms sent to the web search (empty for
+    the knowledge search, whose terms stay in the installation) and the sources."""
+    if not message_ids:
         return {}
     async with state.db.sessionmaker() as db:
         rows = list(
@@ -310,11 +330,13 @@ async def _searches(
                 .order_by(MessageTool.position)
             )
         )
-        found = await _sources(db, rows, entry)
-    searches: dict[str, list[tuple[str, list[dict[str, str]]]]] = {}
+        found = await _sources(db, rows, state.settings)
+    searches: dict[str, list[tuple[str, list[dict[str, Any]]]]] = {}
     for row in rows:
-        query = " ".join(str((row.arguments or {}).get("query") or "").split())
-        if row.id in found and query:
+        query = ""
+        if websearch.is_search_call(row.call_name, state.settings.web_search_server):
+            query = " ".join(str((row.arguments or {}).get("query") or "").split())
+        if query or found.get(row.id):
             searches.setdefault(row.message_id, []).append((query, found[row.id]))
     return searches
 
@@ -383,9 +405,7 @@ async def get_conversation(
         if conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         summary = _summary(conversation)
-        tools = await _tool_lines(
-            db, [m.id for m in conversation.messages], state.settings.web_search_server
-        )
+        tools = await _tool_lines(db, [m.id for m in conversation.messages], state.settings)
         messages = []
         for m in conversation.messages:
             error, error_class = message_error(m)
@@ -410,24 +430,38 @@ async def get_conversation(
     )
 
 
+async def _knowledge_lines(db: AsyncSession, rows: list[MessageTool], entry: str) -> set[str]:
+    """The tool lines among `rows` that are knowledge searches (`mcp/knowledge.py`)."""
+    asked = {r.id: r.server_id for r in rows if r.server_id and r.tool in knowledge.TOOLS}
+    if not entry or not asked:
+        return set()
+    servers = await db.scalars(select(McpServer).where(McpServer.id.in_(set(asked.values()))))
+    known = {s.id for s in servers if knowledge.is_knowledge(s, entry)}
+    return {line for line, server_id in asked.items() if server_id in known}
+
+
 async def _sources(
-    db: AsyncSession, rows: list[MessageTool], entry: str
-) -> dict[str, list[dict[str, str]]]:
-    """The sources of the web searches among `rows`, by tool line. Their results alone are
-    read."""
-    found: dict[str, list[dict[str, str]]] = {
-        r.id: [] for r in rows if websearch.is_search_call(r.call_name, entry)
+    db: AsyncSession, rows: list[MessageTool], settings: Settings
+) -> dict[str, list[dict[str, Any]]]:
+    """The sources of the web and knowledge searches among `rows`, by tool line. Their results
+    alone are read."""
+    documents = await _knowledge_lines(db, rows, settings.knowledge_server)
+    found: dict[str, list[dict[str, Any]]] = {
+        r.id: []
+        for r in rows
+        if r.id in documents or websearch.is_search_call(r.call_name, settings.web_search_server)
     }
     done = [r.id for r in rows if r.id in found and r.status == "done"]
     if done:
         query = select(MessageTool.id, MessageTool.result).where(MessageTool.id.in_(done))
         for row_id, result in await db.execute(query):
-            found[row_id] = websearch.sources(result)
+            read = knowledge.sources if row_id in documents else websearch.sources
+            found[row_id] = read(result)
     return found
 
 
 async def _tool_lines(
-    db: AsyncSession, message_ids: list[str], web_search: str
+    db: AsyncSession, message_ids: list[str], settings: Settings
 ) -> dict[str, list[MessageToolOut]]:
     if not message_ids:
         return {}
@@ -444,7 +478,7 @@ async def _tool_lines(
             select(PendingAction).where(PendingAction.message_tool_id.in_([r.id for r in rows]))
         )
     }
-    sources = await _sources(db, rows, web_search)
+    sources = await _sources(db, rows, settings)
     lines: dict[str, list[MessageToolOut]] = {}
     for row in rows:
         lines.setdefault(row.message_id, []).append(
@@ -597,6 +631,7 @@ async def _run(
             tools=offering,
             servers=servers,
             web_search=toolbox is not None and toolbox.web_search,
+            knowledge=toolbox is not None and toolbox.knowledge,
         )
         prepare = partial(
             prepare_turn,
@@ -618,7 +653,6 @@ async def _run(
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
-        turn.web_search = state.settings.web_search_server
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise
@@ -698,6 +732,7 @@ async def _toolbox(
         result_chars=state.settings.mcp_result_chars,
         writes=ToolAudit(state, principal),
         web_search=state.settings.web_search_server,
+        knowledge_search=state.settings.knowledge_server,
     )
     return toolbox, servers
 
@@ -737,7 +772,6 @@ async def decide(
         turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None)
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
-        turn.web_search = state.settings.web_search_server
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise

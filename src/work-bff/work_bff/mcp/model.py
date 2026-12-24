@@ -118,6 +118,15 @@ def text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _link(item: dict[str, Any]) -> str:
+    """A `resource_link` as one line of text: its name and its URI, never followed."""
+    name, uri = (
+        "".join(c for c in str(item.get(key) or "") if c.isprintable()).strip()[:2000]
+        for key in ("name", "uri")
+    )
+    return f"[{name}: {uri}]" if name and uri else f"[{name or uri or 'link'}]"
+
+
 @dataclass(frozen=True, slots=True)
 class ToolResult:
     content: list[dict[str, Any]]
@@ -140,7 +149,7 @@ class ToolResult:
                 else:
                     parts.append(f"[{resource.get('uri') or 'resource'}]")
             elif kind == "resource_link":
-                parts.append(f"[{item.get('name') or item.get('uri') or 'link'}]")
+                parts.append(_link(item))
             elif kind in ("image", "audio"):
                 parts.append(f"[{kind}: {item.get('mimeType', '')}]")
         if not any(p.strip() for p in parts) and self.structured is not None:

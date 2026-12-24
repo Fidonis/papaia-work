@@ -65,7 +65,6 @@ from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, 
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
-from work_bff.mcp import websearch
 
 logger = logging.getLogger(__name__)
 
@@ -146,8 +145,6 @@ class PreparedTurn:
     max_calls: int = 8
     # Tokens of all model calls of the step after which no tool runs any more; 0: no limit.
     token_budget: int = 0
-    # The catalogue entry of the web search (`mcp/websearch.py`); empty: none.
-    web_search: str = ""
     resume: Resume | None = None
     # The data class of the step's first model call; tool results raise it for the next ones.
     data_class: str = HIGHEST
@@ -183,10 +180,10 @@ def message_dict(message: Message) -> dict[str, Any]:
 def tool_dict(
     row: MessageTool,
     action_id: str | None = None,
-    sources: list[dict[str, str]] | None = None,
+    sources: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """A tool line as the browser shows it (event payload and stored message alike). `sources`
-    is a list for a web search, also an empty one, and None for every other call."""
+    is a list for a web or knowledge search, also an empty one, and None for every other call."""
     status, error = row.status, row.error
     if error == "stopped":
         # Lines stopped before the status "stopped" existed kept it as their error.
@@ -224,17 +221,14 @@ def connection_required(ref: ToolRef, outcome: ToolOutcome) -> bytes:
     )
 
 
-def tool_finished(row_id: str, outcome: ToolOutcome, *, search: bool = False) -> bytes:
+def tool_finished(row_id: str, outcome: ToolOutcome) -> bytes:
     """The event of a finished tool call; a failure carries the request's correlation id, a web
-    search its sources."""
+    or knowledge search its sources."""
     failed = outcome.error is not None
-    found = {}
-    if search:
-        found["sources"] = [] if failed else websearch.sources(outcome.text)
     return sse(
         "tool.finished",
         {
-            **found,
+            **outcome.shown,
             "id": row_id,
             "status": "failed" if failed else "done",
             "error": outcome.error,
@@ -581,13 +575,12 @@ async def stream_turn(
         """Runs a reading tool; yields events and, last, the tool message for the model."""
         row = await add_tool(ref, "running", arguments)
         running.add(row.id)
-        search = websearch.is_search_call(ref.model_name, turn.web_search)
-        yield sse("tool.started", tool_dict(row, sources=[] if search else None))
+        yield sse("tool.started", tool_dict(row, sources=[] if ref.lists_sources else None))
         if turn.toolbox is None:  # only called with a toolbox
             raise RuntimeError("tool call without a toolbox")
         outcome = await turn.toolbox.run(ref, arguments, may_repeat=True)
         await finish_tool(row.id, outcome)
-        yield tool_finished(row.id, outcome, search=search)
+        yield tool_finished(row.id, outcome)
         if outcome.sign_in:
             yield connection_required(ref, outcome)
         yield {"role": "tool", "tool_call_id": call_id, "content": _content(ref, outcome)}

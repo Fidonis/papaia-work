@@ -89,6 +89,18 @@ address of the result, exactly as in the result, for example [source](https://â€
 links is allowed and wanted. Link only addresses of the results and never invent one; say so \
 when the results do not support a statement."""
 
+_KNOWLEDGE_DE = """- Wissenssuche: Belegen Sie jede Aussage aus einem Dokument unmittelbar \
+dahinter mit einem Markdown-Link auf den Wert `cite` des Treffers, genau wie im Ergebnis, zum \
+Beispiel [Quelle](#source-1a2b3c4d5e). Nennen Sie im Satz die Seite, wenn der Treffer eine hat \
+(`page_start`, `page_end`) und es auf die Stelle ankommt. Setzen Sie nur Werte aus den Treffern \
+ein und erfinden Sie keine; belegen die Treffer eine Aussage nicht, sagen Sie das."""
+
+_KNOWLEDGE_EN = """- Knowledge search: support every statement taken from a document right after \
+it with a Markdown link to the value `cite` of the hit, exactly as in the result, for example \
+[source](#source-1a2b3c4d5e). Name the page in the sentence where the hit has one (`page_start`, \
+`page_end`) and the place matters. Use only values of the hits and never invent one; say so when \
+the hits do not support a statement."""
+
 _SERVERS = {
     "de": ("## Hinweise der eingeschalteten Server", "Hinweise von {title}:"),
     "en": ("## Notes of the servers switched on", "Notes from {title}:"),
@@ -168,11 +180,12 @@ def system_prompt(
     results: bool = False,
     unsent: bool = False,
     web_search: bool = False,
+    knowledge: bool = False,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
     of earlier calls; `unsent`: there are some this model does not get. `web_search`: the web
-    search is among the tools."""
+    search is among the tools; `knowledge`: the knowledge search is."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -185,6 +198,8 @@ def system_prompt(
         parts.append(_UNSENT_EN if english else _UNSENT_DE)
     if tools and web_search:
         parts.append(_SEARCH_EN if english else _SEARCH_DE)
+    if tools and knowledge:
+        parts.append(_KNOWLEDGE_EN if english else _KNOWLEDGE_DE)
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
         parts.append(_servers(instructions, locale))

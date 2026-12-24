@@ -109,7 +109,8 @@ export function ToolLines({
     <ul className="tool-lines">
       {tools.map((line) => {
         const failed = failure(line);
-        // What left the installation, visible without opening the line.
+        // What was searched for, visible without opening the line: the terms of a web search left
+        // the installation.
         const query = line.sources ? line.arguments.query : null;
         return line.status === "pending" && line.action_id && onDecide ? (
           <li key={line.id}>

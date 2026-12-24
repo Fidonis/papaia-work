@@ -97,6 +97,12 @@ All notable changes to this project are documented in this file. The format foll
   through a reading tool that is approved, enabled and unchanged; the texts are shown as plain
   text and links come from the catalogue's targets (#34). New routes: `GET /api/v1/me/widgets`
   and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
+- **Documents as sources**: an answer that rests on the knowledge search of the platform (the
+  catalogue entry `qdrant.collections`, qdrant-mcp-rbac from 0.7.0 on) lists the documents with file
+  name, pages and collection in the numbered list of the web search, each document once and only
+  what the search returned, and numbers the statements that cite them. A link appears only where the
+  document carries a safe web address. The text export lists them as well. New setting
+  `WORK_KNOWLEDGE_SERVER` (default `qdrant.collections`, empty: off).
 - **Token budget per answer**: `WORK_TURN_TOKEN_BUDGET` (default `0`, no limit) stops further tool
   calls once the model calls of an answer used that many tokens; the model then writes its answer.
 - **Search over the own conversations** (#60): the page of all conversations searches titles and
@@ -116,6 +122,8 @@ All notable changes to this project are documented in this file. The format foll
 - **Tool servers by the class of the conversation** (#56): a server whose class is below it is not
   offered, also within a step once a tool result raises the class. The conversation names the
   server and the reason instead of leaving it out silently.
+- **Links to resources** in a tool result (`resource_link`) reach the model with their URI, no
+  longer by name only.
 - **Errors reported by a tool** (#55) reach the model between the marks of foreign content, like
   a result.
 - **The list of all conversations** (#60) loads page by page while scrolling and is sorted by the
