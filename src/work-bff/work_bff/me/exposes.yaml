@@ -85,11 +85,11 @@ exposes:
         until: deleted_by_person
         note:
           de: >-
-            Gespräche, Analysen, Postfächer, Anmeldungen und Einstellungen bis die Person sie
+            Gespräche, Analysen, Postfächer, eigene Vorlagen, Anmeldungen und Einstellungen bis die Person sie
             löscht oder ihre Daten insgesamt gelöscht werden; Sitzungen höchstens 12 Stunden.
             Jede Löschung steht im Löschjournal und gilt nach einer Wiederherstellung erneut.
           en: >-
-            Conversations, analyses, mailboxes, sign-ins and settings until the person deletes
+            Conversations, analyses, mailboxes, own templates, sign-ins and settings until the person deletes
             them or all of the person's data is erased; sessions 12 hours at most. Every
             deletion is in the erasure journal and applies again after a restore.
       categories:
@@ -254,6 +254,39 @@ exposes:
                 Until the administration withdraws the access or removes the server (then 30
                 days) or all of the person's data is erased; then the person's name on the
                 administration's decisions goes as well.
+          data_class: personal
+          erasure: person_erase
+        - id: presets
+          title: {de: "Eigene Vorlagen", en: "Own templates"}
+          purpose:
+            de: >-
+              Vorlagen, die eine Person für sich anlegt: Titel, Beschreibung, Anweisungen,
+              Werkzeugwahl, Modell und Beispielfragen, dazu frühere Fassungen, mit denen noch ein
+              Gespräch begonnen ist. Niemand sonst kann sie lesen; die Verwaltung sieht nur ihre
+              Anzahl.
+            en: >-
+              Templates a person writes for themselves: title, description, instructions, choice
+              of tools, model and example questions, and earlier wordings a conversation was
+              still started with. Nobody else can read them; the administration sees their
+              number only.
+          legal_basis:
+            de: >-
+              Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die
+              Person). Verantwortlicher ist der Betreiber: er prüft bei Beschäftigtendaten § 26
+              BDSG und führt die Verarbeitung im Verzeichnis nach Art. 30 DSGVO.
+            en: >-
+              Art. 6(1)(b) GDPR as a template (providing the workplace to the person). The
+              operator is the controller: checks § 26 BDSG for employee data and keeps the
+              processing in the record of Art. 30 GDPR.
+          retention:
+            until: deleted_by_person
+            note:
+              de: >-
+                Bis die Person die Vorlage löscht oder ihre Daten insgesamt gelöscht werden; das
+                bleibt auch so, solange die eigenen Vorlagen abgeschaltet sind.
+              en: >-
+                Until the person deletes the template or all of the person's data is erased; this
+                also holds while own templates are switched off.
           data_class: personal
           erasure: person_erase
         - id: settings

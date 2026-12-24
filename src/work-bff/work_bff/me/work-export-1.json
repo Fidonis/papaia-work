@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "papaia.work-export/1",
-  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses, mail accounts, tool calls with their arguments and results, sign-ins to tools, the choice of tools and access requests, without passwords or tokens. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
+  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses, mail accounts, tool calls with their arguments and results, sign-ins to tools, the choice of tools, access requests and the presets of their own, without passwords or tokens. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "exported_at", "person", "settings", "dashboard", "conversations", "analyses", "mail_accounts"],
@@ -266,6 +266,39 @@
               "server_id": {"type": "string"},
               "server": {"type": "string"},
               "granted_at": {"type": "string", "format": "date-time"}
+            }
+          }
+        }
+      }
+    },
+    "presets": {
+      "description": "The presets the person wrote for themselves, with every version the workplace holds: the current one and those a conversation was started with.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "created_at", "updated_at", "versions"],
+        "properties": {
+          "id": {"type": "string"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"},
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["version", "current", "title", "description", "instructions", "tools", "model", "examples", "created_at"],
+              "properties": {
+                "version": {"type": "string"},
+                "current": {"type": "boolean"},
+                "title": {"type": "object", "additionalProperties": {"type": "string"}},
+                "description": {"type": "object", "additionalProperties": {"type": "string"}},
+                "instructions": {"type": "object", "additionalProperties": {"type": "string"}},
+                "tools": {"type": "array", "items": {"type": "string"}},
+                "model": {"type": ["string", "null"]},
+                "examples": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+                "created_at": {"type": "string", "format": "date-time"}
+              }
             }
           }
         }

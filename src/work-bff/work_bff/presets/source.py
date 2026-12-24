@@ -76,7 +76,11 @@ async def _apply(sessionmaker: async_sessionmaker[AsyncSession], entries: list[F
     """Bring the imported presets of work-db in line with `entries`."""
     async with sessionmaker() as db, db.begin():
         # Held against a change of an administrator until the import is committed.
-        imported = select(Preset).where(Preset.source_type != "manual").with_for_update()
+        imported = (
+            select(Preset)
+            .where(Preset.source_type != "manual", Preset.owner.is_(None))
+            .with_for_update()
+        )
         rows = {p.id: p for p in await db.scalars(imported)}
         known = {
             v.id: v

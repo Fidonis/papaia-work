@@ -56,6 +56,7 @@ from work_bff.db import (
     MessageFile,
     MessageTool,
     PendingAction,
+    Preset,
     as_utc,
     listed_filter,
     utcnow,
@@ -421,6 +422,16 @@ async def create_conversation(
         db.add(conversation)
         if start is not None:
             await db.flush()
+            if start.own:
+                # Its owner may have changed or deleted it since it was read; the lock makes
+                # that wait until the conversation holds its version.
+                current = await db.scalar(
+                    select(Preset.current_version_id)
+                    .where(Preset.id == start.preset_id)
+                    .with_for_update()
+                )
+                if current != start.version_id:
+                    raise HTTPException(status.HTTP_409_CONFLICT, detail="preset_changed")
             db.add(
                 ConversationPreset(
                     conversation_id=conversation.id,
@@ -483,11 +494,11 @@ async def get_conversation(
         **summary.model_dump(),
         messages=messages,
         data_class=await conversation_class(state, conversation_id),
-        preset=_preset_out(preset),
+        preset=_preset_out(preset, own_presets=state.settings.own_presets),
     )
 
 
-def _preset_out(kept: offer.Kept | None) -> ConversationPresetOut | None:
+def _preset_out(kept: offer.Kept | None, *, own_presets: bool) -> ConversationPresetOut | None:
     if kept is None:
         return None
     return ConversationPresetOut(
@@ -497,6 +508,8 @@ def _preset_out(kept: offer.Kept | None) -> ConversationPresetOut | None:
         left_out=kept.chosen.left_out,
         left_out_other=kept.chosen.left_out_other,
         model_left_out=kept.chosen.model_left_out,
+        own=kept.own,
+        off=kept.own and not own_presets,
     )
 
 
@@ -742,6 +755,9 @@ async def _run(
         offering = toolbox is not None and len(toolbox) > 0
         async with state.db.sessionmaker() as db:
             preset = await offer.kept(db, conversation_id)
+        # Switched off, a person's own instructions are not sent; their preset is kept.
+        if preset is not None and preset.own and not state.settings.own_presets:
+            preset = None
         system = partial(
             system_prompt,
             name=state.settings.partner_name,
@@ -761,6 +777,7 @@ async def _run(
                 localized(preset.content.title, locale),
                 localized(preset.content.instructions, locale),
             ),
+            own_preset=preset is not None and preset.own,
         )
         prepare = partial(
             prepare_turn,

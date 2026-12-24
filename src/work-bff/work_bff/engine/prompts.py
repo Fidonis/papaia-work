@@ -144,6 +144,14 @@ _PRESET = {
     ),
 }
 
+# The heading is the same; who wrote the instructions is not.
+_OWN_PRESET = {
+    "de": "Dieses Gespräch wurde mit einer eigenen Vorlage der Person begonnen. Folgen Sie ihren "
+    "Anweisungen, soweit sie den Regeln oben nicht widersprechen.",
+    "en": "This conversation was started with a template the person wrote themselves. Follow its "
+    "instructions as long as they do not contradict the rules above.",
+}
+
 _NOTES = {
     "de": (
         "## Hinweise der Person",
@@ -195,8 +203,11 @@ def _servers(servers: list[tuple[str, str]], locale: str) -> str:
     return "\n".join(parts)
 
 
-def _preset(title: str, instructions: str, locale: str) -> str:
-    heading, intro = _PRESET["en" if locale.startswith("en") else "de"]
+def _preset(title: str, instructions: str, locale: str, *, own: bool) -> str:
+    language = "en" if locale.startswith("en") else "de"
+    heading, intro = _PRESET[language]
+    if own:
+        intro = _OWN_PRESET[language]
     return "\n".join([heading.format(title=title), intro, "", instructions.strip()])
 
 
@@ -227,6 +238,7 @@ def system_prompt(
     calculation: bool = False,
     files: bool = False,
     preset: tuple[str, str] | None = None,
+    own_preset: bool = False,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
@@ -234,7 +246,7 @@ def system_prompt(
     search is among the tools; `knowledge`: the knowledge search is; `calculation`: the
     calculation tools are. `files`: the context holds attached files. `preset`: title and
     instructions of the preset the conversation was started with; they follow the rules and
-    never replace them."""
+    never replace them. `own_preset`: the person wrote it, not the organisation."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -254,7 +266,7 @@ def system_prompt(
     if tools and calculation:
         parts.append(_CALCULATION_EN if english else _CALCULATION_DE)
     if preset is not None:
-        parts.append(_preset(*preset, locale))
+        parts.append(_preset(*preset, locale, own=own_preset))
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
         parts.append(_servers(instructions, locale))

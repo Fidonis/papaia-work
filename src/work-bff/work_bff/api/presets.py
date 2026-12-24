@@ -2,7 +2,8 @@
 administration for administrators with WORK_ADMIN_ROLE (*Verwaltung > Vorlagen*).
 
 A preset a person may not see answers like one that does not exist. Every change writes one
-audit row in its transaction, naming the preset and never its content.
+audit row in its transaction, naming the preset and never its content. A person's own presets
+are written through `api/own_presets.py`; the administration counts them and reads none.
 """
 
 from __future__ import annotations
@@ -13,8 +14,9 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from papaia_kit.authz import Effect
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from work_bff.api.mcp_admin import Admin
 from work_bff.api.preset_schemas import (
@@ -52,19 +54,24 @@ def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
 
 
-async def _models(state: AppState) -> list[str]:
+def require_own_presets(state: AppState) -> None:
+    if not state.settings.own_presets:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="own_presets_off")
+
+
+async def offered_models(state: AppState) -> list[str]:
     try:
         return await state.llm.models()
     except LLMError as exc:
         raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
 
 
-async def _model_for(state: AppState, wanted: str | None) -> tuple[str | None, str | None]:
+async def model_for(state: AppState, wanted: str | None) -> tuple[str | None, str | None]:
     """The preset's model if the person is offered it, else None and the one left out."""
     if not wanted:
         return None, None
     catalog = state.catalog.get() if state.catalog is not None else None
-    if wanted in await _models(state) and (
+    if wanted in await offered_models(state) and (
         route_exceeded(catalog, wanted, state.settings.text_class) is None
     ):
         return wanted, None
@@ -78,9 +85,13 @@ async def _startable(
     await state.presets.refresh()
     admin = state.settings.admin_role in principal.roles
     async with state.db.sessionmaker() as db:
-        preset = await offer.find(db, key, principal.roles, admin=admin)
+        preset = await offer.find(db, key, principal.roles, sub=principal.sub, admin=admin)
         if preset is None:
             raise _not_found()
+        # Only the owner gets this far with an own preset, so the answer tells nobody else
+        # that it exists.
+        if preset.owner is not None:
+            require_own_presets(state)
         content = await offer.content_of(db, preset.current_version_id)
     return preset, preset.current_version_id, content
 
@@ -94,6 +105,7 @@ class Start:
     model: str | None
     model_left_out: str | None
     tools: offer.ToolPlan
+    own: bool
 
 
 async def start_from(
@@ -107,41 +119,49 @@ async def start_from(
     """`own_model`, `own_tools`: the person chose a model or the tool servers for the
     conversation; those of the preset are not used, and none of them counts as left out."""
     preset, version_id, content = await _startable(state, principal, key)
-    model, left_out = (None, None) if own_model else await _model_for(state, content.model)
+    model, left_out = (None, None) if own_model else await model_for(state, content.model)
     tools = offer.ToolPlan()
     if not own_tools:
         tools = await offer.plan_tools(
             state.mcp, principal, content.tools, limit=state.settings.mcp_max_tools
         )
-    return Start(preset.id, version_id, model, left_out, tools)
+    return Start(preset.id, version_id, model, left_out, tools, preset.owner is not None)
 
 
 @router.get("/api/v1/presets", response_model=PresetList)
 async def list_presets(principal: CurrentPrincipal, state: State) -> PresetList:
+    """What the person may start with: the organisation's presets and, while they are not
+    switched off, their own."""
     await state.presets.refresh()
+    own_enabled = state.settings.own_presets
+    # Never another person's: those are not even read.
+    owners: list[ColumnElement[bool]] = [Preset.owner.is_(None)]
+    if own_enabled:
+        owners.append(Preset.owner == principal.sub)
     async with state.db.sessionmaker() as db:
         rows = await db.execute(
             select(Preset, PresetVersion.content)
             .join(PresetVersion, PresetVersion.id == Preset.current_version_id)
-            .where(Preset.state == "enabled", Preset.removed_at.is_(None))
+            .where(or_(*owners), Preset.state == "enabled", Preset.removed_at.is_(None))
         )
         items = [
             PresetSummary(
                 id=preset.id,
                 title=content.get("title") or {},
                 description=content.get("description") or {},
+                own=preset.owner is not None,
             )
             for preset, content in rows
-            if offer.offered_to(preset, principal.roles)
+            if preset.owner is not None or offer.offered_to(preset, principal.roles)
         ]
-    items.sort(key=lambda p: (next(iter(p.title.values()), "").casefold(), p.id))
-    return PresetList(items=items)
+    items.sort(key=lambda p: (p.own, next(iter(p.title.values()), "").casefold(), p.id))
+    return PresetList(items=items, own_enabled=own_enabled)
 
 
 @router.get("/api/v1/presets/{key}", response_model=PresetDetail)
 async def get_preset(key: str, principal: CurrentPrincipal, state: State) -> PresetDetail:
     preset, _, content = await _startable(state, principal, key)
-    model, left_out = await _model_for(state, content.model)
+    model, left_out = await model_for(state, content.model)
     tools = await offer.plan_tools(
         state.mcp, principal, content.tools, limit=state.settings.mcp_max_tools
     )
@@ -150,7 +170,8 @@ async def get_preset(key: str, principal: CurrentPrincipal, state: State) -> Pre
         title=content.title,
         description=content.description,
         examples=content.examples,
-        offered=offer.offered_to(preset, principal.roles),
+        offered=preset.owner is not None or offer.offered_to(preset, principal.roles),
+        own=preset.owner is not None,
         tools=tools.available,
         left_out=tools.left_out,
         left_out_other=tools.left_out_other,
@@ -208,7 +229,7 @@ async def _detail(db: AsyncSession, preset: Preset) -> AdminPreset:
     )
 
 
-def _same(shown: str, held: str | None) -> None:
+def same_revision(shown: str, held: str | None) -> None:
     """Refuses a decision on a content that is not the one the preset holds now."""
     if shown != held:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="preset_changed")
@@ -224,7 +245,7 @@ async def _locked(db: AsyncSession, preset_id: str) -> Preset:
     return preset
 
 
-async def _record(state: AppState, db: AsyncSession, acting: Acting, preset_id: str) -> None:
+async def record_preset(state: AppState, db: AsyncSession, acting: Acting, preset_id: str) -> None:
     await state.audit.record(
         db,
         operation_event(
@@ -255,7 +276,11 @@ async def _check_choices(
     if not set(content.tools) <= refs:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="unknown_tool")
     held = {c.get("model") for c in known}
-    if content.model and content.model not in held and content.model not in await _models(state):
+    if (
+        content.model
+        and content.model not in held
+        and content.model not in await offered_models(state)
+    ):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="model_not_allowed")
 
 
@@ -273,6 +298,9 @@ async def list_all(_: Admin, state: State) -> AdminPresetList:
             .where(Preset.owner.is_(None))
         )
         items = [_summary(p, PresetContent.model_validate(c)) for p, c in rows]
+        own_count = await db.scalar(
+            select(func.count()).select_from(Preset).where(Preset.owner.is_not(None))
+        )
     # What waits for a decision first.
     items.sort(
         key=lambda p: (
@@ -281,13 +309,15 @@ async def list_all(_: Admin, state: State) -> AdminPresetList:
             p.id,
         )
     )
-    return AdminPresetList(items=items)
+    return AdminPresetList(
+        items=items, own_count=int(own_count or 0), own_enabled=state.settings.own_presets
+    )
 
 
 @router.get("/api/v1/admin/presets/options", response_model=PresetOptions)
 async def options(_: Admin, state: State) -> PresetOptions:
     try:
-        models = await _models(state)
+        models = await offered_models(state)
     except WorkError:
         # Without the model gateway a preset can still be changed, enabled and disabled.
         models = []
@@ -321,7 +351,7 @@ async def create(body: PresetWrite, admin: Admin, state: State) -> AdminPreset:
             )
         )
         await db.flush()
-        await _record(state, db, acting, preset.id)
+        await record_preset(state, db, acting, preset.id)
         return await _detail(db, preset)
 
 
@@ -353,7 +383,7 @@ async def change(preset_id: str, body: PresetChange, admin: Admin, state: State)
     content = body.content.stored()
     async with state.db.sessionmaker() as db, db.begin():
         preset = await _locked(db, preset_id)
-        _same(body.revision, preset.current_version_id)
+        same_revision(body.revision, preset.current_version_id)
         current = await db.get_one(PresetVersion, preset.current_version_id)
         preset.roles = _roles(body)
         preset.updated_at = utcnow()
@@ -381,7 +411,7 @@ async def change(preset_id: str, body: PresetChange, admin: Admin, state: State)
                 db.add(version)
                 preset.current_version_id = version.id
         await db.flush()
-        await _record(state, db, acting, preset.id)
+        await record_preset(state, db, acting, preset.id)
         return await _detail(db, preset)
 
 
@@ -397,11 +427,11 @@ async def set_enabled(
         if body.enabled and preset.removed_at is not None:
             raise HTTPException(status.HTTP_409_CONFLICT, detail="preset_removed")
         if body.enabled:
-            _same(body.revision, preset.current_version_id)
+            same_revision(body.revision, preset.current_version_id)
         preset.state = "enabled" if body.enabled else "disabled"
         preset.updated_at = utcnow()
         await db.flush()
-        await _record(state, db, acting, preset.id)
+        await record_preset(state, db, acting, preset.id)
         return await _detail(db, preset)
 
 
@@ -415,11 +445,11 @@ async def decide_new_version(
         preset = await _locked(db, preset_id)
         if preset.source_version_id is None or (preset.source_version_id == preset.base_version_id):
             raise HTTPException(status.HTTP_409_CONFLICT, detail="no_new_version")
-        _same(body.revision, preset.source_version_id)
+        same_revision(body.revision, preset.source_version_id)
         preset.base_version_id = preset.source_version_id
         if body.take:
             preset.current_version_id = preset.source_version_id
         preset.updated_at = utcnow()
         await db.flush()
-        await _record(state, db, acting, preset.id)
+        await record_preset(state, db, acting, preset.id)
         return await _detail(db, preset)

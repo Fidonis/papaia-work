@@ -8,7 +8,7 @@ content:
 - `category:<category>:<cutoff>[:<receipt>]`: the person's rows of a category created up to
   `cutoff` (`YYYYMMDDTHHMMSS.ffffffZ`, UTC), with the receipt of papaia Me if there is one;
 - `conversation:<id>`, `analysis:<id>`, `mail_account:<id>[:<receipt>]`,
-  `tool_sign_in:<server id>`: one object of the person;
+  `tool_sign_in:<server id>`, `preset:<id>` (one of their own): one object of the person;
 - `message:<id>:<cutoff>`: the message and every later one of its conversation, removed when the
   person edited it at `cutoff`; nothing once the message itself was edited at or after that;
 - `person:<correlation id>` (kind `erase_subject`): every row of the person.
@@ -61,6 +61,7 @@ CATEGORIES = (
     "tool_sign_ins",
     "tool_choices",
     "tool_access",
+    "presets",
     "settings",
     "sessions",
     "audit_outbox",
@@ -81,7 +82,7 @@ OWN_CONVERSATIONS = Conversation.id.not_in(select(Analysis.conversation_id))
 _CUTOFF_FORMAT = "%Y%m%dT%H%M%S.%fZ"
 _ID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _REF = re.compile(
-    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|person|message)"
+    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|preset|person|message)"
     rf":(?P<id>{_ID})(?::(?P<cutoff>[0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z))?(?::(?P<receipt>{_ID}))?"
 )
 
@@ -103,7 +104,8 @@ def category_ref(category: str, moment: datetime, receipt_id: str | None = None)
 
 
 def object_ref(kind: str, object_id: str, receipt_id: str | None = None) -> str:
-    """`conversation`, `analysis`, `mail_account` or `tool_sign_in` with the object's id."""
+    """`conversation`, `analysis`, `mail_account`, `tool_sign_in` or `preset` with the object's
+    id."""
     ref = f"{kind}:{object_id}"
     if receipt_id:
         ref = f"{ref}:{receipt_id}"
@@ -282,6 +284,11 @@ async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
             delete(McpCredential).where(McpCredential.server_id == ref.id, McpCredential.sub == sub)
         )
         erased.add("tool_sign_ins", _rows(result))
+    elif ref.type == "preset":
+        # Its versions go with it, and with them the instructions of the conversations started
+        # with it (foreign keys).
+        result = await db.execute(delete(Preset).where(Preset.id == ref.id, Preset.owner == sub))
+        erased.add("presets", _rows(result))
     elif ref.type == "message" and ref.before is not None:
         await _remove_from(db, sub, ref.id, ref.before)
     else:
@@ -355,9 +362,9 @@ async def erase_person(db: AsyncSession, sub: str) -> Erased:
     for category, model in tables:
         result = await db.execute(delete(model).where(model.sub == sub))
         erased.add(category, _rows(result))
-    # Presets private to the person (none can be created yet); their versions go with them.
+    # Presets private to the person; their versions go with them.
     result = await db.execute(delete(Preset).where(Preset.owner == sub))
-    erased.add("settings", _rows(result))
+    erased.add("presets", _rows(result))
     for column in (McpServer.approved_by, McpTool.approved_by, McpAccessRequest.decided_by):
         await db.execute(update(column.class_).where(column == sub).values({column.key: None}))
     await db.execute(
