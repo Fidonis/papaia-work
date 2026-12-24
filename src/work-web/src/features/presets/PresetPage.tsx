@@ -117,7 +117,8 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
                 </>
               ) : (
                 <>
-                  {ownEnabled ? (
+                  {/* An administrator trying one that is not offered cannot copy it. */}
+                  {ownEnabled && preset.offered ? (
                     <Link
                       to={`/presets/new?copy=${encodeURIComponent(preset.id)}`}
                       className="pk-btn"

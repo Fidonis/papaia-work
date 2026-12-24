@@ -288,6 +288,11 @@ describe("an own preset where presets are used", () => {
     );
   });
 
+  it("is not offered for copying where only an administrator sees the preset", () => {
+    page({ ...detail, id: "neu", own: false, offered: false });
+    expect(screen.queryByRole("link", { name: "Als eigene Vorlage kopieren" })).not.toBeInTheDocument();
+  });
+
   it("is named in its conversation, also while switched off", () => {
     setup(
       "/",
