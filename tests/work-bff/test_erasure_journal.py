@@ -15,6 +15,7 @@ import os
 import secrets
 import shutil
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -34,14 +35,14 @@ if sys.platform == "win32":
     pytest.skip("the erasure journal needs fcntl (Linux)", allow_module_level=True)
 
 from fastapi.testclient import TestClient
-from papaia_kit.erasure import ErasureKey
+from papaia_kit.erasure import ErasureKey, StartGate
 
 from conftest import FakeLiteLLM, assert_envelope, audit_rows
 from erasurefakes import ANNA, BEN, add_person, add_server, rows_naming
 from mefakes import BASE, DATA, PERSON, bearer, me_settings, new_key, realm, run
 from retentionfakes import add_analysis, add_conversation, days_ago
 from tlsfakes import FakeCA
-from work_bff import retention
+from work_bff import cli, retention
 from work_bff.config import Settings
 from work_bff.db import Analysis, Conversation, Database, MailAccount, WebSession, utcnow
 from work_bff.main import create_app
@@ -446,6 +447,36 @@ def test_clearing_a_history_is_journaled_and_applies_again_after_a_restore(
         assert (body["applied"], body["ready"]) == (1, True)
         assert _conversations(client) == (idle - cleared) | kept
         assert _count(client, Analysis) == 1
+
+
+def test_a_history_is_cleared_while_another_deletion_is_about_to_commit(
+    journal: Settings, fake_llm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _app(journal, fake_llm) as client:
+        _seed_by_age(client)
+        erasure = _state(client).erasure
+        assert erasure is not None
+
+        async def write_the_line() -> None:
+            await erasure.record("conversation:x", BEN, correlation_id=None)
+
+        run(client, write_the_line)
+
+    checked = StartGate.check
+
+    def commit_after_the_first_look(gate: StartGate) -> Any:
+        result = checked(gate)
+        if not result.ready:
+            with sqlite3.connect(_database(journal)) as db:
+                db.execute("UPDATE erasure_state SET applied_seq = 1")
+        return result
+
+    monkeypatch.setattr(StartGate, "check", commit_after_the_first_look)
+    monkeypatch.setattr(cli, "GATE_PAUSE_SECONDS", 0)
+    monkeypatch.setenv("PAPAIA_PERSON_SUB", ANNA)
+    result = asyncio.run(cli.history_clear(journal))
+    # All but the analysis and the answer being written.
+    assert (result["conversations"], result["skipped"], result["journaled"]) == (7, 1, True)
 
 
 def test_the_retention_period_is_journaled_and_waits_for_the_replay(

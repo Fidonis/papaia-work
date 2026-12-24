@@ -54,6 +54,10 @@ COMMANDS = (
 )
 TRIGGERS = ("restore", "rollback", "recover-snapshot")
 SERVICE_ACCOUNT = "papaia-ctl"
+# A deletion of the running service writes its journal line before it commits, so work-db is
+# behind for that moment: `history-clear` looks again before it refuses.
+GATE_CHECKS = 3
+GATE_PAUSE_SECONDS = 1.0
 
 
 class UsageError(Exception):
@@ -218,8 +222,13 @@ async def history_clear(settings: Settings) -> dict[str, Any]:
         if settings.erasure_key_file:
             erasure = await _erasure(settings, db, audit)
             # A line written now would mark a restored work-db as replayed.
-            check = await asyncio.to_thread(erasure.gate.check)
-            if not check.ready:
+            for left in reversed(range(GATE_CHECKS)):
+                check = await asyncio.to_thread(erasure.gate.check)
+                if check.ready:
+                    break
+                if left:
+                    await asyncio.sleep(GATE_PAUSE_SECONDS)
+            else:
                 raise Refused(
                     "work-db is behind the erasure journal; let the core replay the journal first"
                 )
