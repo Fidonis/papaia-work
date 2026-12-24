@@ -20,7 +20,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 MAX_PICKS = 3
 # The answer waits for the choice at most this long.
 SECONDS = 15.0
+# How often the choice looks whether the person is still waiting.
+_POLL = 0.25
 # Questions before the current one that go with it.
 EARLIER = 2
 _QUESTION_CHARS = 4000
@@ -179,6 +181,21 @@ async def choose(
         # The choice is a help: without it the answer comes with what is switched on.
         logger.warning("tool choice failed: %s %s", type(exc).__name__, exc)
         return []
+
+
+async def unless_gone(
+    gone: Callable[[], Awaitable[bool]], choosing: Awaitable[list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """`choosing`, given up when the client has gone: a person who stops before the answer has
+    started does not wait for the choice before the next message is taken."""
+    task = asyncio.ensure_future(choosing)
+    try:
+        while not (await asyncio.wait({task}, timeout=_POLL))[0]:
+            if await gone():
+                return []
+        return task.result()
+    finally:
+        task.cancel()
 
 
 def kept_on(server: McpServer, own: Mapping[str, bool]) -> bool:

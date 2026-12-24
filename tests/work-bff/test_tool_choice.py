@@ -304,6 +304,61 @@ def test_a_write_of_a_chosen_server_waits_and_goes_on_after_the_decision(
     assert len(fake_llm.choices) == 1
 
 
+@pytest.mark.parametrize("auto", [False, True])
+def test_a_decided_write_goes_on_with_the_picks_only_while_the_choice_is_on(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, auto: bool
+) -> None:
+    client = _client(mcp_client)
+    approve(client, "qdrant", ["delete_collection"])
+    cid = _new_conversation(client)
+    fake_llm.choice = '["qdrant"]'
+    fake_llm.queue = [[tool_call("qdrant__delete_collection", {"q": "alt"}), "[DONE]"]]
+    events = _say(client, cid, "Lösch die alte Sammlung.")
+    [pending] = [data for name, data in events if name == "confirm.requested"]
+
+    # While the write waits, the person makes their own selection, without the server.
+    _put(client, cid, [], auto=auto)
+    client.post(
+        f"/api/v1/conversations/{cid}/actions/{pending['action_id']}",
+        json={"decision": "decline"},
+    )
+
+    # The step holds the call, so the tool stays named; whether it may be called again differs.
+    [named] = fake_llm.requests[-1]["tools"]
+    assert named["function"]["name"] == "qdrant__delete_collection"
+    assert (named["function"]["description"] != "Not offered now.") is auto
+
+
+def test_the_choice_is_given_up_when_the_client_is_gone() -> None:
+    cancelled = False
+
+    async def slow() -> list[dict[str, Any]]:
+        nonlocal cancelled
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        return []
+
+    async def quick() -> list[dict[str, Any]]:
+        return [{"server_id": "s"}]
+
+    async def gone() -> bool:
+        return True
+
+    async def here() -> bool:
+        return False
+
+    async def both() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        left = await choice.unless_gone(gone, slow())
+        await asyncio.sleep(0)
+        return left, await choice.unless_gone(here, quick())
+
+    assert asyncio.run(both()) == ([], [{"server_id": "s"}])
+    assert cancelled
+
+
 def test_content_of_files_and_tool_results_never_reaches_the_choice(
     mcp_client: Callable[..., TestClient], qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
 ) -> None:

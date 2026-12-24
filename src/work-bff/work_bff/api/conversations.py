@@ -680,7 +680,11 @@ def _check_content(state: AppState, content: str) -> None:
 
 @router.post("/{conversation_id}/messages")
 async def post_message(
-    conversation_id: str, body: MessageSend, principal: CurrentPrincipal, state: State
+    conversation_id: str,
+    body: MessageSend,
+    request: Request,
+    principal: CurrentPrincipal,
+    state: State,
 ) -> StreamingResponse:
     _check_content(state, body.content)
     if len(body.files) > state.settings.files_per_message:
@@ -694,6 +698,7 @@ async def post_message(
         body.content,
         body.mail,
         files=body.files,
+        gone=request.is_disconnected,
     )
 
 
@@ -702,6 +707,7 @@ async def edit_message(
     conversation_id: str,
     message_id: str,
     body: MessageEdit,
+    request: Request,
     principal: CurrentPrincipal,
     state: State,
 ) -> StreamingResponse:
@@ -709,15 +715,36 @@ async def edit_message(
     _check_content(state, body.content)
     edit = Edit(message_id=message_id, last_message_id=body.last_message_id, at=utcnow())
     return await _run(
-        state, principal, conversation_id, body.model, body.locale, body.content, body.mail, edit
+        state,
+        principal,
+        conversation_id,
+        body.model,
+        body.locale,
+        body.content,
+        body.mail,
+        edit,
+        gone=request.is_disconnected,
     )
 
 
 @router.post("/{conversation_id}/regenerate")
 async def regenerate(
-    conversation_id: str, body: Regenerate, principal: CurrentPrincipal, state: State
+    conversation_id: str,
+    body: Regenerate,
+    request: Request,
+    principal: CurrentPrincipal,
+    state: State,
 ) -> StreamingResponse:
-    return await _run(state, principal, conversation_id, body.model, body.locale, None, body.mail)
+    return await _run(
+        state,
+        principal,
+        conversation_id,
+        body.model,
+        body.locale,
+        None,
+        body.mail,
+        gone=request.is_disconnected,
+    )
 
 
 async def _run(
@@ -730,6 +757,8 @@ async def _run(
     mail: MailView | None = None,
     edit: Edit | None = None,
     files: list[str] | None = None,
+    *,
+    gone: Callable[[], Awaitable[bool]],
 ) -> StreamingResponse:
     conversation = await _owned(state, principal, conversation_id)
     acting: Acting | None = None
@@ -760,7 +789,7 @@ async def _run(
             questions, asked = await own_questions(
                 state.db.sessionmaker, conversation_id, content, edit
             )
-            picks = await choice.choose(
+            choosing = choice.choose(
                 state.mcp,
                 state.llm,
                 principal,
@@ -773,6 +802,7 @@ async def _run(
                 locale=locale,
                 user=state.crypto.pseudonym(principal.sub),
             )
+            picks = await choice.unless_gone(gone, choosing)
         toolbox, servers = await _toolbox(
             state, principal, conversation_id, model, data_class, picks
         )
@@ -939,7 +969,7 @@ async def decide(
     as the tool line's error. No check of the route's class either: the step keeps the model of
     the paused one, so a refusal would leave the decision without a way on; a call above the
     route is refused by the gateway after the decided write, as `turn.failed`."""
-    await _owned(state, principal, conversation_id)
+    conversation = await _owned(state, principal, conversation_id)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
@@ -956,9 +986,10 @@ async def decide(
         # server below the conversation's class (`stream_turn`). No class filter here: the
         # engine applies it at each model call, and the step, which holds tool calls, can
         # still name the tools where no server is left.
-        turn.toolbox, _ = await _toolbox(
-            state, principal, conversation_id, turn.model, None, turn.tool_picks
-        )
+        # The servers chosen for the question go on with it, unless the person has made their
+        # own selection since: then that one counts alone.
+        picks = turn.tool_picks if conversation.tools_auto else []
+        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None, picks)
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
     except BaseException:

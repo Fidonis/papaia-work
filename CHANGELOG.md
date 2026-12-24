@@ -37,7 +37,10 @@ All notable changes to this project are documented in this file. The format foll
 - **Saved tool defaults.** "Als Standard für neue Gespräche speichern" used to store "on" or "off"
   for every server. The migration removes the stored values that equal the administrator's default,
   except for the web search, so that a value nobody chose neither keeps a server out of the
-  automatic choice nor keeps it on once the administrator changes the default. A server a person set to "off" is never chosen for them.
+  automatic choice nor keeps it on once the administrator changes the default. A server a person
+  set to "off" is never chosen for them. An "off" saved before the upgrade where the
+  administrator's default is off as well is among the removed values: whoever meant it sets it
+  again under *Konten und Anmeldungen*.
 - **Stored tool results.** work-db now keeps the text of tool results with the conversation, so
   it and its backups hold data from the connected systems until the conversation is deleted or
   the answer is removed (regenerate or an edit). The storage declaration and the person's export

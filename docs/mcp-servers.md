@@ -625,7 +625,7 @@ What the person sees per server in the menu:
   A write that waits for confirmation on such a server is not run.
 - **Where the menu is.** Wherever the person talks to the partner (decided 2026-11-22):
   - in the composer of the start page, before the conversation exists; the selection starts with
-    the defaults and is sent along when the conversation is created;
+    the defaults, and is sent along when the conversation is created if the person changed it;
   - on the chat page;
   - in the conversation beside an analysis or the mailbox. These conversations start without
     servers; the person switches them on.
@@ -652,7 +652,8 @@ eine Anmeldung bei Atlassian nötig. Ihre Anfrage wurde nicht ausgeführt.", wit
 "Verbinden" and "Ohne diesen Server fortfahren".
 - The card comes from the event `connection.required` (§13.3).
 - After the sign-in, "Erneut senden" repeats the person's last message. Nothing is repeated
-  automatically.
+  automatically, except where the card asks for a server chosen automatically (§10.10): no call
+  has run there, so the answer is generated again.
 
 ### 10.5 Personal settings
 
