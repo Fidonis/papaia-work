@@ -27,6 +27,32 @@ form.page-inner.narrow {
   margin-block-start: var(--space-4);
 }
 
+/* All conversations: the search above the table or its results. */
+.conversation-search {
+  max-width: 44rem;
+  margin-block-end: var(--space-4);
+}
+
+.search-status {
+  margin-block-end: var(--space-2);
+}
+
+.search-status:empty {
+  margin: 0;
+}
+
+/* The piece of the message in a result may take two lines. */
+.search-snippet {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--space-3);
+}
+
 /* Analyses list ------------------------------------------------------------------ */
 .dropzone {
   display: flex;

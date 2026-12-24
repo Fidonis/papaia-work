@@ -198,6 +198,22 @@ export interface Conversation extends ConversationSummary {
 
 export interface ConversationList {
   items: ConversationSummary[];
+  /** Passed as `page_token` for the next page; null or absent: this was the last one. */
+  next_page_token?: string | null;
+}
+
+/** A conversation that matches a search (POST /api/v1/conversations/search). */
+export interface SearchHit extends ConversationSummary {
+  /** The message that holds the snippet; null: only the title matches. */
+  message_id: string | null;
+  role: "user" | "assistant" | null;
+  /** Plain text of that message in pieces; `match`: a matching place. */
+  snippet: { text: string; match: boolean }[];
+}
+
+export interface SearchResults {
+  items: SearchHit[];
+  next_page_token: string | null;
 }
 
 // --- Analyses ------------------------------------------------------------------------------

@@ -3,9 +3,10 @@
 // row actions in the last column) and the component list (`ul.pk-list` of `li.pk-list-row`
 // with symbol, primary and meta line and a trailing badge or action).
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useI18n } from "../i18n";
+import { Button, Notice } from "./controls";
 import { useFormats } from "./formats";
 import { Icon, type SymbolName } from "./Icon";
 
@@ -116,6 +117,67 @@ export function Pager({
         {t("table.next")}
       </button>
     </nav>
+  );
+}
+
+/** The state of a list read page by page, as TanStack's infinite queries give it. */
+interface Paged {
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  isFetchNextPageError: boolean;
+  fetchNextPage: () => unknown;
+  refetch: () => unknown;
+}
+
+/**
+ * The next page of a list read page by page: loaded when the end of the list comes into view
+ * while scrolling, and by the button, which the keyboard reaches. Nothing after the last page.
+ * After a failed page only the person asks again, and the list is read from its start, since
+ * the row it went on from may be gone.
+ */
+export function LoadMore({ query }: { query: Paged }) {
+  const { t } = useI18n();
+  const end = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, refetch } = query;
+  const waiting = hasNextPage && !isFetchingNextPage && !isFetchNextPageError;
+
+  useEffect(() => {
+    const element = end.current;
+    if (!waiting || !element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [waiting, fetchNextPage]);
+
+  if (isFetchNextPageError) {
+    return (
+      <Notice
+        tone="error"
+        action={
+          <Button variant="ghost" size="sm" onClick={() => void refetch()}>
+            {t("app.retry")}
+          </Button>
+        }
+      >
+        {t("conversations.moreFailed")}
+      </Notice>
+    );
+  }
+  if (!hasNextPage) return null;
+  return (
+    <div ref={end} className="load-more">
+      {/* Not disabled while loading: the keyboard's focus stays on it. */}
+      <Button
+        aria-busy={isFetchingNextPage || undefined}
+        onClick={() => {
+          if (!isFetchingNextPage) void fetchNextPage();
+        }}
+      >
+        {isFetchingNextPage ? t("app.loading") : t("conversations.more")}
+      </Button>
+    </div>
   );
 }
 

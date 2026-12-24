@@ -78,6 +78,9 @@ def create_app(
     )
     # One line per model request would bury the useful log lines.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # At DEBUG the SQLite driver logs every statement with its values, the person's messages and
+    # search terms among them.
+    logging.getLogger("aiosqlite").setLevel(logging.INFO)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

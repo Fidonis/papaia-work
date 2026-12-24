@@ -123,7 +123,10 @@ export async function errorFrom(response: Response, sentId: string): Promise<Api
   }
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
   const method = init.method ?? "GET";
   const correlationId = newCorrelationId();
   const response = await fetch(path, {
@@ -131,6 +134,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     credentials: "same-origin",
     headers: headers(method, init.body !== undefined, correlationId),
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: init.signal,
   });
   if (response.status === 401) signIn();
   if (!response.ok) throw await errorFrom(response, correlationId);

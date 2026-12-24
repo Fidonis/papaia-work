@@ -116,6 +116,8 @@ LABEL org.opencontainers.image.version="${VERSION}" \
 USER 999:999
 EXPOSE 8000
 # /healthz on the own port, over https while WORK_TLS_CERT_FILE and WORK_TLS_KEY_FILE are set.
-HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
+# The start period: work-db is migrated before the first answer, which takes minutes on a large
+# history, and work-web waits for a healthy work-bff.
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 --start-period=600s \
   CMD ["python", "-m", "work_bff.healthcheck"]
 ENTRYPOINT ["papaia-work-bff"]

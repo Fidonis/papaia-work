@@ -75,6 +75,9 @@ export function SettingsPage() {
     setAsking(null);
     try {
       const { deleted } = await api<{ deleted: number }>(path, { method: "DELETE" });
+      // Nothing deleted stays in the pages of /c or in a result of its search.
+      queryClient.removeQueries({ queryKey: keys.conversationPages });
+      queryClient.removeQueries({ queryKey: keys.conversationSearch });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.conversations }),
         queryClient.invalidateQueries({ queryKey: keys.analyses }),

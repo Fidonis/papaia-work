@@ -1,4 +1,4 @@
-import { useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { useConversation, useFrame } from "../../api/queries";
@@ -12,6 +12,8 @@ import { ConversationView } from "./ConversationView";
  * conversation partner (the model) in the composer. */
 export function ChatPage() {
   const { id } = useParams<{ id: string }>();
+  // A result of the search names the message behind "#" (ConversationSearch.tsx).
+  const { hash } = useLocation();
   const frame = useFrame();
   const conversation = useConversation(id);
 
@@ -30,7 +32,7 @@ export function ChatPage() {
 
   return (
     <section className="chat">
-      <ConversationView conversationId={id} tools />
+      <ConversationView conversationId={id} tools found={hash.startsWith("#m-") ? hash.slice(3) : undefined} />
     </section>
   );
 }

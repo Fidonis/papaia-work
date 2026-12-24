@@ -13,11 +13,13 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    DDL,
     JSON,
     BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Select,
     String,
@@ -32,6 +34,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.sql.elements import ColumnElement
 
 if TYPE_CHECKING:
     from work_bff.migrations import Migration
@@ -51,6 +54,8 @@ class Base(DeclarativeBase):
 
 class Conversation(Base):
     __tablename__ = "conversations"
+    # The pages of the conversation list and of the search (`work_bff.paging`).
+    __table_args__ = (Index("ix_conversations_owner_updated", "owner", "updated_at", "id"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     owner: Mapped[str] = mapped_column(String(255), index=True)
@@ -89,6 +94,24 @@ class Message(Base):
     edited_at: Mapped[datetime | None] = mapped_column(default=None)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+# The first characters of a message the word index covers: to_tsvector refuses a text whose
+# vector passes 1 MB, and a message of the person is at most 100,000 characters.
+SEARCH_TEXT_CHARS = 100_000
+# What the conversation search needs on PostgreSQL (`work_bff.search`), kept outside the model:
+# the ORM never reads or writes it, and SQLite has none of it. The search migration creates the
+# same; here it brings `create_all` to the same schema.
+for _statement in (
+    "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+    "ALTER TABLE messages ADD COLUMN search_vector tsvector GENERATED ALWAYS AS "
+    f"(strip(to_tsvector('german'::regconfig, left(content, {SEARCH_TEXT_CHARS})) || "
+    f"to_tsvector('english'::regconfig, left(content, {SEARCH_TEXT_CHARS})))) STORED",
+    "CREATE INDEX ix_messages_search_vector ON messages USING gin (search_vector)",
+    "CREATE INDEX ix_messages_content_trgm ON messages USING gin (content gin_trgm_ops)",
+):
+    _ddl = DDL(_statement).execute_if(dialect="postgresql")  # type: ignore[no-untyped-call]
+    event.listen(Message.__table__, "after_create", _ddl)
 
 
 class ConversationClass(Base):
@@ -531,14 +554,16 @@ class ErasureState(Base):
 
 class Database:
     def __init__(self, url: str) -> None:
-        kwargs: dict[str, Any] = {}
+        # An error of a statement would otherwise carry its values, the person's messages and
+        # search terms among them, into the log.
+        kwargs: dict[str, Any] = {"hide_parameters": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False}
         else:
             kwargs["pool_pre_ping"] = True
         self.engine: AsyncEngine = create_async_engine(url, **kwargs)
         if url.startswith("sqlite"):
-            _enable_sqlite_foreign_keys(self.engine)
+            _prepare_sqlite(self.engine)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def migrate(self, chain: Sequence[Migration] | None = None) -> list[str]:
@@ -556,13 +581,15 @@ class Database:
             yield session
 
 
-def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
-    # SQLite ignores ON DELETE CASCADE unless the pragma is set per connection.
+def _prepare_sqlite(engine: AsyncEngine) -> None:
+    # SQLite ignores ON DELETE CASCADE unless the pragma is set per connection, and compares
+    # without regard to case in ASCII only; the search folds with `work_casefold`.
     @event.listens_for(engine.sync_engine, "connect")
     def _on_connect(dbapi_connection: Any, _record: Any) -> None:
         cur = dbapi_connection.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
+        dbapi_connection.create_function("work_casefold", 1, str.casefold)
 
 
 def as_utc(value: datetime) -> datetime:
@@ -570,17 +597,22 @@ def as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def listed_conversations(owner: str) -> Select[Conversation]:
-    """The person's conversations as the list and the frame's panel show them, newest first.
+def listed_filter(owner: str) -> tuple[ColumnElement[bool], ...]:
+    """The person's conversations as the list, the frame's panel and the search take them.
 
     Conversations of an analysis or a mailbox are reached through those and left out.
     """
     return (
+        Conversation.owner == owner,
+        Conversation.id.not_in(select(Analysis.conversation_id)),
+        Conversation.id.not_in(select(MailConversation.conversation_id)),
+    )
+
+
+def listed_conversations(owner: str) -> Select[Conversation]:
+    """`listed_filter`'s conversations, newest first."""
+    return (
         select(Conversation)
-        .where(
-            Conversation.owner == owner,
-            Conversation.id.not_in(select(Analysis.conversation_id)),
-            Conversation.id.not_in(select(MailConversation.conversation_id)),
-        )
-        .order_by(Conversation.updated_at.desc())
+        .where(*listed_filter(owner))
+        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
     )

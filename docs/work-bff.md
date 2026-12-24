@@ -84,7 +84,8 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/me/widgets` | the widgets of the platform catalogue the person has: title, kind, `refresh` and the link to the module; no module is asked ([mcp-servers.md §10.6](mcp-servers.md#106-widgets-of-the-start-page)) |
 | `GET /api/v1/me/widgets/{entry}/{widget_id}` | the data of one of them, read as the person: `{state: ok\|error, count, items}`; `404 not_found` for a widget the person does not have |
 | `GET /api/v1/models` | models offered in the workplace and the default |
-| `GET /api/v1/conversations` | the person's conversations, newest first |
+| `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
+| `POST /api/v1/conversations/search` | the person's conversations that match `query` (1 to 200 characters), newest first: `limit` (1 to 50, default 20) and `page_token` as above; each result names the matching message and a plain-text snippet in pieces ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
 | `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
@@ -153,3 +154,41 @@ server needs the person to sign in at its provider). Closing the connection stop
 Errors answer with the kit's envelope (`application/problem+json`, codes `PK-*` and `WORK-*`,
 see [development.md](development.md#errors)); what a mail server or the model service said is
 logged with the correlation id and not sent.
+
+### Search and list of conversations
+
+**What is found.** Every term of a query (words between spaces, the first 8) has to occur in a
+conversation, in its title or in any of its messages, without regard to case. On PostgreSQL a
+term is found as a part of a word or of a number, and a word also in its German and English
+forms (`Haus` finds `Häuser`). SQLite (development) finds parts only. Forms are looked up in the
+first 100,000 characters of a message.
+
+**What is not searched.** Only the person's own conversations are read. A deleted conversation
+and a removed message (regenerate, edit) are gone from the database and so from the results. The
+conversations beside an analysis or a mailbox are left out, as the list leaves them out: they
+belong to the file or the mailbox and are reached there. Reasoning, tool calls and their results,
+and the content of files and mail are not searched.
+
+**Search terms.** They arrive in the body of a POST, never in an address, and reach the database
+as bound values only. work-bff writes no log line, audit row or metric with them; an error of the
+database is logged with its statement and without the values (`hide_parameters`). work-web logs
+request lines, not bodies. The front end keeps the query in the memory of the page only. A
+PostgreSQL server that is set to log statements or slow statements (`log_statement`,
+`log_min_duration_statement`) writes their bound values to its own log; the work-db of the core
+leaves both off.
+
+**Snippets** are plain text in pieces (`{"text", "match"}`); the front end writes them as text
+nodes, so markup in a message is shown as written. A result links to `/c/<id>#m-<message>`,
+and the conversation opens at that message.
+
+**Time.** Measured with 10,000 conversations of one person (and 10,000 of others, 160,000
+messages, 172 MB of text) on PostgreSQL 18.3 on a developer machine: 70 to 670 ms per search
+with PostgreSQL's default settings, up to 920 ms without parallel workers. The slowest queries
+are those that must read all of the person's text: several common words, or a part of a word
+that hardly any message holds and that the indexes cannot narrow (fewer than three letters or
+digits in a row). The time grows with the amount of a person's text.
+
+**Paging.** The list and the search go on from the last row of the page before (keyset), so a
+conversation that arrives or goes meanwhile does not shift the pages. A page token is opaque and
+holds an id and a time, never a title or a term. A conversation that moved to the top after the
+first page was read shows there when the list is read again.

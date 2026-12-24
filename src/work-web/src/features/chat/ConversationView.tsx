@@ -63,10 +63,22 @@ interface Props {
   panel?: boolean;
   /** Shown above the messages, e.g. what the partner sees beside the conversation. */
   note?: ReactNode;
+  /** The message a search led to: scrolled to and focused instead of the newest text. */
+  found?: string;
 }
 
 /** Messages and composer of one conversation: the chat module, also used beside other views. */
-export function ConversationView({ conversationId, empty, suggestions, compact, extra, tools, panel, note }: Props) {
+export function ConversationView({
+  conversationId,
+  empty,
+  suggestions,
+  compact,
+  extra,
+  tools,
+  panel,
+  note,
+  found,
+}: Props) {
   const { t, locale } = useI18n();
   const me = useMe();
   const settings = useSettings();
@@ -94,6 +106,18 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
   useEffect(() => {
     pinned.current = true;
   }, [conversationId]);
+
+  // Once the message is there; one that was removed since leaves the conversation at its end.
+  const present = Boolean(found && conversation.data?.messages.some((m) => m.id === found));
+  useEffect(() => {
+    if (!present) return;
+    const all = scroller.current?.querySelectorAll<HTMLElement>("[data-message]") ?? [];
+    const element = Array.from(all).find((el) => el.dataset.message === found);
+    if (!element) return;
+    pinned.current = false;
+    element.scrollIntoView?.({ block: "center" });
+    element.focus({ preventScroll: true });
+  }, [present, found, conversationId]);
 
   const send = (text: string) => {
     pinned.current = true;
@@ -194,6 +218,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
             <MessageView
               key={message.id}
               message={message}
+              found={message.id === found}
               partnerName={partner}
               isLast={message === lastAssistant}
               busy={busy}

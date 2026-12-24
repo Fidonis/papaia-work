@@ -97,6 +97,7 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "message_empty", _A): _INPUT,
     (Source.HTTP, "turn_running", _A): Target("WORK-CHAT-004"),
     (Source.HTTP, "invalid_settings", _A): _INPUT,
+    (Source.HTTP, "bad_page_token", _A): _INPUT,
     (Source.TURN, "not_found", _A): _NOT_FOUND,
     (Source.TURN, "nothing_to_regenerate", _A): _CONFLICT,
     (Source.TURN, "conversation_changed", _A): _CONFLICT,

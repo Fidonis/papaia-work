@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from work_bff import paging, search
 from work_bff.analysis.views import ViewResult, ViewSpec
 from work_bff.api.mcp_schemas import SelectionItem
 from work_bff.dashboard import Widget
@@ -255,6 +256,36 @@ class ConversationDetail(ConversationSummary):
 
 class ConversationList(BaseModel):
     items: list[ConversationSummary]
+    # Pass it as `page_token` for the next page; null: this was the last one.
+    next_page_token: str | None = None
+
+
+class ConversationSearch(BaseModel):
+    """A search over the own conversations. The terms travel in the body, never in the address,
+    which proxies log."""
+
+    query: str = Field(max_length=search.QUERY_MAX_CHARS)
+    limit: int = Field(default=20, ge=1, le=50)
+    page_token: str | None = Field(default=None, max_length=paging.TOKEN_MAX)
+
+
+class SnippetPart(BaseModel):
+    text: str
+    # One of the matching places.
+    match: bool
+
+
+class SearchHit(ConversationSummary):
+    # The message that holds the snippet; null: only the title matches.
+    message_id: str | None
+    role: Literal["user", "assistant"] | None
+    # Plain text of the message, never markup.
+    snippet: list[SnippetPart]
+
+
+class SearchResults(BaseModel):
+    items: list[SearchHit]
+    next_page_token: str | None = None
 
 
 class ConversationCreate(BaseModel):

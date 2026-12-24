@@ -30,6 +30,12 @@ All notable changes to this project are documented in this file. The format foll
   it and its backups hold data from the connected systems until the conversation is deleted or
   the answer is removed (regenerate or an edit). The storage declaration and the person's export
   name it.
+- **Search migration.** The first start adds a column and two indexes for the search and rewrites
+  the table of messages: about 75 seconds for 160,000 messages with 172 MB of text on a developer
+  machine, and longer with more. The table with its indexes then takes about four times the size
+  of the text, so keep that much disk space free, and as much again while it runs. work-bff
+  answers nothing until it is done; its health check now allows 10 minutes for the start. The
+  database user creates the extension `pg_trgm`, which the user of the installation's work-db may.
 - **Going back after an edit.** Editing a message writes a line into the erasure journal that
   0.5.0 and older do not know: their `erasure-replay` stops at it. Once a message has been
   edited, replay the journal with this version before going back to an older one.
@@ -76,6 +82,13 @@ All notable changes to this project are documented in this file. The format foll
   through a reading tool that is approved, enabled and unchanged; the texts are shown as plain
   text and links come from the catalogue's targets (#34). New routes: `GET /api/v1/me/widgets`
   and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
+- **Search over the own conversations** (#60): the page of all conversations searches titles and
+  messages, shows the matching place and opens the conversation there. On PostgreSQL it finds
+  German and English word forms and parts of words and numbers. Only the person's own
+  conversations are searched; deleted and removed messages are not found, and the conversations
+  beside an analysis or a mailbox are left out, as in the list. Tool results, reasoning and the
+  content of files are not searched. The terms travel in the body of the new
+  `POST /api/v1/conversations/search` and are not logged.
 
 ### Changed
 
@@ -88,9 +101,15 @@ All notable changes to this project are documented in this file. The format foll
   server and the reason instead of leaving it out silently.
 - **Errors reported by a tool** (#55) reach the model between the marks of foreign content, like
   a result.
+- **The list of all conversations** (#60) loads page by page while scrolling and is sorted by the
+  server. `GET /api/v1/conversations` takes `page_token`, `sort` and `order` and answers
+  `next_page_token`.
+- **Database errors in the log** name the statement without its values.
 
 ### Fixed
 
+- **Older conversations can be reached** (#60): the list of all conversations ended after the
+  newest 100.
 - **A long answer keeps its conversation busy** (#59): a step that ran longer than the model
   timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 - **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
