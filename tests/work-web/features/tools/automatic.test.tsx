@@ -1,7 +1,7 @@
 // Tool servers chosen automatically for each question (concept W2 §10.10).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
@@ -184,6 +184,41 @@ describe("a conversation with automatic choice", () => {
     );
     fetched.mockRestore();
   });
+
+  it.each(["the person went on without the server", "another answer is the last one"])(
+    "does not make an answer again after a late sign-in once %s",
+    async (meanwhile) => {
+      let signedIn: () => void = () => undefined;
+      vi.mocked(connectServer).mockReturnValue(
+        new Promise((resolve) => {
+          signedIn = () => resolve({ result: "connected" } as Awaited<ReturnType<typeof connectServer>>);
+        }),
+      );
+      const fetched = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => Response.json({ items: [CRM, FILES], max_tools: 80, warn_tools: 40 }));
+      const queries = conversation([picked({ sign_in: true, ask: true })], [signIn, FILES]);
+      await userEvent.click(screen.getByRole("button", { name: "Verbinden" }));
+      if (meanwhile.startsWith("the person")) {
+        await userEvent.click(screen.getByRole("button", { name: "Ohne diesen Server fortfahren" }));
+      } else {
+        const shown = queries.getQueryData<{ messages: Message[] }>(keys.conversation("c1"));
+        const later = [{ ...answer([]), id: "m3", role: "user" as const }, { ...answer([]), id: "m4" }];
+        act(() => {
+          queries.setQueryData(keys.conversation("c1"), { ...shown, messages: [...(shown?.messages ?? []), ...later] });
+        });
+      }
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Verbinden" })).not.toBeInTheDocument());
+      await act(async () => {
+        signedIn();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      const asked = fetched.mock.calls.map(([url]) => String(url));
+      expect(asked).toContain("/api/v1/mcp/servers");
+      expect(asked).not.toContain("/api/v1/conversations/c1/regenerate");
+      fetched.mockRestore();
+    },
+  );
 });
 
 // Requests of the page, answered as work-bff would; returns the bodies sent to a path.
@@ -215,15 +250,66 @@ describe("what was chosen is for its answer only", () => {
     expect(sent("/api/v1/conversations/c1/servers")).toEqual([{ items: on("s1"), auto: false }]);
   });
 
+  it("ends with the choice where it does not fit beside what is switched on", async () => {
+    const puts: Selection[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      if (init?.method !== "PUT") return Response.json({ items: [CRM, FILES], max_tools: 80, warn_tools: 40 });
+      const body = JSON.parse(String(init.body)) as Selection;
+      puts.push(body);
+      if (body.items.length < 2) return Response.json(body);
+      const refusal = {
+        type: "https://schemas.papaia.dev/errors/invalid_input",
+        title: "-",
+        status: 422,
+        code: "WORK-MCP-002",
+        class: "invalid_input",
+        message: "-",
+        hint: "-",
+        correlation_id: "work-test-0001",
+        retryable: false,
+      };
+      return new Response(JSON.stringify(refusal), {
+        status: 422,
+        headers: { "content-type": "application/problem+json" },
+      });
+    });
+    conversation([picked()]);
+    await userEvent.click(screen.getByText("Werkzeuge"));
+    const automatic = await screen.findByRole("switch", { name: "Automatisch wählen" });
+    await userEvent.click(automatic);
+    await waitFor(() =>
+      expect(puts).toEqual([
+        { items: on("s2", "s1"), auto: false },
+        { items: on("s2"), auto: false },
+      ]),
+    );
+    expect(automatic).not.toBeChecked();
+    expect(screen.queryByText("Die Auswahl konnte nicht gespeichert werden.")).not.toBeInTheDocument();
+  });
+
+  it("leaves the person's default of the choice alone where no switch is shown", async () => {
+    const fetched = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => Response.json({ items: [CALC], max_tools: 80, warn_tools: 40 }));
+    await menu({ items: on("builtin-calculation"), auto: false, save: async () => undefined }, [CALC]);
+    await userEvent.click(await screen.findByRole("button", { name: "Als Standard für neue Gespräche speichern" }));
+    // The list is read again once everything is saved.
+    await waitFor(() => expect(fetched.mock.calls.map(([url]) => String(url))).toContain("/api/v1/mcp/servers"));
+    expect(fetched.mock.calls.map(([url]) => String(url))).not.toContain("/api/v1/me/settings");
+  });
+
   it("is not saved as the person's default, nor is what is merely off", async () => {
+    const WIKI = server("s3", "Wiki");
+    const servers = [CALC, CRM, FILES, WIKI];
     const sent = requests({
       "/api/v1/me/settings": { auto_tools: true },
-      "/api/v1/mcp/servers": { items: [CALC, CRM, FILES], max_tools: 80, warn_tools: 40 },
+      "/api/v1/mcp/servers": { items: servers, max_tools: 80, warn_tools: 40 },
     });
-    await menu({ items: on("s1"), auto: true, picked: ["s1"], save: async () => undefined }, [CALC, CRM, FILES]);
+    await menu({ items: on("s1"), auto: true, picked: ["s1"], save: async () => undefined }, servers);
     await userEvent.click(await screen.findByRole("button", { name: "Als Standard für neue Gespräche speichern" }));
     await waitFor(() => expect(sent("/api/v1/me/settings")).toEqual([{ auto_tools: true }]));
-    expect(sent("/api/v1/me/mcp-defaults")).toEqual([{ items: { "builtin-calculation": false } }]);
+    // "Ablage" is on by default: switched off here, new conversations start without it.
+    expect(sent("/api/v1/me/mcp-defaults")).toEqual([{ items: { "builtin-calculation": false, s2: false } }]);
   });
 });
 

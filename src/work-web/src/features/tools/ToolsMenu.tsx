@@ -12,7 +12,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import { keys, useMcpServers, useMe, useModels, useSaveSettings, useSelection, useSettings } from "../../api/queries";
 import type { McpServer, Selection, SelectionItem, ToolPick } from "../../api/types";
 import { Badge, Button, Check, IconButton, Notice } from "../../frame/controls";
@@ -103,13 +103,22 @@ export function useConversationTools(conversationId: string, enabled = true, pic
   }, [selection.data, auto, picks]);
   const save = async (chosen: SelectionItem[], keepAuto = false) => {
     // While servers are chosen automatically, what was chosen stays for its answer only.
-    const next = keepAuto ? chosen.filter((i) => !picked.includes(i.server_id)) : chosen;
+    const own = chosen.filter((i) => !picked.includes(i.server_id));
+    const next = keepAuto ? own : chosen;
     const previous = selection.data;
     queryClient.setQueryData<Selection>(keys.selection(conversationId), { items: next, auto: keepAuto });
-    try {
-      const saved = await api<Selection>(`/api/v1/conversations/${conversationId}/servers`, {
+    const put = (items: SelectionItem[]) =>
+      api<Selection>(`/api/v1/conversations/${conversationId}/servers`, {
         method: "PUT",
-        body: { items: next, auto: keepAuto },
+        body: { items, auto: keepAuto },
+      });
+    try {
+      const saved = await put(next).catch((error: unknown) => {
+        // Beside what is switched on, the chosen ones may exceed the tool limit: then they
+        // end with the choice.
+        const tooMany = error instanceof ApiError && error.code === "WORK-MCP-002";
+        if (!tooMany || own.length === next.length) throw error;
+        return put(own);
       });
       queryClient.setQueryData(keys.selection(conversationId), saved);
     } catch (error) {
@@ -315,17 +324,20 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
     await queryClient.invalidateQueries({ queryKey: keys.mcpServers });
   };
   // Only what differs from the administrator's default is the person's own choice; a server
-  // they set to off is never chosen automatically. While servers are chosen automatically, one
-  // that is off says nothing, and what was chosen is not saved.
+  // they set to off is never chosen automatically. What was chosen for the last question counts
+  // as off. While servers are chosen automatically, one that is off says nothing where new
+  // conversations start without it anyway.
   const saveDefaults = async () => {
     const body: Record<string, boolean | null> = {};
     for (const server of list.items) {
-      const on = isOn(server.id);
-      if (auto && server.auto_pick && (!on || picked.includes(server.id))) continue;
+      const on = isOn(server.id) && !picked.includes(server.id);
+      const without = !on && !server.default_on && server.personal_default !== true;
+      if (auto && server.auto_pick && without) continue;
       body[server.id] = on === server.default_on && server.personal_default !== on ? null : on;
     }
     await api("/api/v1/me/mcp-defaults", { method: "PUT", body: { items: body } });
-    await saveSettings({ auto_tools: auto });
+    // Without a switch there is nothing the person could have chosen.
+    if (choosable(list.items)) await saveSettings({ auto_tools: auto });
     await queryClient.invalidateQueries({ queryKey: keys.mcpServers });
     toast("success", t("tools.defaultsSaved"));
   };

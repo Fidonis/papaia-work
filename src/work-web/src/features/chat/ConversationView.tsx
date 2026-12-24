@@ -219,8 +219,18 @@ export function ConversationView({
       ? wanted
       : undefined;
   // After the sign-in the answer is made again, with the server. Not where it proposed or ran a
-  // write: that would be lost.
-  const goOn = lastAssistant?.tools?.some((line) => line.access === "write") ? undefined : () => regenerate();
+  // write: that would be lost. The sign-in runs in another window and may take long: nothing is
+  // made again once another answer is the last one or the person went on without the server.
+  const latest = useRef({ answer: lastAssistant?.id, dismissed });
+  useEffect(() => {
+    latest.current = { answer: lastAssistant?.id, dismissed };
+  });
+  const goOn = lastAssistant?.tools?.some((line) => line.access === "write")
+    ? undefined
+    : () => {
+        const now = latest.current;
+        if (now.answer === lastAssistant?.id && now.dismissed !== wanted?.server_id) regenerate();
+      };
 
   // A note for a step that failed before the server stored anything (e.g. no model reachable).
   const unstoredFailure = live && !live.stored && live.status === "failed" ? live : undefined;
