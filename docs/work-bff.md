@@ -81,6 +81,8 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/me/dashboard` | the start page: the person's widgets with their places, or the default (`customized: false`) |
 | `PUT /api/v1/me/dashboard` | save the whole start page (`{"widgets": […]}`); kinds, fields and places are checked |
 | `DELETE /api/v1/me/dashboard` | back to the default start page; returns it |
+| `GET /api/v1/me/widgets` | the widgets of the platform catalogue the person has: title, kind, `refresh` and the link to the module; no module is asked ([mcp-servers.md §10.6](mcp-servers.md#106-widgets-of-the-start-page)) |
+| `GET /api/v1/me/widgets/{entry}/{widget_id}` | the data of one of them, read as the person: `{state: ok\|error, count, items}`; `404 not_found` for a widget the person does not have |
 | `GET /api/v1/models` | models offered in the workplace and the default |
 | `GET /api/v1/conversations` | the person's conversations, newest first |
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |

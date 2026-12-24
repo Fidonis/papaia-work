@@ -313,8 +313,10 @@ means an installation without a catalogue.
 - `azp` lists the clients approved for the audience. With `azp` and without the workplace's
   client (`WORK_OIDC_CLIENT_ID`, `papaia-work`) the entry is "nicht für den Arbeitsplatz
   freigegeben": administrators see it with that note, nobody is offered it, and no token is
-  exchanged for it. Without `azp` (the papaia core writes none yet) the exchange is tried, and
-  the identity provider decides (§9.3);
+  exchanged for it. The papaia core writes `azp` from 1.15.0, from the approved pairings. An
+  entry has none while no approved pairing names its audience, while the core refuses the
+  pairings or a declaration, and with an older core; then the exchange is tried, and the
+  identity provider decides (§9.3);
 - `identity` without `person`: shown to administrators as "nimmt keine Personen an", offered to
   nobody;
 - `state: stopped`: shown to administrators as "gestoppt", offered to nobody, no call; the
@@ -335,13 +337,15 @@ every five minutes:
 | server not reachable | state "nicht erreichbar"; shown in the menu with that note; probed again every minute |
 
 **Changed entries.** The approval binds to the entry's RFC 8785 hash computed with the kit's
-`content_hash`, leaving out the run state `state`. Every other change of the entry (address,
-audience, `azp`, `identity`, operations, title, version) sends an approved or paused server back
-to "neu prüfen", as changed server instructions do. The administrator approves it again; the
-tools keep their own approvals and fingerprints. The run state is left out because the core
-renders a stopped module with a new `content_hash`, and starting or stopping an add-on would
-otherwise send its approved servers back to review. A row from before the catalogue format has
-no hash yet; for it only a changed address, mode or audience counts.
+`content_hash`, leaving out the run state `state` and the approved callers `azp`. Every other
+change of the entry (address, audience, `identity`, operations, widgets, title, version) sends
+an approved or paused server back to "neu prüfen", as changed server instructions do. The
+administrator approves it again; the tools keep their own approvals and fingerprints. The run
+state is left out because the core renders a stopped module with a new `content_hash`, and
+starting or stopping an add-on would otherwise send its approved servers back to review; `azp`
+is left out because approving or withdrawing a pairing changes it and nothing of what the
+administrator reviewed, and it applies at once (§7.1). A row from before the catalogue format
+has no hash yet; for it only a changed address, mode or audience counts.
 
 ### 7.3 Networks
 
@@ -512,6 +516,9 @@ Only servers an administrator adds use `forward`; the entries of the catalogue u
   A server that grants access by role therefore gives the person, through the workplace, only
   what it grants to one of these roles: for the Qdrant add-ons an ACL grant for `work-user` or
   `work-admin`; a grant for `qdrant-admin` or another role takes no effect here.
+  The roles of the person's session come from the same scope: a role that only the
+  `visible_for_roles` of a widget names never reaches the workplace, and that widget reaches
+  nobody (§10.6).
 
 ### 9.4 Start-up and warm-up
 
@@ -656,6 +663,62 @@ eine Anmeldung bei Atlassian nötig. Ihre Anfrage wurde nicht ausgeführt.", wit
   offers revocation, and deletes it.
 - **Persönliche Schlüssel:** for servers in mode `key` with a personal key, enter, replace and
   delete the key. It is never shown again after saving.
+
+### 10.6 Widgets of the start page
+
+An entry of `kind: mcp` may declare start page widgets (`exposes[].widgets[]`, papaia-kit
+`contract/exposes.md` and ADR 0001 of the kit): one reading operation with a fixed input, shown
+as a count or as a list. work-bff shows what the catalogue holds; a core that does not copy
+`widgets` into `platform/services.json` yields no widget. Entries of `kind: rest` are left out:
+they have no approval in the workplace.
+
+**Who has a widget.** A widget is not a tool call of a conversation and asks for no
+confirmation. So that it never does more than the approval allows, `widgets.py` lists and reads
+it only while all of the following holds, checked on every request, also before a kept answer is
+given:
+
+- the person has one of the widget's `visible_for_roles`; administrators are no exception;
+- the server is approved, offered to people and one the person may use (access, grants);
+- the entry of the catalogue as it is now is neither stopped, without the identity `person` nor
+  without the workplace in `azp`;
+- the approval still matches the entry (§7.2), so a new or changed widget waits until the server
+  is approved again;
+- the operation is one the entry lists with `via: tools` and effect `read`, and its tool is
+  approved, enabled, marked as reading and as it was approved. A `check` or a writing operation
+  never runs as a widget.
+
+**The call.** As the person, with the declared input, like any tool call (§9): for a catalogue
+entry with a token exchanged for its audience. Listing the widgets and loading the start page
+call no module; each widget then reads on its own, within 10 s (the deadline of a tool
+listing). At most 16 widget reads run against one server at a time, the wait for one counting
+against the 10 s, so a slow server delays its own widgets and leaves the connections to the
+other servers free. A read writes no audit row.
+
+**The answer** is the module's and therefore foreign content: the structured content of the
+result, or its single text read as JSON.
+
+| `content_type` | Answer |
+|---|---|
+| `count` | `{"count": 12}`, a whole number from 0 on |
+| `list` | `{"items": [{"title", "key"?, "time"?}]}`: at most 10 entries are shown, `title` plain text of at most 200 characters, `key` `[A-Za-z0-9-]{1,64}`, `time` RFC 3339 |
+
+Anything else, an error result, an answer the workplace cannot read and a timeout show "Gerade
+nicht erreichbar"; the raw result is never shown. Control, direction and invisible characters are removed from titles, and the front end writes
+them as text, never as HTML or Markdown. work-bff keeps an answer per person for `refresh`
+seconds (60 to 86400), a failure for 30 s, in memory only and until one of the person's sessions
+ends; it is never stored or logged. An open start page reads the person's list of widgets every
+minute, so the widget of a server that is paused or blocked stops showing its data within that
+time, however long its `refresh` is.
+
+**Links** come only from `link_target`: the targets of a user interface in the catalogue, built
+like the return path of the kit's frame. An item's `key` fills the one placeholder of
+`item_target`. A stopped or hidden interface, an unknown target and a key of another shape give
+no link; an address in the answer is never used.
+
+**On the start page** the default layout holds the person's widgets below the built-in ones; a
+start page the person has arranged is not changed, and "Widget hinzufügen" offers them. A saved
+widget keeps only the entry and the widget id; while the person may not have it, it says "Nicht
+mehr verfügbar".
 
 ## 11. External servers and OAuth
 

@@ -33,6 +33,17 @@ All notable changes to this project are documented in this file. The format foll
 - **Going back after an edit.** Editing a message writes a line into the erasure journal that
   0.5.0 and older do not know: their `erasure-replay` stops at it. Once a message has been
   edited, replay the journal with this version before going back to an older one.
+- **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
+  themselves need no migration and no new setting.
+- **Widgets.** They appear once a module declares them and the core copies them into
+  `platform/services.json` (Fidonis/papaia#938).
+- **Approvals.** Widgets are part of what an approval covers: a server whose entry gains or
+  changes widgets goes back to "neu prüfen" and is offered to nobody until an administrator
+  approves it again.
+- **Widget roles.** A widget's roles have to be among the roles modules show their pages to
+  (`visible_for_roles` of their user interfaces); another role does not reach the workplace.
+- **Start page.** The default start page holds the person's module widgets; a start page a person
+  has arranged is not changed. They add such widgets with "Widget hinzufügen".
 
 ### Added
 
@@ -59,6 +70,12 @@ All notable changes to this project are documented in this file. The format foll
   `WORK_CONTEXT_RESULT_CHARS` (default 120,000 characters); the oldest results are left out first
   and the model is told. Results are deleted with their conversation or answer and are part of
   the person's export. Results of answers from before the upgrade are not available.
+- **Widgets of modules on the start page**: entries of the platform catalogue may declare
+  widgets (`widgets`, papaia-kit 0.4.0), shown as a count or a list to the persons with one of
+  their roles. work-bff reads them as the person, only while the server is approved and only
+  through a reading tool that is approved, enabled and unchanged; the texts are shown as plain
+  text and links come from the catalogue's targets (#34). New routes: `GET /api/v1/me/widgets`
+  and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
 
 ### Changed
 
@@ -76,6 +93,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - **A long answer keeps its conversation busy** (#59): a step that ran longer than the model
   timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
+- **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
+  changed `azp` does not send an approved server back to review.
 
 ## [0.5.0] - 2026-12-23
 

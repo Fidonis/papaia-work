@@ -1,10 +1,11 @@
 import { useState } from "react";
 
-import { useAnalyses, useMailAccounts, useMailFolders, useMe } from "../../api/queries";
+import { useAnalyses, useCatalogWidgets, useMailAccounts, useMailFolders, useMe } from "../../api/queries";
 import type { Widget, WidgetOf } from "../../api/types";
 import { Button, Check, Field } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { accountName, folderName } from "../mail/mailText";
+import { catalogWidget } from "./catalog";
 import { kindOf } from "./kinds";
 import { Dialog } from "../../frame/dialog";
 
@@ -21,10 +22,11 @@ export function WidgetSettings({
   onSave: (widget: Widget) => void;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const catalog = useCatalogWidgets(widget.type === "catalog");
   const [draft, setDraft] = useState<Widget>(widget);
   const set = (patch: Partial<Widget>) => setDraft((current) => ({ ...current, ...patch }) as Widget);
-  const kindTitle = t(kindOf(widget).title);
+  const kindTitle = catalogWidget(catalog.data, widget)?.title[locale] ?? t(kindOf(widget).title);
 
   return (
     <Dialog id="work-widget-settings" title={t("dash.settings.title", { title: widget.title || kindTitle })} onCancel={onClose}>

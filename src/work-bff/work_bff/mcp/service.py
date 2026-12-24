@@ -31,6 +31,7 @@ from papaia_kit.correlation import mcp_meta
 from papaia_kit.errors import ErrorClass
 from papaia_kit.exchange import ExchangeError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff.auth.exchange import TokenExchange
@@ -226,6 +227,11 @@ class McpService:
         self._task: asyncio.Task[None] | None = None
         self._reconciled_at = 0.0
 
+    @property
+    def sessionmaker(self) -> async_sessionmaker[AsyncSession]:
+        """work-db, where the approvals are."""
+        return self._sessionmaker
+
     # --- lifecycle ----------------------------------------------------------------------------
 
     async def start(self) -> None:
@@ -420,6 +426,11 @@ class McpService:
         results.sort(key=lambda p: order.get(p.server.id, 0))
         return results
 
+    async def person_server(self, principal: Principal, server: McpServer) -> PersonServer:
+        """One server as the person has it (`person_servers`), without asking the others. The
+        caller has checked that it is offered and allowed to the person."""
+        return await self._person_state(principal, server, refresh=False)
+
     async def _person_state(
         self, principal: Principal, server: McpServer, *, refresh: bool
     ) -> PersonServer:
@@ -499,6 +510,16 @@ class McpService:
         self, server: McpServer, tools: list[ToolInfo], instructions: str
     ) -> list[Offered] | None:
         """Stores what the server sent and returns the tools that may be offered."""
+        try:
+            return await self._store_seen(server, tools, instructions)
+        except IntegrityError:
+            # Another listing of the server recorded a new tool at the same moment (two widgets
+            # or two persons): its row is there now.
+            return await self._store_seen(server, tools, instructions)
+
+    async def _store_seen(
+        self, server: McpServer, tools: list[ToolInfo], instructions: str
+    ) -> list[Offered] | None:
         now = utcnow()
         live = {t.name: t for t in tools}
         offered: list[Offered] = []

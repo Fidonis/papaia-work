@@ -3,7 +3,9 @@
 The layout is a grid of `COLUMNS` columns and rows of one fixed height. Each widget has a place
 (`x`, `y` in cells from the top left, `w`, `h` in cells) and a few settings of its kind; the
 front end draws it and reads its data again as the person whenever the page opens. A widget
-stores what to show (an analysis, a mail folder), never the data itself (concept §9.3).
+stores what to show (an analysis, a mail folder, a widget of the platform catalogue), never the
+data itself (concept §9.3). A catalogue widget is kept by name only: whether the person may see it
+is decided when it is read (`widgets.py`), so a removed add-on leaves the layout valid.
 
 Closed types only: an unknown kind or field is refused, places must stay on the grid and must
 not overlap.
@@ -11,7 +13,9 @@ not overlap.
 
 from __future__ import annotations
 
+import hashlib
 import logging
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -32,6 +36,11 @@ RecordId = Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{36}$")]
 # Folder ids of the mail module are URL-safe base64 of the protocol's own id.
 FolderId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,1024}$")]
 Limit = Annotated[int, Field(ge=3, le=20)]
+# The id of a catalogue entry and of a widget in it (`platform-services.v1`).
+EntryId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$")]
+CatalogWidgetId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,62}$")]
+# Size of a catalogue widget on the default start page, and how many stand side by side.
+_CATALOG_W, _CATALOG_H = 4, 4
 
 
 class _Widget(BaseModel):
@@ -106,8 +115,22 @@ class NoteWidget(_Widget):
     text: str = Field(default="", max_length=NOTE_MAX)
 
 
+class CatalogWidget(_Widget):
+    """A widget an entry of the platform catalogue declares."""
+
+    type: Literal["catalog"]
+    entry: EntryId
+    widget_id: CatalogWidgetId
+
+
 Widget = Annotated[
-    ServicesWidget | RecentWidget | AnalysesWidget | AnalysisWidget | MailWidget | NoteWidget,
+    ServicesWidget
+    | RecentWidget
+    | AnalysesWidget
+    | AnalysisWidget
+    | MailWidget
+    | NoteWidget
+    | CatalogWidget,
     Field(discriminator="type"),
 ]
 
@@ -129,8 +152,9 @@ class Dashboard(BaseModel):
         return self
 
 
-def default_dashboard(*, mail: bool) -> Dashboard:
-    """The start page before the person changes it, after the mock-up's start page."""
+def default_dashboard(*, mail: bool, catalog: Sequence[tuple[str, str]] = ()) -> Dashboard:
+    """The start page before the person changes it, after the mock-up's start page, followed by
+    the catalogue widgets the person has, as (entry, widget id), in rows below."""
     widgets: list[_Widget] = [ServicesWidget(type="services", id="services", x=0, y=0, w=8, h=4)]
     if mail:
         widgets += [
@@ -143,7 +167,28 @@ def default_dashboard(*, mail: bool) -> Dashboard:
         AnalysesWidget(type="analyses", id="analyses", x=0, y=4, w=4, h=4),
         NoteWidget(type="note", id="note", x=4, y=4, w=4, h=4),
     ]
+    below = max(w.y + w.h for w in widgets)
+    across = COLUMNS // _CATALOG_W
+    for index, (entry, widget_id) in enumerate(catalog[: MAX_WIDGETS - len(widgets)]):
+        widgets.append(
+            CatalogWidget(
+                type="catalog",
+                id=_catalog_id(entry, widget_id),
+                x=index % across * _CATALOG_W,
+                y=below + index // across * _CATALOG_H,
+                w=_CATALOG_W,
+                h=_CATALOG_H,
+                entry=entry,
+                widget_id=widget_id,
+            )
+        )
     return Dashboard.model_validate({"widgets": [w.model_dump() for w in widgets]})
+
+
+def _catalog_id(entry: str, widget_id: str) -> str:
+    """A stable id on the grid; entry ids hold dots, which a widget id on the grid does not."""
+    digest = hashlib.sha256(f"{entry}/{widget_id}".encode()).hexdigest()
+    return f"catalog-{digest[:16]}"
 
 
 async def load(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> Dashboard | None:

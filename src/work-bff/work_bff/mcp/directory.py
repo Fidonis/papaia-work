@@ -126,7 +126,8 @@ def _text(value: Any) -> str:
     return str(value.get("de") or value.get("en") or "")
 
 
-def _blocked(entry: Entry, client_id: str) -> str | None:
+def entry_blocked(entry: Entry, client_id: str) -> str | None:
+    """Why a catalogue entry cannot be used as it stands; None for a usable one."""
     azp = entry.data.get("azp")
     if azp is not None and client_id not in azp:
         return NOT_APPROVED
@@ -177,7 +178,7 @@ def _directory_entry(entry: Entry, client_id: str) -> DirectoryEntry | None:
         approval_hash=approval_hash(data),
         max_class=max(classes, key=class_rank) if classes else None,
         suggested_access=suggested,
-        blocked=_blocked(entry, client_id),
+        blocked=entry_blocked(entry, client_id),
     )
 
 

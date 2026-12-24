@@ -99,6 +99,44 @@ class DashboardOut(BaseModel):
     customized: bool
 
 
+class WidgetLink(BaseModel):
+    """An address of a target of the platform catalogue."""
+
+    href: str
+    new_tab: bool
+
+
+class CatalogWidgetOut(BaseModel):
+    """A catalogue widget the person has."""
+
+    entry: str
+    widget_id: str
+    title: dict[str, str]
+    content_type: Literal["count", "list"]
+    # Seconds the answer holds; the page asks again after them.
+    refresh: int
+    # Where the widget's title leads.
+    link: WidgetLink | None
+
+
+class CatalogWidgetList(BaseModel):
+    items: list[CatalogWidgetOut]
+
+
+class CatalogWidgetItem(BaseModel):
+    # Foreign content: plain text.
+    title: str
+    time: datetime | None
+    link: WidgetLink | None
+
+
+class CatalogWidgetData(BaseModel):
+    # error: the module did not answer in time or not in the widget's shape.
+    state: Literal["ok", "error"]
+    count: int | None
+    items: list[CatalogWidgetItem]
+
+
 class ModelList(BaseModel):
     models: list[str]
     default: str | None

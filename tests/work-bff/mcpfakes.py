@@ -69,6 +69,9 @@ class FakeMcpServer:
         # Answers tools/call with a result marked as an error of the tool.
         self.is_error = False
         self.prm: dict[str, Any] | None = None
+        # The whole `result` of a tools/call, from the tool's name and the Authorization
+        # header; None: the text above.
+        self.respond: Callable[[str, str | None], dict[str, Any]] | None = None
         # A JSON-RPC error for tools/call instead of a result.
         self.call_error: dict[str, Any] | None = None
         # Answers a valid token with 403: the person has no right on the server.
@@ -137,6 +140,8 @@ class FakeMcpServer:
                 result["_meta"] = {"papaia/data_class": self.result_class}
             if self.is_error:
                 result["isError"] = True
+            if self.respond is not None:
+                result = self.respond(params["name"], authorization)
             return self._answer({"jsonrpc": "2.0", "id": body["id"], "result": result})
         return httpx.Response(400)
 
