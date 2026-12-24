@@ -111,6 +111,7 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
             read_aloud=bool(state.settings.voice_tts_model),
             max_seconds=MAX_SECONDS,
         ),
+        retention_days=state.settings.retention_days,
     )
 
 

@@ -62,6 +62,8 @@ export interface Me {
   mcp?: McpInfo | null;
   files?: FilesInfo;
   voice?: VoiceInfo;
+  /** The organisation's retention period in days; 0: none. */
+  retention_days?: number;
 }
 
 /** A header action of the kit's frame; `href` may hold `{name}` of a path parameter. */
@@ -265,6 +267,8 @@ export interface ConversationSummary {
   model: string | null;
   created_at: string;
   updated_at: string;
+  /** From when the retention period deletes it unless there is activity; null: never. */
+  delete_after?: string | null;
 }
 
 export interface Conversation extends ConversationSummary {
@@ -365,6 +369,8 @@ export interface AnalysisSummary {
   column_count: number;
   created_at: string;
   updated_at: string;
+  /** In the list: from when the retention period deletes it; null: never. */
+  delete_after?: string | null;
 }
 
 export interface AnalysisList {

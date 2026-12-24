@@ -334,6 +334,9 @@ export const en: Record<MessageKey, string> = {
   "settings.answerStyle.placeholder": "For example: brief, in bullet points. Please explain technical terms.",
   "settings.chars": "{n} of {max} characters",
   "settings.save": "Save notes",
+  "retention.period":
+    "Retention period in days: {days}. The workplace permanently deletes conversations and analyses, also the conversations beside a mailbox, with their files, once they have not changed for longer.",
+  "retention.deletes": "Deletion from",
   "settings.data": "My data",
   "settings.data.lead": "The workplace keeps your conversations and analyses for you. You can download or delete them at any time.",
   "settings.export": "Download all data",

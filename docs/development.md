@@ -427,7 +427,7 @@ Deleted data must not come back with a backup. work-bff writes every deletion of
 - **Places.** The journal `papaia-work.jsonl` is kept twice: in the backup target's folder `erasure-journal` (`WORK_ERASURE_TARGET_DIR`, bound by the core) and as a local copy on the volume `work-erasure` (`WORK_ERASURE_LOCAL_DIR`, `/var/lib/papaia-work/erasure`), which no backup holds, so a restore cannot take the journal back with the database. The image creates the folder for uid 999; a new volume takes it over. Neither folder is created by work-bff. A line names the deleted object and the person only as `HMAC-SHA256(erasure-hmac, sub)`, never content or the subject itself.
 - **What writes a line** (`work_bff/erasure/`). Through papaia Me: the erasure of a category (`category:<category>:<time>:<receipt id>`) and the deletion of a mailbox (`mail_account:<id>:<receipt id>`); the receipt id is the line's. In the workplace: deleting a conversation (`conversation:<id>`), editing a message (`message:<id>:<time>`: the replay removes that message and every later one, unless the message was edited at or after `<time>`), all conversations or all analyses (`category:…:<time>`), an analysis (`analysis:<id>`), one or all mailboxes, and signing out of a tool or deleting a personal key for it (`tool_sign_in:<server id>`). The erasure of a person writes one `erase_subject` line (`person:<correlation id>`). The line is written first; the deletion and the journal's sequence number then go into one transaction of work-db (table `erasure_state`). A journal that cannot be written deletes nothing: papaia Me gets `503` `maintenance`, the workplace `503` `PK-UPSTREAM-001`, both with `Retry-After: 60`.
 - **Start gate.** At start-up and every 60 seconds the kit's `StartGate` compares the sequence number work-db has applied with the journal. While work-db is behind (a restored or rolled-back database), every request but `/healthz` answers `503` `PK-UPSTREAM-001` with `Retry-After: 60`, and `/healthz` answers `503` `{"status": "down"}`; while the check is only provisional (for example, one place of the journal cannot be read) work-bff serves and `/healthz` reports `degraded`.
-- **Replay.** `erasure-replay` applies every line after work-db's sequence number again, through the same deletions; a category line deletes only what existed at its time, so later conversations stay. A line work-bff cannot apply stops the replay; 0.5.0 and older cannot apply a `message:` line, so replay it with the newer version before going back to one of them. The result is one `erasure_replayed` audit row with the counts per kind, which the core reads from the command's output.
+- **Replay.** `erasure-replay` applies every line after work-db's sequence number again, through the same deletions; a category line deletes only what existed at its time, so later conversations stay. A line work-bff cannot apply stops the replay; 0.5.0 and older cannot apply a `message:` or `conversations:` line, so replay it with the newer version before going back to one of them. The result is one `erasure_replayed` audit row with the counts per kind, which the core reads from the command's output.
 - **After a restore** `post-restore` ends every web session and drops the stored answers of papaia Me (`me_requests`) of the backup: people sign in again.
 - **Receipts of 0.1.0.** On the first start with the key, the receipts in `me_receipts` move into the journal, one line each, and leave the table; a receipt of an unknown form stays, with a warning in the log.
 
@@ -440,6 +440,8 @@ The core reaches the actions two ways:
   papaia-work-bff post-restore
   papaia-work-bff person-export    # PAPAIA_PERSON_SUB: the papaia.work-export/1 document of the person
   papaia-work-bff person-erase     # PAPAIA_PERSON_SUB, PAPAIA_CORRELATION_ID: the receipt
+  papaia-work-bff history-count    # PAPAIA_PERSON_SUB, PAPAIA_HISTORY_BEFORE: counts only
+  papaia-work-bff history-clear    # the same, and PAPAIA_CORRELATION_ID: deletes (below)
   ```
 
 - **`POST /internal/lifecycle`** with `{"action": "erasure-replay"}` or `{"action": "post-restore"}` and the header `X-Papaia-Correlation-Id`, served by the kit's `LifecycleHandler` on a listener of its own (`WORK_LIFECYCLE_PORT`, off by default) with mutual TLS: the server certificate of `WORK_TLS_CERT_FILE`, client certificates of `WORK_LIFECYCLE_CLIENT_CA_FILE`, and only the caller `papaia-lifecycle` (common name or DNS name) is served.
@@ -457,6 +459,46 @@ uv run papaia-kit conformance manifest --core-profile work_bff/me/exposes.yaml
 
 The journal tests (`tests/work-bff/test_erasure_journal.py`) need Linux, since the kit locks the journal with `fcntl`; on other systems they are skipped. They restore a copy of the database after deletions and check the gate, the replay through `/internal/lifecycle` and the command, the erasure of a person, the move of old receipts and the listener's mutual TLS.
 
+
+### Retention period and clearing a history
+
+`work_bff/retention.py` deletes conversations by their age, in two ways that share one path:
+
+- **The retention period** `WORK_RETENTION_DAYS` (default 0: nothing is deleted). The service
+  applies it a minute after its start and then once a day.
+- **The history of one account**: `history-count` and `history-clear` for the core
+  (`papaia-ctl work clear-history`). `PAPAIA_PERSON_SUB` names the account;
+  `PAPAIA_HISTORY_BEFORE` (`YYYY-MM-DD`) keeps what had activity from 00:00 UTC of that day on,
+  unset means all of it. Both print one line, `{"conversations": n, "messages": n, "files": n,
+  "tool_calls": n, "skipped": n, "dry_run": true|false, "journaled": true|false}`, counted by the
+  same code. An account without conversations gives zeros. They remove conversations, also those
+  beside mailboxes, and no analysis: analyses are a category of their own.
+
+Rules of both:
+
+- **Activity** is a change of the conversation (a message, an answer, a new name or model), for an
+  analysis also a change of its view, and the upload of a file that waits to be sent. Opening and
+  reading is none.
+- **One period, no exemption.** Conversations, analyses and the conversations beside mailboxes
+  follow the same retention period, and a person cannot protect one: the organisation has to be able to keep
+  the period it states. Renaming a conversation or writing in it counts as activity.
+- **What goes** is the conversation with its messages, files, tool calls and results, search
+  entries, class and waiting confirmations; where the period takes the conversation of an
+  analysis, the analysis goes with it. Settings, notes, sign-ins, mail accounts and audit rows
+  stay.
+- **A running answer is kept.** A conversation with an answer being written is left out and
+  reported as `skipped`; the next run takes it.
+- **Small steps.** At most six conversations of one person per transaction, with a pause at least
+  as long as the step before, so the workplace stays usable. A run that was interrupted can simply
+  be run again.
+- **Journal.** Each step writes one line, `conversations:<id>.<id>…`, before it commits: several
+  per line, because the kit reads the whole journal for every line it writes (about 45 ms per
+  thousand lines on a developer machine). After a restore, `erasure-replay` removes exactly the
+  named conversations again. While work-db is behind the journal, or the platform is halted, the
+  service deletes nothing; `history-clear` refuses while work-db is behind.
+- **Audit.** One row per step: `retention_delete` (writer's service account `papaia-work`) or
+  `clear_history` (`papaia-ctl`), effect `delete`, the person as object, the number of
+  conversations. No title and no content.
 
 ### work-db migrations
 
@@ -649,6 +691,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_INPUT_DATA_CLASS` | One class for typed text and files, for each of the two that is not set itself; no default of its own |
 | `WORK_MAIL_DATA_CLASS` | The data class of mail (default `professional_secret`) |
 | `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |
+| `WORK_RETENTION_DAYS` | Retention period in days for conversations without activity (default 0: none; [Retention period](#retention-period-and-clearing-a-history)) |
 | `WORK_ANALYSIS_MAX_BYTES`, `WORK_ANALYSIS_MAX_ROWS` | Limits of an uploaded table |
 | `WORK_ME_URL` | Link to papaia Me on the settings page and the target of `/me` (empty: no link, `/me` leads to `/settings`) |
 | `WORK_ME_ALLOWLIST_FILE` | The allow list of the audience `papaia-work-me` (`azp-allowlist.json`, mounted read only from `WORK_ME_AZP_DIR`); switches on the module API for papaia Me and needs an https `WORK_OIDC_ISSUER`. Empty: off |

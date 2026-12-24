@@ -67,6 +67,8 @@ services:
       WORK_WEB_MANIFEST: ${WORK_WEB_MANIFEST:-/opt/work-web/manifest.json}
       # Local development with Vite only; empty in the containers.
       WORK_WEB_DEV_URL: ${WORK_WEB_DEV_URL:-}
+      # Retention period in days for conversations without activity; 0: nothing is deleted.
+      WORK_RETENTION_DAYS: ${WORK_RETENTION_DAYS:-0}
       WORK_ANALYSIS_MAX_BYTES: ${WORK_ANALYSIS_MAX_BYTES:-10485760}
       WORK_ANALYSIS_MAX_ROWS: ${WORK_ANALYSIS_MAX_ROWS:-20000}
       # Files of a conversation. The URL of the core's text extraction (profile `work` sets
