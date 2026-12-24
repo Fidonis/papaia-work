@@ -187,6 +187,8 @@ describe("a preset in the administration", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Vektorsuche" }));
     await userEvent.click(screen.getByRole("button", { name: "Speichern" }));
     await waitFor(() => expect(requests.some((r) => r.method === "PUT")).toBe(true));
+    // The form is not built anew: the focus stays where the person left it.
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Rollen" })).toBe(roles));
     expect(requests.find((r) => r.method === "PUT")?.body).toEqual({
       content: { ...CONTENT, tools: [] },
       roles: ["legal", "finance"],

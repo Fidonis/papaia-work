@@ -100,8 +100,7 @@ export function PresetAdminPage() {
   }
   const data = creating ? null : preset.data;
   if (!options.data || data === undefined) return <Loading />;
-  // A version taken over from the source starts the form anew.
-  return <Editor key={data ? `${data.id}:${data.version}` : "new"} preset={data} options={options.data} />;
+  return <Editor key={data?.id ?? "new"} preset={data} options={options.data} />;
 }
 
 function Editor({ preset, options }: { preset: AdminPreset | null; options: PresetOptions }) {
@@ -111,6 +110,13 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
   const queryClient = useQueryClient();
   const toast = useToast();
   const [form, setForm] = useState<Form>(() => formOf(preset));
+  // Another version (saved, or taken over from the source) fills the form again, without
+  // remounting it: the keyboard focus stays.
+  const [shown, setShown] = useState(preset?.version);
+  if (preset && preset.version !== shown) {
+    setShown(preset.version);
+    setForm(formOf(preset));
+  }
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
 

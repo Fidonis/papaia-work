@@ -270,7 +270,12 @@ async def list_all(_: Admin, state: State) -> AdminPresetList:
 
 @router.get("/api/v1/admin/presets/options", response_model=PresetOptions)
 async def options(_: Admin, state: State) -> PresetOptions:
-    return PresetOptions(tools=await _tool_options(state), models=await _models(state))
+    try:
+        models = await _models(state)
+    except WorkError:
+        # Without the model gateway a preset can still be changed, enabled and disabled.
+        models = []
+    return PresetOptions(tools=await _tool_options(state), models=models)
 
 
 @router.post(

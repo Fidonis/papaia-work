@@ -28,6 +28,7 @@ from test_mcp import (
     services_file,
 )
 from work_bff.db import ConversationPreset, Preset, PresetVersion
+from work_bff.engine.llm import LLMError
 from work_bff.erasure.person import erase_person
 from work_bff.me.declaration import EXPORT_SCHEMA_FILE
 from work_bff.presets.model import InvalidPresets, parse_file
@@ -222,6 +223,12 @@ def test_a_preset_of_an_add_on_is_new_and_works_once_enabled(
     conversation = start(work)
     ask(work, conversation["id"], locale="en")
     assert "Check every invoice." in instructions(fake_llm)
+    # The pages are documents also for a declared id, which has a dot.
+    assert work.get(f"/presets/{PRESET_ID}").status_code == 200
+    sign_in(work)
+    assert work.get(f"/admin/presets/{PRESET_ID}").status_code == 200
+    sign_in(work, admin=False)
+    assert work.get(f"/admin/presets/{PRESET_ID}").status_code == 404
     # A link of another module carries no dots.
     linked = work.get("/api/v1/presets/paperless-invoice-check").json()
     assert linked["id"] == PRESET_ID
@@ -534,3 +541,16 @@ def test_a_workplace_without_the_setting_has_no_presets_of_the_installation(
     sign_in(client)
     assert offered(client) == []
     assert client.get("/api/v1/admin/presets").json() == {"items": []}
+
+
+def test_the_administration_works_while_the_model_gateway_is_down(
+    work: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def down() -> list[str]:
+        raise LLMError("model_unreachable")
+
+    monkeypatch.setattr(work.app.state.work.llm, "models", down)  # type: ignore[attr-defined]
+    response = work.get("/api/v1/admin/presets/options")
+    assert response.status_code == 200, response.text
+    assert response.json()["models"] == []
+    assert {o["ref"] for o in response.json()["tools"]} == {"qdrant", "outside"}
