@@ -84,7 +84,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/me/widgets` | the widgets of the platform catalogue the person has: title, kind, `refresh` and the link to the module; no module is asked ([mcp-servers.md §10.6](mcp-servers.md#106-widgets-of-the-start-page)) |
 | `GET /api/v1/me/widgets/{entry}/{widget_id}` | the data of one of them, read as the person: `{state: ok\|error, count, items}`; `404 not_found` for a widget the person does not have |
 | `GET /api/v1/models` | models offered in the workplace and the default |
-| `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
+| `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone or has changed since answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations/search` | the person's conversations that match `query` (1 to 200 characters), newest first: `limit` (1 to 50, default 20) and `page_token` as above; each result names the matching message and a plain-text snippet in pieces ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
@@ -286,4 +286,6 @@ messages of a word, beyond which the person's own messages are tested instead.
 **Paging.** The list and the search go on from the last row of the page before (keyset), so a
 conversation that arrives or goes meanwhile does not shift the pages. A page token is opaque and
 holds an id and a time, never a title or a term. A conversation that moved to the top after the
-first page was read shows there when the list is read again.
+first page was read shows there when the list is read again. Under `sort=title` the list goes on
+only while the last row of the page is unchanged: renamed (or used) meanwhile, the next page is
+refused and the list is read from its start, so no row is skipped.

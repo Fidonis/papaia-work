@@ -153,6 +153,8 @@ All notable changes to this project are documented in this file. The format foll
   and no longer counts against the room for files.
 - Where the text extraction of the core takes less than `WORK_FILE_MAX_BYTES`, the message input
   names that limit and refuses a larger file before it is uploaded.
+- The list of all conversations in the order by name no longer ends early or skips rows when the
+  last one shown is renamed before the next ones are loaded.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
 

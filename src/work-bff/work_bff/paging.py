@@ -1,7 +1,8 @@
 """Keyset pagination of conversations.
 
-A page token names the last row of a page by its id, and by its time where the order is by change,
-so the next page starts after it, however the rows before it change. It never carries text of
+A page token names the last row of a page by its id and the time of its last change. The next
+page starts after it, however the rows before it change; under an order by name, whose key is read
+again, the time tells whether that row is still where it was. A token never carries text of
 the person: a page token of a list stands in the address, which proxies log. It is opaque to the
 browser and checked on the way back; `kind` names the order it belongs to.
 """
@@ -24,7 +25,7 @@ TOKEN_MAX = 200
 @dataclass(frozen=True, slots=True)
 class Position:
     id: str
-    at: datetime | None = None  # the row's time, where the order is by change
+    at: datetime | None = None  # the time of the row's last change
 
 
 def encode(kind: str, position: Position) -> str:
