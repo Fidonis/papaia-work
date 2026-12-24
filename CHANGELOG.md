@@ -149,6 +149,8 @@ All notable changes to this project are documented in this file. The format foll
   timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 - **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
   changed `azp` does not send an approved server back to review.
+- A file that was uploaded and not sent is deleted when the person removes it from the message,
+  and no longer counts against the room for files.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
 

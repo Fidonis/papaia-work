@@ -94,6 +94,7 @@ uv run pytest                       # runs tests/work-bff
 | `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream`. `files` names uploaded files of the conversation the message carries ([files](#files-of-a-conversation)) |
 | `POST /api/v1/conversations/{id}/files` | upload a file: the request body is the file, `X-File-Name` its name, percent-encoded; answers as `text/event-stream` with `file.stored` or `file.refused` |
 | `GET /api/v1/conversations/{id}/files/{file}` | download one of the person's own files; always an attachment |
+| `DELETE /api/v1/conversations/{id}/files/{file}` | remove one of the person's own files that was not sent; a sent one is refused (`PK-CONFLICT-001`) |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
@@ -169,6 +170,8 @@ A message can carry files: documents (PDF, Word, Excel, PowerPoint, OpenDocument
 pictures (PNG, JPEG, TIFF, BMP, GIF) and text files. The composer takes them by button, drop and
 paste, uploads them one after the other when the message is sent, and then sends the message with
 their ids. A file that is refused sends nothing: the text and the files stay in the composer.
+Removing a file there that was already uploaded deletes it, so it no longer counts against
+`WORK_FILES_PERSON_MAX_BYTES`.
 
 **Upload.** The body is the file as it is, its name in the header `X-File-Name` (UTF-8,
 percent-encoded), not in the address, which access logs keep. What can be refused at once is answered as an error:

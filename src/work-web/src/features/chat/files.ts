@@ -1,6 +1,7 @@
 // Files a person attaches to a message: what the composer holds until it is sent, and the
 // checks it can make before the upload. work-bff decides; it detects the type from the content.
 
+import { ApiError, api } from "../../api/client";
 import type { FileInfo, FilesInfo, ModelList } from "../../api/types";
 import { de, type MessageKey } from "../../i18n/de";
 import type { Failure } from "../../lib/errors";
@@ -10,6 +11,8 @@ export interface Attachment {
   file: File;
   /** Set once uploaded; sending again does not upload it twice. */
   uploaded?: FileInfo;
+  /** The conversation it was uploaded to. */
+  conversationId?: string;
   /** Refused before the upload; the message cannot be sent with it. */
   problem?: "file_too_large" | "file_empty";
   /** The upload failed; sending again tries again. */
@@ -17,6 +20,17 @@ export interface Attachment {
 }
 
 let attached = 0;
+
+/** Deletes a file that was uploaded and not sent, which would else take of the person's room
+ * until work-bff sweeps it. One that is gone, or was sent meanwhile, needs nothing. */
+export async function discardUpload({ uploaded, conversationId }: Attachment): Promise<void> {
+  if (!uploaded || !conversationId) return;
+  try {
+    await api(`/api/v1/conversations/${conversationId}/files/${uploaded.id}`, { method: "DELETE" });
+  } catch (error) {
+    if (!(error instanceof ApiError && (error.status === 404 || error.status === 409))) throw error;
+  }
+}
 
 export function toAttachment(file: File, limits: FilesInfo): Attachment {
   attached += 1;

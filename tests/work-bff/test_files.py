@@ -629,6 +629,33 @@ def test_a_message_takes_so_many_files(
     assert fake_llm.requests == []
 
 
+def test_an_unsent_file_is_removed_and_frees_its_room(
+    files_client: Callable[..., TestClient], settings: Settings
+) -> None:
+    client = files_client(extract_url="", files_person_max_bytes=50)
+    cid = conversation(client)
+    file = stored(client, cid, "a.txt", b"x" * 20)  # 20 bytes and 20 characters
+    address = f"/api/v1/conversations/{cid}/files/{file['id']}"
+    assert refusal_of(upload(client, cid, "b.txt", b"x" * 8))["contract_code"] == "storage_full"
+
+    assert client.delete(address).status_code == 204
+    assert kept(settings) == 0
+    assert_envelope(client.delete(address), "PK-ACCESS-001", 404)
+    stored(client, cid, "b.txt", b"x" * 8)
+
+
+def test_a_sent_file_is_not_removed_on_its_own(
+    files_client: Callable[..., TestClient], settings: Settings
+) -> None:
+    client = files_client()
+    cid = conversation(client)
+    send_file(client, cid, "gesendet.pdf", PDF)
+    [first, *_] = detail(client, cid)["messages"]
+    address = f"/api/v1/conversations/{cid}/files/{first['files'][0]['id']}"
+    assert_envelope(client.delete(address), "PK-CONFLICT-001", 409)
+    assert kept(settings) == 1
+
+
 # --- whose a file is ------------------------------------------------------------------------------
 
 
@@ -642,6 +669,7 @@ def test_another_person_reaches_neither_the_conversation_nor_the_file(
     bert = files_client(dev_user_sub="someone-else")
 
     assert_envelope(bert.get(address), "PK-ACCESS-001", 404)
+    assert_envelope(bert.delete(address), "PK-ACCESS-001", 404)
     assert_envelope(upload(bert, cid, "a.pdf", PDF), "PK-ACCESS-001", 404)
     # Neither under a conversation of one's own, nor as a file of one's own message.
     own = conversation(bert)

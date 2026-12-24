@@ -1,4 +1,5 @@
-"""Files of a conversation: upload one to send it with the next message, and open one again.
+"""Files of a conversation: upload one to send it with the next message, remove one that was not
+sent, and open one again.
 
 The file is the request body as it is (no multipart), so its size can be capped early; its name
 comes percent-encoded in `X-File-Name`, not in the address, which access logs keep. Reading
@@ -20,7 +21,8 @@ from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from papaia_kit.authz import Effect
+from sqlalchemy import delete, select
 from sqlalchemy.orm import undefer
 from starlette.types import Receive, Scope, Send
 
@@ -34,6 +36,7 @@ from work_bff.error_handlers import file_refusal, refusal
 from work_bff.errors import Target
 from work_bff.files import store
 from work_bff.files.extract import FileRefused
+from work_bff.guard import audited
 from work_bff.state import AppState, get_state
 
 logger = logging.getLogger(__name__)
@@ -159,6 +162,34 @@ async def _read_and_keep(
     finally:
         # The person stopped the upload: the file is not read on.
         reading.cancel()
+
+
+@router.delete(
+    "/{file_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[audited("discard_file", Effect.DELETE, object_type="file", param="file_id")],
+)
+async def discard(
+    conversation_id: str, file_id: str, principal: CurrentPrincipal, state: State
+) -> Response:
+    """Remove a file that was uploaded and not sent, and so free its room. A sent file belongs
+    to its message and goes with it."""
+    own = select(Conversation.id).where(
+        Conversation.id == conversation_id, Conversation.owner == principal.sub
+    )
+    here = (MessageFile.id == file_id, MessageFile.conversation_id.in_(own))
+    async with state.db.sessionmaker() as db, db.begin():
+        removed = await db.scalar(
+            delete(MessageFile)
+            .where(*here, MessageFile.message_id.is_(None))
+            .returning(MessageFile.id)
+        )
+        if removed is None:
+            sent = await db.scalar(select(MessageFile.id).where(*here))
+            if sent is not None:
+                raise HTTPException(status.HTTP_409_CONFLICT, detail="file_sent")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{file_id}")

@@ -21,8 +21,8 @@ import { numberText } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
 import { fitField } from "../../frame/side-panel";
 import { useI18n } from "../../i18n";
-import { ErrorText } from "../../lib/errors";
-import { fileErrorKey, isPicture, shownName, toAttachment, type Attachment } from "./files";
+import { ErrorText, failureOf } from "../../lib/errors";
+import { discardUpload, fileErrorKey, isPicture, shownName, toAttachment, type Attachment } from "./files";
 import type { Draft } from "./turns";
 
 interface Props {
@@ -124,10 +124,14 @@ export function Composer({
     setTooMany(incoming.length > room);
     setFiles([...files, ...incoming.slice(0, room).map((file) => toAttachment(file, limits))]);
   };
-  const remove = (key: string) => {
-    setFiles(files.filter((a) => a.key !== key));
+  const remove = (attachment: Attachment) => {
+    setFiles(files.filter((a) => a.key !== attachment.key));
     setTooMany(false);
     area.current?.focus();
+    // Where it could not be deleted the chip comes back and says why.
+    void discardUpload(attachment).catch((error: unknown) =>
+      setFiles((current) => [...current, { ...attachment, failure: failureOf(error) }]),
+    );
   };
   const carriesFiles = (event: DragEvent) => Boolean(limits) && event.dataTransfer.types.includes("Files");
   const onDrop = (event: DragEvent) => {
@@ -188,7 +192,7 @@ export function Composer({
                 <Icon name="file-text" size="sm" />
                 <bdi>{name}</bdi>
                 <span className="muted">{sizeText(attachment.file.size)}</span>
-                <IconButton label={t("files.remove", { name })} icon="close" onClick={() => remove(attachment.key)} />
+                <IconButton label={t("files.remove", { name })} icon="close" onClick={() => remove(attachment)} />
                 {attachment.problem ? (
                   <span className="file-problem">{refused ? t(refused) : null}</span>
                 ) : attachment.failure ? (
