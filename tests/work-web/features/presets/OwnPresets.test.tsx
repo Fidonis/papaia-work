@@ -211,6 +211,24 @@ describe("the editor of an own preset", () => {
     });
   });
 
+  it("says when there are too many or too long example questions, and cuts nothing off", async () => {
+    setup("/presets/new", "/presets/new", <OwnPresetEditPage />);
+    await userEvent.type(await screen.findByRole("textbox", { name: /^Titel/ }), "Bericht");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Anweisungen/ }), "Kurz.");
+    const examples = screen.getByRole("textbox", { name: "Beispielfragen" });
+    const save = screen.getByRole("button", { name: "Speichern" });
+    await userEvent.type(examples, "1{Enter}2{Enter}3{Enter}4{Enter}5{Enter}6{Enter}7");
+    expect(examples).toHaveAccessibleDescription(/höchstens 6 Fragen möglich/);
+    expect(save).toBeDisabled();
+    await userEvent.clear(examples);
+    await userEvent.click(examples);
+    await userEvent.paste("x".repeat(201));
+    expect(examples).toHaveAccessibleDescription(/mehr als 200 Zeichen/);
+    expect(save).toBeDisabled();
+    await userEvent.clear(examples);
+    expect(save).toBeEnabled();
+  });
+
   it("changes one, keeping what is not available until it is taken out", async () => {
     setup("/presets/p1/edit", "/presets/:id/edit", <OwnPresetEditPage />);
     const gone = await screen.findByRole("checkbox", { name: "paperless (zurzeit nicht verfügbar)" });

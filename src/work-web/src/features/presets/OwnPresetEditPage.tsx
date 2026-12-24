@@ -123,7 +123,14 @@ function Editor({ start, options }: { start: Start; options: OwnPresetOptions })
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const complete = Boolean(title.trim() && instructions.trim());
+  // Said instead of cut off: what is saved is what was typed.
+  const examplesError =
+    questions.length > EXAMPLES_MAX
+      ? t("presets.own.examplesTooMany", { count: String(EXAMPLES_MAX) })
+      : questions.some((question) => question.length > EXAMPLE_MAX)
+        ? t("presets.own.examplesTooLong", { count: String(EXAMPLE_MAX) })
+        : null;
+  const complete = Boolean(title.trim() && instructions.trim()) && !examplesError;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -136,7 +143,7 @@ function Editor({ start, options }: { start: Start; options: OwnPresetOptions })
       instructions: instructions.trim(),
       tools,
       model: model || null,
-      examples: questions.slice(0, EXAMPLES_MAX).map((question) => question.slice(0, EXAMPLE_MAX)),
+      examples: questions,
     };
     try {
       const saved = await api<OwnPreset>(
@@ -236,7 +243,12 @@ function Editor({ start, options }: { start: Start; options: OwnPresetOptions })
                 </select>
               )}
             </Field>
-            <Field label={t("presets.own.examples")} hint={t("presets.f.examplesHint")} className="wide">
+            <Field
+              label={t("presets.own.examples")}
+              hint={t("presets.f.examplesHint")}
+              error={examplesError}
+              className="wide"
+            >
               {(control) => (
                 <textarea {...control} rows={3} value={examples} onChange={(e) => setExamples(e.target.value)} />
               )}

@@ -858,6 +858,8 @@ export const de = {
   "presets.own.instructions": "Anweisungen",
   "presets.own.instructionsHint": "Gilt in Gesprächen mit dieser Vorlage. Die Regeln des Arbeitsplatzes, etwa die Bestätigung vor jedem Schreiben, gelten weiter.",
   "presets.own.examples": "Beispielfragen",
+  "presets.own.examplesTooMany": "Es sind höchstens {count} Fragen möglich.",
+  "presets.own.examplesTooLong": "Eine Frage hat mehr als {count} Zeichen.",
   "presets.own.toolUnavailable": "{ref} (zurzeit nicht verfügbar)",
   "presets.own.modelUnavailable": "{model} (zurzeit nicht verfügbar)",
   "presets.own.toolsNone": "Für Sie sind keine Werkzeuge verfügbar.",

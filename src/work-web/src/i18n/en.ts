@@ -859,6 +859,8 @@ export const en: Record<MessageKey, string> = {
   "presets.own.instructions": "Instructions",
   "presets.own.instructionsHint": "Applies in conversations with this template. The rules of the workplace, such as the confirmation before every write, still apply.",
   "presets.own.examples": "Example questions",
+  "presets.own.examplesTooMany": "No more than {count} questions are possible.",
+  "presets.own.examplesTooLong": "A question has more than {count} characters.",
   "presets.own.toolUnavailable": "{ref} (not available at the moment)",
   "presets.own.modelUnavailable": "{model} (not available at the moment)",
   "presets.own.toolsNone": "There are no tools you may use.",

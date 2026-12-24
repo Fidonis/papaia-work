@@ -320,8 +320,8 @@ versions: conversations started with it are kept and go on without its instructi
 
 **Switched off** (`WORK_OWN_PRESETS=false`): nobody can create, change, draft or start one, and
 conversations started with one go on without its instructions, which they say. The presets are
-kept; the person still lists, reads, exports and deletes them, and switching them on again
-restores everything.
+kept: the person still lists and deletes them and finds their content in the data export, and
+switching them on again restores everything.
 
 ### Search and list of conversations
 
