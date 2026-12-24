@@ -202,15 +202,16 @@ async def patch_analysis(
 ) -> AnalysisDetail:
     analysis = await _owned(state, principal, analysis_id)
     async with state.db.sessionmaker() as db, db.begin():
+        # A deletion locks the conversation first, also one by age: the change waits for it and
+        # finds nothing, or the deletion sees the change and keeps the analysis.
+        conversation = await db.get(Conversation, analysis.conversation_id, with_for_update=True)
         stored = await db.get(Analysis, analysis.id)
-        if stored is None:
+        if stored is None or conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         if body.title is not None:
             stored.title = body.title.strip()
             analysis.title = stored.title
-            conversation = await db.get(Conversation, analysis.conversation_id)
-            if conversation is not None:
-                conversation.title = stored.title
+            conversation.title = stored.title
         if body.view is not None:
             stored.view = normalize(body.view, analysis.columns).model_dump()
             analysis.view = stored.view

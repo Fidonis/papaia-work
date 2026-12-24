@@ -69,7 +69,7 @@ class Deletion:
 @dataclass(slots=True)
 class Counts:
     """What goes, or went: `conversations` without those of analyses, which `analyses` counts.
-    `skipped`: kept because in use, an answer is being written."""
+    `skipped`: kept because in use, for example an answer is being written."""
 
     conversations: int = 0
     analyses: int = 0
@@ -194,9 +194,16 @@ async def _step(
                 .with_for_update(skip_locked=True)
             )
         )
-        # A statement of its own: it sees an answer that started before the lock was taken.
+        # Statements of their own: they see what was committed until the lock was held, an
+        # answer that started and also what leaves the locked row as it is (an upload, a view),
+        # which PostgreSQL does not look at again for the locking statement.
+        idle = list(
+            await db.scalars(
+                select(Conversation.id).where(Conversation.id.in_(locked), *idle_since(before))
+            )
+        )
         writing = await _being_written(db, locked)
-        ids = sorted(i for i in locked if i not in writing)
+        ids = sorted(i for i in idle if i not in writing)
         present = await db.scalar(select(func.count()).select_from(Conversation).where(*of_chunk))
         counts = await _count(db, ids)
         counts.skipped = int(present or 0) - len(ids)

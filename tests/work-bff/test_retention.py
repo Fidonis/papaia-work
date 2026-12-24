@@ -12,9 +12,11 @@ import time
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from papaia_kit.audit import validate_event
 from sqlalchemy import delete, func, select, update
@@ -23,11 +25,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from erasurefakes import ANNA, BEN
 from retentionfakes import add_analysis, add_conversation, add_mailbox, days_ago
 from work_bff import cli, retention
+from work_bff.analysis.views import ViewSpec
+from work_bff.api.analyses import patch_analysis
+from work_bff.api.schemas import AnalysisPatch
 from work_bff.audit import WorkAudit
 from work_bff.config import Settings
 from work_bff.db import (
     Analysis,
     Conversation,
+    ConversationClass,
+    ConversationPreset,
     Database,
     MailAccount,
     MailConversation,
@@ -35,7 +42,10 @@ from work_bff.db import (
     Message,
     MessageFile,
     MessageTool,
+    PendingAction,
     Preference,
+    Preset,
+    PresetVersion,
     as_utc,
     utcnow,
 )
@@ -103,7 +113,30 @@ async def test_a_period_deletes_what_was_idle_longer_with_all_that_belongs_to_it
 ) -> None:
     db, _ = work
     async with db.sessionmaker() as session, session.begin():
-        await add_conversation(session, ANNA, idle=31)
+        old = await add_conversation(session, ANNA, idle=31)
+        # Started with a preset, a data class and a write that waits for its confirmation.
+        session.add(Preset(id="p-1", source_type="manual", current_version_id="v-1"))
+        await session.flush()
+        session.add(PresetVersion(id="v-1", preset_id="p-1", number=1, label="1", content={}))
+        await session.flush()
+        session.add(ConversationPreset(conversation_id=old, preset_id="p-1", version_id="v-1"))
+        session.add(ConversationClass(conversation_id=old, data_class="internal"))
+        call = await session.scalar(
+            select(MessageTool.id)
+            .join(Message, Message.id == MessageTool.message_id)
+            .where(Message.conversation_id == old)
+        )
+        session.add(
+            PendingAction(
+                conversation_id=old,
+                owner=ANNA,
+                message_tool_id=call,
+                server_id="s-1",
+                tool="create",
+                call_id="call-1",
+                model="chat-small",
+            )
+        )
         young = await add_conversation(session, ANNA, idle=29)
         await add_conversation(session, BEN, idle=31)
         await add_analysis(session, ANNA, idle=31, view_idle=31)
@@ -133,6 +166,10 @@ async def test_a_period_deletes_what_was_idle_longer_with_all_that_belongs_to_it
     assert await amount(db, MessageFile) == 4
     assert await amount(db, MessageTool) == 3
     assert await amount(db, Analysis) == 1
+    # What the conversation had of a preset goes with it; the preset stays.
+    for model in (ConversationPreset, ConversationClass, PendingAction):
+        assert await amount(db, model) == 0, model.__name__
+    assert [await amount(db, m) for m in (Preset, PresetVersion)] == [1, 1]
     # The mailbox stays; only the conversation beside it went.
     assert await amount(db, MailAccount) == 1
     assert await amount(db, MailConversation) == 0
@@ -477,6 +514,106 @@ async def test_a_locked_conversation_is_kept_and_a_send_into_a_deleted_one_finds
         with pytest.raises(TurnError) as refused:
             await sending
         assert refused.value.status == 404
+    finally:
+        await db.dispose()
+
+
+class _MeanwhileJournal:
+    """A journal whose line takes long enough for something else to happen before the step
+    deletes."""
+
+    def __init__(self, happening: Callable[[], Any]) -> None:
+        self._happening = happening
+        self.task: asyncio.Task[Any] | None = None
+        self.done_during_the_step = False
+
+    async def record(self, object_ref: str, sub: str, **_kw: Any) -> SimpleNamespace:
+        self.task = asyncio.create_task(self._happening())
+        await asyncio.sleep(0.5)
+        self.done_during_the_step = self.task.done()
+        return SimpleNamespace(seq=1)
+
+
+async def test_a_view_changed_while_its_analysis_is_being_deleted_is_not_reported_saved(
+    settings: Settings, postgres_url: str
+) -> None:
+    db, audit = await _open(settings.model_copy(update={"database_url": postgres_url}))
+    try:
+        async with db.sessionmaker() as session, session.begin():
+            await add_analysis(session, ANNA, idle=31, view_idle=31)
+        async with db.sessionmaker() as session:
+            analysis_id = await session.scalar(select(Analysis.id))
+
+        async def change_view() -> Any:
+            return await patch_analysis(
+                analysis_id,
+                AnalysisPatch(view=ViewSpec()),
+                SimpleNamespace(sub=ANNA),
+                SimpleNamespace(db=db),
+            )
+
+        journal = _MeanwhileJournal(change_view)
+        counts = await retention.expire(db.sessionmaker, days=30, erasure=journal, audit=audit)
+        assert counts.analyses == 1
+        # The change waits for the deletion and then finds nothing to change.
+        assert not journal.done_during_the_step
+        assert journal.task is not None
+        with pytest.raises(HTTPException) as refused:
+            await journal.task
+        assert refused.value.status_code == 404
+    finally:
+        await db.dispose()
+
+
+async def test_a_file_uploaded_while_a_step_takes_its_lock_keeps_the_conversation(
+    settings: Settings, postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, audit = await _open(settings.model_copy(update={"database_url": postgres_url}))
+    try:
+        async with db.sessionmaker() as session, session.begin():
+            conversation_id = await add_conversation(session, ANNA, idle=31)
+        idle_since = retention.idle_since
+
+        def slowly(moment: datetime) -> Any:
+            # Holds the locking statement open after it has taken its snapshot.
+            return (func.pg_sleep(1).is_not(None), *idle_since(moment))
+
+        async def upload() -> None:
+            await asyncio.sleep(0.3)
+            async with db.sessionmaker() as session, session.begin():
+                await session.execute(
+                    select(Conversation.id)
+                    .where(Conversation.id == conversation_id)
+                    .with_for_update()
+                )
+                session.add(
+                    MessageFile(
+                        conversation_id=conversation_id,
+                        name="neu.txt",
+                        media_type="text/plain",
+                        size=1,
+                        text="n",
+                        text_chars=1,
+                        data=b"n",
+                    )
+                )
+
+        before = utcnow() - timedelta(days=30)
+        monkeypatch.setattr(retention, "idle_since", slowly)
+        counts, _ = await asyncio.gather(
+            retention._step(
+                db.sessionmaker,
+                [conversation_id],
+                sub=ANNA,
+                before=before,
+                by=retention.Deletion("papaia-work", "retention_delete", "retention", "c-1"),
+                erasure=None,
+                audit=audit,
+            ),
+            upload(),
+        )
+        assert (counts.conversations, counts.skipped) == (0, 1)
+        assert await conversations(db) == {conversation_id}
     finally:
         await db.dispose()
 
