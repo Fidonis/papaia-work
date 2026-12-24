@@ -187,7 +187,7 @@ async def list_conversations(
     by_time = sort == "updated"
     down = order == "desc"
     kind = f"{sort}:{order}"
-    after = paging.decode(kind, page_token, timed=True) if page_token else None
+    after = paging.decode(kind, page_token) if page_token else None
     async with state.db.sessionmaker() as db:
         key: ColumnElement[Any] | InstrumentedAttribute[Any] = Conversation.updated_at
         if not by_time:
@@ -237,7 +237,7 @@ async def search_conversations(
     although it reads: the terms must not stand in the address. No audit row: nothing changes."""
     after = None
     if body.page_token:
-        after = paging.decode("search", body.page_token, timed=True)
+        after = paging.decode("search", body.page_token)
     async with state.db.sessionmaker() as db:
         hits, following = await search.search(
             db, principal.sub, body.query, limit=body.limit, after=after

@@ -24,7 +24,14 @@ from jsonschema import Draft202012Validator
 from sqlalchemy import func, select, update
 
 import test_mcp
-from conftest import FakeLiteLLM, assert_envelope, delta, kit_catalogue, read_events
+from conftest import (
+    FakeLiteLLM,
+    assert_envelope,
+    audit_rows,
+    delta,
+    kit_catalogue,
+    read_events,
+)
 from mcpfakes import FakeMcpServer, tool_call
 from mefakes import DATA, bearer, me_settings, realm
 from work_bff import cli
@@ -688,6 +695,9 @@ def test_an_unsent_file_is_removed_and_frees_its_room(
     assert kept(settings) == 0
     assert_envelope(client.delete(address), "PK-ACCESS-001", 404)
     stored(client, cid, "b.txt", b"x" * 8)
+    # The deletion leaves its audit row, the refused one none.
+    (row,) = [r for r in audit_rows(client) if r["operation"] == "discard_file"]
+    assert row["result"] == "allowed" and file["id"] in json.dumps(row)
 
 
 def test_a_sent_file_is_not_removed_on_its_own(

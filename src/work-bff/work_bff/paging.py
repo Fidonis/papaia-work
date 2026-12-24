@@ -25,12 +25,11 @@ TOKEN_MAX = 200
 @dataclass(frozen=True, slots=True)
 class Position:
     id: str
-    at: datetime | None = None  # the time of the row's last change
+    at: datetime  # the time of the row's last change
 
 
 def encode(kind: str, position: Position) -> str:
-    at = None if position.at is None else position.at.isoformat()
-    raw = json.dumps([kind, at, position.id]).encode()
+    raw = json.dumps([kind, position.at.isoformat(), position.id]).encode()
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
@@ -38,18 +37,18 @@ def bad_page_token() -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="bad_page_token")
 
 
-def decode(kind: str, token: str, *, timed: bool) -> Position:
-    """The position `token` names; `timed`: with a time. 422 for a token of another order or one
-    that was not made here."""
+def decode(kind: str, token: str) -> Position:
+    """The position `token` names. 422 for a token of another order or one that was not made
+    here."""
     try:
         raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
         named, at, ident = json.loads(raw)
-        if named != kind or isinstance(at, str) != timed:
+        if named != kind or not isinstance(at, str):
             raise ValueError("kind")
         # Only an id as `db.new_id` writes it reaches the database.
         if str(uuid.UUID(ident)) != ident:
             raise ValueError("id")
-        return Position(ident, datetime.fromisoformat(at).astimezone(UTC) if timed else None)
+        return Position(ident, datetime.fromisoformat(at).astimezone(UTC))
     except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
         raise bad_page_token() from None
 
