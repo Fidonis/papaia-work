@@ -56,6 +56,10 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (T, "action_not_found", A, "WORK-CHAT-006", 409),
     (H, "invalid_settings", A, "PK-INPUT-001", 422),
     (H, "bad_page_token", A, "PK-INPUT-001", 422),
+    # Dictation.
+    (H, "voice_format", A, "PK-INPUT-001", 422),
+    (H, "recording_empty", A, "PK-INPUT-001", 422),
+    (H, "recording_too_large", A, "PK-INPUT-001", 422),
     (H, "file_sent", A, "PK-CONFLICT-001", 409),
     (H, "unknown_tool", A, "PK-INPUT-001", 422),
     (H, "preset_removed", A, "PK-CONFLICT-001", 409),

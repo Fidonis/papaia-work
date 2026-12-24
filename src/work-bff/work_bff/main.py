@@ -27,6 +27,7 @@ from work_bff.api import (
     mcp_admin,
     me,
     meta,
+    voice,
 )
 from work_bff.api import (
     presets as presets_api,
@@ -286,6 +287,7 @@ def create_app(
     app.include_router(auth_routes.router)
     app.include_router(conversations.router)
     app.include_router(files.router)
+    app.include_router(voice.router)
     app.include_router(analyses.router)
     app.include_router(mail.router)
     app.include_router(mcp.router)

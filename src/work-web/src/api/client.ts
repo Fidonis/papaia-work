@@ -195,3 +195,51 @@ export async function uploadFile<T>(path: string, file: File): Promise<T> {
   if (!response.ok) throw await errorFrom(response, correlationId);
   return (await response.json()) as T;
 }
+
+/** The text of a recording, for the person to check and send. The recording is not kept. */
+export async function dictate(
+  recording: Blob,
+  conversationId: string | undefined,
+  signal: AbortSignal,
+): Promise<string> {
+  const correlationId = newCorrelationId();
+  const query = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
+  const response = await fetch(`/api/v1/dictation${query}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { ...headers("POST", false, correlationId), "Content-Type": recording.type },
+    body: recording,
+    signal,
+  });
+  if (response.status === 401) signIn();
+  if (!response.ok) throw await errorFrom(response, correlationId);
+  return ((await response.json()) as { text: string }).text;
+}
+
+/** One part of an answer as audio. `parts` says how many there are; 0, without audio: nothing
+ * of the answer can be read aloud. */
+export interface SpeechPart {
+  audio: Blob | null;
+  parts: number;
+}
+
+export async function speechPart(
+  conversationId: string,
+  messageId: string,
+  part: number,
+  locale: string,
+  signal: AbortSignal,
+): Promise<SpeechPart> {
+  const correlationId = newCorrelationId();
+  const response = await fetch(`/api/v1/conversations/${conversationId}/messages/${messageId}/speech`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { ...headers("POST", true, correlationId), Accept: "audio/mpeg" },
+    body: JSON.stringify({ part, locale }),
+    signal,
+  });
+  if (response.status === 401) signIn();
+  if (!response.ok) throw await errorFrom(response, correlationId);
+  const parts = Number(response.headers.get("X-Speech-Parts") ?? 0);
+  return { audio: response.status === 204 ? null : await response.blob(), parts };
+}

@@ -50,6 +50,14 @@ class FilesInfo(BaseModel):
     extraction: bool
 
 
+class VoiceInfo(BaseModel):
+    """Which speech functions the core's model gateway offers, and how long a recording may be."""
+
+    dictation: bool
+    read_aloud: bool
+    max_seconds: int
+
+
 class Me(BaseModel):
     sub: str
     name: str
@@ -67,6 +75,7 @@ class Me(BaseModel):
     admin: bool = False
     mcp: McpInfo | None = None
     files: FilesInfo
+    voice: VoiceInfo
 
 
 class Profile(BaseModel):

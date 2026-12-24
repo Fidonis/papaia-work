@@ -250,6 +250,38 @@ module (`ME_EXPORT_MAX_BYTES` of the core, default) and `papaia-ctl person expor
 both leave out a larger answer as a whole. So in these two the content and the text that do not
 fit are null and the entry says `left_out`; name, type, size and date of every file stay.
 
+### Dictation and reading aloud
+
+Both use the speech routes of the model gateway, which the core provides with its profile `voice`
+(Fidonis/papaia#956). `WORK_VOICE_STT_MODEL` and `WORK_VOICE_TTS_MODEL` name them; the core
+writes both while the profile is on. Empty, `GET /api/v1/me` says so (`voice`), no button is
+shown and the two requests answer 404. The browser never calls the gateway or a speech engine,
+and its own speech recognition is not used.
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/v1/dictation?conversation_id=` | the recording as the request body (`audio/webm`, `audio/ogg` or `audio/mp4`, at most 4 MiB); answers `{"text"}` |
+| `POST /api/v1/conversations/{id}/messages/{message_id}/speech` | one part of a stored answer as MP3; body `{"part": 0, "locale": "de"}`, `X-Speech-Parts` names the number of parts, 204 where nothing can be read |
+
+- **Nothing is kept.** A recording is read into memory, sent on and dropped with the request;
+  the audio of an answer is made when it is asked for. work-bff puts neither into work-db, a
+  file or a log, and `work-web` passes a recording on without writing it to disk (a proxy in
+  front of the workplace may buffer a request while it passes it on). An error body of the
+  speech service is not logged, since it can repeat what it was sent.
+- **Data class.** A recording has the class of typed text (`WORK_TEXT_DATA_CLASS`), in a
+  conversation the class of the conversation. An answer read aloud has the class of its
+  conversation. The gateway refuses a request above the class of its route (`PK-CLASS-001`).
+- **Dictation.** The browser asks for the microphone when the button is pressed, records at most
+  2 minutes (work-bff limits the size, not the length), and puts the text into the field at
+  the caret. Nothing is sent as a message.
+- **Reading aloud.** The browser names the message, never the text. Code blocks, tables, block
+  formulas and web and mail addresses are left out; a link keeps its words. The answer is read
+  in parts of at most 600 characters, the next one asked for while one plays.
+- **Voices and language.** The voice follows the language of the interface
+  (`WORK_VOICE_TTS_VOICE_DE`, `WORK_VOICE_TTS_VOICE_EN`; defaults `Karlsson.wav` and
+  `Emily.wav` of the engine the core ships). The gateway passes no language to the speech engine,
+  so how a text is pronounced follows the engine's own setting.
+
 ### Presets
 
 A preset holds a title, a description, instructions, tool servers, a model and example

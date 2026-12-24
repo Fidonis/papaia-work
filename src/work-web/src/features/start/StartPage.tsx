@@ -92,6 +92,7 @@ export function StartPage() {
             seesPictures={!models.data || Boolean(chosen && models.data.vision?.includes(chosen))}
             onFiles={setAttached}
             restore={unsent}
+            dictation={me.data?.voice?.dictation ? { maxSeconds: me.data.voice.max_seconds } : undefined}
             toolbar={toolsOn ? <ToolsMenu selection={tools} model={model} dataClass={dataClass} /> : undefined}
             above={toolsOn ? <ToolChips selection={tools} dataClass={dataClass} /> : undefined}
             partner={<ModelSelect value={model} onChange={setModel} dataClass={dataClass} />}

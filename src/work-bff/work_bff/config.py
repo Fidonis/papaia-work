@@ -95,6 +95,19 @@ class Settings(BaseSettings):
     input_data_class: str = ""
     mail_data_class: str = "professional_secret"
 
+    # --- Speech (the core's profile voice) ----------------------------------
+    # The speech routes of the model gateway the key holds, written by the core while its
+    # profile voice is on. Empty: no button to dictate or to read an answer aloud.
+    voice_stt_model: str = ""
+    voice_tts_model: str = ""
+    # The voice an answer is read in, by the language of the interface: names of the speech
+    # engine behind `voice_tts_model`. The defaults are voices of the engine the core ships.
+    voice_tts_voice_de: str = "Karlsson.wav"
+    voice_tts_voice_en: str = "Emily.wav"
+
+    def voice_for(self, locale: str) -> str:
+        return self.voice_tts_voice_en if locale == "en" else self.voice_tts_voice_de
+
     # --- Conversation -------------------------------------------------------
     partner_name: str = "papaia"
     # Replaces the built-in instructions of the default partner when set.
