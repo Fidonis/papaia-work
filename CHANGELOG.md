@@ -46,14 +46,18 @@ All notable changes to this project are documented in this file. The format foll
   space free, and as much again while it runs. work-bff answers nothing until it is done; its
   health check now allows 10 minutes for the start. The database user creates the extension
   `pg_trgm`, which the user of the installation's work-db may.
-- **Going back after an edit.** Editing a message writes a line into the erasure journal that
-  0.5.0 and older do not know: their `erasure-replay` stops at it. Once a message has been
-  edited, replay the journal with this version before going back to an older one.
+- **Going back after an edit.** Editing a message, or deleting an own preset, writes a line into
+  the erasure journal that 0.5.0 and older do not know: their `erasure-replay` stops at it. Once
+  one of the two has happened, replay the journal with this version before going back to an
+  older one.
 - **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
   themselves need no migration and no new setting.
 - **Presets.** work-db gains three tables for presets. Presets of add-ons and the operator appear
   once the core writes `platform/presets.json` (Fidonis/papaia#955); until then, and without the
   file, only those written in the workplace exist. No setting is needed in the papaia stack.
+- **Own presets.** People may write presets of their own, which nobody else can open. They are on
+  by default; `WORK_OWN_PRESETS=false` switches them off. The core does not pass the variable
+  through yet.
 - **Widgets.** They appear once a module declares them and the core copies them into
   `platform/services.json` (Fidonis/papaia#938).
 - **Approvals.** Widgets are part of what an approval covers: a server whose entry gains or
@@ -66,6 +70,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Own presets** (#82): a person writes presets for themselves, from nothing, as a copy of an
+  offered one or from the settings of a conversation, and changes, copies and deletes them under
+  `/presets`. Nobody else can see or open them; the administration sees their number only. They
+  widen no rights: what the person may no longer use is left out and said, and writes are still
+  confirmed. Deleting one is written into the erasure journal; the export holds them and the
+  erasure of a person removes them. `WORK_OWN_PRESETS=false` switches them off and keeps the
+  existing ones.
 - **Presets** (#76): instructions, tools and a model under one name. Administrators create,
   change, try, enable and disable them and choose the roles that see them; presets of add-ons and
   the operator are imported and offered once enabled, changes made here outlast updates, and an
