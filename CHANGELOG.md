@@ -26,6 +26,9 @@ All notable changes to this project are documented in this file. The format foll
   there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
   and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
   A write that still waits for confirmation on such a server is not run.
+- **Going back after an edit.** Editing a message writes a line into the erasure journal that
+  0.5.0 and older do not know: their `erasure-replay` stops at it. Once a message has been
+  edited, replay the journal with this version before going back to an older one.
 - **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
   themselves need no migration and no new setting.
 - **Widgets.** They appear once a module declares them and the core copies them into
@@ -40,6 +43,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Edit an own message** (#59): an own message can be changed and sent again. It keeps its place
+  with the new text; every later message is removed, from the context of the model and from the
+  exports, after a notice when more than one answer or a write that has run goes with it. A
+  waiting write expires, a write that has run stays done, and the class of the conversation does
+  not drop. The edit is audited and journaled as a deletion, and the person export names when a
+  message was edited (`edited_at`).
 - **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
   both platforms and scans them on a pull request that changes them, and every night for the
   default branch and the newest release branch once it is on `main`.
@@ -70,6 +79,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **A long answer keeps its conversation busy** (#59): a step that ran longer than the model
+  timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 - **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
   changed `azp` does not send an approved server back to review.
 

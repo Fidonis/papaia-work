@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { MessageStatus, ToolLine } from "../../api/types";
 import { IconButton, Notice } from "../../frame/controls";
@@ -31,6 +31,10 @@ interface Props {
   /** Personal setting: the reasoning starts expanded. */
   showReasoning?: boolean;
   onRegenerate?: () => void;
+  /** Opens an own message for editing. */
+  onEdit?: () => void;
+  /** The editor of an own message, shown in place of its text. */
+  editor?: ReactNode;
   /** The person's decision on a write waiting in this answer. */
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
   /** The conversation's data class, named with a refusal by class. */
@@ -44,17 +48,37 @@ export function MessageView({
   busy,
   showReasoning,
   onRegenerate,
+  onEdit,
+  editor,
   onDecide,
   dataClass,
 }: Props) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const editing = Boolean(editor);
+  const wasEditing = useRef(false);
+  const ownActions = useRef<HTMLDivElement>(null);
+
+  // A cancelled edit gives the focus back to the button that opened it.
+  useEffect(() => {
+    if (wasEditing.current && !editing) ownActions.current?.querySelector("button")?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
 
   if (message.role === "user") {
     return (
       <div className="msg me">
         <span className="pk-sr-only">{t("chat.you")}:</span>
-        <div className="bubble">{message.content}</div>
+        {editor ?? (
+          <>
+            <div className="bubble">{message.content}</div>
+            {onEdit ? (
+              <div className="pk-cluster acts" ref={ownActions}>
+                <IconButton label={t("chat.edit")} icon="pencil" title={t("chat.edit")} disabled={busy} onClick={onEdit} />
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
     );
   }

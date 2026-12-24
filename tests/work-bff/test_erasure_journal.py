@@ -189,6 +189,69 @@ def test_the_workplaces_own_deletions_are_journaled(
         assert _applied(client) == 2
 
 
+def _signed_in(client: TestClient) -> None:
+    assert client.get("/auth/login", follow_redirects=False).status_code == 303
+    client.headers["X-CSRF-Token"] = client.get("/api/v1/me").json()["csrf_token"]
+
+
+def _asked(client: TestClient) -> tuple[str, list[dict[str, Any]]]:
+    """A conversation with one question and its answer."""
+    cid = client.post("/api/v1/conversations", json={}).json()["id"]
+    client.post(f"/api/v1/conversations/{cid}/messages", json={"content": "Alte Frage"})
+    return cid, client.get(f"/api/v1/conversations/{cid}").json()["messages"]
+
+
+def _edit(client: TestClient, cid: str, messages: list[dict[str, Any]]) -> httpx.Response:
+    return client.post(
+        f"/api/v1/conversations/{cid}/messages/{messages[0]['id']}/edit",
+        json={"content": "Neue Frage", "last_message_id": messages[-1]["id"]},
+    )
+
+
+def test_an_edit_is_journaled_and_applies_again_after_a_restore(
+    journal: Settings, fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    database = _database(journal)
+    backup = tmp_path / "backup.db"
+    with _app(journal, fake_llm) as client:
+        _signed_in(client)
+        cid, messages = _asked(client)
+    shutil.copyfile(database, backup)
+    with _app(journal, fake_llm) as client:
+        _signed_in(client)
+        assert _edit(client, cid, messages).status_code == 200
+        (line,) = _lines(journal)
+        assert line["kind"] == "erase"
+        assert line["object_ref"].startswith(f"message:{messages[0]['id']}:")
+        assert "Frage" not in json.dumps(line)
+        assert _applied(client) == 1
+    # The backup comes back with the removed text.
+    shutil.copyfile(backup, database)
+
+    with _app(journal, fake_llm) as client:
+        assert client.get("/healthz").status_code == 503
+        status, body = _replay_lifecycle(client)
+        assert status == 200, body
+        assert (body["applied"], body["ready"]) == (1, True)
+        _signed_in(client)
+        assert client.get(f"/api/v1/conversations/{cid}").json()["messages"] == []
+        assert "Alte Frage" not in client.get("/api/v1/me/export").text
+
+
+def test_without_the_journal_an_edit_removes_nothing(
+    journal: Settings, fake_llm: FakeLiteLLM
+) -> None:
+    with _app(journal, fake_llm) as client:
+        _signed_in(client)
+        cid, messages = _asked(client)
+        shutil.rmtree(journal.erasure_local_dir)
+
+        assert_envelope(_edit(client, cid, messages), "PK-UPSTREAM-001", 503)
+
+        kept = client.get(f"/api/v1/conversations/{cid}").json()["messages"]
+        assert [m["id"] for m in kept] == [m["id"] for m in messages]
+
+
 def test_without_the_journals_local_copy_nothing_is_deleted(
     journal: Settings, fake_llm: FakeLiteLLM
 ) -> None:

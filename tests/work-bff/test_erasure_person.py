@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,7 @@ from erasurefakes import ANNA, BEN, add_person, add_server, count, rows_naming
 from mefakes import EXPORT_SCHEMA_FILE
 from work_bff import cli
 from work_bff.config import Settings
-from work_bff.db import Base, Conversation, Database
+from work_bff.db import Base, Conversation, Database, Message, MessageTool
 from work_bff.erasure import person
 from work_bff.me.data import export_document
 
@@ -67,11 +67,16 @@ def test_object_references_name_the_object_never_content() -> None:
     )
     assert person.parse_ref("mail_account:abc-1:rcpt-1").receipt_id == "rcpt-1"
     assert person.parse_ref("tool_sign_in:abc").type == "tool_sign_in"
+    edited = person.message_ref("abc-1", moment)
+    assert edited == "message:abc-1:20261212T083001.123456Z"
+    parsed = person.parse_ref(edited)
+    assert (parsed.type, parsed.id, parsed.before) == ("message", "abc-1", moment)
     assert person.person_ref("9b2f0c4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f").startswith("person:")
     for wrong in (
         "category:conversations",
         "category:settings:20261212T083001.123456Z",
         "conversation:abc:20261212T083001.123456Z",
+        "message:abc",
         "calendar:abc",
         "conversation:a b",
         "",
@@ -80,6 +85,8 @@ def test_object_references_name_the_object_never_content() -> None:
             person.parse_ref(wrong)
     with pytest.raises(ValueError):
         person.object_ref("person", "x")
+    with pytest.raises(ValueError):
+        person.object_ref("message", "x")
     with pytest.raises(ValueError):
         person.category_ref("settings", moment)
 
@@ -288,6 +295,68 @@ def test_a_category_entry_deletes_only_what_was_there_at_its_time(settings: Sett
             await db.dispose()
 
     assert asyncio.run(replayed()) == ["ben", "new"]
+
+
+@pytest.mark.parametrize(
+    ("title", "kept_title"), [("Alte Frage", ""), ("Von mir", "Von mir")], ids=["derived", "chosen"]
+)
+def test_a_message_entry_removes_from_the_message_on(
+    settings: Settings, title: str, kept_title: str
+) -> None:
+    """The replay of an edit: the message and every later one go, with what hangs on them. A
+    message edited at or after the entry holds newer text and stays."""
+    moment = datetime(2026, 12, 12, 8, 30, tzinfo=UTC)
+
+    async def replayed() -> None:
+        db = Database(settings.database_url)
+        try:
+            await db.migrate()
+            async with db.sessionmaker() as session, session.begin():
+                conversation = Conversation(owner=ANNA, title=title)
+                session.add(conversation)
+                await session.flush()
+                rows = [
+                    Message(conversation_id=conversation.id, position=i, role=role, content=text)
+                    for i, (role, text) in enumerate(
+                        [("user", "Alte Frage"), ("assistant", "Antwort")]
+                    )
+                ]
+                session.add_all(rows)
+                await session.flush()
+                session.add(
+                    MessageTool(message_id=rows[1].id, position=0, tool="search", status="done")
+                )
+            ref = person.message_ref(rows[0].id, moment)
+
+            async def apply(sub: str) -> tuple[str, int, int]:
+                async with db.sessionmaker() as session, session.begin():
+                    await person.apply_ref(session, "erase", ref, sub)
+                async with db.sessionmaker() as session:
+                    found = await session.get(Conversation, conversation.id)
+                    assert found is not None
+                    messages = list(await session.scalars(select(Message.id)))
+                    tools = list(await session.scalars(select(MessageTool.id)))
+                    return found.title, len(messages), len(tools)
+
+            # Another person's entry, and an entry older than the text the message holds now.
+            assert await apply(BEN) == (title, 2, 1)
+            for edited_at in (moment, moment + timedelta(hours=1)):
+                async with db.sessionmaker() as session, session.begin():
+                    stored = await session.get(Message, rows[0].id)
+                    assert stored is not None
+                    stored.edited_at = edited_at
+                assert await apply(ANNA) == (title, 2, 1)
+            # Edited before the entry: the text the entry replaced is back.
+            async with db.sessionmaker() as session, session.begin():
+                stored = await session.get(Message, rows[0].id)
+                assert stored is not None
+                stored.edited_at = moment - timedelta(hours=1)
+            assert await apply(ANNA) == (kept_title, 0, 0)
+            assert await apply(ANNA) == (kept_title, 0, 0)
+        finally:
+            await db.dispose()
+
+    asyncio.run(replayed())
 
 
 def test_the_lifecycle_port_needs_the_journal_and_tls() -> None:
