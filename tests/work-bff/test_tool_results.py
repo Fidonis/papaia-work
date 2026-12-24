@@ -148,7 +148,8 @@ def test_an_error_the_tool_reported_is_foreign_content_too(
 def test_a_call_without_a_result_is_not_sent_again(
     mcp_client: Callable[..., TestClient], qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
 ) -> None:
-    """A step paused at a write holds a reading result but no text; the write expires."""
+    """A step paused at a write holds a reading result but no text; the write expires. The result
+    is not followed by the next question directly, which some model services refuse."""
     client, cid = started(mcp_client)
     fake_llm.queue = [
         [tool_call("qdrant__search", {"q": "Vertrag"}), "[DONE]"],
@@ -164,8 +165,10 @@ def test_a_call_without_a_result_is_not_sent_again(
         "user",
         "assistant",
         "tool",
+        "assistant",
         "user",
     ]
+    assert request["messages"][4]["content"] == history.NO_TEXT
 
 
 # --- writes ----------------------------------------------------------------------------------
@@ -296,6 +299,24 @@ def test_the_results_have_a_budget_of_their_own(
     # Every call keeps its place, and the last question stays.
     assert [m["role"] for m in built.messages].count("tool") == len(sizes)
     assert built.messages[-1] == {"role": "user", "content": "Und?"}
+
+
+@pytest.mark.parametrize(
+    ("error", "note"),
+    [
+        (None, "This writing action was run; its result"),
+        ("WORK-MCP-004", "This writing action was run and the tool reported an error; its result"),
+    ],
+)
+def test_a_left_out_write_is_not_offered_for_a_second_run(error: str | None, note: str) -> None:
+    messages, calls = _conversation_of(100)
+    calls["a0"][0].access = "write"
+    calls["a0"][0].error = error
+    built = history.build(messages, calls, char_budget=1000, result_budget=90, send_results=True)
+    (content,) = [m["content"] for m in built.messages if m["role"] == "tool"]
+    assert content.startswith(note)
+    assert "Do not run it again" in content
+    assert "call the tool again" not in content
 
 
 def test_an_answer_outside_the_message_budget_takes_its_calls_along() -> None:

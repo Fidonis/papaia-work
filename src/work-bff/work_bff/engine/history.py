@@ -6,8 +6,12 @@ A stored result is foreign content and goes to the model as in the step that mad
 their own. The messages, with the arguments of their calls, are picked newest first. Of the
 results of the picked answers the newest are sent while they fit; the first that does not fit is
 left out, and so is every older one. A single result above the whole budget is left out on its
-own and takes no room. A call whose result is left out stays, with a note in place of the result,
-so the model knows that it can call the tool again.
+own and takes no room. A call whose result is left out stays, with a note in place of the result:
+for a reading call that the model can call the tool again, for a writing call, which ran, that it
+must not repeat it.
+
+Some model services refuse a question right after a tool result, so an answer that ended after its
+calls, without a text, gets a note in place of the text.
 """
 
 from __future__ import annotations
@@ -27,6 +31,12 @@ LEFT_OUT = (
     "The result of this call was left out of the context. If you need it, call the tool again, "
     "where it is offered."
 )
+# A writing call with a result was run: its note must not ask for a second run.
+LEFT_OUT_WRITE = (
+    "This writing action was run{failed}; its result was left out of the context. Do not run it "
+    "again unless the person asks for it."
+)
+NO_TEXT = "(This answer ended after the tool calls, without a text.)"
 # The answers whose text, and whose tool results, later steps get.
 _ANSWERED = ("complete", "stopped")
 
@@ -95,6 +105,8 @@ def build(
     ids = {call.id: f"prev{n:05d}" for n, call in enumerate(replayed, 1)}
     context: list[dict[str, Any]] = []
     for role, text, own in picked:
+        if role == "user" and context and context[-1]["role"] == "tool":
+            context.append({"role": "assistant", "content": NO_TEXT})
         if own:
             context.append(
                 {
@@ -114,7 +126,7 @@ def build(
                 {
                     "role": "tool",
                     "tool_call_id": ids[call.id],
-                    "content": _framed(call) if call.id in sent else LEFT_OUT,
+                    "content": _framed(call) if call.id in sent else _left_out(call),
                 }
                 for call in own
             ]
@@ -155,6 +167,12 @@ def _within(calls: list[MessageTool], budget: int) -> set[str]:
         left -= size
         sent.add(call.id)
     return sent
+
+
+def _left_out(call: MessageTool) -> str:
+    if call.access != "write":
+        return LEFT_OUT
+    return LEFT_OUT_WRITE.format(failed=" and the tool reported an error" if call.error else "")
 
 
 def _arguments(call: MessageTool) -> str:
