@@ -240,7 +240,13 @@ def _result(message: Any, request_id: int, method: str) -> dict[str, Any]:
     if "error" in message:
         error = message["error"] if isinstance(message["error"], dict) else {}
         text = str(error.get("message") or "error")[:200]
-        raise McpError("rpc_error", f"{method}: {text}")
+        data = error.get("data")
+        envelope = data.get("code") if isinstance(data, dict) else None
+        raise McpError(
+            "rpc_error",
+            f"{method}: {text}",
+            envelope=envelope if isinstance(envelope, str) else "",
+        )
     result = message.get("result")
     if not isinstance(result, dict):
         raise McpError("protocol_error", f"{method}: answer without a result")

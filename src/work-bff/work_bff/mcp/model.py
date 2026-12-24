@@ -36,11 +36,15 @@ def class_rank(name: str | None) -> int:
 class McpError(Exception):
     """A call to an MCP server failed. `code` is shown to people, translated."""
 
-    def __init__(self, code: str, detail: str = "", status: int = 502) -> None:
+    def __init__(
+        self, code: str, detail: str = "", status: int = 502, *, envelope: str = ""
+    ) -> None:
         super().__init__(detail or code)
         self.code = code
         self.detail = detail
         self.status = status
+        # The code of an `error.v1` envelope the server sent with its refusal, if any.
+        self.envelope = envelope
 
 
 class McpAuthRequired(McpError):

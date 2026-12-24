@@ -129,6 +129,13 @@
   flex-wrap: wrap;
 }
 
+.tool-query {
+  order: 1;
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
 .tool-error-short {
   order: 1;
   flex-basis: 100%;

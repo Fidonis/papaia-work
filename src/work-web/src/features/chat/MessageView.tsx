@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { MessageStatus, ToolLine } from "../../api/types";
+import type { MessageStatus, Source, ToolLine } from "../../api/types";
 import { IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
-import { Markdown } from "./Markdown";
+import { CitationsProvider, Markdown } from "./Markdown";
+import { answerSources, SourceList, webAddress } from "./Sources";
 import { ToolLines } from "./ToolLines";
 
 export interface ViewMessage {
@@ -39,7 +40,11 @@ interface Props {
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
   /** The conversation's data class, named with a refusal by class. */
   dataClass?: string | null;
+  /** What earlier answers searched, for an answer that cites it again. */
+  earlierSources?: Source[];
 }
+
+const NO_SOURCES: Source[] = [];
 
 export function MessageView({
   message,
@@ -52,8 +57,17 @@ export function MessageView({
   editor,
   onDecide,
   dataClass,
+  earlierSources = NO_SOURCES,
 }: Props) {
   const { t } = useI18n();
+  const sources = useMemo(
+    () => answerSources({ tools: message.tools, content: message.content }, earlierSources),
+    [message.tools, message.content, earlierSources],
+  );
+  const citations = useMemo(
+    () => new Map(sources.map((source, index) => [webAddress(source.url) ?? "", index + 1])),
+    [sources],
+  );
   const [copied, setCopied] = useState(false);
   const editing = Boolean(editor);
   const wasEditing = useRef(false);
@@ -119,7 +133,12 @@ export function MessageView({
           </p>
         ) : null}
         <ToolLines tools={done} busy={busy} onDecide={onDecide} />
-        {message.content ? <Markdown text={message.content} /> : null}
+        {message.content ? (
+          <CitationsProvider value={citations}>
+            <Markdown text={message.content} />
+          </CitationsProvider>
+        ) : null}
+        <SourceList sources={sources} />
         {/* A write waiting for the person comes after the text that explains it. */}
         <ToolLines tools={waitingWrites} busy={busy} onDecide={onDecide} />
         {streaming && message.content ? <span className="caret" aria-hidden /> : null}

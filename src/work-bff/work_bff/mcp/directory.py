@@ -261,9 +261,13 @@ def _match(rows: list[McpServer], entries: list[DirectoryEntry]) -> dict[str, Mc
 
 
 async def reconcile(
-    sessionmaker: async_sessionmaker[AsyncSession], entries: list[DirectoryEntry]
+    sessionmaker: async_sessionmaker[AsyncSession],
+    entries: list[DirectoryEntry],
+    *,
+    on_when_new: str = "",
 ) -> int:
-    """Brings `mcp_servers` in line with the catalogue; returns how many rows changed."""
+    """Brings `mcp_servers` in line with the catalogue; returns how many rows changed. The entry
+    with the id `on_when_new` is found with "on in new conversations" set."""
     now = utcnow()
     changes = 0
     async with sessionmaker() as db, db.begin():
@@ -286,6 +290,7 @@ async def reconcile(
                     mode_hint=CATALOGUE_MODE,
                     audience=entry.audience,
                     max_class=entry.max_class or "internal",
+                    default_on=bool(on_when_new) and entry.entry_id == on_when_new,
                     state="new",
                     config=_config(entry, {}),
                 )

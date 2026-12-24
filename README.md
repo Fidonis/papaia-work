@@ -158,7 +158,10 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 - follow-up questions get the results of earlier calls again, until the conversation or the
   answer is deleted, within a budget of their own (`WORK_CONTEXT_RESULT_CHARS`);
 - *Konten und Anmeldungen › Werkzeuge und Anmeldungen*: own defaults, sign-ins at providers
-  with "Trennen", personal keys.
+  with "Trennen", personal keys;
+- web search with sources, where the core offers it (see [MCP servers](#mcp-servers)): the answer
+  lists what the search returned, with title and address, and numbers the cited statements; the
+  tool line shows the search terms that were sent.
 
 **Personal settings** (stored per person, on all devices)
 
@@ -338,6 +341,11 @@ workplace keeps language and appearance in work-db and takes the time zone from
   administrator adds, needs
   the servers' audiences in the access token of the client `papaia-work`: the same audience
   mappers the client `librechat` has. The dev sign-in has no token to pass on.
+- Web search is the core's server `websearch.web` (core from 1.16.0, profile `web-search`). The
+  core sets `WORK_WEB_SEARCH_SERVER` and `WORK_WEB_SEARCH_DEFAULT`. It reaches people once an
+  operator confirmed the pairing (`papaia-ctl pairing approve --client=papaia-work
+  --audience=mcp-websearch --effects=rx`) and an administrator approved the server and its tool
+  `web_search` under *Anbindungen freischalten*. Search terms go to external search engines.
 - `WORK_MCP_INTERNAL_HOSTS` lists the hosts besides container names where the person's papaia
   token may go (for example `host.docker.internal`).
 - External servers need `WORK_MCP_ALLOW_EXTERNAL=true`, outgoing HTTPS from work-bff and

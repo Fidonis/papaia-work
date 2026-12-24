@@ -212,6 +212,11 @@ class Settings(BaseSettings):
     mcp_result_chars: int = 100_000
     # How often the directory is read again.
     mcp_reconcile_seconds: int = 300
+    # The catalogue entry of the core's web search (`websearch.web`); empty: none. `on`: the
+    # administrator's default of that server decides for a new conversation; `off` or empty:
+    # it is off in every new conversation, whatever an administrator or person chose.
+    web_search_server: str = ""
+    web_search_default: str = ""
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -265,6 +270,13 @@ class Settings(BaseSettings):
                 raise ValueError(f"{name} still holds a placeholder")
             if len(key) < 32:
                 raise ValueError(f"every key in {name} needs 32 characters")
+        return value
+
+    @field_validator("web_search_default")
+    @classmethod
+    def _check_web_search_default(cls, value: str) -> str:
+        if value not in ("", "on", "off"):
+            raise ValueError("WORK_WEB_SEARCH_DEFAULT is on or off")
         return value
 
     @field_validator("text_data_class", "file_data_class", "input_data_class", "mail_data_class")

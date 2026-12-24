@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from work_bff import preferences
 from work_bff.db import MailAccount, McpPersonDefault, McpServer, as_utc
 from work_bff.engine.llm import LLMError
+from work_bff.mcp import websearch
 from work_bff.mcp.service import McpService
 from work_bff.me import declaration
 from work_bff.me.access import MeActing, MeError, malformed
@@ -93,6 +94,8 @@ class SettingsView:
     options: dict[str, list[Any]] = field(default_factory=dict)
     # The MCP servers behind `default_tools`.
     servers: list[McpServer] = field(default_factory=list)
+    # Servers the installation keeps off in new conversations: a choice about them is not stored.
+    fixed_off: frozenset[str] = frozenset()
 
     @property
     def etag(self) -> str:
@@ -171,6 +174,7 @@ async def settings_view(state: AppState, acting: MeActing, group_id: str) -> Set
     models = await _model_options(state, current.default_model)
     model_values = [option["value"] for option in models]
     servers = await available_servers(state, acting)
+    entry, default = state.settings.web_search_server, state.settings.web_search_default
     async with state.db.sessionmaker() as db:
         own = {
             row.server_id: row.on
@@ -185,7 +189,7 @@ async def settings_view(state: AppState, acting: MeActing, group_id: str) -> Set
             "default_model": model,
             "send_on_enter": current.send_on_enter,
             "show_reasoning": current.show_reasoning,
-            "default_tools": [s.id for s in servers if own.get(s.id, s.default_on)],
+            "default_tools": [s.id for s in servers if websearch.starts_on(s, own, entry, default)],
         },
         runtime={
             "options": {
@@ -197,6 +201,7 @@ async def settings_view(state: AppState, acting: MeActing, group_id: str) -> Set
         },
         options={"default_model": model_values, "default_tools": [s.id for s in servers]},
         servers=servers,
+        fixed_off=frozenset(s.id for s in servers if websearch.off_in_new(s, entry, default)),
     )
 
 
@@ -291,8 +296,10 @@ async def write(
             "send_on_enter": values["send_on_enter"],
             "show_reasoning": values["show_reasoning"],
         }
-        wanted = set(values["default_tools"])
+        wanted = set(values["default_tools"]) - view.fixed_off
         for server in view.servers:
+            if server.id in view.fixed_off:
+                continue  # the installation decides: the person's choice stays as it was
             on = server.id in wanted
             await db.execute(
                 delete(McpPersonDefault).where(

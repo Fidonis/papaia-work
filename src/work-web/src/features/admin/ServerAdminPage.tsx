@@ -199,6 +199,7 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
           checked={Boolean(value("default_on"))}
           onChange={(e) => set("default_on", e.target.checked)}
         />
+        {server.new_off ? <p className="muted wide">{t("admin.newOff")}</p> : null}
         <Field label={t("admin.f.instructions")}>
           {(control) => (
             <select
@@ -553,6 +554,7 @@ export function ServerAdminPage() {
                 checked={defaultOn ?? data.default_on}
                 onChange={(e) => setDefaultOn(e.target.checked)}
               />
+              {data.new_off ? <p className="muted">{t("admin.newOff")}</p> : null}
             </>
           ) : null}
           {data.state === "approved" ? (

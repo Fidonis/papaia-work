@@ -32,6 +32,7 @@ from work_bff.db import Conversation, McpAccessRequest, McpPersonDefault, McpSer
 from work_bff.erasure import journaled
 from work_bff.erasure.person import object_ref
 from work_bff.errors import Path, Source, WorkError, translate
+from work_bff.mcp import websearch
 from work_bff.mcp.model import McpError
 from work_bff.mcp.service import McpService
 from work_bff.state import AppState, get_state
@@ -84,6 +85,8 @@ async def list_servers(
     mcp = service(state)
     people = await mcp.person_servers(principal, refresh=refresh)
     own = await mcp.defaults(principal)
+    entry, default = state.settings.web_search_server, state.settings.web_search_default
+    off = {p.server.id for p in people if websearch.off_in_new(p.server, entry, default)}
     items = [
         McpServerOut(
             id=p.server.id,
@@ -94,8 +97,11 @@ async def list_servers(
             max_class=p.server.max_class,
             state=p.state,
             detail=p.detail,
-            default_on=p.server.default_on,
-            personal_default=own.get(p.server.id),
+            # The start page builds its selection from these two.
+            default_on=p.server.default_on and p.server.id not in off,
+            personal_default=None if p.server.id in off else own.get(p.server.id),
+            web_search=websearch.is_search(p.server, entry),
+            new_off=p.server.id in off,
             key_scope=(p.server.config or {}).get("key_scope", "admin")
             if p.server.mode == "key"
             else None,
@@ -207,9 +213,20 @@ async def put_selection(
 @router.put("/api/v1/me/mcp-defaults", response_model=Defaults)
 async def put_defaults(body: Defaults, principal: CurrentPrincipal, state: State) -> Defaults:
     mcp = service(state)
-    allowed = {p.server.id for p in await mcp.person_servers(principal)}
+    people = await mcp.person_servers(principal)
+    allowed = {p.server.id for p in people}
+    # A choice the installation overrules is neither stored nor cleared.
+    fixed = {
+        p.server.id
+        for p in people
+        if websearch.off_in_new(
+            p.server, state.settings.web_search_server, state.settings.web_search_default
+        )
+    }
     async with state.db.sessionmaker() as db, db.begin():
         for server_id, on in body.items.items():
+            if server_id in fixed:
+                continue
             await db.execute(
                 delete(McpPersonDefault).where(
                     McpPersonDefault.sub == principal.sub, McpPersonDefault.server_id == server_id

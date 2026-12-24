@@ -122,11 +122,12 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
                   ) : null}
                 </td>
                 <td>
+                  {server.new_off ? <p className="muted">{t("toolSettings.newOff")}</p> : null}
                   <select
                     aria-label={t("toolSettings.defaultFor", { server: server.title })}
                     value={server.personal_default === null ? "admin" : server.personal_default ? "on" : "off"}
                     onChange={(event) => void setDefault(server, event.target.value)}
-                    disabled={server.state === "request" || server.state === "requested"}
+                    disabled={server.new_off || server.state === "request" || server.state === "requested"}
                   >
                     <option value="admin">
                       {server.default_on ? t("toolSettings.asSetOn") : t("toolSettings.asSetOff")}

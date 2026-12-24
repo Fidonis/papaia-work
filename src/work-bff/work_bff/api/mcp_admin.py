@@ -43,6 +43,7 @@ from work_bff.db import (
     utcnow,
 )
 from work_bff.guard import audited, require_effect
+from work_bff.mcp import websearch
 from work_bff.mcp.directory import (
     CATALOGUE_MODE,
     blocked,
@@ -164,6 +165,9 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
         health_detail=server.health_detail,
         checked_at=as_utc(server.checked_at) if server.checked_at else None,
         default_on=server.default_on,
+        new_off=websearch.off_in_new(
+            server, state.settings.web_search_server, state.settings.web_search_default
+        ),
         access=server.access,  # type: ignore[arg-type]
         roles=list(server.roles or []),
         instructions_mode=server.instructions_mode,  # type: ignore[arg-type]

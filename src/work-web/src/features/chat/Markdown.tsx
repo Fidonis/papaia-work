@@ -18,6 +18,7 @@ import { Button } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
+import { webAddress } from "./Sources";
 
 function CodeBlock({ language, children }: { language: string; children: ReactNode }) {
   const { t } = useI18n();
@@ -58,8 +59,16 @@ export type CodeRenderers = Record<string, (text: string) => ReactNode | null>;
 const CodeRenderersContext = createContext<CodeRenderers>({});
 export const CodeRenderersProvider = CodeRenderersContext.Provider;
 
+/** The numbers of an answer's sources by address: a link to one of them carries its number. */
+const CitationsContext = createContext<ReadonlyMap<string, number>>(new Map());
+export const CitationsProvider = CitationsContext.Provider;
+
+/** A link text that only says "source" or names a number is replaced by the number. */
+const BARE_CITATION = /^\s*(\[?\d+\]?|quelle|source)\s*\d*\s*$/i;
+
 function useComponents(): Components {
   const { t } = useI18n();
+  const citations = useContext(CitationsContext);
   const renderers = useContext(CodeRenderersContext);
   return {
     code({ className, children }) {
@@ -75,9 +84,11 @@ function useComponents(): Components {
       return <>{children}</>;
     },
     a({ href, children }) {
+      const cited = href ? citations.get(webAddress(href) ?? "") : undefined;
       return (
         <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-          {children}
+          {cited && typeof children === "string" && BARE_CITATION.test(children) ? null : children}
+          {cited ? <sup className="cite">[{cited}]</sup> : null}
         </a>
       );
     },
