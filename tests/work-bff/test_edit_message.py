@@ -355,8 +355,10 @@ async def test_a_delete_meanwhile_waits_for_the_edit(
             owner="anna",
             model="m",
             content="Neu",
-            system="s",
+            system=lambda **_: "s",
             char_budget=100,
+            result_budget=100,
+            send_results=True,
             data_class="internal",
             edit=turns.Edit(question.id, answer.id, utcnow()),
         )
