@@ -43,7 +43,7 @@ from work_bff.db import (
     utcnow,
 )
 from work_bff.guard import audited, require_effect
-from work_bff.mcp import websearch
+from work_bff.mcp import builtin, websearch
 from work_bff.mcp.directory import (
     CATALOGUE_MODE,
     blocked,
@@ -194,7 +194,7 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
 
 async def _get(state: AppState, server_id: str) -> McpServer:
     server = await service(state).server(server_id)
-    if server is None:
+    if server is None or builtin.is_builtin(server.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return server
 
@@ -213,7 +213,11 @@ async def list_servers(_: Admin, state: State) -> AdminServerList:
             .where(McpAccessRequest.state == "open")
         )
     return AdminServerList(
-        items=[await _server_out(state, r, with_tools=False) for r in rows],
+        items=[
+            await _server_out(state, r, with_tools=False)
+            for r in rows
+            if not builtin.is_builtin(r.id)
+        ],
         allow_external=state.settings.mcp_allow_external,
         credentials=mcp.credentials is not None,
         requests_open=int(open_requests or 0),

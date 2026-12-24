@@ -158,7 +158,12 @@ waits for the person; carries `action_id`), `confirm.resolved` and `connection.r
 server needs the person to sign in at its provider). Closing the connection stops the step; the partial answer is stored as `stopped`.
 
 A tool line (in a stored message, `tool.started` and `tool.finished`) of a web search carries
-`sources` (`[{"title", "url"}]`, also empty); it is `null` or absent for every other call. In the
+`sources` (`[{"title", "url"}]`, also empty). One of the knowledge search carries documents there:
+`{"kind": "document", "ref", "title", "url", "collection", "personal", "pages", "chunks"}`, with
+`pages` as ranges `[first, last]` from 1, `chunks` from 0, `url` and `collection` possibly `null`
+([mcp-servers.md](mcp-servers.md) §10.8). `sources` is `null` or absent for every other call. A line of the calculation tools (`server_id`
+`builtin-calculation`) carries their answer in `calculation` ([mcp-servers.md](mcp-servers.md) §10.9),
+`null` or absent for every other call. In the
 server list, `web_search` marks the core's search server and `new_off` says that
 `WORK_WEB_SEARCH_DEFAULT` keeps it off in new conversations
 ([mcp-servers.md](mcp-servers.md) §10.7).

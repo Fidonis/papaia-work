@@ -8,7 +8,7 @@ markers with a random tag, so a result cannot close its own frame by quoting a m
 from __future__ import annotations
 
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
@@ -24,6 +24,8 @@ class ToolRef:
     access: str  # read | write
     external: bool
     max_class: str
+    # Its results are listed as sources of the answer.
+    lists_sources: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +41,8 @@ class ToolOutcome:
     # `data_class` counts for the model requests that carry it. False for the workplace's own
     # notes about a call that did not run or did not answer.
     tool_text: bool = True
+    # What the browser gets with the finished line beside its state (`sources`, `calculation`).
+    shown: dict[str, Any] = field(default_factory=dict)
 
 
 class ToolBox(Protocol):

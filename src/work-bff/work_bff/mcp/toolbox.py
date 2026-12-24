@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from work_bff.auth.sessions import Principal
+from work_bff.calc import tools as calculation
 from work_bff.correlation import current_correlation_id
 from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
-from work_bff.mcp import websearch
+from work_bff.mcp import builtin, knowledge, websearch
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
@@ -77,6 +80,7 @@ class McpToolBox:
         result_chars: int,
         writes: ToolAudit | None = None,
         web_search: str = "",
+        knowledge_search: str = "",
     ) -> None:
         self._service = service
         self._principal = principal
@@ -87,10 +91,14 @@ class McpToolBox:
         self._specs: list[dict[str, Any]] = []
         # The catalogue entry of the web search (`mcp/websearch.py`); empty: none.
         self._search = web_search
+        # The tools of the catalogue entry of the knowledge search (`mcp/knowledge.py`).
+        self._knowledge: set[str] = set()
         for tool in offered:
             name = model_name(tool.server_slug, tool.name)
             if name in self._refs:
                 continue
+            if knowledge_search and tool.entry == knowledge_search and tool.name in knowledge.TOOLS:
+                self._knowledge.add(name)
             self._refs[name] = ToolRef(
                 model_name=name,
                 server_id=tool.server_id,
@@ -100,6 +108,7 @@ class McpToolBox:
                 access=tool.access,
                 external=tool.external,
                 max_class=tool.max_class,
+                lists_sources=name in self._knowledge or websearch.is_search_call(name, web_search),
             )
             description = tool.description or tool.title or tool.name
             if tool.access == "write":
@@ -119,6 +128,8 @@ class McpToolBox:
 
         # The web search is among the tools: the instructions then say how to use it.
         self.web_search = any(websearch.is_search_call(name, web_search) for name in self._refs)
+        self.knowledge = bool(self._knowledge)
+        self.calculation = any(builtin.is_builtin(r.server_id) for r in self._refs.values())
 
     @property
     def specs(self) -> list[dict[str, Any]]:
@@ -134,7 +145,18 @@ class McpToolBox:
         self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
     ) -> ToolOutcome:
         """Runs a tool as the person; a writing tool (run only after the person confirmed it)
-        is checked against the platform halt first and leaves a caller row."""
+        is checked against the platform halt first and leaves a caller row. The outcome of a
+        search carries the sources read from its text."""
+        outcome = await self._run(ref, arguments, may_repeat=may_repeat)
+        if not ref.lists_sources:
+            return outcome
+        read = knowledge.sources if ref.model_name in self._knowledge else websearch.sources
+        found = [] if outcome.error else read(outcome.text)
+        return replace(outcome, shown={"sources": found})
+
+    async def _run(
+        self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
+    ) -> ToolOutcome:
         server = await self._service.server(ref.server_id)
         if ref.access == "write" and self._writes is not None:
             return await self._writes.confirmed(
@@ -152,6 +174,8 @@ class McpToolBox:
     ) -> ToolOutcome:
         if server is None or not McpService.offered(server):
             return _failed("The server is no longer available.", ref.max_class, "unavailable")
+        if builtin.is_builtin(server.id):
+            return self._calculated(ref, arguments)
         try:
             result = await self._service.call(
                 self._principal, server, ref.tool, arguments, may_repeat=may_repeat
@@ -194,12 +218,30 @@ class McpToolBox:
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
         text = None
-        if not result.is_error and websearch.is_search_call(ref.model_name, self._search):
+        if result.is_error:
+            pass
+        elif ref.model_name in self._knowledge:
+            text = knowledge.result_text(result.structured, ref.tool, arguments, self._chars)
+        elif websearch.is_search_call(ref.model_name, self._search):
             text = websearch.result_text(result.structured, self._chars)
         text = _storable(text or result.text(self._chars)) or "(no content)"
         if result.is_error:
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
+
+    def _calculated(self, ref: ToolRef, arguments: dict[str, Any]) -> ToolOutcome:
+        """A calculation tool, run here; the browser gets the answer with the line."""
+        answer, refused = calculation.run(ref.tool, arguments)
+        text = json.dumps(answer, ensure_ascii=False)
+        if len(text) > self._chars:
+            message = "The answer is too long. Ask for fewer groups or shorter names."
+            answer, refused = {"error": {"code": "result_too_long", "message": message}}, True
+            text = json.dumps(answer)
+        if refused:
+            outcome = _failed(text, builtin.RESULT_CLASS, "tool_error")
+        else:
+            outcome = ToolOutcome(_storable(text), builtin.RESULT_CLASS)
+        return replace(outcome, shown={"calculation": answer})
 
 
 def offered_tools(

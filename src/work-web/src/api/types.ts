@@ -220,14 +220,37 @@ export interface ToolLine {
   correlation_id?: string | null;
   arguments: Record<string, unknown>;
   action_id: string | null;
-  /** A web search: what it returned; null or absent for every other call. */
+  /** A web or knowledge search: what it returned; null or absent for every other call. */
   sources?: Source[] | null;
+  /** A calculation tool of the workplace: its answer with the input as it was understood. */
+  calculation?: Record<string, unknown> | null;
 }
 
-export interface Source {
+/** A page the web search returned. */
+export interface WebSource {
+  kind?: undefined;
   title: string;
   url: string;
 }
+
+/** A document the knowledge search returned, with the places of its hits. */
+export interface DocumentSource {
+  kind: "document";
+  /** What an answer cites it by, `#source-…`; the same document has the same one. */
+  ref: string;
+  /** The file name, else the title. Text of the document's origin: shown as text only. */
+  title: string;
+  url: string | null;
+  /** Null for the person's own documents (`personal`). */
+  collection: string | null;
+  personal: boolean;
+  /** First and last page of each range, from 1, both inclusive. */
+  pages: [number, number][];
+  /** Index of each piece of the document that was found, from 0. */
+  chunks: number[];
+}
+
+export type Source = WebSource | DocumentSource;
 
 export interface ConversationSummary {
   id: string;

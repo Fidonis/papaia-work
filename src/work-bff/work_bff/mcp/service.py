@@ -39,6 +39,7 @@ from work_bff.auth.exchange import TokenExchange
 from work_bff.auth.keeper import NoAccessToken, SessionKeeper, session_access_token
 from work_bff.auth.oidc import OIDCClient
 from work_bff.auth.sessions import Principal, SessionStore
+from work_bff.calc.tools import TOOLS as CALCULATION_TOOLS
 from work_bff.config import Settings
 from work_bff.correlation import add_correlation_header, current_correlation_id
 from work_bff.db import (
@@ -52,7 +53,7 @@ from work_bff.db import (
     as_utc,
     utcnow,
 )
-from work_bff.mcp import directory, websearch
+from work_bff.mcp import builtin, directory, websearch
 from work_bff.mcp.client import McpSession, probe
 from work_bff.mcp.credentials import CredentialStore, DbCredentialStore
 from work_bff.mcp.model import (
@@ -115,6 +116,8 @@ class Offered:
     description: str
     input_schema: dict[str, Any]
     access: str
+    # The id of the catalogue entry its server follows; empty for a server added by hand.
+    entry: str = ""
 
 
 # The detail of a server that refused the person (HTTP 403 to their own call, `client.py`).
@@ -154,6 +157,24 @@ def _approved_instructions(server: McpServer) -> str:
     if server.instructions_mode == "use":
         return str((server.config or {}).get("approved_instructions") or "")
     return ""
+
+
+def _calculation_tools(server: McpServer) -> list[Offered]:
+    return [
+        Offered(
+            server_id=server.id,
+            server_slug=server.slug,
+            server_title=server.title,
+            external=False,
+            max_class=server.max_class,
+            name=tool.name,
+            title=tool.title,
+            description=tool.description,
+            input_schema=tool.input_schema,
+            access="read",
+        )
+        for tool in CALCULATION_TOOLS.values()
+    ]
 
 
 class McpService:
@@ -259,6 +280,8 @@ class McpService:
         The kit's reader keeps the last valid catalogue while the file is invalid. Without any
         valid version since the start (an invalid file, not a missing one) the directory stays
         as it is instead of losing every server of the catalogue."""
+        if await builtin.ensure(self._sessionmaker, on=self.settings.calculation_tools == "on"):
+            self.changed()
         reader = self._catalog
         catalog = await anyio.to_thread.run_sync(reader.refresh) if reader is not None else None
         self._reconciled_at = time.monotonic()
@@ -320,6 +343,8 @@ class McpService:
         async with self._sessionmaker() as db:
             servers = list(await db.scalars(select(McpServer).where(McpServer.state == "approved")))
         for server in servers:
+            if builtin.is_builtin(server.id):
+                continue
             fresh = server.checked_at and (now - as_utc(server.checked_at)).total_seconds() < (
                 PROBE_EVERY if server.health == "reachable" else LOOP_EVERY - 1
             )
@@ -479,6 +504,8 @@ class McpService:
     async def _warm(
         self, principal: Principal, server: McpServer
     ) -> tuple[str, str, list[Offered], str]:
+        if builtin.is_builtin(server.id):
+            return "connected", "", _calculation_tools(server), ""
         try:
             tools, instructions = await self._list_as(principal, server)
         except SignInRequired:
@@ -560,6 +587,7 @@ class McpService:
             }
             # Of the web search the model gets the search alone.
             search = websearch.is_search(row, self.settings.web_search_server)
+            entry = str((directory.catalogue_of(row) or {}).get("entry") or "")
             for name, info in live.items():
                 tool = existing.get(name)
                 if tool is None:
@@ -595,6 +623,7 @@ class McpService:
                             description=tool.description,
                             input_schema=tool.input_schema or {"type": "object"},
                             access=tool.access,
+                            entry=entry,
                         )
                     )
         return offered

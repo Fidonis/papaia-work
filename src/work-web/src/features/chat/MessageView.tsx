@@ -8,7 +8,7 @@ import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
 import { FileNotes, MessageFiles } from "./FileList";
 import { CitationsProvider, Markdown } from "./Markdown";
-import { answerSources, SourceList, webAddress } from "./Sources";
+import { answerSources, citationKey, SourceList } from "./Sources";
 import { ToolLines } from "./ToolLines";
 
 export interface ViewMessage {
@@ -74,7 +74,7 @@ export function MessageView({
     [message.tools, message.content, earlierSources],
   );
   const citations = useMemo(
-    () => new Map(sources.map((source, index) => [webAddress(source.url) ?? "", index + 1])),
+    () => new Map(sources.map((source, index) => [citationKey(source) ?? "", index + 1])),
     [sources],
   );
   const [copied, setCopied] = useState(false);
