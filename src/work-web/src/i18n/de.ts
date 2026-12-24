@@ -578,6 +578,8 @@ export const de = {
   "tools.state.unavailable": "nicht verfügbar",
   "tools.state.request": "auf Anfrage",
   "tools.state.requested": "angefragt",
+  "tools.state.withheld": "nicht angeboten: nur bis „{max}“ freigegeben",
+  "tools.withheld": "{server} wird in diesem Gespräch nicht angeboten: Das Gespräch hat die Datenklasse „{held}“, die Anbindung ist nur bis „{max}“ freigegeben.",
   "toolLine.label": "Werkzeug",
   "toolLine.running": "läuft …",
   "toolLine.done": "fertig",

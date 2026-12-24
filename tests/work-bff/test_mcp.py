@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import json
+import sqlite3
 import time
 from collections.abc import Callable
 from importlib.resources import files
@@ -25,6 +26,7 @@ from conftest import (
     delta,
     read_events,
 )
+from mailfakes import MAIL_KEY, FakeMailbox, FakeStore
 from mcpfakes import (
     ISSUER,
     FakeAuthServer,
@@ -36,6 +38,7 @@ from mcpfakes import (
     tool,
     tool_call,
 )
+from test_mail_api import add_account
 from work_bff.mcp import directory
 
 KEY = "mcp-credentials-key-with-32-characters!!"
@@ -1203,7 +1206,8 @@ def test_start_page_selection_is_checked(mcp_client) -> None:  # type: ignore[no
 def test_tools_in_the_conversation_beside_an_analysis(  # type: ignore[no-untyped-def]
     mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
 ) -> None:
-    client = mcp_client()
+    # The server takes content up to `confidential`, so the file must not be above it.
+    client = mcp_client(file_data_class="confidential")
     sign_in(client)
     approved = approve(client, "qdrant", ["search"])
     analysis = client.post(
@@ -1393,3 +1397,297 @@ def test_a_declined_write_raises_no_class(  # type: ignore[no-untyped-def]
     )
     # The note that the person declined is the workplace's own text, not a tool result.
     assert fake_llm.classes == ["public", "public"]
+
+
+# --- servers are offered by the class of the conversation -----------------------------------
+
+
+@pytest.fixture
+def crawler(router: Router, services_file: Path) -> FakeMcpServer:
+    """A second server of the installation, declared up to `internal`, beside qdrant
+    (up to `confidential`)."""
+    fake = FakeMcpServer([tool("crawl")], check=exchanged_for("mcp-crawler"))
+    router.add("web-crawler", fake.handler)
+    declared = entry(
+        "crawler",
+        "http://web-crawler:8000/mcp",
+        operations=[operation("crawl", data_class="internal")],
+    )
+    write_catalogue(services_file, catalogue(qdrant_entry(), declared))
+    return fake
+
+
+def _offered(request: dict[str, Any]) -> list[str]:
+    return sorted(spec["function"]["name"] for spec in request.get("tools") or [])
+
+
+def _tools_client(mcp_client: Callable[..., TestClient], **overrides: Any) -> TestClient:
+    client = mcp_client(**overrides)
+    sign_in(client)
+    approve(client, "qdrant", ["search"], default_on=True)
+    approve(client, "crawler", ["crawl"], default_on=True)
+    return client
+
+
+def _new_conversation(client: TestClient) -> str:
+    return str(client.post("/api/v1/conversations", json={}).json()["id"])
+
+
+def _say(client: TestClient, cid: str, content: str = "Suche") -> list[tuple[str, Any]]:
+    response = client.post(
+        f"/api/v1/conversations/{cid}/messages", json={"content": content, "locale": "de"}
+    )
+    assert response.status_code == 200, response.text
+    return read_events(response)
+
+
+def test_a_new_conversation_offers_a_server_up_to_internal(  # type: ignore[no-untyped-def]
+    mcp_client, crawler: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = _tools_client(mcp_client)
+    _say(client, _new_conversation(client))
+    assert _offered(fake_llm.requests[-1]) == ["crawler__crawl", "qdrant__search"]
+    assert fake_llm.classes == ["internal"]
+
+
+def test_typed_text_above_a_servers_class_withdraws_it(  # type: ignore[no-untyped-def]
+    mcp_client, crawler: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = _tools_client(mcp_client, input_data_class="confidential")
+    _say(client, _new_conversation(client))
+    assert _offered(fake_llm.requests[-1]) == ["qdrant__search"]
+
+
+def test_after_an_upload_the_server_is_not_offered(  # type: ignore[no-untyped-def]
+    mcp_client, crawler: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = _tools_client(mcp_client)
+    cid = client.post(
+        "/api/v1/analyses",
+        params={"filename": "umsatz.csv"},
+        content=b"Region;Umsatz\nNord;10\n",
+        headers={"Content-Type": "text/csv"},
+    ).json()["conversation_id"]
+    servers = client.get("/api/v1/mcp/servers").json()["items"]
+    selection = {"items": [{"server_id": s["id"], "tools": None} for s in servers]}
+    assert client.put(f"/api/v1/conversations/{cid}/servers", json=selection).status_code == 200
+    fake_llm.queue = [[tool_call("crawler__crawl", {"q": "Umsatz Nord"}), "[DONE]"]]
+    _say(client, cid)
+    assert _offered(fake_llm.requests[-1]) == []
+    assert crawler.calls == []
+    assert client.get(f"/api/v1/conversations/{cid}").json()["data_class"] == "professional_secret"
+
+
+def test_the_conversation_beside_a_mailbox_does_not_offer_it(  # type: ignore[no-untyped-def]
+    mcp_client, crawler: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = _tools_client(mcp_client, mail_credentials_key=MAIL_KEY)
+    store = FakeStore()
+    client.app.state.work.mail.mailbox_factory = lambda a, s: FakeMailbox(store)  # type: ignore[attr-defined]
+    aid = add_account(client)["id"]
+    cid = client.post(f"/api/v1/mail/accounts/{aid}/conversation").json()["conversation_id"]
+    servers = client.get("/api/v1/mcp/servers").json()["items"]
+    selection = {"items": [{"server_id": s["id"], "tools": None} for s in servers]}
+    assert client.put(f"/api/v1/conversations/{cid}/servers", json=selection).status_code == 200
+    _say(client, cid)
+    assert _offered(fake_llm.requests[-1]) == []
+
+
+def test_a_result_above_a_servers_class_withdraws_it_within_the_step(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, crawler: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = _tools_client(mcp_client)
+    cid = _new_conversation(client)
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), "[DONE]"],
+        # The model still tries to put what it read into a call of the other server.
+        [tool_call("crawler__crawl", {"q": "Inhalt des Vertrags"}, "call_2"), "[DONE]"],
+        [delta("Gefunden."), "[DONE]"],
+    ]
+    events = _say(client, cid)
+    assert [_offered(r) for r in fake_llm.requests] == [
+        ["crawler__crawl", "qdrant__search"],
+        ["qdrant__search"],
+        ["qdrant__search"],
+    ]
+    assert crawler.calls == []
+    note = fake_llm.requests[-1]["messages"][-1]
+    assert note["role"] == "tool" and "not offered" in note["content"]
+    assert [data["server"] for name, data in events if name == "tool.started"] == ["Vektorsuche"]
+    assert fake_llm.classes == ["internal", "confidential", "confidential"]
+
+    # And it stays withdrawn in the steps after it.
+    _say(client, cid, "Und weiter?")
+    assert _offered(fake_llm.requests[-1]) == ["qdrant__search"]
+
+
+def test_calls_asked_for_together_run_before_either_result_is_known(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, crawler: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = _tools_client(mcp_client)
+    second = tool_call("crawler__crawl", {"q": "Wetter"}, "call_2")
+    second["choices"][0]["delta"]["tool_calls"][0]["index"] = 1
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), second, "[DONE]"],
+        [delta("Gefunden."), "[DONE]"],
+    ]
+    _say(client, _new_conversation(client))
+    assert (len(qdrant.calls), crawler.calls) == (1, [("crawl", {"q": "Wetter"})])
+    assert _offered(fake_llm.requests[-1]) == ["qdrant__search"]
+
+
+def test_when_every_server_drops_out_of_a_step_nothing_more_can_be_called(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search"], default_on=True, max_class="internal")
+    cid = _new_conversation(client)
+    qdrant.result_class = "confidential"
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), "[DONE]"],
+        [delta("Gefunden."), tool_call("qdrant__search", {"q": "Inhalt"}, "call_2"), "[DONE]"],
+    ]
+    events = _say(client, cid)
+    # The step holds tool calls, so the tools stay named, but none may be called.
+    assert fake_llm.requests[-1]["tool_choice"] == "none"
+    assert len(qdrant.calls) == 1
+    assert events[-1][0] == "turn.finished"
+    fake_llm.queue = []
+    _say(client, cid, "Danke")
+    assert "tools" not in fake_llm.requests[-1]
+
+
+def _declare(client: TestClient, slug: str, max_class: str) -> None:
+    server_id = admin_servers(client)[slug]["id"]
+    response = client.patch(f"/api/v1/admin/mcp/servers/{server_id}", json={"max_class": max_class})
+    assert response.status_code == 200, response.text
+
+
+def _waiting_write(client: TestClient, fake_llm: FakeLiteLLM, cid: str) -> dict[str, Any]:
+    fake_llm.queue = [[tool_call("qdrant__delete_collection", {"q": "alt"}), "[DONE]"]]
+    events = _say(client, cid)
+    return dict(next(data for name, data in events if name == "confirm.requested"))
+
+
+@pytest.mark.parametrize("change", ["server_lowered", "setting_raised", "class_held_before"])
+def test_a_waiting_write_is_not_run_on_a_server_below_the_class(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, tmp_path: Path, change: str
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    requested = _waiting_write(client, fake_llm, cid)
+    if change == "server_lowered":
+        _declare(client, "qdrant", "public")
+    elif change == "setting_raised":
+        client = mcp_client(text_data_class="special")
+        sign_in(client)
+    else:
+        # As 0.5.0 left it: the write waits, and the conversation holds the former one class.
+        with sqlite3.connect(tmp_path / "work.db") as db:
+            db.execute("UPDATE conversation_classes SET data_class = 'professional_secret'")
+        db.close()
+
+    fake_llm.queue = [[delta("Nichts getan."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    events = read_events(client.post(action, json={"decision": "confirm"}))
+
+    assert qdrant.calls == []
+    assert ("confirm.resolved", {"id": requested["id"], "status": "expired"}) in events
+    assert events[-1][0] == "turn.finished"
+    resumed = fake_llm.requests[-1]
+    assert resumed["messages"][-1]["role"] == "tool"
+    assert "not offered" in resumed["messages"][-1]["content"]
+    # The step holds tool calls, so the tools stay named, but none may be called.
+    assert resumed["tools"] and resumed["tool_choice"] == "none"
+    messages = client.get(f"/api/v1/conversations/{cid}").json()["messages"]
+    assert [t["status"] for m in messages for t in m["tools"]] == ["expired"]
+    assert_envelope(client.post(action, json={"decision": "confirm"}), "WORK-CHAT-006", 409)
+
+
+def test_a_confirmed_write_counts_the_class_its_server_has_now(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    _declare(client, "qdrant", "internal")
+    requested = _waiting_write(client, fake_llm, cid)
+    _declare(client, "qdrant", "confidential")
+
+    # The result names no class, so it counts as the highest its server may hold.
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    client.post(action, json={"decision": "confirm"})
+
+    assert len(qdrant.calls) == 1
+    assert fake_llm.classes[-1] == "confidential"
+    assert client.get(f"/api/v1/conversations/{cid}").json()["data_class"] == "confidential"
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (1, 2, 0)], ids=["read_first", "writes_first"])
+def test_a_write_is_not_proposed_to_a_server_a_result_of_the_step_is_above(  # type: ignore[no-untyped-def]
+    mcp_client,
+    qdrant: FakeMcpServer,
+    router: Router,
+    services_file: Path,
+    fake_llm: FakeLiteLLM,
+    order: tuple[int, int, int],
+) -> None:
+    notes = FakeMcpServer([tool("save", read_only=False)], check=exchanged_for("mcp-notes"))
+    router.add("notes", notes.handler)
+    declared = entry("notes", "http://notes:8000/mcp", operations=[operation("save", "write")])
+    write_catalogue(services_file, catalogue(qdrant_entry(), declared))
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search", "delete_collection"], default_on=True)
+    approve(client, "notes", ["save"], default_on=True)
+    cid = _new_conversation(client)
+    qdrant.result_class = "confidential"
+    asked = [
+        tool_call("qdrant__search", {"q": "Vertrag"}, "read"),
+        tool_call("notes__save", {"q": "Notiz"}, "below"),
+        tool_call("qdrant__delete_collection", {"q": "alt"}, "within"),
+    ]
+    calls = [asked[position] for position in order]
+    for index, call in enumerate(calls):
+        call["choices"][0]["delta"]["tool_calls"][0]["index"] = index
+    fake_llm.queue = [[*calls, "[DONE]"]]
+    events = _say(client, cid)
+
+    # The server up to `internal` gets no confirmation card; the other write takes its place.
+    requested = [data for name, data in events if name == "confirm.requested"]
+    assert [data["tool"] for data in requested] == ["delete_collection"]
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested[0]['action_id']}"
+    client.post(action, json={"decision": "confirm"})
+    assert notes.calls == []
+    assert qdrant.calls[-1] == ("delete_collection", {"q": "alt"})
+    results = {
+        m["tool_call_id"]: m["content"]
+        for m in fake_llm.requests[-1]["messages"]
+        if m["role"] == "tool"
+    }
+    assert "not offered" in results["below"]
+
+
+def test_a_step_goes_on_when_its_only_write_is_above_its_server(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    approve(client, "qdrant", ["search", "delete_collection"], default_on=True,
+            max_class="internal")  # fmt: skip
+    qdrant.result_class = "confidential"
+    write = tool_call("qdrant__delete_collection", {"q": "alt"}, "call_2")
+    write["choices"][0]["delta"]["tool_calls"][0]["index"] = 1
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), write, "[DONE]"],
+        [delta("Nicht ausgeführt."), "[DONE]"],
+    ]
+    events = _say(client, _new_conversation(client))
+    assert "confirm.requested" not in [name for name, _ in events]
+    assert events[-1][0] == "turn.finished" and not events[-1][1]["paused"]
+    assert [name for name, _ in qdrant.calls] == ["search"]
+    assert "not offered" in fake_llm.requests[-1]["messages"][-1]["content"]

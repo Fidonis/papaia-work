@@ -547,7 +547,7 @@ What the person sees per server in the menu:
 | ready | "verbunden" |
 | OAuth server without a stored token, or one whose refresh failed | "Anmeldung nötig" with "Verbinden" |
 | server not reachable | "nicht erreichbar", switch disabled |
-| conversation class above the server's maximum class | "in diesem Gespräch nicht möglich: Datenklasse" |
+| conversation class above the server's maximum class | "nicht angeboten: nur bis „Intern“ freigegeben", switch cannot be turned on |
 | server "auf Anfrage", not yet allowed for the person | "Zugang anfragen" |
 
 ### 9.5 Protocol and library
@@ -615,8 +615,12 @@ What the person sees per server in the menu:
 - **Too many tools.** Above 40 active tools (configurable), the menu warns that answers may get
   worse. Above the hard limit `WORK_MCP_MAX_TOOLS` (default 80), no further server can be switched
   on.
-- **Pausing.** A server that is paused, removed, or not allowed in the conversation's class leaves
-  the selection with the next turn. A chip with a note says so.
+- **Pausing.** A server that is paused or removed leaves the selection with the next turn. A chip
+  with a note says so.
+- **Data class.** A server below the conversation's class (typed text, files, mail, tool results)
+  is not offered, also within a step once a result raises the class. It stays switched on: its
+  chip is marked and a note names the server, the conversation's class and the server's maximum.
+  A write that waits for confirmation on such a server is not run.
 - **Where the menu is.** Wherever the person talks to the partner (decided 2026-11-22):
   - in the composer of the start page, before the conversation exists; the selection starts with
     the defaults and is sent along when the conversation is created;

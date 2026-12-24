@@ -60,6 +60,6 @@ async def models(_: CurrentPrincipal, state: State) -> ModelList:
         default=default,
         no_tools=no_tools,
         route_classes={m: routes[m] for m in offered if m in routes},
-        input_class=state.settings.input_data_class,
+        text_class=state.settings.text_class,
         mail_class=state.settings.mail_data_class,
     )

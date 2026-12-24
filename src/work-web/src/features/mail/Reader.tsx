@@ -83,9 +83,9 @@ export function Reader({ account, folderId, messageId, onBack, onCompose, onTalk
   const [error, setError] = useState<string | null>(null);
   const partner = me.data?.partner_name ?? "papaia";
   const canAssist = (models.data?.models.length ?? 0) > 0;
-  // The class of the assistant's requests: what people put in and the mail (named with a
+  // The class of the assistant's requests: what the person types and the mail (named with a
   // refusal by class; work-bff decides it the same way).
-  const assistClass = highestClass([models.data?.input_class, models.data?.mail_class]);
+  const assistClass = highestClass([models.data?.text_class, models.data?.mail_class]);
 
   // Reading marks the mail as read on the server; the list and the folder counts follow.
   const loadedId = message.data?.id;

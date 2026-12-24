@@ -6,6 +6,38 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Before the upgrade**
+
+- **Model routes.** Typed text and personal notes have a class of their own,
+  `WORK_TEXT_DATA_CLASS`, which is `internal` by default; until now they were sent as
+  `professional_secret`. A model route declared only up to `internal`, for example one of an
+  external provider, can therefore receive typed text that the gateway refused so far. Uploaded
+  files, mail and higher tool results keep their class, so such a route still refuses a
+  conversation that holds them.
+- **Keeping the former classes.** Set `WORK_INPUT_DATA_CLASS=professional_secret`. An
+  installation that already sets the variable keeps its value for typed text and files. A copy of
+  the former `.env.example` sets it: remove the line to get the new defaults. A core before
+  1.16.0 always passes `professional_secret`.
+- **Web search.** What a person types can reach a search query. Where web search is on, people
+  must not type content above `internal`, or `WORK_TEXT_DATA_CLASS` is raised.
+- **Tool servers.** A server is offered by the class of the whole conversation, no longer by its
+  tool results alone. A conversation continued under 0.2.0 to 0.5.0 with the default settings
+  holds `professional_secret` and keeps it, so servers below that class are no longer offered
+  there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
+  and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
+  A write that still waits for confirmation on such a server is not run.
+- **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
+  themselves need no migration and no new setting.
+- **Widgets.** They appear once a module declares them and the core copies them into
+  `platform/services.json` (Fidonis/papaia#938).
+- **Approvals.** Widgets are part of what an approval covers: a server whose entry gains or
+  changes widgets goes back to "neu prüfen" and is offered to nobody until an administrator
+  approves it again.
+- **Widget roles.** A widget's roles have to be among the roles modules show their pages to
+  (`visible_for_roles` of their user interfaces); another role does not reach the workplace.
+- **Start page.** The default start page holds the person's module widgets; a start page a person
+  has arranged is not changed. They add such widgets with "Widget hinzufügen".
+
 ### Added
 
 - **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
@@ -26,23 +58,20 @@ All notable changes to this project are documented in this file. The format foll
   text and links come from the catalogue's targets (#34). New routes: `GET /api/v1/me/widgets`
   and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
 
+### Changed
+
+- **Separate data classes for typed text and files** (#56): `WORK_TEXT_DATA_CLASS` (default
+  `internal`) and `WORK_FILE_DATA_CLASS` (default `professional_secret`) replace the one default
+  of `WORK_INPUT_DATA_CLASS`, which now applies only where it is set, to each of the two that is
+  not set itself. An empty value counts as not set. No conversation loses the class it had.
+- **Tool servers by the class of the conversation** (#56): a server whose class is below it is not
+  offered, also within a step once a tool result raises the class. The conversation names the
+  server and the reason instead of leaving it out silently.
+
 ### Fixed
 
 - **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
   changed `azp` does not send an approved server back to review.
-
-**Before the upgrade**
-
-- Make a backup: work-db is migrated at start (work-db migrations above). The widgets
-  themselves need no migration and no new setting.
-- The widgets appear once a module declares them and the core copies them into
-  `platform/services.json` (Fidonis/papaia#938).
-- Widgets are part of what an approval covers: a server whose entry gains or changes widgets
-  goes back to "neu prüfen" and is offered to nobody until an administrator approves it again.
-- A widget's roles have to be among the roles modules show their pages to (`visible_for_roles`
-  of their user interfaces); another role does not reach the workplace.
-- The default start page holds the person's module widgets; a start page a person has arranged
-  is not changed. They add such widgets with "Widget hinzufügen".
 
 ## [0.5.0] - 2026-12-23
 

@@ -85,11 +85,14 @@ class Settings(BaseSettings):
     llm_timeout: float = 600.0
     models_cache_seconds: int = 60
     # Data classes of the kit scale, for the header x-papaia-data-class of every model request
-    # (engine/classes.py): what people put in (messages, uploaded tables, notes for the model),
-    # and the mail in the mail assistant and the conversation beside a mailbox. The default is
-    # the class the core declares for the workplace's models, the highest of the scale; lower
-    # it only where the content of the installation never goes above the class set.
-    input_data_class: str = "professional_secret"
+    # and for the tool servers a conversation offers (engine/classes.py). Text: what a person
+    # types (messages, personal notes), `internal` by default. File: uploaded files and tables,
+    # the highest class by default. Input: one class for both; it applies to each of the two
+    # that is not set itself. Empty counts as not set; read `text_class` and `file_class`.
+    # Mail: the mail in the mail assistant and the conversation beside a mailbox.
+    text_data_class: str = ""
+    file_data_class: str = ""
+    input_data_class: str = ""
     mail_data_class: str = "professional_secret"
 
     # --- Conversation -------------------------------------------------------
@@ -261,11 +264,12 @@ class Settings(BaseSettings):
                 raise ValueError(f"every key in {name} needs 32 characters")
         return value
 
-    @field_validator("input_data_class", "mail_data_class")
+    @field_validator("text_data_class", "file_data_class", "input_data_class", "mail_data_class")
     @classmethod
     def _check_data_class(cls, value: str, info: ValidationInfo) -> str:
         # Exactly as the gateway takes the header: no other spelling, case or white space.
-        if value not in DATA_CLASSES:
+        # Empty is "not set", except for mail, which has a setting of its own only.
+        if value not in DATA_CLASSES and (value or info.field_name == "mail_data_class"):
             name = f"WORK_{(info.field_name or '').upper()}"
             raise ValueError(f"{name} must be one of {', '.join(DATA_CLASSES)}")
         return value
@@ -402,6 +406,22 @@ class Settings(BaseSettings):
                 "server, which forwards documents and the API to work-bff)"
             )
         return self
+
+    @property
+    def text_class(self) -> str:
+        """The class of what a person types."""
+        return self.text_data_class or self.input_data_class or "internal"
+
+    @property
+    def file_class(self) -> str:
+        """The class of uploaded files and tables."""
+        return self.file_data_class or self.input_data_class or DATA_CLASSES[-1]
+
+    @property
+    def former_input_class(self) -> str:
+        """The one class of what people put in, as it was before text and files had classes of
+        their own; conversations without a stored class hold their content under it."""
+        return self.input_data_class or DATA_CLASSES[-1]
 
     @property
     def tls_files(self) -> tuple[str, str] | None:

@@ -575,7 +575,7 @@ async def assist_message(
     if not model:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="no_model")
     # The mail and what the person adds (the hint, the notes for the model).
-    data_class = highest([state.settings.input_data_class, state.settings.mail_data_class])
+    data_class = highest([state.settings.text_class, state.settings.mail_data_class])
     require_route_class(state, model, data_class)
 
     notes = personal.notes()

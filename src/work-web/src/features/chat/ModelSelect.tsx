@@ -11,7 +11,7 @@ interface Props {
   value: string | null;
   onChange: (model: string) => void;
   disabled?: boolean;
-  /** The data class of the conversation; without it the class of what people put in. */
+  /** The data class of the conversation; without it the class of what a person types. */
   dataClass?: string | null;
 }
 
@@ -28,7 +28,7 @@ export function ModelSelect({ value, onChange, disabled, dataClass }: Props) {
   if (list.length < 2) return null;
   const current = value && list.includes(value) ? value : (models.data?.default ?? list[0]);
   const routes = models.data?.route_classes ?? {};
-  const held = dataClass ?? models.data?.input_class;
+  const held = dataClass ?? models.data?.text_class;
   return (
     <span className="model-select">
       <label className="pk-sr-only" htmlFor={id}>

@@ -145,9 +145,9 @@ class ModelList(BaseModel):
     # The class of each model's route where the platform catalogue names it (alias to class);
     # the model picker offers a model only for content at or below it.
     route_classes: dict[str, str] = Field(default_factory=dict)
-    # The classes of the installation (WORK_INPUT_DATA_CLASS, WORK_MAIL_DATA_CLASS): a new
-    # conversation starts at `input_class`, the mail assistant asks with the higher of both.
-    input_class: str = "professional_secret"
+    # The classes of the installation (WORK_TEXT_DATA_CLASS, WORK_MAIL_DATA_CLASS): a new
+    # conversation starts at `text_class`, the mail assistant asks with the higher of both.
+    text_class: str = "internal"
     mail_class: str = "professional_secret"
 
 

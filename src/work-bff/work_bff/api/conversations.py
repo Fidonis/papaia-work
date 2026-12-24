@@ -37,14 +37,18 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import (
     Conversation,
     MailConversation,
-    Message,
     MessageTool,
     PendingAction,
     as_utc,
     listed_conversations,
     utcnow,
 )
-from work_bff.engine.classes import highest, stored_class
+from work_bff.engine.classes import (
+    highest,
+    holds_content_without_class,
+    holds_files,
+    stored_class,
+)
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import system_prompt
 from work_bff.engine.turns import (
@@ -63,7 +67,6 @@ from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import require_effect, require_model, require_route_class
 from work_bff.mcp.audit import ToolAudit
-from work_bff.mcp.model import class_rank
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
 from work_bff.state import AppState, get_state
@@ -123,8 +126,9 @@ async def _resolve_model(
 
 
 async def conversation_class(state: AppState, conversation_id: str) -> str:
-    """The data class of the conversation's next model request: what people put in, the mail
-    for the conversation beside a mailbox, and the class the conversation already holds."""
+    """The data class of the conversation: of its next model request and for the tool servers
+    it offers. What a person types, its files, the mail for the conversation beside a mailbox,
+    and the class it already holds (`engine/classes.py`)."""
     settings = state.settings
     async with state.db.sessionmaker() as db:
         beside_mailbox = await db.scalar(
@@ -132,9 +136,18 @@ async def conversation_class(state: AppState, conversation_id: str) -> str:
                 MailConversation.conversation_id == conversation_id
             )
         )
+        files = await holds_files(db, conversation_id)
+        former = await holds_content_without_class(db, conversation_id)
         held = await stored_class(db, conversation_id)
-    mail = settings.mail_data_class if beside_mailbox is not None else None
-    return highest([settings.input_data_class, mail, held])
+    return highest(
+        [
+            settings.text_class,
+            settings.file_class if files else None,
+            settings.mail_data_class if beside_mailbox is not None else None,
+            settings.former_input_class if former else None,
+            held,
+        ]
+    )
 
 
 @router.get("", response_model=ConversationList)
@@ -403,7 +416,7 @@ async def _run(
             extra = await mail_hint(state, principal.sub, locale)
         data_class = await conversation_class(state, conversation_id)
         require_route_class(state, model, data_class)
-        toolbox, servers = await _toolbox(state, principal, conversation_id, model)
+        toolbox, servers = await _toolbox(state, principal, conversation_id, model, data_class)
         offering = toolbox is not None and len(toolbox) > 0
         system = system_prompt(
             name=state.settings.partner_name,
@@ -446,24 +459,12 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
     return StreamingResponse(events, media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
-async def _conversation_class(state: AppState, conversation_id: str) -> str | None:
-    """The highest data class of tool results in the conversation (W1 §11.3)."""
-    async with state.db.sessionmaker() as db:
-        classes = list(
-            await db.scalars(
-                select(MessageTool.data_class)
-                .join(Message, Message.id == MessageTool.message_id)
-                .where(Message.conversation_id == conversation_id, MessageTool.status == "done")
-            )
-        )
-    return max(classes, key=class_rank) if classes else None
-
-
 async def _toolbox(
-    state: AppState, principal: Principal, conversation_id: str, model: str
+    state: AppState, principal: Principal, conversation_id: str, model: str, data_class: str | None
 ) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
-    """The tools of the servers switched on in the conversation (concept W2 §10.3), and the
-    approved instructions of those servers."""
+    """The tools of the servers switched on in the conversation (concept W2 §10.3) that take
+    content of the conversation's `data_class` (None: of all of them; the engine applies the
+    class at every model call), and the approved instructions of those servers."""
     mcp = state.mcp
     if mcp is None:
         return None, []
@@ -472,8 +473,7 @@ async def _toolbox(
     servers: list[tuple[str, str]] = []
     if selection and await state.llm.supports_tools(model):
         people = await mcp.person_servers(principal)
-        conversation_class = await _conversation_class(state, conversation_id)
-        offered, used = offered_tools(people, selection, conversation_class=conversation_class)
+        offered, used = offered_tools(people, selection, conversation_class=data_class)
         offered = offered[: state.settings.mcp_max_tools]
         servers = [(p.server.title, p.instructions) for p in used]
     toolbox = McpToolBox(
@@ -505,17 +505,20 @@ async def decide(
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
+        data_class = await conversation_class(state, conversation_id)
         turn = await prepare_resume(
             state.db.sessionmaker,
             conversation_id=conversation_id,
             owner=principal.sub,
             action_id=action_id,
             confirmed=body.decision == "confirm",
-            data_class=await conversation_class(state, conversation_id),
+            data_class=data_class,
         )
-        # The confirmed write runs even if its server is no longer switched on; the rest of
-        # the step offers what is switched on now.
-        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model)
+        # The confirmed write runs even if its server is no longer switched on, but not on a
+        # server below the conversation's class (`stream_turn`). No class filter here: the
+        # engine applies it at each model call, and the step, which holds tool calls, can
+        # still name the tools where no server is left.
+        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None)
         turn.max_calls = state.settings.mcp_max_calls
     except BaseException:
         state.turn_locks.release(conversation_id)
