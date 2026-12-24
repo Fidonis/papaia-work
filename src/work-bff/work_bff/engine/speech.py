@@ -12,24 +12,28 @@ import re
 # Characters of one speech request.
 PART_CHARS = 600
 
+# Every pattern here runs on the event loop over text a model wrote, so none may take more than
+# linear time: what a repetition has gone through without a match, a later start does not go
+# through again (tests/work-bff/test_speech.py).
+
 _QUOTE = re.compile(r"^[ \t]*(?:>[ \t]?)+", re.MULTILINE)
 # A fenced block, also an unfinished one (a stopped answer).
 _FENCE = re.compile(
     r"^[ \t]*(?P<fence>`{3,}|~{3,}).*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)",
     re.MULTILINE | re.DOTALL,
 )
-_FORMULA = re.compile(r"\$\$.*?\$\$|\\\[.*?\\\]", re.DOTALL)
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_FORMULA = re.compile(r"\$\$.*?\$\$|\\\[(?:(?!\\\[).)*?\\\]", re.DOTALL)
+_COMMENT = re.compile(r"<!--(?:(?!<!--).)*?-->", re.DOTALL)
 _TARGET = r"\((?:[^()\n]|\([^()\n]*\))*\)"
-_IMAGE = re.compile(r"!\[[^\]\n]*\]" + _TARGET)
+_IMAGE = re.compile(r"!\[[^\[\]\n]*\]" + _TARGET)
 _CITATION = re.compile(r"\[\^?\d+\](?:" + _TARGET + r")?")
-_LINK = re.compile(r"\[([^\]\n]*)\]" + _TARGET)
+_LINK = re.compile(r"\[([^\[\]\n]*)\]" + _TARGET)
 _DEFINITION = re.compile(r"^[ \t]*\[[^\]\n]+\]:[ \t]*\S.*$", re.MULTILINE)
-_AUTOLINK = re.compile(r"<(?:https?://|mailto:)[^>\s]*>")
+_AUTOLINK = re.compile(r"<(?:https?://|mailto:)[^<>\s]*>")
 _TAG = re.compile(r"</?[A-Za-z][^<>\n]*>")
 # An address ends before the punctuation of the sentence around it.
 _ADDRESS = re.compile(r"(?:https?://|www\.)[^\s<>()\[\]]*[^\s<>()\[\].,;:!?'\"]")
-_MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_MAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _CODE = re.compile(r"`+([^`\n]*)`+")
 _STRONG = re.compile(r"\*\*|__|~~")
 _STARRED = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
@@ -39,6 +43,7 @@ _HEADING = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+")
 _BULLET = re.compile(r"^[ \t]*(?:[-*+][ \t]+(?:\[[ xX]\][ \t]+)?)")
 _NUMBERED = re.compile(r"^[ \t]*\d{1,3}[.)][ \t]+")
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
+_BEFORE_PUNCTUATION = re.compile(r" ([,.;:!?])")
 
 
 def _table_rule(line: str) -> bool:
@@ -75,10 +80,10 @@ def _inline(line: str) -> str:
     line = _CODE.sub(r"\1", line)
     line = _STRONG.sub("", line)
     line = _UNDERLINED.sub(r"\1", _STARRED.sub(r"\1", line))
-    # What an address leaves behind.
-    line = re.sub(r"\(\s*\)", "", line)
-    line = re.sub(r"\s+([,.;:!?])", r"\1", line)
-    return " ".join(line.split())
+    # What an address leaves behind. Runs of blanks are one blank first, so that nothing looks
+    # through a long run again from each of its characters.
+    line = " ".join(line.split()).replace("( )", "()").replace("()", "")
+    return _BEFORE_PUNCTUATION.sub(r"\1", " ".join(line.split()))
 
 
 def _blocks(markdown: str) -> list[str]:

@@ -3,6 +3,8 @@ parts."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from work_bff.engine import speech
@@ -91,3 +93,18 @@ def test_a_sentence_longer_than_a_part_is_cut_at_spaces() -> None:
     assert all(len(part) <= 50 for part in found)
     assert " ".join(found).split() == text.split()
     assert speech.parts("x" * 130, limit=50) == ["x" * 50, "x" * 50, "x" * 30 + "."]
+
+
+@pytest.mark.parametrize(
+    "piece",
+    ["a", " ", "[", "![", "[x](", "\\[ ", "<!--", "<http://", "a@", "*a ", "`"],
+)
+def test_a_degenerate_answer_is_prepared_at_once(piece: str) -> None:
+    # A model can write such runs, and the preparation holds the event loop. In quadratic
+    # time each of them takes many seconds at this length.
+    markdown = "x " + piece * (100_000 // len(piece)) + " y"
+    started = time.perf_counter()
+
+    speech.parts(markdown)
+
+    assert time.perf_counter() - started < 2
