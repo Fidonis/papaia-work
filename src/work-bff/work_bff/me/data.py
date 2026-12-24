@@ -44,10 +44,10 @@ SUMMARY_TEXTS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
     "conversations": {
         "title": {"de": "Gespräche", "en": "Conversations"},
         "purpose": {
-            "de": "Damit Sie frühere Gespräche mit den angehängten Dateien wieder öffnen und "
-            "fortsetzen können.",
+            "de": "Damit Sie frühere Gespräche mit den angehängten Dateien wieder öffnen, "
+            "fortsetzen und die Dateien durchsuchen lassen können.",
             "en": "So you can open and continue earlier conversations with the files attached "
-            "to them.",
+            "to them, and have the files searched.",
         },
         "retention": {
             "de": "Bis Sie das Gespräch löschen.",

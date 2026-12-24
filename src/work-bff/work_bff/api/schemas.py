@@ -220,6 +220,18 @@ class MessageToolOut(BaseModel):
     calculation: dict[str, Any] | None = None
 
 
+class FileSearchOut(BaseModel):
+    """How far a file can be searched.
+
+    state: pending (searched by words; the vectors for the search by meaning are being made,
+    `done` of `total` passages) | ready (by words and meaning) | words (by words only).
+    """
+
+    state: str
+    done: int = 0
+    total: int = 0
+
+
 class FileOut(BaseModel):
     """A file of a conversation; its content is read at `.../files/{id}`."""
 
@@ -232,6 +244,8 @@ class FileOut(BaseModel):
     chars: int
     # The text does not hold all of the file.
     truncated: bool = False
+    # None: no text to search.
+    search: FileSearchOut | None = None
 
 
 class FileNote(BaseModel):
@@ -239,7 +253,8 @@ class FileNote(BaseModel):
 
     state: part (the first `sent` of `total` characters) | cut (the extraction did not read all
     of it) | none (left out) | empty (no text) | picture_text | picture_none (the picture itself
-    was not sent).
+    was not sent) | search (too long to go whole; the model can search it, `meaning` saying how:
+    ready | pending | words).
     """
 
     id: str
@@ -248,7 +263,10 @@ class FileNote(BaseModel):
     sent: int | None = None
     total: int | None = None
     # picture_*: no_vision (the model sees no pictures) | limit (too large or too many).
+    # part, none: no_tools (the model cannot search the file).
+    # search: cut (the extraction did not read all of the file, so its end is not found).
     reason: str | None = None
+    meaning: str | None = None
 
 
 class MessageOut(BaseModel):

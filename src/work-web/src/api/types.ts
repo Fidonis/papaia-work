@@ -162,16 +162,28 @@ export interface FileInfo {
   pages?: number | null;
   chars: number;
   truncated?: boolean;
+  /** How far the file can be searched; null for one without text. */
+  search?: FileSearch | null;
+}
+
+/** pending: by words, the vectors for the search by meaning are being made; ready: by words and
+ * meaning; words: by words only. */
+export interface FileSearch {
+  state: "pending" | "ready" | "words";
+  done: number;
+  total: number;
 }
 
 /** A file the model call of an answer got only in part or not at all. */
 export interface FileNote {
   id: string;
   name: string;
-  state: "part" | "cut" | "none" | "empty" | "picture_text" | "picture_none";
+  state: "part" | "cut" | "none" | "empty" | "picture_text" | "picture_none" | "search";
   sent?: number | null;
   total?: number | null;
-  reason?: "no_vision" | "limit" | null;
+  reason?: "no_vision" | "limit" | "no_tools" | "cut" | null;
+  /** Of `search`: how the model can search the file. */
+  meaning?: FileSearch["state"] | null;
 }
 
 export interface Message {

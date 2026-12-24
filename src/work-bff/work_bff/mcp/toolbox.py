@@ -15,11 +15,13 @@ from work_bff.correlation import current_correlation_id
 from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
+from work_bff.files import search as file_search
 from work_bff.mcp import builtin, knowledge, websearch
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
 if TYPE_CHECKING:
+    from work_bff.files.index import FileSearch
     from work_bff.mcp.audit import ToolAudit
 
 logger = logging.getLogger(__name__)
@@ -81,8 +83,11 @@ class McpToolBox:
         writes: ToolAudit | None = None,
         web_search: str = "",
         knowledge_search: str = "",
+        files: FileSearch | None = None,
     ) -> None:
         self._service = service
+        # The files of the conversation, for `search_files`.
+        self._files = files
         self._principal = principal
         self._chars = result_chars
         # The halt check and the caller row of confirmed writing tools (papaia-kit).
@@ -108,7 +113,9 @@ class McpToolBox:
                 access=tool.access,
                 external=tool.external,
                 max_class=tool.max_class,
-                lists_sources=name in self._knowledge or websearch.is_search_call(name, web_search),
+                lists_sources=name in self._knowledge
+                or tool.server_id == builtin.FILES_ID
+                or websearch.is_search_call(name, web_search),
             )
             description = tool.description or tool.title or tool.name
             if tool.access == "write":
@@ -129,7 +136,8 @@ class McpToolBox:
         # The web search is among the tools: the instructions then say how to use it.
         self.web_search = any(websearch.is_search_call(name, web_search) for name in self._refs)
         self.knowledge = bool(self._knowledge)
-        self.calculation = any(builtin.is_builtin(r.server_id) for r in self._refs.values())
+        self.calculation = any(r.server_id == builtin.SERVER_ID for r in self._refs.values())
+        self.file_search = any(r.server_id == builtin.FILES_ID for r in self._refs.values())
 
     @property
     def specs(self) -> list[dict[str, Any]]:
@@ -150,7 +158,8 @@ class McpToolBox:
         outcome = await self._run(ref, arguments, may_repeat=may_repeat)
         if not ref.lists_sources:
             return outcome
-        read = knowledge.sources if ref.model_name in self._knowledge else websearch.sources
+        documents = ref.model_name in self._knowledge or ref.server_id == builtin.FILES_ID
+        read = knowledge.sources if documents else websearch.sources
         found = [] if outcome.error else read(outcome.text)
         return replace(outcome, shown={"sources": found})
 
@@ -174,6 +183,8 @@ class McpToolBox:
     ) -> ToolOutcome:
         if server is None or not McpService.offered(server):
             return _failed("The server is no longer available.", ref.max_class, "unavailable")
+        if server.id == builtin.FILES_ID:
+            return await self._searched(ref, arguments)
         if builtin.is_builtin(server.id):
             return self._calculated(ref, arguments)
         try:
@@ -228,6 +239,21 @@ class McpToolBox:
         if result.is_error:
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
+
+    async def _searched(self, ref: ToolRef, arguments: dict[str, Any]) -> ToolOutcome:
+        """The search in the conversation's files, run here; its hits are foreign content of
+        the class of files."""
+        if self._files is None:
+            return _failed("There are no files to search.", ref.max_class, "unavailable")
+        try:
+            payload = await self._files.find(arguments)
+        except file_search.BadQuestion as exc:
+            return ToolOutcome(str(exc), ref.max_class, "PK-INPUT-001", tool_text=False)
+        # Without the arguments of the model: a hit of a file has no collection to name.
+        text = knowledge.result_text(payload, ref.tool, {}, self._chars)
+        if text is None:
+            return _failed("The hits are too long to be passed on.", ref.max_class, "unavailable")
+        return ToolOutcome(_storable(text), self._files.data_class)
 
     def _calculated(self, ref: ToolRef, arguments: dict[str, Any]) -> ToolOutcome:
         """A calculation tool, run here; the browser gets the answer with the line."""

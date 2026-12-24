@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     file_context_chars: int = Field(default=100_000, ge=1_000)
     # Largest picture given to a model that accepts pictures; a larger one goes as its text.
     file_picture_max_bytes: int = Field(default=5 * 1024 * 1024, ge=0)
+    # The embedding model for the search by meaning in the files of a conversation, the core's
+    # alias `papaia-embed`. Empty, or a model the key does not list: search by words only.
+    embedding_model: str = "papaia-embed"
 
     # --- Mail ---------------------------------------------------------------
     # The person's mail accounts are configured in the workplace for now; they move to papaia Me
@@ -249,6 +252,9 @@ class Settings(BaseSettings):
     # The calculation tools of the workplace (`mcp/builtin.py`): `on` (also where it is empty),
     # new conversations start with them; `off`: they are offered nowhere.
     calculation_tools: str = "on"
+    # The search in attached files (`files/`, the tool `search_files`). On, it is in every new
+    # conversation unless a person switches it off; off, offered nowhere, and a long file is cut.
+    file_search: str = "on"
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -322,6 +328,13 @@ class Settings(BaseSettings):
     def _check_calculation_tools(cls, value: str) -> str:
         if value not in ("", "on", "off"):
             raise ValueError("WORK_CALCULATION_TOOLS is on or off")
+        return value or "on"
+
+    @field_validator("file_search")
+    @classmethod
+    def _check_file_search(cls, value: str) -> str:
+        if value not in ("", "on", "off"):
+            raise ValueError("WORK_FILE_SEARCH is on or off")
         return value or "on"
 
     @field_validator("text_data_class", "file_data_class", "input_data_class", "mail_data_class")

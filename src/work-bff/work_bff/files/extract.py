@@ -10,6 +10,7 @@ not parsing a document.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import re
 import time
@@ -73,6 +74,9 @@ class Content:
     pages: int | None = None
     # The text does not hold all of the file.
     truncated: bool = False
+    # Where each page starts in `text`; None where the service does not say (an earlier core,
+    # or a file without pages).
+    page_offsets: list[int] | None = None
 
 
 class Extractor:
@@ -181,8 +185,33 @@ def plain_text(data: bytes) -> str | None:
 
 def _clean(text: str) -> str:
     """Text that work-db can store: no control characters, no lone surrogates."""
+    return _scrub(text).strip()
+
+
+def _scrub(text: str) -> str:
     text = _CONTROL.sub("", text.replace("\r\n", "\n").replace("\x0c", "\n"))
-    return text.encode("utf-8", "replace").decode("utf-8").strip()
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
+def _paged(text: str, offsets: object, pages: int | None) -> tuple[str, list[int] | None]:
+    """`text` cleaned, with where its pages lie in the cleaned text: the start of each and, last,
+    the end of the last one. Offsets that do not fit the text and the number of pages are dropped;
+    the file is taken without them."""
+    if not (
+        isinstance(offsets, list)
+        and pages is not None
+        and 0 < pages == len(offsets) - 1
+        and all(type(n) is int for n in offsets)
+        and all(a <= b for a, b in itertools.pairwise([0, *offsets, len(text)]))
+    ):
+        return _clean(text), None
+    parts = [_scrub(text[a:b]) for a, b in itertools.pairwise([0, *offsets, len(text)])]
+    whole = "".join(parts)
+    cleaned = whole.strip()
+    # What the strip took at the start moves every page.
+    cut = len(whole) - len(whole.lstrip())
+    moved = itertools.accumulate(len(part) for part in parts[:-1])
+    return cleaned, [min(max(at - cut, 0), len(cleaned)) for at in moved]
 
 
 def _content(response: httpx.Response) -> Content:
@@ -200,7 +229,8 @@ def _content(response: httpx.Response) -> Content:
         and (pages is None or isinstance(pages, int))
     ):
         raise FileRefused("extraction_failed", "unexpected answer")
-    return Content(media_type.lower(), _clean(text), pages, bool(truncated))
+    text, page_offsets = _paged(text, body.get("page_offsets"), pages)
+    return Content(media_type.lower(), text, pages, bool(truncated), page_offsets)
 
 
 def _error_code(response: httpx.Response) -> str:

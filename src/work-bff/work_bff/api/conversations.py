@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from functools import partial
 from typing import Annotated, Any, Literal
@@ -12,7 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from papaia_kit.authz import Effect
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 from sqlalchemy.sql.elements import ColumnElement
@@ -85,6 +85,7 @@ from work_bff.erasure.applied import store_applied
 from work_bff.erasure.person import OWN_CONVERSATIONS, category_ref, message_ref, object_ref
 from work_bff.errors import Path, Source, WorkError
 from work_bff.files.extract import FileRefused
+from work_bff.files.index import FileSearch
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
@@ -531,9 +532,10 @@ async def _files(db: AsyncSession, message_ids: list[str]) -> dict[str, list[Mes
 async def _sources(
     db: AsyncSession, rows: list[MessageTool], settings: Settings
 ) -> dict[str, list[dict[str, Any]]]:
-    """The sources of the web and knowledge searches among `rows`, by tool line. Their results
-    alone are read."""
+    """The sources of the web, knowledge and file searches among `rows`, by tool line. Their
+    results alone are read."""
     documents = await _knowledge_lines(db, rows, settings.knowledge_server)
+    documents |= {r.id for r in rows if r.server_id == builtin.FILES_ID}
     found: dict[str, list[dict[str, Any]]] = {
         r.id: []
         for r in rows
@@ -550,7 +552,7 @@ async def _sources(
 
 async def _calculations(db: AsyncSession, rows: list[MessageTool]) -> dict[str, dict[str, Any]]:
     """The answers of the calculation tools among `rows`, by tool line."""
-    lines = [r.id for r in rows if builtin.is_builtin(r.server_id)]
+    lines = [r.id for r in rows if r.server_id == builtin.SERVER_ID]
     found: dict[str, dict[str, Any]] = {}
     if lines:
         query = select(MessageTool.id, MessageTool.result).where(MessageTool.id.in_(lines))
@@ -652,7 +654,9 @@ async def delete_conversation(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _file_terms(state: AppState, model: str, *, vision: bool) -> attachments.Terms:
+def _file_terms(
+    state: AppState, model: str, *, vision: bool, search: bool, no_tools: bool
+) -> attachments.Terms:
     settings = state.settings
     catalog = state.catalog.get() if state.catalog is not None else None
     return attachments.Terms(
@@ -660,6 +664,8 @@ def _file_terms(state: AppState, model: str, *, vision: bool) -> attachments.Ter
         char_budget=attachments.char_budget(settings.file_context_chars, catalog, model),
         picture_max_bytes=settings.file_picture_max_bytes,
         vision=vision,
+        search=search,
+        no_tools=no_tools,
     )
 
 
@@ -743,8 +749,18 @@ async def _run(
             extra = await mail_hint(state, principal.sub, locale)
         data_class = await conversation_class(state, conversation_id, with_files=bool(files))
         require_route_class(state, model, data_class)
-        toolbox, servers = await _toolbox(state, principal, conversation_id, model, data_class)
+        toolbox, servers = await _toolbox(
+            state, principal, conversation_id, model, data_class, files=files or []
+        )
         offering = toolbox is not None and len(toolbox) > 0
+        searching = toolbox is not None and toolbox.file_search
+        send_results = await state.llm.supports_tools(model)
+        no_tools = (
+            not send_results
+            and state.settings.file_search == "on"
+            and state.mcp is not None
+            and builtin.FILES_ID in await state.mcp.selection(conversation_id)
+        )
         async with state.db.sessionmaker() as db:
             preset = await offer.kept(db, conversation_id)
         system = partial(
@@ -760,6 +776,7 @@ async def _run(
             web_search=toolbox is not None and toolbox.web_search,
             knowledge=toolbox is not None and toolbox.knowledge,
             calculation=toolbox is not None and toolbox.calculation,
+            file_search=searching,
             preset=None
             if preset is None
             else (
@@ -777,9 +794,15 @@ async def _run(
             system=system,
             char_budget=state.settings.context_char_budget,
             result_budget=state.settings.context_result_chars,
-            send_results=await state.llm.supports_tools(model),
+            send_results=send_results,
             data_class=data_class,
-            file_terms=_file_terms(state, model, vision=await state.llm.vision(model)),
+            file_terms=_file_terms(
+                state,
+                model,
+                vision=await state.llm.vision(model),
+                search=searching,
+                no_tools=no_tools,
+            ),
             files=files or [],
         )
         if edit is None or acting is None:
@@ -845,7 +868,13 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
 
 
 async def _toolbox(
-    state: AppState, principal: Principal, conversation_id: str, model: str, data_class: str | None
+    state: AppState,
+    principal: Principal,
+    conversation_id: str,
+    model: str,
+    data_class: str | None,
+    *,
+    files: Sequence[str] = (),
 ) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
     """The tools of the servers switched on in the conversation (concept W2 §10.3) that take
     content of the conversation's `data_class` (None: of all of them; the engine applies the
@@ -859,6 +888,10 @@ async def _toolbox(
     if selection and await state.llm.supports_tools(model):
         people = await mcp.person_servers(principal)
         offered, used = offered_tools(people, selection, conversation_class=data_class)
+        if not await _searchable(state, conversation_id, files):
+            offered = [t for t in offered if t.server_id != builtin.FILES_ID]
+        # The file search before the others, so the limit of tools does not take it away.
+        offered.sort(key=lambda t: t.server_id != builtin.FILES_ID)
         offered = offered[: state.settings.mcp_max_tools]
         servers = [(p.server.title, p.instructions) for p in used]
     toolbox = McpToolBox(
@@ -869,8 +902,31 @@ async def _toolbox(
         writes=ToolAudit(state, principal),
         web_search=state.settings.web_search_server,
         knowledge_search=state.settings.knowledge_server,
+        files=FileSearch(
+            state.db.sessionmaker,
+            state.embeddings,
+            conversation_id=conversation_id,
+            owner=principal.sub,
+            user=state.crypto.pseudonym(principal.sub),
+        ),
     )
     return toolbox, servers
+
+
+async def _searchable(state: AppState, conversation_id: str, new: Sequence[str]) -> bool:
+    """Whether the conversation holds a file with text to search: a sent one, or one of those
+    the message carries."""
+    async with state.db.sessionmaker() as db:
+        found = await db.scalar(
+            select(MessageFile.id)
+            .where(
+                MessageFile.conversation_id == conversation_id,
+                MessageFile.text_chars > 0,
+                or_(MessageFile.message_id.is_not(None), MessageFile.id.in_(new)),
+            )
+            .limit(1)
+        )
+    return found is not None
 
 
 @router.post("/{conversation_id}/actions/{action_id}")

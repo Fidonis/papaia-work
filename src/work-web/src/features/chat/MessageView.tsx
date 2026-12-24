@@ -49,6 +49,8 @@ interface Props {
   dataClass?: string | null;
   /** What earlier answers searched, for an answer that cites it again. */
   earlierSources?: Source[];
+  /** The file search is on in the conversation. */
+  searching?: boolean;
 }
 
 const NO_SOURCES: Source[] = [];
@@ -67,6 +69,7 @@ export function MessageView({
   onDecide,
   dataClass,
   earlierSources = NO_SOURCES,
+  searching,
 }: Props) {
   const { t } = useI18n();
   const sources = useMemo(
@@ -96,7 +99,9 @@ export function MessageView({
       <div className={found ? "msg me found" : "msg me"} {...place}>
         {said}
         <span className="pk-sr-only">{t("chat.you")}:</span>
-        {message.files?.length ? <MessageFiles files={message.files} conversationId={conversationId} /> : null}
+        {message.files?.length ? (
+          <MessageFiles files={message.files} conversationId={conversationId} searching={searching} />
+        ) : null}
         {editor ?? (
           <>
             <div className="bubble">{message.content}</div>

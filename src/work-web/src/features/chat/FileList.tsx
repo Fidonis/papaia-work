@@ -5,9 +5,16 @@ import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { numberText } from "../../frame/formats";
 
+interface MessageFilesProps {
+  files: NonNullable<Message["files"]>;
+  conversationId: string;
+  /** The file search is on in the conversation: say what is still being prepared. */
+  searching?: boolean;
+}
+
 /** The files of a message of the person; each one that is stored can be downloaded. */
-export function MessageFiles({ files, conversationId }: { files: NonNullable<Message["files"]>; conversationId: string }) {
-  const { t } = useI18n();
+export function MessageFiles({ files, conversationId, searching }: MessageFilesProps) {
+  const { t, locale } = useI18n();
   return (
     <ul className="file-chips sent" aria-label={t("files.attached")}>
       {files.map((file, index) => (
@@ -24,6 +31,16 @@ export function MessageFiles({ files, conversationId }: { files: NonNullable<Mes
           ) : (
             <bdi>{file.name}</bdi>
           )}
+          {searching && file.search?.state === "pending" ? (
+            <span className="file-indexing" role="status">
+              {file.search.total
+                ? t("files.indexing", {
+                    done: numberText(locale, file.search.done),
+                    total: numberText(locale, file.search.total),
+                  })
+                : t("files.indexing.waiting")}
+            </span>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -35,6 +52,7 @@ function noteKey(note: FileNote): MessageKey {
     return note.reason === "limit" ? "files.note.pictureLimit" : "files.note.pictureText";
   }
   if (note.state === "picture_none") return "files.note.pictureNone";
+  if (note.state === "search") return `files.note.search.${note.meaning ?? "pending"}`;
   return `files.note.${note.state}`;
 }
 
@@ -57,6 +75,8 @@ export function FileNotes({ notes }: { notes: FileNote[] }) {
                   total: numberText(locale, note.total ?? 0),
                 })}`
               : null}
+            {note.reason === "no_tools" ? ` ${t("files.note.noTools")}` : null}
+            {note.reason === "cut" ? ` ${t("files.note.searchCut")}` : null}
           </span>
         </li>
       ))}

@@ -197,7 +197,7 @@ async def settings_view(state: AppState, acting: MeActing, group_id: str) -> Set
                 "default_tools": [
                     {
                         "value": s.id,
-                        "title": builtin.TITLES
+                        "title": builtin.titles(s.id)
                         if builtin.is_builtin(s.id)
                         else _title(s.title, "Werkzeug"),
                     }

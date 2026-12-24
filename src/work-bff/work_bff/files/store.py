@@ -79,6 +79,7 @@ async def add(
         size=len(data),
         pages=content.pages,
         truncated=content.truncated,
+        page_offsets=content.page_offsets,
         text_chars=len(content.text),
         text=content.text,
         data=data,

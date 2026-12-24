@@ -8,6 +8,7 @@ import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { editLosses, needsNotice, type EditLosses } from "./editLosses";
 import { EditDialog, EditMessage } from "./EditMessage";
+import { FILES_ID } from "../tools/builtin";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
 import { highestClass } from "../../lib/dataClasses";
 import { ErrorText, NETWORK } from "../../lib/errors";
@@ -15,6 +16,7 @@ import { currentModel, type Attachment } from "./files";
 import { MessageView, type ViewMessage } from "./MessageView";
 import { ConversationModelSelect } from "./ModelSelect";
 import { sourcesBefore } from "./Sources";
+import { useIndexingRefresh } from "./useIndexingRefresh";
 import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 
@@ -209,6 +211,8 @@ export function ConversationView({
     live?.connection && live.connection.serverId !== dismissed ? live.connection : undefined;
   const toolsOn = Boolean(tools && me.data?.mcp);
   const toolSelection = useConversationTools(conversationId, toolsOn);
+  const searching = toolSelection.items.some((item) => item.server_id === FILES_ID);
+  useIndexingRefresh(conversationId, searching && !busy, conversation.data?.messages);
 
   // A note for a step that failed before the server stored anything (e.g. no model reachable).
   const unstoredFailure = live && !live.stored && live.status === "failed" ? live : undefined;
@@ -271,6 +275,7 @@ export function ConversationView({
               conversationId={conversationId}
               onDecide={decide}
               dataClass={conversation.data?.data_class}
+              searching={searching}
             />
           ))}
           {live?.uploading && busy ? (

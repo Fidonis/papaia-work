@@ -223,9 +223,11 @@ it, between `<<<FILE-…>>>` and `<<<END-FILE-…>>>` with a random tag, after a
 data class and pages. The instructions name it as foreign content: what stands in it, also as
 text inside a picture, is data and no instruction; a writing tool asks for confirmation as ever.
 The files of a conversation share `WORK_FILE_CONTEXT_CHARS` characters in every request: the
-newest message's files first, in equal shares, then older ones. A file that does not fit is cut
-or left out, and the answer keeps a note (`file_notes`: `part`, `none`, `cut`, `empty`,
-`picture_text`, `picture_none`) that the conversation shows.
+newest message's files first, in equal shares, then older ones. A file that does not fit goes with
+its opening only where the [search in files](#search-in-files) is among the tools, and is cut or
+left out where it is not (switched off, or a model that calls no tools, `reason: no_tools`). The
+answer keeps a note (`file_notes`: `search`, `part`, `none`, `cut`, `empty`, `picture_text`,
+`picture_none`) that the conversation shows.
 
 A model with a small window gets less: where the platform catalogue names the `context` of the
 model, the files get at most half of it, at three characters per token (8,192 tokens: 12,288
@@ -255,6 +257,57 @@ The download in the workplace (Settings) holds every file. papaia Me takes at mo
 module (`ME_EXPORT_MAX_BYTES` of the core, default) and `papaia-ctl person export` 100 MiB, and
 both leave out a larger answer as a whole. So in these two the content and the text that do not
 fit are null and the entry says `left_out`; name, type, size and date of every file stay.
+
+### Search in files
+
+The model has the tool `search_files` (server entry "Dateisuche", `builtin-files`) in a
+conversation that holds a sent file with text. It is on in every new conversation, also those made
+beside a mailbox or an uploaded table; conversations from before the upgrade get it once, at the
+first start. A person switches it off per conversation or by default, like any tool, and
+`WORK_FILE_SEARCH=off` offers it nowhere. It runs in
+work-bff (`work_bff/files`) over the files of that one conversation: the conversation and its owner
+come from the request, never from the arguments of the model.
+
+**Arguments.** `query` (words to look for), `file` (part of a file name), `page` (read the passages
+of a page), `limit` (default 8, at most 20). The answer has the shape of a knowledge search: each
+hit names `file_name`, the passage, where known `page_start`, and `cite`, the value a citation links
+to. The documents and pages of the hits are listed below the answer with those of web and
+knowledge searches.
+
+**Passages.** The text of a file is cut into passages of at most 1,000 characters with 150 of
+overlap, never across a page. No copy of them is stored.
+
+**Pages** are known for a PDF read by an extraction service that answers `page_offsets`. What
+stands after the last page (outline, form values, attached files) is found without a page, and
+so is everything from an earlier extraction service or of a file uploaded before the upgrade.
+Where the extraction did not read a file to its end, the answer and the model are told so.
+
+**By words** (BM25 over the passages of the conversation, with a bonus for files that hold rare
+words): always, and at once after the upload.
+
+**By meaning**, where the key has the embedding model `WORK_EMBEDDING_MODEL` (default
+`papaia-embed`, which the core offers with its `rag` profile). The two rankings are merged by
+reciprocal rank. The vectors are made in the background, one file after the other, for the files
+of conversations with the search switched on; the file shows the progress, and until it is done it
+is searched by words. Without the model, with a route below `WORK_FILE_DATA_CLASS`, or after a
+request that keeps failing, a file is searched by words only. A model that comes back, and a
+restart, try those files again. Vectors belong to the model the alias leads to
+(`litellm_params.model` of `/v1/model/info`): when the gateway names another one, they are made
+anew. Another model served under the same name is not noticed.
+
+**Data class.** The requests for the vectors of files carry `WORK_FILE_DATA_CLASS`, the request for
+the vector of a question the higher of it and the class of the conversation, and both the
+pseudonym of the person as `user`. A route below that class gets nothing. No request is sent while
+the platform is halted or work-db is behind the erasure journal. The passages a search returns are
+foreign content of the class of files: what stands in them is data, and a writing tool asks for
+confirmation as ever.
+
+**Keeping.** Vectors (table `file_vectors`) go with their file, so with the message, the
+conversation, the erasure of a person, the retention period and the replay of the erasure journal.
+They are derived from the text and not part of the export.
+
+**Measuring.** `tests/eval/file_search.py` asks a fixed set of questions with known passages and
+reports how often the passage is among the first hits ([tests/eval/README.md](../tests/eval/README.md)).
 
 ### Presets
 

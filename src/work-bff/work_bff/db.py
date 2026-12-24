@@ -165,6 +165,32 @@ class MessageFile(Base):
     # Loaded only where they are sent to the model or exported.
     text: Mapped[str] = mapped_column(Text, default="", deferred=True)
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    # Where each page of a PDF starts in `text`, in characters (migration 0006); None: the pages
+    # are not known.
+    page_offsets: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # The search by meaning (`work_bff.files.index`): None: the vectors are still to be made |
+    # ready: every passage has one | words: none can be made, the file is searched by words.
+    search_state: Mapped[str | None] = mapped_column(String(16), default=None)
+    # Passages with a vector, of `search_total`.
+    search_done: Mapped[int | None] = mapped_column(Integer, default=None)
+    search_total: Mapped[int | None] = mapped_column(Integer, default=None)
+    # The cutting and the embedding model the vectors belong to.
+    search_model: Mapped[str | None] = mapped_column(String(200), default=None)
+
+
+class FileVectors(Base):
+    """The vectors of consecutive passages of a file (`work_bff.files.search`; migration 0006):
+    `count` of them from passage `first`, as float32. Derived from the file's text, so it goes
+    with its file, and nothing of it is exported."""
+
+    __tablename__ = "file_vectors"
+
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("message_files.id", ondelete="CASCADE"), primary_key=True
+    )
+    first: Mapped[int] = mapped_column(Integer, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class ConversationClass(Base):

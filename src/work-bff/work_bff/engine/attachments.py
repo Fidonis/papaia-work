@@ -9,6 +9,9 @@ takes first, its files in equal shares, so one long file does not crowd out the 
 files get what is left. A file that does not fit is cut, or left out with a note that says so,
 and the answer records it (`Message.file_notes`), which the conversation shows.
 
+Where the model has the file search of the conversation, a file that does not fit whole is not
+cut at the budget: its opening goes, with the hint to search it (`files/search.py`).
+
 A model that sees pictures gets a picture itself (PNG, JPEG or GIF, within a size), the newest
 first; otherwise the text read from it. The message holds a reference to the picture, which
 `resolve_pictures` replaces only for the request that leaves, so a paused step stores none.
@@ -34,6 +37,8 @@ MAX_PICTURES = 8
 MAX_PICTURE_BYTES = 15 * 1024 * 1024
 # A shorter part of a longer text says nothing; the file is left out instead.
 MIN_PART = 200
+# What goes of a file the model searches: how it begins says what it is.
+OPENING_CHARS = 1_000
 # The catalogue says 4,096 tokens also of a route that declares no window (`papaia_context` of
 # the core), so that number is not acted on.
 UNDECLARED_WINDOW = 4096
@@ -54,6 +59,8 @@ class Attached:
     # The start of the text, as far as a request can take it, and the length of all of it.
     text: str
     total: int
+    # The state of its search by meaning (`MessageFile.search_state`).
+    search_state: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +73,10 @@ class Terms:
     picture_max_bytes: int
     # The model of the step sees pictures.
     vision: bool
+    # The file search is among the tools of the step.
+    search: bool = False
+    # It is switched on in the conversation, but the model of the step calls no tools.
+    no_tools: bool = False
 
 
 # For a history without files.
@@ -78,6 +89,19 @@ class Part:
 
     picture: bool = False
     sent: int = 0
+    # Not whole, and the model can search it.
+    search: bool = False
+
+
+def search_dict(row: MessageFile) -> dict[str, Any] | None:
+    """How far the file can be searched; None for one without text."""
+    if not row.text_chars:
+        return None
+    return {
+        "state": row.search_state or "pending",
+        "done": row.search_done or 0,
+        "total": row.search_total or 0,
+    }
 
 
 def file_dict(row: MessageFile) -> dict[str, Any]:
@@ -90,6 +114,7 @@ def file_dict(row: MessageFile) -> dict[str, Any]:
         "pages": row.pages,
         "chars": row.text_chars,
         "truncated": row.truncated,
+        "search": search_dict(row),
     }
 
 
@@ -129,6 +154,7 @@ async def sent_files(
                 truncated=row.truncated,
                 text=start,
                 total=row.text_chars,
+                search_state=row.search_state,
             )
         )
     return files
@@ -157,10 +183,13 @@ def plan(groups: list[list[Attached]], terms: Terms) -> dict[str, Part]:
         # Equal shares, the shortest first: what one does not need, the longer ones get.
         for index, file in enumerate(sorted(texts, key=lambda f: f.total)):
             share = min(file.total, budget // (len(texts) - index))
+            searched = terms.search and share < file.total
+            if searched:
+                share = min(share, OPENING_CHARS)
             if share < min(file.total, MIN_PART):
                 share = 0
             budget -= share
-            parts[file.id] = Part(sent=share)
+            parts[file.id] = Part(sent=share, search=searched)
     return parts
 
 
@@ -177,10 +206,17 @@ def note(file: Attached, part: Part, terms: Terms) -> dict[str, Any] | None:
         return {**base, "state": state, "reason": reason, **partial}
     if not total:
         return {**base, "state": "empty"}
+    if part.search:
+        meaning = file.search_state or "pending"
+        # What the extraction did not read, the search does not find either.
+        cut = {"reason": "cut"} if file.truncated else {}
+        found = {"sent": part.sent, "total": total, "meaning": meaning}
+        return {**base, "state": "search", **found, **cut}
+    why = {"reason": "no_tools"} if terms.no_tools else {}
     if not part.sent:
-        return {**base, "state": "none", "total": total}
+        return {**base, "state": "none", "total": total, **why}
     if part.sent < total:
-        return {**base, "state": "part", "sent": part.sent, "total": total}
+        return {**base, "state": "part", "sent": part.sent, "total": total, **why}
     if file.truncated:
         return {**base, "state": "cut", "sent": part.sent}
     return None
@@ -227,7 +263,17 @@ def _body(file: Attached, part: Part) -> str:
         )
     elif not total:
         notes.append("No text could be read from this file.")
-    if total and not part.sent:
+    if part.search:
+        opening = (
+            f"Only its opening, {part.sent} of {total} characters, follows."
+            if part.sent
+            else "None of its text follows."
+        )
+        notes.append(
+            "This file is too long to be sent whole. Find the passages that matter with "
+            f"search_files, which names file and page. {opening}"
+        )
+    elif total and not part.sent:
         notes.append(
             "The text of this file was left out to stay within the space for files. If the "
             "question needs it, say so."
@@ -237,7 +283,7 @@ def _body(file: Attached, part: Part) -> str:
             f"Only the first {part.sent} of {total} characters follow; the rest was left out. "
             "Say so where the answer may depend on the rest."
         )
-    if file.truncated and part.sent:
+    if file.truncated and (part.sent or part.search):
         notes.append("The text does not hold all of the file: reading it stopped early.")
     head = " ".join(notes)
     text = file.text[: part.sent]

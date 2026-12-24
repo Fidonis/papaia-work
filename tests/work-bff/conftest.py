@@ -154,10 +154,32 @@ class FakeLiteLLM:
         self.routes: dict[str, str] = {}
         # The class each chat request named, in order (refused ones included).
         self.classes: list[str] = []
+        # The embedding requests: their body and the class they named. `vector` makes the vector
+        # of a text; `embed_statuses` are answered first, in order.
+        self.embedded: list[tuple[dict[str, Any], str]] = []
+        self.vector: Callable[[str], list[float]] = lambda text: [1.0, 0.0]
+        self.embed_statuses: list[int] = []
+
+    def embeddings(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        named = request.headers.get_list("x-papaia-data-class")
+        if len(named) != 1 or named[0] not in DATA_CLASSES:
+            return refusal("invalid_data_class", 400)
+        self.embedded.append((body, named[0]))
+        route = self.routes.get(body.get("model", ""))
+        if route is not None and DATA_CLASSES.index(named[0]) > DATA_CLASSES.index(route):
+            return refusal("class_exceeded", 403)
+        if self.embed_statuses:
+            status = self.embed_statuses.pop(0)
+            return httpx.Response(status, json={"error": {"message": "upstream broke"}})
+        data = [{"index": i, "embedding": self.vector(t)} for i, t in enumerate(body["input"])]
+        return httpx.Response(200, json={"data": data})
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/model/info":
             return httpx.Response(200, json={"data": self.model_info})
+        if request.url.path == "/v1/embeddings":
+            return self.embeddings(request)
         if request.url.path == "/v1/chat/completions":
             self.requests.append(json.loads(request.content))
             self.headers.append(request.headers)
@@ -200,6 +222,8 @@ def settings(tmp_path: Path) -> Settings:
         # On by default in the product: the tests of the tool servers and of the model requests
         # look at those alone, and `test_calculation_tools.py` switches the tools on.
         calculation_tools="off",
+        # Likewise the search in attached files (`test_file_search.py`).
+        file_search="off",
         # The dev person is an administrator only where a test asks for it.
         dev_user_roles="",
     )

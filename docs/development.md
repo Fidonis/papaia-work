@@ -686,6 +686,8 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_FILES_PERSON_MAX_BYTES` | What one person's files and their text may take in work-db (default 200 MiB) |
 | `WORK_FILE_CONTEXT_CHARS` | Characters of the files of a conversation sent with each question (default 100,000) |
 | `WORK_FILE_PICTURE_MAX_BYTES` | Largest picture given to a model that sees pictures (default 5 MiB) |
+| `WORK_FILE_SEARCH` | The [search in files](work-bff.md#search-in-files): `on` (default) starts new conversations with it, `off` offers it nowhere and a long file is cut |
+| `WORK_EMBEDDING_MODEL` | The embedding model of the [search in files](work-bff.md#search-in-files) (default `papaia-embed`); empty, or not offered to the key: files are searched by words only |
 | `WORK_INPUT_DATA_CLASS` | One class for typed text and files, for each of the two that is not set itself; no default of its own |
 | `WORK_MAIL_DATA_CLASS` | The data class of mail (default `professional_secret`) |
 | `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |

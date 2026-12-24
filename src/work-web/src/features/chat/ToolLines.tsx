@@ -11,7 +11,7 @@ import { Badge, Button, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ErrorText, failureParts, storedFailure } from "../../lib/errors";
-import { isBuiltin, serverTitle, toolTitle } from "../tools/builtin";
+import { CALCULATION_ID, serverTitle, toolTitle } from "../tools/builtin";
 import { connectServer } from "../tools/connect";
 
 const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
@@ -127,7 +127,7 @@ export function ToolLines({
                   {toolTitle(line.server_id, { name: line.tool, title: line.title }, t)}
                 </span>
                 {/* A calculation brings no data into the conversation, so it has no class to show. */}
-                {isBuiltin(line.server_id) ? null : <Badge>{line.data_class}</Badge>}
+                {line.server_id === CALCULATION_ID ? null : <Badge>{line.data_class}</Badge>}
                 {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
                 {typeof query === "string" ? <span className="tool-query">{t("toolLine.searched", { query })}</span> : null}

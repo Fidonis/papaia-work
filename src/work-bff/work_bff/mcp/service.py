@@ -159,7 +159,8 @@ def _approved_instructions(server: McpServer) -> str:
     return ""
 
 
-def _calculation_tools(server: McpServer) -> list[Offered]:
+def _builtin_tools(server: McpServer) -> list[Offered]:
+    tools = [builtin.SEARCH_FILES] if server.id == builtin.FILES_ID else CALCULATION_TOOLS.values()
     return [
         Offered(
             server_id=server.id,
@@ -173,7 +174,7 @@ def _calculation_tools(server: McpServer) -> list[Offered]:
             input_schema=tool.input_schema,
             access="read",
         )
-        for tool in CALCULATION_TOOLS.values()
+        for tool in tools
     ]
 
 
@@ -280,7 +281,11 @@ class McpService:
         The kit's reader keeps the last valid catalogue while the file is invalid. Without any
         valid version since the start (an invalid file, not a missing one) the directory stays
         as it is instead of losing every server of the catalogue."""
-        if await builtin.ensure(self._sessionmaker, on=self.settings.calculation_tools == "on"):
+        if await builtin.ensure(
+            self._sessionmaker,
+            calculation=self.settings.calculation_tools == "on",
+            files=self.settings.file_search == "on",
+        ):
             self.changed()
         reader = self._catalog
         catalog = await anyio.to_thread.run_sync(reader.refresh) if reader is not None else None
@@ -505,7 +510,7 @@ class McpService:
         self, principal: Principal, server: McpServer
     ) -> tuple[str, str, list[Offered], str]:
         if builtin.is_builtin(server.id):
-            return "connected", "", _calculation_tools(server), ""
+            return "connected", "", _builtin_tools(server), ""
         try:
             tools, instructions = await self._list_as(principal, server)
         except SignInRequired:

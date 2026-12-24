@@ -55,6 +55,12 @@ All notable changes to this project are documented in this file. The format foll
   longer, also those that exist already.
 - **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
   themselves need no migration and no new setting.
+- **Search in files.** The first start adds a table and columns to work-db and switches the file
+  search on in the conversations that exist: a long file in them is then searched instead of cut
+  off. `WORK_FILE_SEARCH=off` offers the search nowhere. The search by meaning needs the core's
+  `rag` profile and a route of `papaia-embed` that takes the class of files; else files are
+  searched by words. Where it does, the files of existing conversations are sent to that route
+  once, one after the other. Files uploaded before the upgrade have no page numbers.
 - **Presets.** work-db gains three tables for presets. Presets of add-ons and the operator appear
   once the core writes `platform/presets.json` (Fidonis/papaia#955); until then, and without the
   file, only those written in the workplace exist. No setting is needed in the papaia stack.
@@ -70,6 +76,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Search in files** (#74): long and many attached files are searched instead of cut off. The
+  model finds the passages with `search_files` and names file and page, listed with the sources of
+  the answer. Files are searched by words, and by meaning where the key has the embedding model
+  `papaia-embed` (`WORK_EMBEDDING_MODEL`); the vectors are made in the background with visible
+  progress and are deleted with their file. A person switches the search off per conversation or
+  by default. Page numbers need the text extraction of the core 1.16.0.
 - **Presets** (#76): instructions, tools and a model under one name. Administrators create,
   change, try, enable and disable them and choose the roles that see them; presets of add-ons and
   the operator are imported and offered once enabled, changes made here outlast updates, and an

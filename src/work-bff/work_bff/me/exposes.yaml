@@ -31,6 +31,12 @@ exposes:
           features: [chat, json_schema]
           min_context: 16384
           max_class: professional_secret
+        # The search by meaning in attached files (work_bff/files). Without the route the
+        # files are searched by words only, so the core asks for it only where it has one.
+        - alias: papaia-embed
+          features: [embeddings]
+          min_context: 2048
+          max_class: professional_secret
     roles:
       - name: work-user
         title: {de: "Arbeitsplatz nutzen", en: "Use the workplace"}
@@ -99,12 +105,12 @@ exposes:
           title: {de: "Gespräche", en: "Conversations"}
           purpose:
             de: >-
-              Gespräche mit dem Modell: Nachrichten, angehängte Dateien mit ihrem Text,
+              Gespräche mit dem Modell: Nachrichten, angehängte Dateien mit Text und Suchindex,
               Werkzeugaufrufe mit ihren Argumenten und Ergebnissen, wartende Bestätigungen und die
               Vorlage, mit der ein Gespräch begonnen wurde, damit die Person sie wieder öffnen
               und fortsetzen kann.
             en: >-
-              Conversations with the model: messages, attached files with their text, tool calls
+              Conversations with the model: messages, attached files with text and search index, tool calls
               with their arguments and results, pending confirmations and the template a
               conversation was started with, so the person can reopen and continue them.
           legal_basis:

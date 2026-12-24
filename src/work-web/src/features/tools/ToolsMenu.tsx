@@ -22,7 +22,7 @@ import { Popover } from "../../frame/parts";
 import { useToast } from "../../frame/toasts";
 import { useI18n, type MessageKey } from "../../i18n";
 import { isDataClass, routeTakes } from "../../lib/dataClasses";
-import { isBuiltin, serverTitle, toolTitle } from "./builtin";
+import { FILES_ID, isBuiltin, serverTitle, toolTitle } from "./builtin";
 import { connectServer } from "./connect";
 
 const STATE_KEYS: Record<McpServer["state"], MessageKey> = {
@@ -37,6 +37,7 @@ const STATE_KEYS: Record<McpServer["state"], MessageKey> = {
 
 /** What the lists say about the state of an entry. */
 export function stateKey(server: McpServer): MessageKey {
+  if (server.id === FILES_ID) return "tools.state.files";
   return isBuiltin(server.id) ? "tools.state.builtin" : STATE_KEYS[server.state];
 }
 

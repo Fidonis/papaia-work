@@ -204,6 +204,8 @@ async def put_selection(
     await _own_conversation(state, principal, conversation_id)
     chosen = await checked_selection(state, principal, body.items)
     await mcp.set_selection(conversation_id, chosen)
+    # The file search may have been switched on: its vectors are made then.
+    state.indexer.wake()
     return Selection(items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()])
 
 

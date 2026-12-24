@@ -20,6 +20,7 @@ from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks
 from work_bff.files.extract import Extractor
+from work_bff.files.index import Embeddings, Indexer
 from work_bff.frame.assets import WebAssets
 from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
@@ -53,6 +54,9 @@ class AppState:
     # Keeps the presets of work-db in step with the core's file (WORK_PRESETS_FILE).
     presets: PresetSource
     # Refreshes sessions with the identity provider; None with the dev sign-in.
+    # The embedding model of the file search, and the worker that makes the vectors.
+    embeddings: Embeddings
+    indexer: Indexer
     keeper: SessionKeeper | None = None
     # None while the mail module is off (no WORK_MAIL_CREDENTIALS_KEY).
     mail: MailService | None = None
