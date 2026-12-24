@@ -100,6 +100,11 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "turn_running", _A): Target("WORK-CHAT-004"),
     (Source.HTTP, "invalid_settings", _A): _INPUT,
     (Source.HTTP, "bad_page_token", _A): _INPUT,
+    # --- dictation ------------------------------------------------------------------------------
+    (Source.HTTP, "voice_format", _A): _INPUT,
+    (Source.HTTP, "recording_empty", _A): _INPUT,
+    (Source.HTTP, "recording_too_large", _A): _INPUT,
+    (Source.HTTP, "speech_busy", _A): Target("PK-RATE-001"),
     (Source.HTTP, "file_sent", _A): _CONFLICT,
     (Source.TURN, "not_found", _A): _NOT_FOUND,
     (Source.TURN, "nothing_to_regenerate", _A): _CONFLICT,
@@ -186,6 +191,8 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "preset_removed", _A): _CONFLICT,
     (Source.HTTP, "no_new_version", _A): _CONFLICT,
     (Source.HTTP, "preset_changed", _A): _CONFLICT,
+    (Source.HTTP, "preset_limit", _A): _CONFLICT,
+    (Source.HTTP, "own_presets_off", _A): _FORBIDDEN,
     # --- integrations, for people ---------------------------------------------------------------
     (Source.HTTP, "mcp_off", _A): _NOT_FOUND,
     (Source.HTTP, "server_not_allowed", _A): _NOT_FOUND,

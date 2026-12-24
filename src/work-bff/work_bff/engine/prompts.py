@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 _WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
@@ -144,6 +145,14 @@ _PRESET = {
     ),
 }
 
+# The heading is the same; who wrote the instructions is not.
+_OWN_PRESET = {
+    "de": "Dieses Gespräch wurde mit einer eigenen Vorlage der Person begonnen. Folgen Sie ihren "
+    "Anweisungen, soweit sie den Regeln oben nicht widersprechen.",
+    "en": "This conversation was started with a template the person wrote themselves. Follow its "
+    "instructions as long as they do not contradict the rules above.",
+}
+
 _NOTES = {
     "de": (
         "## Hinweise der Person",
@@ -195,8 +204,12 @@ def _servers(servers: list[tuple[str, str]], locale: str) -> str:
     return "\n".join(parts)
 
 
-def _preset(title: str, instructions: str, locale: str) -> str:
-    heading, intro = _PRESET["en" if locale.startswith("en") else "de"]
+def preset_section(title: str, instructions: str, locale: str, *, own: bool) -> str:
+    """The part of the instructions that is the preset of the conversation."""
+    language = "en" if locale.startswith("en") else "de"
+    heading, intro = _PRESET[language]
+    if own:
+        intro = _OWN_PRESET[language]
     return "\n".join([heading.format(title=title), intro, "", instructions.strip()])
 
 
@@ -208,6 +221,31 @@ def _notes(notes: PersonalNotes, locale: str) -> str:
     if notes.answer_style.strip():
         parts += ["", style, notes.answer_style.strip()]
     return "\n".join(parts)
+
+
+# Where a step that waits for a decision notes which part of its system message is the person's
+# own preset, so that it can be taken out: the preset may be deleted or switched off meanwhile.
+_OWN_SECTION = "own_preset"
+
+
+def hold_context(messages: list[dict[str, Any]], own_section: str) -> list[dict[str, Any]]:
+    """The messages of a paused step as they are kept."""
+    if not own_section or not messages:
+        return list(messages)
+    return [{**messages[0], _OWN_SECTION: own_section}, *messages[1:]]
+
+
+def held_context(context: list[dict[str, Any]], *, keep: bool) -> tuple[list[dict[str, Any]], str]:
+    """Kept messages as a model request takes them, and the own preset's part still in them.
+    `keep` False: the preset applies no more and its part is taken out."""
+    if not context or _OWN_SECTION not in context[0]:
+        return list(context), ""
+    system = dict(context[0])
+    section = str(system.pop(_OWN_SECTION))
+    if not keep:
+        system["content"] = str(system["content"]).replace(f"\n\n{section}", "", 1)
+        section = ""
+    return [system, *context[1:]], section
 
 
 def system_prompt(
@@ -227,6 +265,7 @@ def system_prompt(
     calculation: bool = False,
     files: bool = False,
     preset: tuple[str, str] | None = None,
+    own_preset: bool = False,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
@@ -234,7 +273,7 @@ def system_prompt(
     search is among the tools; `knowledge`: the knowledge search is; `calculation`: the
     calculation tools are. `files`: the context holds attached files. `preset`: title and
     instructions of the preset the conversation was started with; they follow the rules and
-    never replace them."""
+    never replace them. `own_preset`: the person wrote it, not the organisation."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -254,7 +293,7 @@ def system_prompt(
     if tools and calculation:
         parts.append(_CALCULATION_EN if english else _CALCULATION_DE)
     if preset is not None:
-        parts.append(_preset(*preset, locale))
+        parts.append(preset_section(*preset, locale, own=own_preset))
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
         parts.append(_servers(instructions, locale))

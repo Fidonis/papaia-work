@@ -32,7 +32,7 @@ map "${WORK_OIDC_ISSUER}" $work_idp_origin {
 # logo); every other answer gets this one. Neither scripts nor styles inline: the documents carry
 # none, and the front end sets what changes continuously through the CSSOM.
 map $upstream_http_content_security_policy $work_csp {
-    "" "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' $work_idp_origin; object-src 'none'";
+    "" "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' $work_idp_origin; object-src 'none'";
     default "";
 }
 
@@ -74,7 +74,9 @@ server {
     add_header Content-Security-Policy $work_csp always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy $work_referrer_policy always;
-    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    # The microphone for the workplace's own pages: dictation (the core's profile voice) asks
+    # for it when the person presses the button. An answer read aloud plays from a blob: address.
+    add_header Permissions-Policy "camera=(), microphone=(self), geolocation=()" always;
     add_header Cache-Control $work_cache_control always;
 
     location = /healthz {
@@ -106,6 +108,20 @@ server {
     # The kit's frame links no symbol of its own; browsers ask for this address by themselves.
     location = /favicon.ico {
         try_files /favicon.svg =404;
+    }
+
+    # A recording to dictate from; work-bff takes at most 4 MiB. It goes on as it arrives and
+    # is never written to a file here.
+    location = /api/v1/dictation {
+        client_max_body_size 5m;
+        proxy_request_buffering off;
+        proxy_pass $work_bff;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header Connection "";
+        proxy_read_timeout 900s;
     }
 
     location /api/ {

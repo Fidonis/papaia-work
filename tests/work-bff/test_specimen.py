@@ -182,7 +182,8 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         paths = pages.read_text(encoding="utf-8").splitlines()
         conversation = paths[2].removeprefix("/c/")
         analysis = paths[6].removeprefix("/analyses/")
-        preset = paths[10].removeprefix("/presets/")
+        own = paths[12].removeprefix("/presets/").removesuffix("/edit")
+        preset = paths[13].removeprefix("/presets/")
         assert paths == [
             "/",
             "/c",
@@ -194,6 +195,9 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
             f"/analyses/{analysis}/rename",
             f"/analyses/{analysis}/delete",
             "/connections",
+            "/presets",
+            "/presets/new",
+            f"/presets/{own}/edit",
             f"/presets/{preset}",
             "/help",
             "/verbindung",
@@ -210,6 +214,7 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         assert table["title"] == "Umsatz nach Region"
         assert table["row_count"] == 6
         assert client.get(f"/api/v1/presets/{preset}").json()["offered"] is True
+        assert client.get(f"/api/v1/own-presets/{own}").json()["title"] == "Mein Wochenbericht"
 
 
 def test_the_pages_of_the_administration_get_a_session_with_the_role(tmp_path: Path) -> None:
@@ -230,14 +235,18 @@ def test_the_pages_of_the_administration_get_a_session_with_the_role(tmp_path: P
 
 def test_the_audit_pages_are_those_without_neighbours() -> None:
     server = _server()
-    ids = {"/c/{id}": "c1", "/analyses/{id}": "a1", "/presets/{id}": "p1"}
+    ids = {
+        "/c/{id}": "c1",
+        "/analyses/{id}": "a1",
+        "/presets/{id}/edit": "o1",
+        "/presets/{id}": "p1",
+    }
     paths = server.audit_pages(ids)
     part = yaml.safe_load((ROOT / "ui" / "pages.yaml").read_text(encoding="utf-8"))
     listed = [p for p in part["pages"] if "path" in p and not p["needs_neighbours"]]
     wanted = [p["path"] for p in listed if p["person"] != "admin"]
-    assert [p.replace("c1", "{id}").replace("a1", "{id}").replace("p1", "{id}") for p in paths] == (
-        wanted
-    )
+    filled = [p.replace("c1", "{id}").replace("a1", "{id}") for p in paths]
+    assert [p.replace("p1", "{id}").replace("o1", "{id}") for p in filled] == wanted
     with pytest.raises(ValueError, match="analyses"):
         server.audit_pages({"/c/{id}": "c1"})
     taken = server.audit_pages(ids, elsewhere=frozenset({"/settings", "/profile"}))

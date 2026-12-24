@@ -46,6 +46,11 @@ services:
       WORK_LITELLM_API_KEY: ${WORK_LITELLM_API_KEY:-}
       WORK_MODELS: ${WORK_MODELS:-}
       WORK_DEFAULT_MODEL: ${WORK_DEFAULT_MODEL:-}
+      # Dictation and reading aloud: the gateway's speech routes; empty: neither is offered.
+      WORK_VOICE_STT_MODEL: ${WORK_VOICE_STT_MODEL:-}
+      WORK_VOICE_TTS_MODEL: ${WORK_VOICE_TTS_MODEL:-}
+      WORK_VOICE_TTS_VOICE_DE: ${WORK_VOICE_TTS_VOICE_DE:-Karlsson.wav}
+      WORK_VOICE_TTS_VOICE_EN: ${WORK_VOICE_TTS_VOICE_EN:-Emily.wav}
       # Empty counts as not set: typed text is `internal`, files `professional_secret`.
       WORK_TEXT_DATA_CLASS: ${WORK_TEXT_DATA_CLASS:-}
       WORK_FILE_DATA_CLASS: ${WORK_FILE_DATA_CLASS:-}
@@ -85,6 +90,7 @@ services:
       WORK_ADMIN_ROLE: ${WORK_ADMIN_ROLE:-work-admin}
       WORK_MCP_DIRECTORY_FILE: ${WORK_MCP_DIRECTORY_FILE:-/etc/papaia-work/platform/services.json}
       WORK_PRESETS_FILE: ${WORK_PRESETS_FILE:-/etc/papaia-work/platform/presets.json}
+      WORK_OWN_PRESETS: ${WORK_OWN_PRESETS:-true}
       WORK_MCP_INTERNAL_HOSTS: ${WORK_MCP_INTERNAL_HOSTS:-}
       WORK_MCP_ALLOW_EXTERNAL: ${WORK_MCP_ALLOW_EXTERNAL:-false}
       WORK_MCP_CREDENTIALS_KEY: ${WORK_MCP_CREDENTIALS_KEY:-}

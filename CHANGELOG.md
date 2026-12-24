@@ -58,10 +58,10 @@ All notable changes to this project are documented in this file. The format foll
   space free, and as much again while it runs. work-bff answers nothing until it is done; its
   health check now allows 10 minutes for the start. The database user creates the extension
   `pg_trgm`, which the user of the installation's work-db may.
-- **Going back after an edit or a deletion by age.** Editing a message, the retention period
-  and `history-clear` write lines into the erasure journal that 0.5.0 and older do not know:
-  their `erasure-replay` stops at them. Once one of them has written, replay the journal with
-  this version before going back to an older one.
+- **Going back after an edit or a deletion.** Editing a message, deleting an own preset, the
+  retention period and `history-clear` write lines into the erasure journal that 0.5.0 and older
+  do not know: their `erasure-replay` stops at them. Once one of them has written, replay the
+  journal with this version before going back to an older one.
 - **Retention period.** It is off unless `WORK_RETENTION_DAYS` is set. Setting it deletes,
   from a minute after the next start, every conversation and analysis without activity for
   longer, also those that exist already.
@@ -70,6 +70,9 @@ All notable changes to this project are documented in this file. The format foll
 - **Presets.** work-db gains three tables for presets. Presets of add-ons and the operator appear
   once the core writes `platform/presets.json` (Fidonis/papaia#955); until then, and without the
   file, only those written in the workplace exist. No setting is needed in the papaia stack.
+- **Own presets.** People may write presets of their own, which nobody else can open. They are on
+  by default; `WORK_OWN_PRESETS=false` switches them off. The core does not pass the variable
+  through yet.
 - **Widgets.** They appear once a module declares them and the core copies them into
   `platform/services.json` (Fidonis/papaia#938).
 - **Approvals.** Widgets are part of what an approval covers: a server whose entry gains or
@@ -82,6 +85,20 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Dictate and read aloud** (#78): a button at the input records speech and puts the text
+  into the field, for the person to check and send; a button at an answer reads it aloud, with
+  pause and stop, leaving out code, tables and addresses. Audio goes through work-bff to the
+  speech routes of the model gateway and is not stored or logged. Dictated text has the data
+  class of typed text in its conversation, an answer read aloud the class of the conversation.
+  Both buttons appear where the core's profile `voice` is on (a core from 1.16.0 on,
+  Fidonis/papaia#956); `work-web` now allows the microphone for its own pages.
+- **Own presets** (#82): a person writes presets for themselves, from nothing, as a copy of an
+  offered one or from the settings of a conversation, and changes, copies and deletes them under
+  `/presets`. Nobody else can see or open them; the administration sees their number only. They
+  widen no rights: what the person may no longer use is left out and said, and writes are still
+  confirmed. Deleting one is written into the erasure journal; the export holds them and the
+  erasure of a person removes them. `WORK_OWN_PRESETS=false` switches them off and keeps the
+  existing ones.
 - **Automatic choice of tool servers** (#77): in a new conversation each question gets the
   matching servers, at most three, chosen by the conversation's model from the approved titles,
   descriptions and tool names of the servers the person may use, and from their own questions only.

@@ -90,6 +90,8 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
 | `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
 | `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |
+| `GET`, `POST /api/v1/own-presets` · `GET`, `PUT`, `DELETE …/{id}` | the person's [own presets](#own-presets): list, create, read, change, delete |
+| `GET /api/v1/own-presets/options` · `GET …/draft?copy=…\|conversation=…` | the tool servers and models the person may put into a preset; what a new one starts from, without storing it |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
 | `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
@@ -256,6 +258,41 @@ module (`ME_EXPORT_MAX_BYTES` of the core, default) and `papaia-ctl person expor
 both leave out a larger answer as a whole. So in these two the content and the text that do not
 fit are null and the entry says `left_out`; name, type, size and date of every file stay.
 
+### Dictation and reading aloud
+
+Both use the speech routes of the model gateway, which the core provides with its profile `voice`
+(Fidonis/papaia#956). `WORK_VOICE_STT_MODEL` and `WORK_VOICE_TTS_MODEL` name them; the core
+writes both while the profile is on. Empty, `GET /api/v1/me` says so (`voice`), no button is
+shown and the two requests answer 404. The browser never calls the gateway or a speech engine,
+and its own speech recognition is not used.
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/v1/dictation?conversation_id=` | the recording as the request body (`audio/webm`, `audio/ogg` or `audio/mp4`, at most 4 MiB); answers `{"text"}` |
+| `POST /api/v1/conversations/{id}/messages/{message_id}/speech` | one part of a stored answer as MP3; body `{"part": 0, "locale": "de"}`, `X-Speech-Parts` names the number of parts, 204 where nothing can be read |
+
+- **Nothing is kept.** A recording is read into memory, sent on and dropped with the request;
+  the audio of an answer is made when it is asked for. work-bff puts neither into work-db, a
+  file or a log, and `work-web` passes a recording on without writing it to disk (a proxy in
+  front of the workplace may buffer a request while it passes it on). An error body of the
+  speech service is not logged, since it can repeat what it was sent.
+- **At a time.** A person has at most 2 recordings and 3 parts of answers in work at once; one
+  more is refused (429, `PK-RATE-001`). The length of a recording is limited by its size on the
+  server, so a request made by hand can carry far more than 2 minutes at a low bit rate.
+- **Data class.** A recording has the class of typed text (`WORK_TEXT_DATA_CLASS`), in a
+  conversation the class of the conversation. An answer read aloud has the class of its
+  conversation. The gateway refuses a request above the class of its route (`PK-CLASS-001`).
+- **Dictation.** The browser asks for the microphone when the button is pressed, records at most
+  2 minutes (work-bff limits the size, not the length), and puts the text into the field at
+  the caret. Nothing is sent as a message.
+- **Reading aloud.** The browser names the message, never the text. Code blocks, tables, block
+  formulas and web and mail addresses are left out; a link keeps its words. The answer is read
+  in parts of at most 600 characters, the next one asked for while one plays.
+- **Voices and language.** The voice follows the language of the interface
+  (`WORK_VOICE_TTS_VOICE_DE`, `WORK_VOICE_TTS_VOICE_EN`; defaults `Karlsson.wav` and
+  `Emily.wav` of the engine the core ships). The gateway passes no language to the speech engine,
+  so how a text is pronounced follows the engine's own setting.
+
 ### Presets
 
 A preset holds a title, a description, instructions, tool servers, a model and example
@@ -294,8 +331,41 @@ server is named only to people who see it. Data classes and the confirmation of 
 are unchanged.
 
 **Audit.** `create_preset`, `change_preset`, `enable_preset`, `disable_preset`,
-`take_preset_version` and `keep_preset_version` write a `papaia.audit/1` row with the preset's
-id, never its content.
+`take_preset_version` and `keep_preset_version`, and `create_own_preset`, `change_own_preset`
+and `delete_own_preset`, write a `papaia.audit/1` row with the preset's id, never its content.
+
+#### Own presets
+
+A person writes presets for themselves under `/presets`: an empty one, a copy of a preset
+offered to them or of one of their own (`/presets/new?copy=<id>`), or the settings of a
+conversation (`/presets/new?conversation=<id>`, header action "Als Vorlage speichern": its
+model, the servers switched on and, when it was started with a preset the person may still read,
+that preset's texts). A copy is a preset of its own; later changes of the source do not reach it.
+It holds one text per field, in the language it was written in. A person keeps at most 50.
+
+**Private.** The owner is the only one who reads, lists, starts, changes or deletes it. For
+everybody else, administrators included, its address and every request for it answer like one
+that does not exist (`404`). The administration learns how many own presets there are, nothing
+else. They are not link targets for other modules.
+
+**Rights.** Nothing is different from a preset of the organisation: the editor offers the tool
+servers and models the person may use, one that was withdrawn since is left out when the preset
+is used (the page and the conversation say so), the instructions stand after the rules of the
+workplace and override none, and writing tools still ask before they run. The instructions count
+as typed text for the data class. A preset switches on whole servers; single tools, and built-in
+servers such as the web search, are not part of it.
+
+**Changes and deletion.** A conversation keeps the version it was started with; a version no
+conversation holds is deleted at the next change. Deleting a preset removes it with all its
+versions: conversations started with it are kept and go on without its instructions. A write
+that still waits for confirmation goes on without them too, and the copy of the instructions it
+held is removed.
+
+**Switched off** (`WORK_OWN_PRESETS=false`): nobody can create, change, draft or start one, and
+conversations started with one go on without its instructions, which they say, also after a
+write that waited for confirmation. The presets are kept: the person still lists and deletes
+them and finds their content in the data export, and switching them on again restores
+everything.
 
 ### Search and list of conversations
 

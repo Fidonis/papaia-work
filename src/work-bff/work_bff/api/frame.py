@@ -90,7 +90,10 @@ async def frame(
                 nav=page.nav,
                 panel_param=page.panel_param,
                 primary_action=_action(page.primary, texts) if page.primary else None,
-                more_actions=[_action(action, texts) for action in page.more],
+                more_actions=[
+                    _action(action, texts)
+                    for action in page.actions(own_presets=state.settings.own_presets)
+                ],
                 dialog=page.dialog,
             )
             for page in PAGES

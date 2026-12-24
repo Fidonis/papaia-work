@@ -6,6 +6,7 @@ import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
+import { ReadAloud } from "../voice/ReadAloud";
 import { FileNotes, MessageFiles } from "./FileList";
 import { CitationsProvider, Markdown } from "./Markdown";
 import { answerSources, citationKey, SourceList } from "./Sources";
@@ -50,6 +51,8 @@ interface Props {
   dataClass?: string | null;
   /** What earlier answers searched, for an answer that cites it again. */
   earlierSources?: Source[];
+  /** Offers to read an answer aloud (the core's profile voice). */
+  readAloud?: boolean;
 }
 
 const NO_SOURCES: Source[] = [];
@@ -68,6 +71,7 @@ export function MessageView({
   onDecide,
   dataClass,
   earlierSources = NO_SOURCES,
+  readAloud = false,
 }: Props) {
   const { t } = useI18n();
   const sources = useMemo(
@@ -189,6 +193,9 @@ export function MessageView({
                   }
                 }}
               />
+            ) : null}
+            {readAloud && message.content && message.id !== "live" ? (
+              <ReadAloud conversationId={conversationId} messageId={message.id} />
             ) : null}
             {isLast && onRegenerate ? (
               <IconButton

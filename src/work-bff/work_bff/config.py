@@ -95,6 +95,19 @@ class Settings(BaseSettings):
     input_data_class: str = ""
     mail_data_class: str = "professional_secret"
 
+    # --- Speech (the core's profile voice) ----------------------------------
+    # The speech routes of the model gateway the key holds, written by the core while its
+    # profile voice is on. Empty: no button to dictate or to read an answer aloud.
+    voice_stt_model: str = ""
+    voice_tts_model: str = ""
+    # The voice an answer is read in, by the language of the interface: names of the speech
+    # engine behind `voice_tts_model`. The defaults are voices of the engine the core ships.
+    voice_tts_voice_de: str = "Karlsson.wav"
+    voice_tts_voice_en: str = "Emily.wav"
+
+    def voice_for(self, locale: str) -> str:
+        return self.voice_tts_voice_en if locale == "en" else self.voice_tts_voice_de
+
     # --- Conversation -------------------------------------------------------
     partner_name: str = "papaia"
     # Replaces the built-in instructions of the default partner when set.
@@ -177,6 +190,9 @@ class Settings(BaseSettings):
     # The presets of add-ons and the operator, rendered by the core beside that catalogue
     # (`presets.json`). Empty or a missing file: no presets of the installation.
     presets_file: str = ""
+    # Whether people may write presets of their own, private to them, and use them. Off (or
+    # false): the existing ones are kept and can only be listed, deleted and exported.
+    own_presets: bool = True
     # Hosts where the person's papaia token (forward, exchange) and identity headers may go,
     # comma-separated; ".example.org" also allows every host below it. Container names without
     # a dot are always internal.
@@ -282,6 +298,11 @@ class Settings(BaseSettings):
     # (`papaia-work-bff erasure-replay`, `post-restore`).
     lifecycle_port: int = Field(default=0, ge=0, le=65535)
     lifecycle_client_ca_file: str = ""
+
+    @field_validator("own_presets", mode="before")
+    @classmethod
+    def _empty_keeps_own_presets(cls, value: object) -> object:
+        return True if value == "" else value
 
     @field_validator("retention_days", mode="before")
     @classmethod

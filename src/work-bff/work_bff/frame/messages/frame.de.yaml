@@ -24,6 +24,9 @@ page.profile: Profil
 page.integrations: Anbindungen freischalten
 page.integration: Anbindung
 page.preset: Vorlage
+page.own_presets: Meine Vorlagen
+page.own_preset_new: Neue Vorlage
+page.own_preset_edit: Vorlage bearbeiten
 page.presets: Vorlagen
 page.preset_admin: Vorlage verwalten
 page.help: Hilfe
@@ -34,6 +37,7 @@ panel.label: Gespräche
 panel.all: Alle
 action.new_conversation: Neues Gespräch
 action.rename: Umbenennen
+action.save_preset: Als Vorlage speichern
 action.export_text: Als Text exportieren
 action.export_view: Ansicht als CSV exportieren
 action.export_rows: Gefilterte Zeilen als CSV exportieren

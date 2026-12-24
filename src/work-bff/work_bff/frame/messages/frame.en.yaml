@@ -24,6 +24,9 @@ page.profile: Profile
 page.integrations: Enable integrations
 page.integration: Integration
 page.preset: Template
+page.own_presets: My templates
+page.own_preset_new: New template
+page.own_preset_edit: Edit template
 page.presets: Templates
 page.preset_admin: Manage template
 page.help: Help
@@ -34,6 +37,7 @@ panel.label: Conversations
 panel.all: All
 action.new_conversation: New conversation
 action.rename: Rename
+action.save_preset: Save as template
 action.export_text: Export as text
 action.export_view: Export view as CSV
 action.export_rows: Export filtered rows as CSV

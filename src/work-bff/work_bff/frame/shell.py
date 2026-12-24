@@ -88,7 +88,7 @@ def plain(value: object) -> Any:
     return value
 
 
-def page_input(found: Match, lang: Lang) -> dict[str, Any]:
+def page_input(found: Match, lang: Lang, *, own_presets: bool = True) -> dict[str, Any]:
     """The field `page` of a page of the route table: title, primary action, "Weitere Aktionen"."""
     texts = frame_texts(lang)
     page = found.page
@@ -98,7 +98,8 @@ def page_input(found: Match, lang: Lang) -> dict[str, Any]:
             "label": texts[page.primary.label_key],
             "href": found.href(page.primary.href),
         }
-    if page.more:
+    more = page.actions(own_presets=own_presets)
+    if more:
         result["more_actions"] = [
             {
                 "label": texts[action.label_key],
@@ -106,7 +107,7 @@ def page_input(found: Match, lang: Lang) -> dict[str, Any]:
                 **({"post": True} if action.post else {}),
                 **({"destructive": True} if action.destructive else {}),
             }
-            for action in page.more
+            for action in more
         ]
     return result
 

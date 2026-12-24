@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { ApiError } from "../../api/client";
-import { useMe, useModels, usePreset, useSettings } from "../../api/queries";
+import { useMe, useModels, usePreset, usePresets, useSettings } from "../../api/queries";
 import type { PresetDetail } from "../../api/types";
 import { Button, Notice } from "../../frame/controls";
 import { useFrameTitle } from "../../frame/FrameBridge";
@@ -24,14 +24,28 @@ import { localized } from "./localized";
  */
 export function PresetPage() {
   const { id = "" } = useParams<{ id: string }>();
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const preset = usePreset(id);
+  const presets = usePresets();
   useFrameTitle(preset.data ? localized(preset.data.title, locale) : undefined);
 
   if (preset.isError) {
     const failure = failureOf(preset.error);
     if (preset.error instanceof ApiError && preset.error.status === 404) {
       return <NotFound correlationId={failure.correlationId} />;
+    }
+    // Only the person's own preset is refused: they are switched off.
+    if (preset.error instanceof ApiError && preset.error.status === 403 && presets.data?.own_enabled === false) {
+      return (
+        <section className="page">
+          <div className="page-inner">
+            <Notice tone="warning">{t("presets.mine.off")}</Notice>
+            <p>
+              <Link to="/presets">{t("presets.mine")}</Link>
+            </p>
+          </div>
+        </section>
+      );
     }
     return <ErrorMessage failure={failure} onRetry={() => void preset.refetch()} />;
   }
@@ -44,6 +58,7 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
   const me = useMe();
   const settings = useSettings();
   const models = useModels();
+  const ownEnabled = Boolean(usePresets().data?.own_enabled);
   const { start, creating, error, unsent } = useStartConversation();
   // The person's own choice; without one the preset decides.
   const [picked, setPicked] = useState<string | null>(null);
@@ -63,7 +78,7 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
     <section className="start" aria-label={localized(preset.title, locale)}>
       <div className="start-inner">
         <div className="start-hero">
-          <p className="eyebrow">{t("presets.one")}</p>
+          <p className="eyebrow">{t(preset.own ? "presets.ownOne" : "presets.one")}</p>
           {description ? <p className="pk-lead">{description}</p> : null}
           {preset.offered ? null : <Notice tone="warning">{t("presets.notOffered")}</Notice>}
           {preset.tools.length ? <p className="muted">{t("presets.tools", { names: preset.tools.join(", ") })}</p> : null}
@@ -81,6 +96,7 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
             seesPictures={!models.data || Boolean(chosen && models.data.vision?.includes(chosen))}
             onFiles={setAttached}
             restore={unsent}
+            dictation={me.data?.voice?.dictation ? { maxSeconds: me.data.voice.max_seconds } : undefined}
             partner={<ModelSelect value={model} onChange={setPicked} dataClass={dataClass} />}
           />
           {error ? <ErrorMessage failure={error} /> : null}
@@ -91,11 +107,35 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
                   {text}
                 </Button>
               ))}
-              {me.data?.admin ? (
-                <Link to={`/admin/presets/${preset.id}`} className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
-                  {t("presets.manageOne")}
-                </Link>
-              ) : null}
+              {preset.own ? (
+                <>
+                  <Link to={`/presets/${preset.id}/edit`} className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
+                    {t("presets.edit")}
+                  </Link>
+                  <Link to="/presets" className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
+                    {t("presets.mine")}
+                  </Link>
+                </>
+              ) : (
+                <>
+                  {/* An administrator trying one that is not offered cannot copy it. */}
+                  {ownEnabled && preset.offered ? (
+                    <Link
+                      to={`/presets/new?copy=${encodeURIComponent(preset.id)}`}
+                      className="pk-btn"
+                      data-pk-variant="ghost"
+                      data-pk-size="sm"
+                    >
+                      {t("presets.copyOwn")}
+                    </Link>
+                  ) : null}
+                  {me.data?.admin ? (
+                    <Link to={`/admin/presets/${preset.id}`} className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
+                      {t("presets.manageOne")}
+                    </Link>
+                  ) : null}
+                </>
+              )}
             </div>
           </div>
         </div>

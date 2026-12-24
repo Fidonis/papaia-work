@@ -67,6 +67,8 @@ def test_object_references_name_the_object_never_content() -> None:
     )
     assert person.parse_ref("mail_account:abc-1:rcpt-1").receipt_id == "rcpt-1"
     assert person.parse_ref("tool_sign_in:abc").type == "tool_sign_in"
+    assert person.object_ref("preset", "abc") == "preset:abc"
+    assert person.parse_ref("preset:abc").type == "preset"
     edited = person.message_ref("abc-1", moment)
     assert edited == "message:abc-1:20261212T083001.123456Z"
     parsed = person.parse_ref(edited)
@@ -138,6 +140,7 @@ def test_the_erasure_of_a_person_leaves_no_row_of_the_person(
     for category in ("analyses", "mail_accounts", "tool_sign_ins", "tool_choices"):
         assert erased.counts[category] == 1, category
     assert erased.counts["tool_access"] == 2
+    assert erased.counts["presets"] == 1
     assert erased.counts["settings"] == 2
     assert erased.counts["sessions"] == 1
     assert erased.counts["me_requests"] == 1
@@ -239,6 +242,8 @@ def test_the_export_holds_the_tool_categories_without_secrets(
     (request,) = document["tool_access"]["requests"]
     assert request["state"] == "granted"
     assert len(document["tool_access"]["grants"]) == 1
+    (own,) = document["presets"]
+    assert own["versions"][0]["instructions"] == {"de": f"Schreibe als {ANNA}."}
     # Who decided is not part of the person's export, nor any secret.
     text = json.dumps(document)
     assert BEN not in text
