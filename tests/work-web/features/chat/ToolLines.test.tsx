@@ -80,6 +80,7 @@ describe("ToolLines", () => {
     expect(container.querySelector(".tool-error-short")?.textContent).toBe(what);
     expect(container.querySelector("details > p")?.textContent).toBe(
       `${what} Wählen Sie ein Modell, das für diese Daten freigegeben ist, und stellen Sie die Frage erneut. ` +
+        "Bleibt es dabei, muss die Verwaltung die höchste Datenklasse der Anbindung prüfen. " +
         "Kennung: work-test-0001",
     );
   });

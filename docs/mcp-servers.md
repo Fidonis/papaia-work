@@ -643,6 +643,13 @@ What the person sees per server in the menu:
   (§8.2). A server that keeps data of several classes, such as the Qdrant search server, serves
   nothing above it. The value is looked up for every call and never taken from the browser, the
   model or the arguments.
+  - A server keeps the maximum data class it was approved with, also when the catalogue names a
+    higher one later. An administrator raises it (§8.2) before a call names more, for example
+    `personal` so that the search server serves a person's own documents.
+  - A result without `papaia/data_class` still counts as the server's maximum class, also when
+    the call named a lower one: a server may ignore the header. The search server
+    (qdrant-mcp-rbac 0.7.0) names no class, so the model can go on with its results only on a
+    route cleared for the server's maximum class.
   - No header is sent when the catalogue does not name the model's route, when no model receives
     the answer (listing the tools, widgets of the start page), and to servers an administrator
     added. The server then applies its own default, `internal` for the search server.

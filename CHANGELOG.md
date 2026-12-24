@@ -68,7 +68,10 @@ All notable changes to this project are documented in this file. The format foll
   maximum class. The search server (qdrant-mcp-rbac 0.7.0) then serves collections above
   `internal` and a person's own documents to a model cleared for them, and refuses them to any
   other; the tool line says so. No header goes to servers an administrator added, or when the
-  catalogue does not name the model's route.
+  catalogue does not name the model's route. A server approved with a lower maximum class keeps
+  it until an administrator raises it. The search server does not yet name the class of its
+  results, so each counts as the server's maximum class (`personal` for the search of the core),
+  and only a model cleared for that class can go on with it.
 - **Documents and pictures in a conversation** (#57): files are added to a message by button,
   drop and paste. The text extraction of the core reads PDF, Office and picture files, also
   scans; work-bff parses none of them, and text files work without the service. The model gets
