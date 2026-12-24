@@ -923,8 +923,9 @@ async def stream_turn(
         locks.release(turn.conversation_id)
 
 
-# Levels of objects and lists the arguments of a call may nest; the API cannot write far deeper.
-_ARGUMENT_LEVELS = 32
+# Levels of objects and lists the arguments of a call may nest. Writing a conversation for the
+# browser fails somewhere below a hundred; documents handed to a tool stay well below this.
+_ARGUMENT_LEVELS = 64
 
 
 def _call_arguments(raw: str) -> dict[str, Any]:

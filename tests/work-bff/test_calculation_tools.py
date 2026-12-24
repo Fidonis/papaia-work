@@ -146,6 +146,25 @@ def test_arguments_no_answer_can_carry_are_not_run(
     assert [m["tools"] for m in opened.json()["messages"]] == [[], []]
 
 
+def test_arguments_at_the_deepest_level_allowed_run_and_can_be_read_again(
+    client: TestClient, fake_llm: FakeLiteLLM
+) -> None:
+    # The object of the arguments is the first of 64 levels.
+    nested = "[" * 63 + "]" * 63
+    call = tool_call(AGGREGATE, {})
+    call["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"] = (
+        f'{{"values": {nested}}}'
+    )
+    fake_llm.queue = [[call, "[DONE]"], [delta("Ohne."), "[DONE]"]]
+    cid = _new_conversation(client)
+
+    events = dict(_say(client, cid, "Rechne."))
+
+    assert events["tool.finished"]["calculation"]["error"]["code"] == "invalid_number"
+    assert client.get(f"/api/v1/conversations/{cid}").status_code == 200
+    assert client.get(f"/api/v1/conversations/{cid}/export").status_code == 200
+
+
 def test_a_person_switches_them_off_per_conversation_and_by_default(
     client: TestClient, fake_llm: FakeLiteLLM
 ) -> None:
