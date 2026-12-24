@@ -100,7 +100,7 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
         if state.mcp is not None
         else None,
         files=FilesInfo(
-            max_bytes=state.settings.file_max_bytes,
+            max_bytes=await state.extractor.max_bytes(state.settings.file_max_bytes),
             per_message=state.settings.files_per_message,
             extraction=state.extractor.configured,
         ),

@@ -151,6 +151,8 @@ All notable changes to this project are documented in this file. The format foll
   changed `azp` does not send an approved server back to review.
 - A file that was uploaded and not sent is deleted when the person removes it from the message,
   and no longer counts against the room for files.
+- Where the text extraction of the core takes less than `WORK_FILE_MAX_BYTES`, the message input
+  names that limit and refuses a larger file before it is uploaded.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
 

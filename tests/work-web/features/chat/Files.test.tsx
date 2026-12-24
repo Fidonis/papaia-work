@@ -68,7 +68,8 @@ describe("attaching files", () => {
   it("does not send a file that is too large or empty", async () => {
     const { onSend, box, picker } = composer();
     await userEvent.upload(picker, [file("gross.txt", "x".repeat(101)), file("leer.txt", "")]);
-    expect(screen.getByText("Die Datei ist zu groß.")).toBeInTheDocument();
+    // The limit in force is named.
+    expect(screen.getByText("Die Datei ist zu groß. Höchstens 1 KB je Datei.")).toBeInTheDocument();
     expect(screen.getByText("Die Datei ist leer.")).toBeInTheDocument();
     await userEvent.type(box, "Frage{Enter}");
     expect(onSend).not.toHaveBeenCalled();

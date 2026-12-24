@@ -96,7 +96,8 @@ async def upload(
     state.uploads[principal.sub] += 1
     release = partial(_release, state.uploads, principal.sub)
     try:
-        data = await _body(request, state.settings.file_max_bytes)
+        limit = await state.extractor.max_bytes(state.settings.file_max_bytes)
+        data = await _body(request, limit)
         await store.sweep(state.db.sessionmaker)
         async with state.db.sessionmaker() as db:
             used = await store.used(db, principal.sub)

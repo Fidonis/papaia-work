@@ -76,6 +76,9 @@ class FakeExtract:
         self.requests: list[httpx.Request] = []
         self.queue: list[httpx.Response] = []
         self.answer = extracted("Der Mietvertrag endet am 31. Mai 2027.")
+        # What `GET /v1/limits` answers, and how often it was asked.
+        self.limits = httpx.Response(200, json={"max_bytes": 20 * 1024 * 1024})
+        self.limit_requests = 0
         self.unreachable = False
         # Closes the connection without an answer, as the service does when receiving is too slow.
         self.drops = False
@@ -85,6 +88,9 @@ class FakeExtract:
             raise httpx.ConnectError("no such host", request=request)
         if self.drops:
             raise httpx.RemoteProtocolError("Server disconnected", request=request)
+        if request.url.path == "/v1/limits":
+            self.limit_requests += 1
+            return self.limits
         self.requests.append(request)
         return self.queue.pop(0) if self.queue else self.answer
 
@@ -531,6 +537,46 @@ def test_a_file_that_is_too_large_or_empty_is_refused_before_it_is_read(
         assert assert_envelope(response, "PK-INPUT-001", 422)["contract_code"] == contract
     assert service.requests == []
     assert client.get("/api/v1/me").json()["files"]["max_bytes"] == 16
+
+
+def test_a_lower_limit_of_the_service_is_told_and_enforced(
+    files_client: Callable[..., TestClient], service: FakeExtract
+) -> None:
+    service.limits = httpx.Response(200, json={"max_bytes": 10})
+    client = files_client()
+    cid = conversation(client)
+    assert client.get("/api/v1/me").json()["files"]["max_bytes"] == 10
+    response = upload(client, cid, "a.txt", b"x" * 11)
+    assert assert_envelope(response, "PK-INPUT-001", 422)["contract_code"] == "file_too_large"
+    assert service.requests == []
+    stored(client, cid, "b.txt", b"x" * 10)
+    # Not asked for every request.
+    assert service.limit_requests == 1
+
+    # What it said last holds while it does not answer.
+    client.app.state.work.extractor._limits_due = 0.0  # type: ignore[attr-defined]
+    service.unreachable = True
+    assert client.get("/api/v1/me").json()["files"]["max_bytes"] == 10
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        httpx.Response(404),
+        httpx.Response(200, text="no JSON"),
+        httpx.Response(200, json=[1]),
+        httpx.Response(200, json={"max_bytes": "10"}),
+        httpx.Response(200, json={"max_bytes": 0}),
+        httpx.Response(200, json={"max_bytes": 100 * 1024 * 1024}),
+    ],
+    ids=["missing", "not-json", "a-list", "a-text", "zero", "higher"],
+)
+def test_without_a_lower_limit_the_own_size_applies(
+    files_client: Callable[..., TestClient], service: FakeExtract, limits: httpx.Response
+) -> None:
+    service.limits = limits
+    client = files_client(file_max_bytes=1000)
+    assert client.get("/api/v1/me").json()["files"]["max_bytes"] == 1000
 
 
 def test_a_busy_service_is_asked_again(

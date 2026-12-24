@@ -193,7 +193,9 @@ export function Composer({
                 <bdi>{name}</bdi>
                 <span className="muted">{sizeText(attachment.file.size)}</span>
                 <IconButton label={t("files.remove", { name })} icon="close" onClick={() => remove(attachment)} />
-                {attachment.problem ? (
+                {attachment.problem === "file_too_large" && limits ? (
+                  <span className="file-problem">{t("files.tooLarge", { max: sizeText(limits.max_bytes) })}</span>
+                ) : attachment.problem ? (
                   <span className="file-problem">{refused ? t(refused) : null}</span>
                 ) : attachment.failure ? (
                   <span className="file-problem">
