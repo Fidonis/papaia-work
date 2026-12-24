@@ -114,7 +114,8 @@ describe("the page of a preset", () => {
 
   it("says what the conversation gets and what is left out", () => {
     open();
-    expect(screen.getByRole("heading", { name: "Rechnungen prüfen" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Rechnungen prüfen" })).toBeInTheDocument();
+    expect(screen.getByText("Prüft Rechnungen")).toBeInTheDocument();
     expect(screen.getByText("Werkzeuge: Vektorsuche")).toBeInTheDocument();
     expect(screen.getByText(/Nicht verfügbar für Sie: Paperless\./)).toBeInTheDocument();
     expect(screen.getByText(/Weitere Werkzeuge, die nicht verfügbar sind: 1\./)).toBeInTheDocument();

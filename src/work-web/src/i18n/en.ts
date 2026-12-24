@@ -826,6 +826,7 @@ export const en: Record<MessageKey, string> = {
   "presets.used": "Template: {title}",
   "presets.tools": "Tools: {names}",
   "presets.leftOut": "Not available to you: {names}.",
+  "presets.leftOutCount": "Tools that are not available: {count}.",
   "presets.leftOutOther": "Further tools that are not available: {count}.",
   "presets.modelLeftOut": "The model {model} is not available, your default applies.",
   "presets.notOffered": "This template is not enabled yet. You see it to try it out.",

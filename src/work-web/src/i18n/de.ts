@@ -825,6 +825,7 @@ export const de = {
   "presets.used": "Vorlage: {title}",
   "presets.tools": "Werkzeuge: {names}",
   "presets.leftOut": "Nicht verfügbar für Sie: {names}.",
+  "presets.leftOutCount": "Werkzeuge, die nicht verfügbar sind: {count}.",
   "presets.leftOutOther": "Weitere Werkzeuge, die nicht verfügbar sind: {count}.",
   "presets.modelLeftOut": "Das Modell {model} steht nicht zur Verfügung, es gilt Ihr Standard.",
   "presets.notOffered": "Diese Vorlage ist noch nicht freigegeben. Sie sehen sie, um sie auszuprobieren.",

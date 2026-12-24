@@ -60,13 +60,10 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
     void start({ preset: preset.id, ...(picked ? { model: picked } : {}) }, picked, text, files);
 
   return (
-    <section className="start" aria-labelledby="preset-title">
+    <section className="start" aria-label={localized(preset.title, locale)}>
       <div className="start-inner">
         <div className="start-hero">
           <p className="eyebrow">{t("presets.one")}</p>
-          <h2 id="preset-title" className="hello">
-            {localized(preset.title, locale)}
-          </h2>
           {description ? <p className="pk-lead">{description}</p> : null}
           {preset.offered ? null : <Notice tone="warning">{t("presets.notOffered")}</Notice>}
           {preset.tools.length ? <p className="muted">{t("presets.tools", { names: preset.tools.join(", ") })}</p> : null}
