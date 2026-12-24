@@ -4,13 +4,13 @@
 The checks open `/_kit/specimen` and the pages of `ui/pages.yaml` in a browser. This script runs
 work-bff for them on 127.0.0.1 at the port given: SQLite in a temporary folder, the development
 sign-in of one fixed person (the kit's reference person "Anna Beispiel"), fixed synthetic
-conversations and one analysis, the kit's reference catalogue with its test branding, the front
-end's build (`npm run build`) under `/assets/` and the kit's files from the installed wheel. It
-writes a Playwright storage state with the person's session for the checks' `--storage-state`
-and, with `--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml` that need no
-neighbouring module, with their placeholders filled from the seeded data, one per line. The
-reference catalogue names papaia Me, so `/settings` and `/profile` answer `308` to Me's pages
-and are left out:
+conversations, one analysis and one preset, the kit's reference catalogue with its test
+branding, the front end's build (`npm run build`) under `/assets/` and the kit's files from the
+installed wheel. It writes a Playwright storage state with the person's session for the checks'
+`--storage-state` and, with `--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml`
+that need no neighbouring module, with their placeholders filled from the seeded data, one per
+line. The reference catalogue names papaia Me, so `/settings` and `/profile` answer `308` to
+Me's pages and are left out:
 
     npm run build
     uv run --frozen --project src/work-bff python scripts/serve-specimen.py 8411 \\
@@ -50,9 +50,10 @@ from starlette.types import Message as ASGIMessage
 from work_bff.analysis.dataset import Limits, read_file
 from work_bff.analysis.views import default_view
 from work_bff.config import Settings
-from work_bff.db import Analysis, Conversation, Message, new_id, utcnow
+from work_bff.db import Analysis, Conversation, Message, Preset, PresetVersion, new_id, utcnow
 from work_bff.frame.routes import me_page
 from work_bff.main import create_app
+from work_bff.presets.model import PresetContent
 from work_bff.state import AppState
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,8 +144,25 @@ def analysis(owner: str) -> tuple[Conversation, Analysis]:
     )
 
 
+def preset() -> tuple[Preset, PresetVersion]:
+    """The preset `/presets/{id}` shows: an enabled one written in the workplace."""
+    preset_id, version_id = new_id(), new_id()
+    content = PresetContent(
+        title={"de": "Angebot prüfen"},
+        description={"de": "Prüft ein Angebot auf vollständige Positionen."},
+        instructions={"de": "Prüfe das Angebot auf fehlende Positionen."},
+        examples={"de": ["Ist das Angebot an die Musterfirma vollständig?"]},
+    )
+    row = Preset(id=preset_id, source_type="manual", state="enabled", current_version_id=version_id)
+    version = PresetVersion(
+        id=version_id, preset_id=preset_id, number=1, label="1", content=content.stored()
+    )
+    return row, version
+
+
 async def seed(state: AppState) -> dict[str, str]:
-    """The person's conversations and analysis; returns the ids that fill the page paths."""
+    """The person's conversations and analysis and a preset; returns the ids that fill the
+    page paths."""
     owner = state.settings.dev_user_sub
     now = utcnow()
     conversations = [
@@ -155,6 +173,7 @@ async def seed(state: AppState) -> dict[str, str]:
     ]
     newest = conversations[0]
     table_conversation, table = analysis(owner)
+    offered, version = preset()
     async with state.db.sessionmaker() as db, db.begin():
         db.add_all([*conversations, table_conversation])
         await db.flush()
@@ -169,7 +188,10 @@ async def seed(state: AppState) -> dict[str, str]:
             for position, (role, content) in enumerate(TURN)
         )
         db.add(table)
-    return {"/c/{id}": newest.id, "/analyses/{id}": table.id}
+        db.add(offered)
+        await db.flush()
+        db.add(version)
+    return {"/c/{id}": newest.id, "/analyses/{id}": table.id, "/presets/{id}": offered.id}
 
 
 async def session(state: AppState) -> str:

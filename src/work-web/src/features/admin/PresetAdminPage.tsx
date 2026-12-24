@@ -339,7 +339,7 @@ function NewVersion({
         <Button disabled={busy} onClick={() => decide(false)}>
           {t("presets.update.keep")}
         </Button>
-        <Button variant="primary" disabled={busy} onClick={() => decide(true)}>
+        <Button disabled={busy} onClick={() => decide(true)}>
           {t("presets.update.take")}
         </Button>
       </div>

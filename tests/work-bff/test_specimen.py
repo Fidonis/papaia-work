@@ -173,6 +173,7 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         paths = pages.read_text(encoding="utf-8").splitlines()
         conversation = paths[2].removeprefix("/c/")
         analysis = paths[6].removeprefix("/analyses/")
+        preset = paths[10].removeprefix("/presets/")
         assert paths == [
             "/",
             "/c",
@@ -184,6 +185,7 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
             f"/analyses/{analysis}/rename",
             f"/analyses/{analysis}/delete",
             "/connections",
+            f"/presets/{preset}",
             "/help",
             "/verbindung",
             "/_kit/specimen",
@@ -198,19 +200,21 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         table = client.get(f"/api/v1/analyses/{analysis}").json()
         assert table["title"] == "Umsatz nach Region"
         assert table["row_count"] == 6
+        assert client.get(f"/api/v1/presets/{preset}").json()["offered"] is True
 
 
 def test_the_audit_pages_are_those_without_neighbours() -> None:
     server = _server()
-    paths = server.audit_pages({"/c/{id}": "c1", "/analyses/{id}": "a1"})
+    ids = {"/c/{id}": "c1", "/analyses/{id}": "a1", "/presets/{id}": "p1"}
+    paths = server.audit_pages(ids)
     part = yaml.safe_load((ROOT / "ui" / "pages.yaml").read_text(encoding="utf-8"))
     wanted = [p["path"] for p in part["pages"] if "path" in p and not p["needs_neighbours"]]
-    assert [p.replace("c1", "{id}").replace("a1", "{id}") for p in paths] == wanted
+    assert [p.replace("c1", "{id}").replace("a1", "{id}").replace("p1", "{id}") for p in paths] == (
+        wanted
+    )
     with pytest.raises(ValueError, match="analyses"):
         server.audit_pages({"/c/{id}": "c1"})
-    taken = server.audit_pages(
-        {"/c/{id}": "c1", "/analyses/{id}": "a1"}, elsewhere=frozenset({"/settings", "/profile"})
-    )
+    taken = server.audit_pages(ids, elsewhere=frozenset({"/settings", "/profile"}))
     assert taken == [p for p in paths if p not in {"/settings", "/profile"}]
     assert len(taken) == len(paths) - 2
 

@@ -57,6 +57,9 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (H, "invalid_settings", A, "PK-INPUT-001", 422),
     (H, "bad_page_token", A, "PK-INPUT-001", 422),
     (H, "file_sent", A, "PK-CONFLICT-001", 409),
+    (H, "unknown_tool", A, "PK-INPUT-001", 422),
+    (H, "preset_removed", A, "PK-CONFLICT-001", 409),
+    (H, "no_new_version", A, "PK-CONFLICT-001", 409),
     # Analyses.
     (H, "file_too_large", A, "WORK-ANALYSIS-001", 422),
     (H, "file_empty", A, "WORK-ANALYSIS-003", 422),
