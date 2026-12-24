@@ -10,11 +10,11 @@ from typing import Any, ClassVar
 import pytest
 
 from work_bff.db import Conversation, ConversationClass, Database, Message, MessageTool
+from work_bff.engine import history
 from work_bff.engine.llm import Chunk, LLMClient
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.engine.turns import (
     TurnLocks,
-    _context,
     derive_title,
     prepare_turn,
     recover_interrupted,
@@ -51,6 +51,10 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
     await database.dispose()
 
 
+def _system(*, results: bool, unsent: bool) -> str:
+    return "Sie sind papaia."
+
+
 async def _conversation(db: Database) -> str:
     async with db.sessionmaker() as session, session.begin():
         conversation = Conversation(owner="me")
@@ -68,8 +72,10 @@ async def test_stopped_answer_keeps_the_partial_text(db: Database) -> None:
         owner="me",
         model="m",
         content="Frage",
-        system="Sie sind papaia.",
+        system=_system,
         char_budget=1000,
+        result_budget=1000,
+        send_results=True,
         data_class="internal",
     )
     events = stream_turn(
@@ -107,10 +113,17 @@ async def test_prepare_turn_refuses_foreign_conversation(db: Database) -> None:
             owner="someone-else",
             model="m",
             content="x",
-            system="Sie sind papaia.",
+            system=_system,
             char_budget=1000,
+            result_budget=1000,
+            send_results=True,
             data_class="internal",
         )
+
+
+def _context(messages: list[Message], char_budget: int) -> list[dict[str, Any]]:
+    built = history.build(messages, {}, char_budget=char_budget, result_budget=0, send_results=True)
+    return built.messages
 
 
 def test_context_keeps_the_newest_messages_within_budget() -> None:
@@ -218,8 +231,10 @@ async def test_tool_events_carry_the_envelope_code(db: Database) -> None:
         owner="me",
         model="m",
         content="Was steht in Jira?",
-        system="Sie sind papaia.",
+        system=_system,
         char_budget=1000,
+        result_budget=1000,
+        send_results=True,
         data_class="internal",
     )
     turn.toolbox = SignInToolBox()
@@ -347,8 +362,10 @@ async def _step(
         owner="me",
         model="m",
         content=content,
-        system="Sie sind papaia.",
+        system=_system,
         char_budget=1000,
+        result_budget=1000,
+        send_results=True,
         data_class=data_class,
     )
     turn.toolbox = toolbox

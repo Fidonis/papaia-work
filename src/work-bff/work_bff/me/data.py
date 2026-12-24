@@ -216,8 +216,8 @@ def _at(value: datetime | None) -> str | None:
 
 
 async def _tools(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> dict[str, Any]:
-    """Tool calls (arguments, never results), sign-ins to tools (never secrets), the choice of
-    tools and access requests (never who decided) of the person."""
+    """Tool calls with their arguments and results, sign-ins to tools (never secrets), the choice
+    of tools and access requests (never who decided) of the person."""
     async with sessionmaker() as db:
         calls = (
             await db.execute(
@@ -225,6 +225,7 @@ async def _tools(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> di
                 .join(Message, MessageTool.message_id == Message.id)
                 .join(Conversation, Message.conversation_id == Conversation.id)
                 .where(Conversation.owner == sub)
+                .options(undefer(MessageTool.result))
                 .order_by(MessageTool.created_at, MessageTool.position)
             )
         ).all()
@@ -278,6 +279,8 @@ async def _tools(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> di
                 "access": call.access,
                 "status": call.status,
                 "arguments": call.arguments,
+                # null: no text of the tool is kept for the call.
+                "result": call.result,
                 "created_at": as_utc(call.created_at).isoformat(),
             }
             for call, conversation_id in calls

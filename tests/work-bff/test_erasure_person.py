@@ -216,7 +216,7 @@ def test_the_export_holds_the_tool_categories_without_secrets(
     assert {c["data_class"] for c in document["conversations"]} == {"confidential", None}
     (call,) = document["tool_calls"]
     assert call["arguments"] == {"query": f"Angebote von {ANNA}"}
-    assert "result" not in call
+    assert call["result"] == f"Angebot 7 an {ANNA}"
     (sign_in,) = document["tool_sign_ins"]
     assert sign_in == {
         "server_id": sign_in["server_id"],

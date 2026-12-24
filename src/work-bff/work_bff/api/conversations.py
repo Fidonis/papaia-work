@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import Annotated
 from urllib.parse import quote
 
@@ -418,7 +419,8 @@ async def _run(
         require_route_class(state, model, data_class)
         toolbox, servers = await _toolbox(state, principal, conversation_id, model, data_class)
         offering = toolbox is not None and len(toolbox) > 0
-        system = system_prompt(
+        system = partial(
+            system_prompt,
             name=state.settings.partner_name,
             locale=locale,
             override=state.settings.system_prompt,
@@ -436,6 +438,8 @@ async def _run(
             content=content,
             system=system,
             char_budget=state.settings.context_char_budget,
+            result_budget=state.settings.context_result_chars,
+            send_results=await state.llm.supports_tools(model),
             data_class=data_class,
         )
         turn.toolbox = toolbox if offering else None

@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     system_prompt: str = ""
     # Characters of earlier messages sent to the model; older messages are left out.
     context_char_budget: int = 200_000
+    # Characters of earlier tool results sent to the model again; the oldest are left out first.
+    # Above `mcp_result_chars`, so a result of the last answer still fits.
+    context_result_chars: int = Field(default=120_000, ge=0)
     max_message_chars: int = 100_000
 
     # --- Analysis -----------------------------------------------------------

@@ -393,7 +393,10 @@ class MessageTool(Base):
 
     `status`: done | failed | stopped | pending | confirmed | declined. `error` holds the code
     of the kit's error envelope (rows written before it: the internal code, translated when
-    read). Arguments are kept for the person's own view; results are not stored.
+    read). Arguments are kept for the person's own view. `result` is the text of the tool as the
+    model received it, and `call_name` the name the model called (both migration 0002): later
+    steps of the conversation send them again (`engine/history.py`). Both are empty for a call
+    that returned no text of the tool.
     """
 
     __tablename__ = "message_tools"
@@ -414,6 +417,9 @@ class MessageTool(Base):
     error: Mapped[str | None] = mapped_column(String(64), default=None)
     arguments: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    call_name: Mapped[str | None] = mapped_column(String(64), default=None)
+    # Foreign content; loaded only where it is sent to the model or exported.
+    result: Mapped[str | None] = mapped_column(Text, default=None, deferred=True)
 
 
 class PendingAction(Base):

@@ -20,6 +20,10 @@ gets the tools of the servers that take its class; a server below it drops out o
 after the result that raised the class, and a call to it is not run. A write is proposed only
 to a server that still takes the class after the step's reads, and a confirmed one runs only if
 the server, as declared then, takes the conversation's class.
+
+The text of a tool result is kept with its tool line, and later steps send it again with the call
+(`engine/history.py`). A writing call waits for the person's confirmation in every step, also one
+that follows on from an earlier result.
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ from work_bff.db import (
     PendingAction,
     utcnow,
 )
+from work_bff.engine import history
 from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
@@ -209,14 +214,18 @@ async def prepare_turn(
     owner: str,
     model: str,
     content: str | None,
-    system: str,
+    system: Callable[..., str],
     char_budget: int,
+    result_budget: int,
+    send_results: bool,
     data_class: str,
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
 
-    `data_class` is the class of what this step adds (the person's input, a mailbox); the step
-    carries at least the class the conversation already holds, and the conversation keeps it."""
+    `system` writes the instructions, given what the context holds of earlier tool calls
+    (`results`, `unsent`; `engine/history.py`). `data_class` is the class of what this step adds
+    (the person's input, a mailbox); the step carries at least the class the conversation already
+    holds, and the conversation keeps it."""
     async with sessionmaker() as db, db.begin():
         conversation = await db.scalar(
             select(Conversation).where(
@@ -286,8 +295,15 @@ async def prepare_turn(
         conversation.updated_at = utcnow()
         await db.flush()
 
-        context = _context(messages, char_budget)
-        context.insert(0, {"role": "system", "content": system})
+        earlier = history.build(
+            messages,
+            await history.stored_calls(db, [m.id for m in messages]),
+            char_budget=char_budget,
+            result_budget=result_budget,
+            send_results=send_results,
+        )
+        instructions = system(results=earlier.results, unsent=earlier.unsent)
+        context = [{"role": "system", "content": instructions}, *earlier.messages]
         return PreparedTurn(
             conversation_id=conversation_id,
             assistant_id=assistant.id,
@@ -383,27 +399,6 @@ async def prepare_resume(
         )
 
 
-def _context(messages: list[Message], char_budget: int) -> list[dict[str, str]]:
-    """The newest messages that fit the budget; the last message is always included."""
-    usable = [
-        m
-        for m in messages
-        if m.content and (m.role == "user" or m.status in ("complete", "stopped"))
-    ]
-    picked: list[dict[str, str]] = []
-    used = 0
-    for message in reversed(usable):
-        used += len(message.content)
-        if picked and used > char_budget:
-            break
-        picked.append({"role": message.role, "content": message.content})
-    picked.reverse()
-    # Some models refuse a conversation that starts with the assistant.
-    while picked and picked[0]["role"] != "user":
-        picked.pop(0)
-    return picked
-
-
 async def stream_turn(
     turn: PreparedTurn,
     *,
@@ -466,14 +461,15 @@ async def stream_turn(
             data_class=ref.max_class,
             status=status,
             arguments=arguments,
+            call_name=ref.model_name,
         )
         async with sessionmaker() as db, db.begin():
             db.add(row)
         return row
 
     async def finish_tool(row_id: str, outcome: ToolOutcome, status: str | None = None) -> None:
-        """Stores the tool line; a result the model gets raises the class of the calls after
-        it, kept with the conversation in the same transaction."""
+        """Stores the tool line with the text of the tool; a result the model gets raises the
+        class of the calls after it, kept with the conversation in the same transaction."""
         nonlocal request_class
         if outcome.tool_text:
             request_class = highest([request_class, outcome.data_class])
@@ -484,6 +480,7 @@ async def stream_turn(
                 row.error = outcome.error
                 row.data_class = outcome.data_class
                 if outcome.tool_text:
+                    row.result = outcome.text
                     await keep_class(db, turn.conversation_id, request_class)
         running.discard(row_id)
 
@@ -501,8 +498,7 @@ async def stream_turn(
         yield tool_finished(row.id, outcome)
         if outcome.sign_in:
             yield connection_required(ref, outcome)
-        content = outcome.text if outcome.error else frame(ref, outcome.text, outcome.data_class)
-        yield {"role": "tool", "tool_call_id": call_id, "content": content}
+        yield {"role": "tool", "tool_call_id": call_id, "content": _content(ref, outcome)}
 
     try:
         yield sse(
@@ -526,7 +522,8 @@ async def stream_turn(
         specs = toolbox.specs if toolbox is not None else []
         calls_left = turn.max_calls
         used_tools = False
-        calls_made = turn.resume is not None
+        # Also the calls of earlier answers in the context.
+        calls_made = any(m.get("tool_calls") for m in messages)
         paused = False
         error: LLMError | None = None
         halted = False
@@ -546,11 +543,7 @@ async def stream_turn(
                 yield tool_finished(resume.message_tool_id, outcome)
                 if outcome.sign_in:
                     yield connection_required(resume.ref, outcome)
-                content = (
-                    outcome.text
-                    if outcome.error
-                    else frame(resume.ref, outcome.text, outcome.data_class)
-                )
+                content = _content(resume.ref, outcome)
             else:
                 status = "expired" if resume.confirmed and withheld else "declined"
                 not_run = ToolOutcome("", resume.ref.max_class, tool_text=False)
@@ -572,7 +565,9 @@ async def stream_turn(
             offer = bool(allowed)
             # Once the step holds tool calls, some model services want the tools named even
             # where none may be called any more.
-            named = allowed if offer else (specs if calls_made else [])
+            named = allowed
+            if not offer:
+                named = (specs or history.named_in(messages)) if calls_made else []
             if check_model is not None:
                 try:
                     check_model()
@@ -767,6 +762,14 @@ def _withheld_note(ref: ToolRef) -> str:
         f"{ref.server_title} is not offered: the conversation holds content above its data "
         "class. It was not run."
     )
+
+
+def _content(ref: ToolRef, outcome: ToolOutcome) -> str:
+    """A call's outcome as the model gets it: the text of the tool, also an error it reported,
+    between the markers of foreign content; the workplace's own notes as they are."""
+    if not outcome.tool_text:
+        return outcome.text
+    return frame(ref, outcome.text, outcome.data_class)
 
 
 def _tool_note(call_id: str, text: str) -> dict[str, Any]:

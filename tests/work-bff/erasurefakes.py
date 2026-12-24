@@ -73,6 +73,8 @@ async def add_person(db: AsyncSession, sub: str, server_id: str, *, decided_by: 
         status="pending",
         access="write",
         arguments={"query": f"Angebote von {sub}"},
+        call_name="crm__search",
+        result=f"Angebot 7 an {sub}",
     )
     db.add(call)
     await db.flush()

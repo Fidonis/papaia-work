@@ -1,0 +1,175 @@
+"""What a step sends of the earlier ones: the texts of the messages and, for the answers among
+them, the tool calls with their results.
+
+A stored result is foreign content and goes to the model as in the step that made the call: in a
+`tool` message between the markers of `engine.tools.frame`. Messages and results have budgets of
+their own. The messages, with the arguments of their calls, are picked newest first. Of the
+results of the picked answers the newest are sent while they fit; the first that does not fit is
+left out, and so is every older one. A single result above the whole budget is left out on its
+own and takes no room. A call whose result is left out stays, with a note in place of the result,
+so the model knows that it can call the tool again.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
+
+from work_bff.db import Message, MessageTool
+from work_bff.engine.tools import ToolRef, frame
+
+LEFT_OUT = (
+    "The result of this call was left out of the context. If you need it, call the tool again, "
+    "where it is offered."
+)
+# The answers whose text, and whose tool results, later steps get.
+_ANSWERED = ("complete", "stopped")
+
+
+@dataclass(frozen=True, slots=True)
+class History:
+    messages: list[dict[str, Any]]
+    # The messages hold earlier tool calls, with their results or the note that one is left out.
+    results: bool
+    # There are earlier results the model does not get, as it takes no tools.
+    unsent: bool
+
+
+async def stored_calls(db: AsyncSession, message_ids: list[str]) -> dict[str, list[MessageTool]]:
+    """The calls of these messages that have a result, by message, in the order they ran."""
+    rows = await db.scalars(
+        select(MessageTool)
+        .where(
+            MessageTool.message_id.in_(message_ids),
+            MessageTool.result.is_not(None),
+            MessageTool.call_name.is_not(None),
+        )
+        .options(undefer(MessageTool.result))
+        .order_by(MessageTool.position)
+    )
+    calls: dict[str, list[MessageTool]] = {}
+    for row in rows:
+        calls.setdefault(row.message_id, []).append(row)
+    return calls
+
+
+def build(
+    messages: list[Message],
+    calls: dict[str, list[MessageTool]],
+    *,
+    char_budget: int,
+    result_budget: int,
+    send_results: bool,
+) -> History:
+    """The newest messages that fit `char_budget`, the last one always, each answer with its
+    calls. With `send_results` False (a model without tools) the calls are left out."""
+    picked: list[tuple[str, str, list[MessageTool]]] = []
+    used = 0
+    unsent = False
+    for message in reversed(messages):
+        answered = message.status in _ANSWERED
+        text = message.content if message.role == "user" or answered else ""
+        own = calls.get(message.id, []) if message.role == "assistant" and answered else []
+        if own and not send_results:
+            own, unsent = [], True
+        # A step that was paused or stopped may hold results without a text of its own.
+        if not text and not own:
+            continue
+        used += len(text) + sum(len(_arguments(call)) for call in own)
+        if picked and used > char_budget:
+            break
+        picked.append((message.role, text, own))
+    picked.reverse()
+    # Some models refuse a conversation that starts with the assistant.
+    while picked and picked[0][0] != "user":
+        picked.pop(0)
+
+    replayed = [call for _, _, own in picked for call in own]
+    sent = _within(replayed, result_budget)
+    # Nine letters and digits: some model services take no other ids for calls.
+    ids = {call.id: f"prev{n:05d}" for n, call in enumerate(replayed, 1)}
+    context: list[dict[str, Any]] = []
+    for role, text, own in picked:
+        if own:
+            context.append(
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": ids[call.id],
+                            "type": "function",
+                            "function": {"name": call.call_name, "arguments": _arguments(call)},
+                        }
+                        for call in own
+                    ],
+                }
+            )
+            context += [
+                {
+                    "role": "tool",
+                    "tool_call_id": ids[call.id],
+                    "content": _framed(call) if call.id in sent else LEFT_OUT,
+                }
+                for call in own
+            ]
+        if text:
+            context.append({"role": role, "content": text})
+    return History(context, any(own for _, _, own in picked), unsent)
+
+
+def named_in(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Definitions that only name the tools `messages` call, for a request that may call none:
+    some model services refuse earlier calls without the tools they name."""
+    names = dict.fromkeys(
+        call["function"]["name"] for m in messages for call in m.get("tool_calls") or []
+    )
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": "Not offered now.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+        for name in names
+    ]
+
+
+def _within(calls: list[MessageTool], budget: int) -> set[str]:
+    """The ids of the calls whose results are sent; `calls` oldest first."""
+    sent: set[str] = set()
+    left = budget
+    for call in reversed(calls):
+        size = len(call.result or "")
+        if size > budget:
+            continue
+        if size > left:
+            break
+        left -= size
+        sent.add(call.id)
+    return sent
+
+
+def _arguments(call: MessageTool) -> str:
+    return json.dumps(call.arguments or {}, ensure_ascii=False)
+
+
+def _framed(call: MessageTool) -> str:
+    ref = ToolRef(
+        model_name=call.call_name or "",
+        server_id=call.server_id or "",
+        server_title=call.server_title,
+        tool=call.tool,
+        tool_title=call.tool_title,
+        access=call.access,
+        external=call.external,
+        max_class=call.data_class,
+    )
+    return frame(ref, call.result or "", call.data_class)

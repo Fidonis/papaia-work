@@ -26,6 +26,9 @@ All notable changes to this project are documented in this file. The format foll
   there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
   and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
   A write that still waits for confirmation on such a server is not run.
+- **Stored tool results.** work-db now keeps the text of tool results with the conversation, so
+  it and its backups hold data from the connected systems until the conversation is deleted or
+  the answer replaced. The storage declaration and the person's export name it.
 
 ### Added
 
@@ -40,6 +43,12 @@ All notable changes to this project are documented in this file. The format foll
   the upgrade; 0.5.0 still starts on the migrated database, and a return to an older version with
   migrations is a restore of that backup followed by `erasure-replay`
   ([development.md](docs/development.md#work-db-migrations)).
+- **Tool results for follow-up questions** (#55): later questions of a conversation get the
+  earlier tool calls with their results, marked as foreign content, so a detail of a result can
+  be answered without calling the tool again. They have a budget of their own,
+  `WORK_CONTEXT_RESULT_CHARS` (default 120,000 characters); the oldest results are left out first
+  and the model is told. Results are deleted with their conversation or answer and are part of
+  the person's export. Results of answers from before the upgrade are not available.
 
 ### Changed
 
@@ -50,6 +59,8 @@ All notable changes to this project are documented in this file. The format foll
 - **Tool servers by the class of the conversation** (#56): a server whose class is below it is not
   offered, also within a step once a tool result raises the class. The conversation names the
   server and the reason instead of leaving it out silently.
+- **Errors reported by a tool** (#55) reach the model between the marks of foreign content, like
+  a result.
 
 ## [0.5.0] - 2026-12-23
 

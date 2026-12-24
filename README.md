@@ -152,6 +152,8 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   for a confirmation card ("Ausführen" / "Ablehnen"); results reach the model framed as foreign
   content, and a server is not offered in a conversation whose content (typed text, files, mail,
   tool results) exceeds its data class, which the conversation says;
+- follow-up questions get the results of earlier calls again, until the conversation or the
+  answer is deleted, within a budget of their own (`WORK_CONTEXT_RESULT_CHARS`);
 - *Konten und Anmeldungen › Werkzeuge und Anmeldungen*: own defaults, sign-ins at providers
   with "Trennen", personal keys.
 

@@ -1555,7 +1555,10 @@ def test_when_every_server_drops_out_of_a_step_nothing_more_can_be_called(  # ty
     assert events[-1][0] == "turn.finished"
     fake_llm.queue = []
     _say(client, cid, "Danke")
-    assert "tools" not in fake_llm.requests[-1]
+    # The earlier call is in the context: its tool is only named, and nothing may be called.
+    later = fake_llm.requests[-1]
+    assert later["tool_choice"] == "none"
+    assert [t["function"]["description"] for t in later["tools"]] == ["Not offered now."]
 
 
 def _declare(client: TestClient, slug: str, max_class: str) -> None:

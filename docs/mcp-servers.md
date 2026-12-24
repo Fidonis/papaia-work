@@ -630,6 +630,10 @@ What the person sees per server in the menu:
   the server is on in the conversation.
 - **Results.** They are foreign content with source and data class (W1 §7.3). One collapsible line
   per call in the conversation shows the server, the tool and the data class (W1 §10.1).
+- **Later turns.** The earlier calls go to the model again with their results, marked as in the
+  turn that made them, within a budget of their own (`WORK_CONTEXT_RESULT_CHARS`); the oldest
+  results are left out first and the model is told
+  ([development.md](development.md#a-conversation-turn)).
 
 ### 10.4 Sign-in from the conversation
 
@@ -935,16 +939,15 @@ Deviations from §13:
   the proposed reading or writing mark per declared tool.
 - **The pending sign-in** is an encrypted cookie bound to the browser session, as for outlook.com,
   instead of the table `mcp_oauth_pending`.
-- **Two further tables:** `message_tools` holds the tool lines of answers, and `pending_actions`
-  holds the writes waiting for a decision together with the messages of their step.
+- **Two further tables:** `message_tools` holds the tool lines of answers with the text of their
+  results, and `pending_actions` holds the writes waiting for a decision together with the
+  messages of their step.
 
 Not yet done:
 
 - **MCP revision 2026-07-28.** The client speaks 2025-11-25, 2025-06-18 and 2025-03-26; spike (a)
   decides the move.
 - **`private_key_jwt` for CIMD.** papaia-work registers as a public client with PKCE.
-- **Tool results across turns.** Later steps of a conversation get the earlier answers, not the
-  earlier tool results.
 - **Tests against real systems.** Everything is tested against stand-ins: the client, the OAuth
   flow and the tool loop with fakes, the interface in a browser with a stand-in server and model.
   `forward` and `exchange` against the real Keycloak and the sign-in at Atlassian are still open

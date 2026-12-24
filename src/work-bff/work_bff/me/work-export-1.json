@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "papaia.work-export/1",
-  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses, mail accounts, tool calls with their arguments, sign-ins to tools, the choice of tools and access requests, without passwords, tokens or tool results. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
+  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses, mail accounts, tool calls with their arguments and results, sign-ins to tools, the choice of tools and access requests, without passwords or tokens. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "exported_at", "person", "settings", "dashboard", "conversations", "analyses", "mail_accounts"],
@@ -115,7 +115,7 @@
       }
     },
     "tool_calls": {
-      "description": "Tool calls of the person's conversations with their arguments; results are never stored and never exported.",
+      "description": "Tool calls of the person's conversations with their arguments and the text the tool returned.",
       "type": "array",
       "items": {
         "type": "object",
@@ -130,6 +130,10 @@
           "access": {"enum": ["read", "write"]},
           "status": {"type": "string"},
           "arguments": {"type": "object"},
+          "result": {
+            "description": "The text of the tool as the model received it, without the marks around it; null when none is kept for the call.",
+            "type": ["string", "null"]
+          },
           "created_at": {"type": "string", "format": "date-time"}
         }
       }

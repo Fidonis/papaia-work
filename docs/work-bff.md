@@ -6,7 +6,8 @@ Back end for the front end of papaia-work, with the conversation engine `work-en
   the browser holds one session cookie and a CSRF token. The access token is refreshed when it
   runs out; a session the identity provider has ended (refresh refused, or back-channel logout)
   ends here too.
-- Conversations and messages in `work-db` (PostgreSQL; SQLite for development and tests).
+- Conversations, messages and the results of tool calls in `work-db` (PostgreSQL; SQLite for
+  development and tests).
 - Models through LiteLLM's chat completions API with the module's own key; answers are streamed to
   the browser as server-sent events.
 - The person's mailboxes over IMAP, POP3 and SMTP, and outlook.com through Microsoft Graph; on

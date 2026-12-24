@@ -23,7 +23,11 @@ from sqlalchemy import Connection, insert, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from work_bff.migrations import baseline, m0001_add_messages_edited_at
+from work_bff.migrations import (
+    baseline,
+    m0001_add_messages_edited_at,
+    m0002_add_message_tools_results,
+)
 from work_bff.migrations.model import (
     VERSION_TABLE,
     Migration,
@@ -48,6 +52,7 @@ logger = logging.getLogger("work_bff.migrations")
 MIGRATIONS: tuple[Migration, ...] = (
     baseline.MIGRATION,
     m0001_add_messages_edited_at.MIGRATION,
+    m0002_add_message_tools_results.MIGRATION,
 )
 
 # Key of PostgreSQL's advisory lock of the migration: "work-db\x00" as a 64-bit integer.

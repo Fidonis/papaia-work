@@ -32,6 +32,12 @@ def model_name(server_slug: str, tool: str) -> str:
     return f"{name[:55]}_{digest}"
 
 
+def _storable(text: str) -> str:
+    """`text` without the characters work-db and the model request cannot take: the null
+    character and lone surrogates."""
+    return text.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+
+
 def _failed(text: str, data_class: str, code: str, *, sign_in: bool = False) -> ToolOutcome:
     """A failed call: `code` is the internal one, the outcome carries its envelope code. Only an
     error the tool reported itself carries the tool's text."""
@@ -141,7 +147,7 @@ class McpToolBox:
             return _failed(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
-        text = result.text(self._chars) or "(no content)"
+        text = _storable(result.text(self._chars)) or "(no content)"
         if result.is_error:
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
