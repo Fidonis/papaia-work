@@ -36,6 +36,23 @@ def engine(request: pytest.FixtureRequest) -> str:
     return name
 
 
+@pytest.fixture(
+    params=[
+        # Every conversation is among the newest.
+        {},
+        # All but one are older ones, picked with the indexes.
+        {"NEWEST": 1},
+        # The indexes hold too many to be of use: the rows are tested.
+        {"NEWEST": 1, "RARE_ROWS": 1, "WORD_ROWS": 1},
+    ],
+    ids=["newest", "older", "older-rows"],
+)
+def reach(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ways the search takes through a history, on data as small as a test's."""
+    for name, value in request.param.items():
+        monkeypatch.setattr(search, name, value)
+
+
 @pytest.fixture
 def work(
     engine: str, request: pytest.FixtureRequest, make_client: Callable[..., TestClient]
@@ -53,7 +70,7 @@ def postgres(postgres_url: str, make_client: Callable[..., TestClient]) -> TestC
 
 
 def _state(client: TestClient) -> AppState:
-    state: AppState = client.app.state.work  # type: ignore[attr-defined]
+    state: AppState = client.app.state.work
     return state
 
 
@@ -65,7 +82,7 @@ def _store(client: TestClient, *rows: Any) -> None:
                 await db.flush()
             await db.commit()
 
-    client.portal.call(store)  # type: ignore[union-attr]
+    client.portal.call(store)
 
 
 def _add(
@@ -109,6 +126,7 @@ def test_terms_of_a_query() -> None:
     assert search.parse_terms("?! () \u201e\u201c") == []
 
 
+@pytest.mark.usefixtures("reach")
 def test_a_word_from_an_old_conversation_is_found_at_its_place(work: TestClient) -> None:
     filler = "Ein Satz ohne Belang. " * 30
     old = _add(
@@ -144,6 +162,7 @@ def test_the_snippet_is_the_stored_text_not_markup(work: TestClient) -> None:
     assert _plain(hit) == "<img src=x onerror=alert(1)> **Stichwort** &amp;"
 
 
+@pytest.mark.usefixtures("reach")
 def test_parts_of_names_and_numbers(work: TestClient) -> None:
     cid = _add(
         work,
@@ -167,6 +186,7 @@ def test_parts_of_names_and_numbers(work: TestClient) -> None:
         assert _ids(_find(work, query)) == [], query
 
 
+@pytest.mark.usefixtures("reach")
 def test_every_term_has_to_occur_in_the_conversation(work: TestClient) -> None:
     both = _add(work, "Der Kranich steht.", "Der Pelikan fliegt.", minutes=1).id
     by_title = _add(work, "Der Pelikan fliegt.", title="Kranich-Zählung", minutes=2).id
@@ -180,18 +200,21 @@ def test_every_term_has_to_occur_in_the_conversation(work: TestClient) -> None:
     assert _marked(found["items"][0]) == ["Pelikan"]
 
 
+@pytest.mark.usefixtures("reach")
 def test_a_match_in_the_title_alone_has_no_place(work: TestClient) -> None:
     cid = _add(work, "Hallo", title="Reisekosten März").id
     hit = _find(work, "reisekost")["items"][0]
     assert (hit["id"], hit["message_id"], hit["role"], hit["snippet"]) == (cid, None, None, [])
 
 
+@pytest.mark.usefixtures("reach")
 def test_only_the_own_conversations_are_found(work: TestClient) -> None:
     own = _add(work, "Der Kranich steht.").id
     _add(work, "Der Kranich steht.", title="Kranich", owner="sub-other", minutes=1)
     assert _ids(_find(work, "Kranich")) == [own]
 
 
+@pytest.mark.usefixtures("reach")
 def test_a_deleted_conversation_is_no_longer_found(work: TestClient) -> None:
     cid = _add(work, "Der Kranich steht.", title="Kranich").id
     assert _ids(_find(work, "Kranich")) == [cid]
@@ -199,6 +222,7 @@ def test_a_deleted_conversation_is_no_longer_found(work: TestClient) -> None:
     assert _ids(_find(work, "Kranich")) == []
 
 
+@pytest.mark.usefixtures("reach")
 def test_edited_and_removed_messages_are_no_longer_found(work: TestClient) -> None:
     cid = work.post("/api/v1/conversations", json={}).json()["id"]
     for content in ("Frage zum Kranich", "Frage zum Pelikan"):
@@ -219,6 +243,7 @@ def test_edited_and_removed_messages_are_no_longer_found(work: TestClient) -> No
     assert _ids(_find(work, "Storch")) == [cid]
 
 
+@pytest.mark.usefixtures("reach")
 def test_conversations_of_analyses_and_mailboxes_are_left_out(work: TestClient) -> None:
     own = _add(work, "Der Kranich steht.").id
     analysis = _add(work, "Der Kranich in Zahlen.", title="Kranich", minutes=1)
@@ -256,18 +281,20 @@ def test_conversations_of_analyses_and_mailboxes_are_left_out(work: TestClient) 
     assert [item["id"] for item in listed] == [own]
 
 
+def test_a_nul_in_a_query_separates_its_terms(work: TestClient) -> None:
+    own = _add(work, "Kranich und Pelikan")
+
+    assert _ids(_find(work, "Kranich\x00Pelikan")) == [own.id]
+
+
 def test_a_query_without_a_term_finds_nothing(work: TestClient) -> None:
     _add(work, "Der Kranich steht.")
     for query in ("", "   ", "?!"):
         assert _find(work, query) == {"items": [], "next_page_token": None}
 
 
-@pytest.mark.parametrize("rare_rows", [search.RARE_ROWS, 2])
-def test_the_results_come_page_by_page_newest_first(
-    work: TestClient, monkeypatch: pytest.MonkeyPatch, rare_rows: int
-) -> None:
-    # With 2, the term counts as common and the conversations are read instead of the index.
-    monkeypatch.setattr(search, "RARE_ROWS", rare_rows)
+@pytest.mark.usefixtures("reach")
+def test_the_results_come_page_by_page_newest_first(work: TestClient) -> None:
     # Two changed at the same moment: the id orders them.
     matching = [_add(work, f"Kranich Nummer {n}", minutes=n // 2) for n in range(7)]
     _add(work, "Pelikan", minutes=9)
@@ -286,6 +313,7 @@ def test_the_results_come_page_by_page_newest_first(
     assert token is None
 
 
+@pytest.mark.usefixtures("reach")
 def test_word_forms_in_german_and_english(postgres: TestClient) -> None:
     german = _add(postgres, "Wir besichtigten alle Häuser am Fluss.", minutes=1)
     english = _add(postgres, "The meetings were moved.", title="Kalender", minutes=2)
@@ -303,6 +331,7 @@ def test_word_forms_in_german_and_english(postgres: TestClient) -> None:
     assert _ids(_find(postgres, "were")) == [english.id]
 
 
+@pytest.mark.usefixtures("reach")
 def test_a_word_form_late_in_a_long_message_is_shown(postgres: TestClient) -> None:
     content = "Wort " * 12_000 + "Alle Häuser stehen leer."
     assert len(content) > 2 * search.HEADLINE_CHARS
@@ -362,7 +391,7 @@ def test_search_terms_reach_no_log_and_no_metric(
         async with _state(work).db.engine.begin() as conn:
             await conn.execute(text("ALTER TABLE messages RENAME TO messages_gone"))
 
-    work.portal.call(damage)  # type: ignore[union-attr]
+    work.portal.call(damage)
     post = partial(work.post, "/api/v1/conversations/search", json={"query": term})
     if engine == "sqlite":
         # The test client raises what the server would answer with 500, and logged it before.

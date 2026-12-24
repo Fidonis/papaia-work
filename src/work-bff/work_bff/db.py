@@ -13,10 +13,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
-    DDL,
     JSON,
     BigInteger,
     Boolean,
+    Connection,
     DateTime,
     ForeignKey,
     Index,
@@ -102,16 +102,21 @@ SEARCH_TEXT_CHARS = 100_000
 # What the conversation search needs on PostgreSQL (`work_bff.search`), kept outside the model:
 # the ORM never reads or writes it, and SQLite has none of it. The search migration creates the
 # same; here it brings `create_all` to the same schema.
-for _statement in (
+_SEARCH_SCHEMA = (
     "CREATE EXTENSION IF NOT EXISTS pg_trgm",
     "ALTER TABLE messages ADD COLUMN search_vector tsvector GENERATED ALWAYS AS "
     f"(strip(to_tsvector('german'::regconfig, left(content, {SEARCH_TEXT_CHARS})) || "
     f"to_tsvector('english'::regconfig, left(content, {SEARCH_TEXT_CHARS})))) STORED",
     "CREATE INDEX ix_messages_search_vector ON messages USING gin (search_vector)",
     "CREATE INDEX ix_messages_content_trgm ON messages USING gin (content gin_trgm_ops)",
-):
-    _ddl = DDL(_statement).execute_if(dialect="postgresql")  # type: ignore[no-untyped-call]
-    event.listen(Message.__table__, "after_create", _ddl)
+)
+
+
+@event.listens_for(Message.__table__, "after_create")
+def _create_search_schema(_table: Any, connection: Connection, **_kw: Any) -> None:
+    if connection.dialect.name == "postgresql":
+        for statement in _SEARCH_SCHEMA:
+            connection.exec_driver_sql(statement)
 
 
 class ConversationClass(Base):

@@ -235,7 +235,7 @@ async def search_conversations(
             SearchHit(
                 **_summary(hit.conversation).model_dump(),
                 message_id=hit.message_id,
-                role=hit.role,  # type: ignore[arg-type]  # stored values are user|assistant
+                role=hit.role,
                 snippet=[SnippetPart(text=p.text, match=p.match) for p in hit.snippet],
             )
             for hit in hits

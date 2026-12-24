@@ -182,11 +182,15 @@ nodes, so markup in a message is shown as written. A result links to `/c/<id>#m-
 and the conversation opens at that message.
 
 **Time.** Measured with 10,000 conversations of one person (and 10,000 of others, 160,000
-messages, 172 MB of text) on PostgreSQL 18.3 on a developer machine: 70 to 670 ms per search
-with PostgreSQL's default settings, up to 920 ms without parallel workers. The slowest queries
-are those that must read all of the person's text: several common words, or a part of a word
-that hardly any message holds and that the indexes cannot narrow (fewer than three letters or
-digits in a row). The time grows with the amount of a person's text.
+messages, 172 MB of text) on PostgreSQL 18.3 on a developer machine that was busy with other
+work: with PostgreSQL's default settings the median of a search lay between 65 and 700 ms, with
+single runs up to 1.3 s. Without parallel workers the searches that must read all of the
+person's text took about 1.1 s. Those are several common words that no conversation holds
+together, a word that others use and this person does not, and a part of a word that the indexes
+cannot narrow (fewer than three letters or digits in a row). The time grows with the amount of a
+person's text. For words, the older conversations are also picked with the word index, which
+holds everybody's messages: that step grows with the installation, up to 200,000 matching
+messages of a word, beyond which the person's own messages are tested instead.
 
 **Paging.** The list and the search go on from the last row of the page before (keyset), so a
 conversation that arrives or goes meanwhile does not shift the pages. A page token is opaque and

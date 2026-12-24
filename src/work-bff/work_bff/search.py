@@ -6,15 +6,15 @@ word form. Conversations of an analysis or a mailbox are not searched, as the li
 out: they are reached, and their places are found, through those. Matches are ordered like the
 list, newest first.
 
-PostgreSQL finds word forms in `messages.search_vector`, through its index, and parts of words
-in the content. The ids of the person's conversations are read first, newest first, and then
-checked term by term: the newest `NEWEST` of them, which fill a page when the terms are common,
-and only then all older ones. Only the text of conversations without a word form of the term is
-read. Before those, a term that was rare among the newest is looked up in the GIN
-indexes of the search migration; where few messages hold it, only their conversations are
-checked. A check reads all of the person's messages at worst, never matches the text of
-somebody else's against a pattern, and is shared between PostgreSQL's parallel workers. SQLite
-(development) finds parts of words only.
+PostgreSQL finds word forms in `messages.search_vector` and parts of words in the content. The
+ids of the person's conversations are read first, newest first, and then checked term by term:
+the newest `NEWEST` of them, which fill a page when the terms are common, and only then all
+older ones. Of the older ones, a term that was rare among the newest is first looked up in the
+GIN indexes of the search migration; where few messages hold it, only their conversations are
+checked. While many are left, the word forms of a term are taken from the word index too,
+which holds everybody's messages and is given up beyond `WORD_ROWS` of them. Testing rows reads
+the person's messages only, never matches the text of somebody else's against a pattern, and is
+shared between PostgreSQL's parallel workers. SQLite (development) finds parts of words only.
 
 Search terms are what a person types: they arrive in a request body and reach the database as
 bound values only (`Database` hides those in its errors). They never go into a log line, an error
@@ -27,6 +27,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from sqlalchemy import (
     ARRAY,
@@ -42,7 +43,6 @@ from sqlalchemy import (
     or_,
     select,
     text,
-    true,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -62,6 +62,9 @@ COMMON_SHARE = 0.01
 RARE_ROWS = 5000
 # Asked of the indexes at most: an answer that a term is common costs time and narrows nothing.
 PROBES = 2
+# Messages of the installation that the word index may name for a term; beyond it, testing the
+# person's own rows is the cheaper way.
+WORD_ROWS = 200_000
 # A message that matches only in another word form is read for that place in pieces of this
 # size, so that the usual case reads only the first.
 HEADLINE_CHARS = 20_000
@@ -102,7 +105,7 @@ class Part:
 class Hit:
     conversation: Conversation
     message_id: str | None  # None: the title alone matches
-    role: str | None
+    role: Literal["user", "assistant"] | None
     snippet: tuple[Part, ...]
 
 
@@ -157,15 +160,12 @@ async def search(
                 listed.order_by(Conversation.updated_at.desc(), Conversation.id.desc())
             )
         )
-        worded = {term: await _of_word_form(db, candidates, term) for term in terms}
         recent, older = candidates[:NEWEST], candidates[NEWEST:]
         # Every term on all of the newest, which also shows how common each is.
-        newest = {
-            term: await _holding(db, recent, term, worded[term], postgresql) for term in terms
-        }
+        newest = {term: await _holding(db, recent, term, postgresql) for term in terms}
         found = [ident for ident in recent if all(ident in holds for holds in newest.values())]
         if older and len(found) <= limit:
-            found += await _older(db, owner, older, newest, worded, postgresql)
+            found += await _older(db, owner, older, newest, postgresql)
 
         page: list[Conversation] = []
         if found:
@@ -184,7 +184,6 @@ async def _older(
     owner: str,
     ids: list[str],
     newest: dict[_Term, set[str]],
-    worded: dict[_Term, set[str]],
     postgresql: bool,
 ) -> list[str]:
     """Those of the older conversations `ids` that hold every term, in their order. `newest`:
@@ -199,7 +198,11 @@ async def _older(
     for term in terms:
         if not ids:
             break
-        holding = await _holding(db, ids, term, worded[term], postgresql)
+        # The index costs what the installation holds: only worth it while many are left.
+        worded = None
+        if term.words and len(ids) > NEWEST:
+            worded = await _of_word_form(db, term)
+        holding = await _holding(db, ids, term, postgresql, worded)
         ids = [ident for ident in ids if ident in holding]
     return ids
 
@@ -213,45 +216,38 @@ def _among(
     return column == any_(bindparam(None, ids, ARRAY(String)))
 
 
-async def _of_word_form(db: AsyncSession, ids: list[str], term: _Term) -> set[str]:
-    """Those of `ids` with a message that holds a form of the word, from the word index. The
-    vectors are larger than the texts and stored apart from their rows: testing them row by row
-    takes as long again as reading the texts."""
-    if not term.words or not ids:
-        return set()
-    # CASE: the index on the conversation is not to be taken instead of the word index.
-    among = case((_among(Message.conversation_id, ids, True), true()), else_=false())
+async def _of_word_form(db: AsyncSession, term: _Term) -> set[str] | None:
+    """The conversations, of anybody, with a message that holds a form of the word, from the
+    word index; None when more than `WORD_ROWS` messages do. The vectors are larger than the
+    texts and stored apart from their rows, so testing many rows takes long. Only used to pick
+    among the person's own conversations."""
     await db.execute(text("SET LOCAL enable_seqscan = off"))
-    holding = set(
+    rows = list(
         await db.scalars(
             select(Message.conversation_id)
-            .where(_VECTOR.op("@@")(_query(term.text)), among)
-            .group_by(Message.conversation_id)
+            .where(_VECTOR.op("@@")(_query(term.text)))
+            .limit(WORD_ROWS)
         )
     )
     await db.execute(text("SET LOCAL enable_seqscan = on"))
-    return holding
+    return None if len(rows) >= WORD_ROWS else set(rows)
 
 
 async def _holding(
-    db: AsyncSession, ids: list[str], term: _Term, worded: set[str], postgresql: bool
+    db: AsyncSession,
+    ids: list[str],
+    term: _Term,
+    postgresql: bool,
+    worded: set[str] | None = None,
 ) -> set[str]:
-    """Those of `ids` whose title or one of whose messages holds `term`. `worded`: those known
-    to hold a form of it."""
-    holding = worded.intersection(ids)
+    """Those of `ids` whose title or one of whose messages holds `term`. `worded`: what the word
+    index gave for it; None: word forms are looked for in the rows."""
+    holding = set() if worded is None else worded.intersection(ids)
     rest = [ident for ident in ids if ident not in holding]
     if not rest:
         return holding
-    among = _among(Message.conversation_id, rest, postgresql)
     contains = _contains(Message.content, term.text, postgresql, indexed=False)
-    # CASE: the text of a message of somebody else is never matched, whatever order PostgreSQL
-    # would take the conditions in. In WHERE, the parallel workers match the text.
-    matches = case((among, contains), else_=false())
-    holding.update(
-        await db.scalars(
-            select(Message.conversation_id).where(among, matches).group_by(Message.conversation_id)
-        )
-    )
+    holding |= await _matching(db, rest, contains, postgresql)
     holding.update(
         await db.scalars(
             select(Conversation.id).where(
@@ -259,7 +255,28 @@ async def _holding(
             )
         )
     )
+    if worded is None and term.words:
+        # Only where the text itself does not have it: the vectors are the slower to read.
+        rest = [ident for ident in rest if ident not in holding]
+        holding |= await _matching(db, rest, _VECTOR.op("@@")(_query(term.text)), postgresql)
     return holding
+
+
+async def _matching(
+    db: AsyncSession, ids: list[str], condition: ColumnElement[bool], postgresql: bool
+) -> set[str]:
+    """Those of `ids` with a message that meets `condition`."""
+    if not ids:
+        return set()
+    among = _among(Message.conversation_id, ids, postgresql)
+    # CASE: the text of a message of somebody else is never matched, whatever order PostgreSQL
+    # would take the conditions in. In WHERE, the parallel workers match the text.
+    matches = case((among, condition), else_=false())
+    return set(
+        await db.scalars(
+            select(Message.conversation_id).where(among, matches).group_by(Message.conversation_id)
+        )
+    )
 
 
 async def _with_word_forms(db: AsyncSession, words: list[str]) -> list[_Term]:
@@ -355,11 +372,12 @@ async def _places(
             Message.conversation_id.in_([c.id for c in page]), or_(*matches)
         )
     )
-    best: dict[str, tuple[tuple[int, int], str, str]] = {}
+    best: dict[str, tuple[tuple[int, int], str, Literal["user", "assistant"]]] = {}
     for row in rows:
         rank = (-sum(bool(value) for value in row[4:]), row.position)
         if row.conversation_id not in best or rank < best[row.conversation_id][0]:
-            best[row.conversation_id] = (rank, row.id, row.role)
+            role: Literal["user", "assistant"] = "user" if row.role == "user" else "assistant"
+            best[row.conversation_id] = (rank, row.id, role)
     contents: dict[str, str] = {}
     if best:
         chosen = [message_id for _, message_id, _ in best.values()]
