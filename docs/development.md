@@ -380,6 +380,7 @@ The core's profile of the workplace declares the user interface as an `exposes` 
       targets:
         conversation: {pattern: "/c/{id}"}
         analysis: {pattern: "/analyses/{id}"}
+        preset: {pattern: "/presets/{id}"}
         mail: {pattern: /mail}
         admin: {pattern: /admin/integrations}
       admin_url: /admin/integrations
@@ -387,7 +388,7 @@ The core's profile of the workplace declares the user interface as an `exposes` 
 ```
 <!-- ui-entry -->
 
-- **Targets.** Other modules link the workplace with the kit's `target_url`: `work:conversation:<id>` (`/c/<id>`), `work:analysis:<id>` (`/analyses/<id>`), `work:mail:-` (`/mail`) and `work:admin:-` (`/admin/integrations`, also the administration overview `admin_url`). Each is a page of `ui/pages.yaml` with the same `target`; a changed pattern keeps a `308` from the old one.
+- **Targets.** Other modules link the workplace with the kit's `target_url`: `work:conversation:<id>` (`/c/<id>`), `work:analysis:<id>` (`/analyses/<id>`), `work:preset:<id>` (`/presets/<id>`; the kit takes no dot in a key, so the preset `paperless.invoice-check` is linked as `work:preset:paperless-invoice-check`, which the workplace resolves while only one preset reads so, and a preset whose address would be longer than 64 characters cannot be linked), `work:mail:-` (`/mail`) and `work:admin:-` (`/admin/integrations`, also the administration overview `admin_url`). Each is a page of `ui/pages.yaml` with the same `target`; a changed pattern keeps a `308` from the old one.
 - **Roles.** `visible_for_roles` only decides whether the switcher shows the workplace; with other role names than the defaults (`WORK_USER_ROLE`, `WORK_ADMIN_ROLE`) the profile names those. work-bff checks the roles on every request.
 
 ### Personal settings in papaia Me
@@ -659,6 +660,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_MAIL_CA_FILE` | CA bundle for mail servers with a certificate of a private CA |
 | `WORK_MAIL_MICROSOFT_CLIENT_ID`, `WORK_MAIL_MICROSOFT_CLIENT_SECRET`, `WORK_MAIL_MICROSOFT_TENANT` | App registration for outlook.com (tenant `consumers`) |
 | `WORK_ADMIN_ROLE` | Realm role for the group *Verwaltung* (*Anbindungen freischalten*, default `work-admin`) |
+| `WORK_PRESETS_FILE` | The presets of add-ons and the operator (`<PAPAIA_CONFIG_DIR>/platform/presets.json`, written by the core; see [work-bff.md](work-bff.md#presets)). Empty or missing: none. In the compose file `/etc/papaia-work/platform/presets.json` |
 | `WORK_MCP_DIRECTORY_FILE` | The server directory: the platform services catalogue (`<PAPAIA_CONFIG_DIR>/platform/services.json`); its branding and the `brand-logo` next to it brand the frame |
 | `WORK_MCP_INTERNAL_HOSTS` | Hosts besides container names where the person's papaia token may go |
 | `WORK_MCP_ALLOW_EXTERNAL` | Allows external servers |

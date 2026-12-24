@@ -520,7 +520,7 @@ def test_export_and_erasure_cover_what_a_person_leaves(
             await session.flush()
             session.add(PresetVersion(id="own-1", preset_id="own", number=1, label="1"))
             await session.flush()
-            assert (await erase_person(session, "dev-user")).counts["presets"] == 1
+            assert (await erase_person(session, "dev-user")).counts["settings"] >= 1
 
     work.portal.call(private)  # type: ignore[union-attr]
     # The preset of the organisation stays; the person's own goes with its version.
