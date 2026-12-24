@@ -179,7 +179,7 @@ export function ToolsAdminPage() {
     <section className="page">
       <div className="page-inner">
         <p className="pk-lead">{t("admin.lead")}</p>
-        <div className="pk-cluster">
+        <div className="pk-cluster preset-actions">
           <Link to="/admin/presets" className="pk-btn" data-pk-variant="secondary" data-pk-size="sm">
             {t("presets.manage")}
           </Link>

@@ -4,17 +4,23 @@
 The checks open `/_kit/specimen` and the pages of `ui/pages.yaml` in a browser. This script runs
 work-bff for them on 127.0.0.1 at the port given: SQLite in a temporary folder, the development
 sign-in of one fixed person (the kit's reference person "Anna Beispiel"), fixed synthetic
-conversations, one analysis and one preset, the kit's reference catalogue with its test
-branding, the front end's build (`npm run build`) under `/assets/` and the kit's files from the
-installed wheel. It writes a Playwright storage state with the person's session for the checks'
-`--storage-state` and, with `--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml`
-that need no neighbouring module, with their placeholders filled from the seeded data, one per
-line. The reference catalogue names papaia Me, so `/settings` and `/profile` answer `308` to
-Me's pages and are left out:
+conversations, one analysis, a preset written here and one of an add-on with a new version
+waiting, the kit's reference catalogue with its test branding, the front end's build
+(`npm run build`) under `/assets/` and the kit's files from the installed wheel. It writes a
+Playwright storage state with the person's session for the checks' `--storage-state` and, with
+`--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml` that need no neighbouring
+module, with their placeholders filled from the seeded data, one per line. The reference
+catalogue names papaia Me, so `/settings` and `/profile` answer `308` to Me's pages and are left
+out.
+
+The pages of the person `admin` in `ui/pages.yaml` need WORK_ADMIN_ROLE, which the reference
+person does not hold (with it, the frame would differ from the kit's reference images): they get
+a session and a list of their own (`--admin-storage-state`, `--admin-pages`):
 
     npm run build
     uv run --frozen --project src/work-bff python scripts/serve-specimen.py 8411 \\
-        --storage-state .pk/storage-state.json --pages .pk/pages.txt
+        --storage-state .pk/storage-state.json --pages .pk/pages.txt \\
+        --admin-storage-state .pk/admin-storage-state.json --admin-pages .pk/admin-pages.txt
 
 Every answer without a Content-Security-Policy or Referrer-Policy of its own gets the one nginx
 in work-web adds in production, read from its template (`docker/nginx/default.conf.template`),
@@ -61,6 +67,10 @@ DIST = ROOT / "src" / "work-web" / "dist"
 PAGES = ROOT / "ui" / "pages.yaml"
 NGINX = ROOT / "docker" / "nginx" / "default.conf.template"
 HOST = "127.0.0.1"
+# The test person of ui/pages.yaml who holds WORK_ADMIN_ROLE, and the preset of an add-on the
+# administration shows with a new version waiting.
+ADMIN_PERSON = "admin"
+IMPORTED_PRESET = "paperless.invoice-check"
 REFERENCE = files("papaia_kit") / "_data" / "contract" / "shell" / "inputs"
 # The person's conversations by age: one in each of the panel's day groups.
 CONVERSATIONS = (
@@ -104,6 +114,22 @@ def write_catalogue(folder: Path) -> Path:
     return services
 
 
+def write_presets(folder: Path, version: str, instructions: str) -> Path:
+    """The presets file of the core with one preset of an add-on."""
+    entry = {
+        "id": IMPORTED_PRESET,
+        "version": version,
+        "source": {"type": "addon", "name": "papaia-paperless"},
+        "title": {"de": "Rechnungen prüfen", "en": "Check invoices"},
+        "description": {"de": "Prüft eingegangene Rechnungen."},
+        "instructions": {"de": instructions},
+        "tools": [],
+    }
+    path = folder / "presets.json"
+    path.write_text(json.dumps({"schema_version": 1, "presets": [entry]}), encoding="utf-8")
+    return path
+
+
 def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
     person = reference_input()["person"]
     return Settings(
@@ -118,6 +144,7 @@ def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
         public_url=f"http://{HOST}:{port}",
         web_manifest=str(manifest),
         mcp_directory_file=str(write_catalogue(folder)),
+        presets_file=str(write_presets(folder, "1", "Prüfe Betrag und Datum jeder Rechnung.")),
         # No model service: the checked pages ask none.
         litellm_url="http://127.0.0.1:9",
         litellm_api_key="none",
@@ -160,8 +187,8 @@ def preset() -> tuple[Preset, PresetVersion]:
     return row, version
 
 
-async def seed(state: AppState) -> dict[str, str]:
-    """The person's conversations and analysis and a preset; returns the ids that fill the
+async def seed(state: AppState, folder: Path) -> dict[str, str]:
+    """The person's conversations and analysis and the presets; returns the ids that fill the
     page paths."""
     owner = state.settings.dev_user_sub
     now = utcnow()
@@ -191,25 +218,42 @@ async def seed(state: AppState) -> dict[str, str]:
         db.add(offered)
         await db.flush()
         db.add(version)
-    return {"/c/{id}": newest.id, "/analyses/{id}": table.id, "/presets/{id}": offered.id}
+        # Imported at start: enabled, so that the next version of its source waits.
+        imported = await db.get_one(Preset, IMPORTED_PRESET)
+        imported.state = "enabled"
+    write_presets(folder, "2", "Prüfe Betrag, Datum und Steuersatz jeder Rechnung.")
+    await state.presets.refresh()
+    return {
+        "/c/{id}": newest.id,
+        "/analyses/{id}": table.id,
+        "/presets/{id}": offered.id,
+        "/admin/presets/{id}": IMPORTED_PRESET,
+    }
 
 
-async def session(state: AppState) -> str:
-    """The cookie value of a new session of the person."""
+async def session(state: AppState, *, admin: bool = False) -> str:
+    """The cookie value of a new session of the reference person, or with `admin` of another
+    who also holds the administration role."""
     settings = state.settings
+    roles = [settings.user_role, *settings.dev_role_list]
     return await state.sessions.create(
-        sub=settings.dev_user_sub,
-        name=settings.dev_user_name,
-        email=settings.dev_user_email,
-        roles=[settings.user_role, *settings.dev_role_list],
+        sub="specimen-admin" if admin else settings.dev_user_sub,
+        name="Bea Beispiel" if admin else settings.dev_user_name,
+        email="bea@musterfirma.example" if admin else settings.dev_user_email,
+        roles=[*roles, settings.admin_role] if admin else roles,
         tokens=None,
     )
 
 
 def audit_pages(
-    ids: dict[str, str], pages: Path = PAGES, *, elsewhere: frozenset[str] = frozenset()
+    ids: dict[str, str],
+    pages: Path = PAGES,
+    *,
+    elsewhere: frozenset[str] = frozenset(),
+    admin: bool = False,
 ) -> list[str]:
-    """The paths of the pages that need no neighbouring module, placeholders filled from `ids`.
+    """The paths of the pages that need no neighbouring module, placeholders filled from `ids`:
+    those of the person `admin` with `admin`, all others without.
 
     `ids` maps a path prefix with its placeholder (`/c/{id}`) to the value; states without a
     path (no_access) and the paths in `elsewhere` (pages another module took over) are left out.
@@ -219,6 +263,8 @@ def audit_pages(
     for page in part["pages"]:
         path = page.get("path")
         if path is None or page["needs_neighbours"] or path in elsewhere:
+            continue
+        if (page["person"] == ADMIN_PERSON) != admin:
             continue
         for prefix, value in ids.items():
             if path.startswith(prefix):
@@ -345,6 +391,8 @@ def build_app(
     storage: Path,
     *,
     pages: Path | None = None,
+    admin_storage: Path | None = None,
+    admin_pages: Path | None = None,
     manifest: Path = DIST / ".vite" / "manifest.json",
     assets: Path = DIST / "assets",
 ) -> FastAPI:
@@ -358,7 +406,7 @@ def build_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with started(app):
             state: AppState = app.state.work
-            ids = await seed(state)
+            ids = await seed(state, folder)
             if pages is not None:
                 # Pages papaia Me took over are Me's: work-bff only answers 308 there.
                 elsewhere = frozenset(
@@ -366,6 +414,13 @@ def build_app(
                 )
                 paths = audit_pages(ids, elsewhere=elsewhere)
                 await write_file(pages, "".join(f"{path}\n" for path in paths))
+            if admin_pages is not None:
+                paths = audit_pages(ids, admin=True)
+                await write_file(admin_pages, "".join(f"{path}\n" for path in paths))
+            if admin_storage is not None:
+                name = state.settings.session_cookie_name
+                data = storage_state(name, await session(state, admin=True))
+                await write_file(admin_storage, json.dumps(data, indent=2) + "\n")
             data = storage_state(state.settings.session_cookie_name, await session(state))
             await write_file(storage, json.dumps(data, indent=2) + "\n")
             yield
@@ -391,11 +446,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         help="where to write the paths of the pages for pk-audit, one per line",
     )
+    parser.add_argument(
+        "--admin-storage-state",
+        type=Path,
+        help="where to write the storage state of the person with the administration role",
+    )
+    parser.add_argument(
+        "--admin-pages",
+        type=Path,
+        help="where to write the paths of the pages of that person, one per line",
+    )
     args = parser.parse_args(argv)
     if not 1024 <= args.port <= 65535:
         parser.error("the port must be between 1024 and 65535")
     with tempfile.TemporaryDirectory(prefix="work-specimen-") as folder:
-        app = build_app(Path(folder), args.port, args.storage_state, pages=args.pages)
+        app = build_app(
+            Path(folder),
+            args.port,
+            args.storage_state,
+            pages=args.pages,
+            admin_storage=args.admin_storage_state,
+            admin_pages=args.admin_pages,
+        )
         uvicorn.run(app, host=HOST, port=args.port, log_level="warning")
     return 0
 

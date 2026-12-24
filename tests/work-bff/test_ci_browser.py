@@ -114,12 +114,21 @@ def _command(script: str, start: str, status: str) -> list[str]:
 def test_the_check_runs_the_module_work_with_images_and_the_known_list() -> None:
     script = CHECK.read_text(encoding="utf-8")
     assert "--module work --images compare" in script
-    assert script.count("--known ui/a11y-known.yaml") == 2
-    assert script.count("--themes light,dark") == 4
+    # Once for the reference person, once more for the pages of the administration.
+    assert script.count("--known ui/a11y-known.yaml") == 4
+    assert script.count("--themes light,dark") == 7
     assert "trap stop EXIT" in script
     # Every report in REPORT_DIR, which CI uploads; none left over from an earlier run.
     cleared = script.split("\nrm -f ", 1)[1].split("\n\n", 1)[0]
-    for report in ("pk-conform.json", "pk-audit.json", "csp.json", "pk-design.json"):
+    for report in (
+        "pk-conform.json",
+        "pk-audit.json",
+        "csp.json",
+        "pk-design.json",
+        "pk-audit-admin.json",
+        "csp-admin.json",
+        "pk-design-admin.json",
+    ):
         assert f'--report "$reports/{report}"' in script, report
         assert f'"$reports/{report}"' in cleared, report
 
@@ -235,6 +244,16 @@ def test_the_design_review_is_a_gate_unless_switched_to_report_only(
     tmp_path: Path, gate: int, steps: dict[str, Any], failed: bool
 ) -> None:
     assert (_verdict(tmp_path, gate=gate, **steps) != 0) is failed
+
+
+def test_the_pages_of_the_administration_are_checked_in_its_persons_session() -> None:
+    script = CHECK.read_text(encoding="utf-8")
+    admin = script[script.index("admin_pages=()") : script.index("# Report only:")]
+    for command in ("pk-audit.ts", "csp-check.mjs", "pk-conform.ts --design"):
+        assert command in admin, command
+    assert admin.count('--storage-state "$admin_state"') == 3
+    assert admin.count('"${admin_pages[@]}"') == 3
+    assert '--admin-storage-state "$admin_state" --admin-pages "$admin_list"' in script
 
 
 def test_the_csp_check_is_an_es_module_on_the_installed_playwright() -> None:

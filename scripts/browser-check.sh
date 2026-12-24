@@ -11,12 +11,14 @@
 #   at 1440 × 900 and 390 × 844 (and reflow at 320 × 640), light and dark. Every finding fails
 #   the run. PK_DESIGN_GATE=0 reports only, for a local look at work in progress: findings do
 #   not fail the run then, a broken run (usage error, no report) still does.
+# pk-audit, the CSP check and the design review run a second time over the pages of the test
+# person who holds the administration role, in that person's session.
 #
 #   scripts/browser-check.sh PORT [REPORT_DIR]
 #
 # Starts scripts/serve-specimen.py on 127.0.0.1:PORT, stops it on every exit and writes
-# pk-conform.json, pk-audit.json, csp.json, pk-design.json and server.log to REPORT_DIR
-# (default .pk/reports). Needs `npm run build` and scripts/browser-tools.sh first.
+# pk-conform.json, pk-audit.json, csp.json, pk-design.json (and pk-audit-admin.json,
+# csp-admin.json, pk-design-admin.json) and server.log to REPORT_DIR (default .pk/reports). Needs `npm run build` and scripts/browser-tools.sh first.
 #
 # The checks run with the Chromium of the Playwright image below. In CI the job runs in that
 # image. Locally, PK_CONTAINER=1 runs this script in it with Docker: server and checks share
@@ -71,9 +73,12 @@ fi
 
 state=.pk/storage-state.json
 pages=.pk/pages.txt
+admin_state=.pk/admin-storage-state.json
+admin_list=.pk/admin-pages.txt
 base="http://127.0.0.1:${port}"
-rm -f "$state" "$pages" "$reports/pk-conform.json" "$reports/pk-audit.json" \
-  "$reports/csp.json" "$reports/pk-design.json"
+rm -f "$state" "$pages" "$admin_state" "$admin_list" "$reports/pk-conform.json" \
+  "$reports/pk-audit.json" "$reports/csp.json" "$reports/pk-design.json" \
+  "$reports/pk-audit-admin.json" "$reports/csp-admin.json" "$reports/pk-design-admin.json"
 
 listening() {
   (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null
@@ -86,7 +91,8 @@ fi
 # The server in a process group of its own, so that stopping it also stops the Python process
 # that uv starts.
 setsid uv run --frozen --project src/work-bff python scripts/serve-specimen.py "$port" \
-  --storage-state "$state" --pages "$pages" >"$reports/server.log" 2>&1 &
+  --storage-state "$state" --pages "$pages" \
+  --admin-storage-state "$admin_state" --admin-pages "$admin_list" >"$reports/server.log" 2>&1 &
 server=$!
 
 stop() {
@@ -100,7 +106,7 @@ for _ in $(seq 1 120); do
     cat "$reports/server.log" >&2
     fail "the server has stopped"
   fi
-  [[ -s "$state" && -s "$pages" ]] && listening && break
+  [[ -s "$state" && -s "$pages" && -s "$admin_state" && -s "$admin_list" ]] && listening && break
   sleep 0.5
 done
 listening || fail "the server is not ready on ${base}"
@@ -128,6 +134,26 @@ design=0
 node .pk/package/bin/pk-conform.ts --design --base-url "$base" "${audit_pages[@]}" \
   --known ui/a11y-known.yaml --kit-dir .pk/kit --themes light,dark --storage-state "$state" \
   --report "$reports/pk-design.json" || design=$?
+
+# The pages of the administration, as the test person who holds that role: the frame's
+# navigation differs, so they run in that person's session.
+admin_pages=()
+while IFS= read -r path; do
+  admin_pages+=(--page "$path")
+done <"$admin_list"
+node .pk/package/bin/pk-audit.ts --base-url "$base" "${admin_pages[@]}" \
+  --known ui/a11y-known.yaml --kit-dir .pk/kit --themes light,dark \
+  --storage-state "$admin_state" --report "$reports/pk-audit-admin.json" || audit=$?
+node scripts/browser/csp-check.mjs --base-url "$base" "${admin_pages[@]}" --themes light,dark \
+  --storage-state "$admin_state" --report "$reports/csp-admin.json" || csp=$?
+admin_design=0
+node .pk/package/bin/pk-conform.ts --design --base-url "$base" "${admin_pages[@]}" \
+  --known ui/a11y-known.yaml --kit-dir .pk/kit --themes light,dark \
+  --storage-state "$admin_state" --report "$reports/pk-design-admin.json" || admin_design=$?
+# The graver of the two: a broken run (2) is not hidden by findings (1).
+if ((admin_design > design)); then
+  design=$admin_design
+fi
 
 # Report only: findings (exit 1 with the report written) leave the result alone; a usage error
 # or a run that ended without its report does not.

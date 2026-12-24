@@ -135,7 +135,16 @@ def _test_server(tmp_path: Path) -> tuple[Any, Path, Path]:
     pages = tmp_path / "state" / "pages.txt"
     data = tmp_path / "data"
     data.mkdir()
-    app = _server().build_app(data, 8411, storage, pages=pages, manifest=manifest, assets=assets)
+    app = _server().build_app(
+        data,
+        8411,
+        storage,
+        pages=pages,
+        admin_storage=tmp_path / "state" / "admin-storage-state.json",
+        admin_pages=tmp_path / "state" / "admin-pages.txt",
+        manifest=manifest,
+        assets=assets,
+    )
     return app, storage, pages
 
 
@@ -203,12 +212,29 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         assert client.get(f"/api/v1/presets/{preset}").json()["offered"] is True
 
 
+def test_the_pages_of_the_administration_get_a_session_with_the_role(tmp_path: Path) -> None:
+    app, _, pages = _test_server(tmp_path)
+    with TestClient(app) as client:
+        paths = (pages.parent / "admin-pages.txt").read_text(encoding="utf-8").splitlines()
+        assert paths == ["/admin/presets", "/admin/presets/paperless.invoice-check"]
+        stored = (pages.parent / "admin-storage-state.json").read_text(encoding="utf-8")
+        (cookie,) = json.loads(stored)["cookies"]
+        client.cookies.set(cookie["name"], cookie["value"])
+        assert client.get("/api/v1/me").json()["admin"] is True
+        assert all(client.get(path).status_code == 200 for path in paths)
+        # The audited page shows a new version waiting beside the enabled one.
+        shown = client.get("/api/v1/admin/presets/paperless.invoice-check").json()
+        assert (shown["state"], shown["version"], shown["source_version"]) == ("enabled", "1", "2")
+        assert shown["update_available"] is True and shown["removed"] is False
+
+
 def test_the_audit_pages_are_those_without_neighbours() -> None:
     server = _server()
     ids = {"/c/{id}": "c1", "/analyses/{id}": "a1", "/presets/{id}": "p1"}
     paths = server.audit_pages(ids)
     part = yaml.safe_load((ROOT / "ui" / "pages.yaml").read_text(encoding="utf-8"))
-    wanted = [p["path"] for p in part["pages"] if "path" in p and not p["needs_neighbours"]]
+    listed = [p for p in part["pages"] if "path" in p and not p["needs_neighbours"]]
+    wanted = [p["path"] for p in listed if p["person"] != "admin"]
     assert [p.replace("c1", "{id}").replace("a1", "{id}").replace("p1", "{id}") for p in paths] == (
         wanted
     )
@@ -217,6 +243,12 @@ def test_the_audit_pages_are_those_without_neighbours() -> None:
     taken = server.audit_pages(ids, elsewhere=frozenset({"/settings", "/profile"}))
     assert taken == [p for p in paths if p not in {"/settings", "/profile"}]
     assert len(taken) == len(paths) - 2
+    ids["/admin/presets/{id}"] = "i1"
+    assert server.audit_pages(ids, admin=True) == ["/admin/presets", "/admin/presets/i1"]
+    assert [p["path"] for p in listed if p["person"] == "admin"] == [
+        "/admin/presets",
+        "/admin/presets/{id}",
+    ]
 
 
 def test_the_test_server_sends_the_policy_nginx_sends(tmp_path: Path) -> None:

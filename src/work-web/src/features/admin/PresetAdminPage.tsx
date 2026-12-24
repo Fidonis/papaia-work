@@ -189,7 +189,7 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
   return (
     <section className="page">
       <div className="page-inner">
-        <div className="pk-cluster" ref={actions} tabIndex={-1}>
+        <div className="pk-cluster preset-actions" ref={actions} tabIndex={-1}>
           <Link to="/admin/presets" className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
             {t("presets.back")}
           </Link>

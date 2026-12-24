@@ -196,7 +196,12 @@ form.page-inner.narrow {
   }
 }
 
-/* Presets: the line at the top of a conversation, and a new version beside the own wording. */
+/* Presets: the line at the top of a conversation, the buttons of their administration above
+   what follows, and a new version beside the current wording. */
+.preset-actions {
+  margin-block-end: var(--space-4);
+}
+
 .preset-note {
   margin-block-end: var(--space-3);
 }

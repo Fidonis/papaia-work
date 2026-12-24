@@ -47,7 +47,7 @@ export function PresetsAdminPage() {
     <section className="page">
       <div className="page-inner">
         <p className="pk-lead">{t("presets.admin.lead")}</p>
-        <div className="pk-cluster">
+        <div className="pk-cluster preset-actions">
           <Link to="/admin/presets/new" className="pk-btn" data-pk-variant="primary">
             <Icon name="plus" />
             {t("presets.admin.new")}
