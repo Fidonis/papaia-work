@@ -75,7 +75,9 @@ All notable changes to this project are documented in this file. The format foll
   `WORK_FILE_MAX_BYTES`, `WORK_FILES_PER_MESSAGE`, `WORK_FILES_PERSON_MAX_BYTES`,
   `WORK_FILE_CONTEXT_CHARS` and `WORK_FILE_PICTURE_MAX_BYTES`. New routes under
   `/api/v1/conversations/{id}/files`. The files and their text are not searched. Migration of
-  work-db: a new table and an empty column.
+  work-db: a new table and an empty column. A file removed before the message is sent is deleted
+  and frees its room. Where the text extraction takes less than `WORK_FILE_MAX_BYTES`, its limit
+  applies and the message input names it.
 - **Web search with sources** (#58): the web search of the core is a tool server of the
   workplace. Once approved it is on in new conversations, the model decides whether a question
   needs a search, and each person switches it off per conversation. The answer lists the sources
@@ -149,6 +151,9 @@ All notable changes to this project are documented in this file. The format foll
   timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 - **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
   changed `azp` does not send an approved server back to review.
+- A tool server of the installation that refuses a call with an HTTP status and says why in an
+  error envelope is shown with that code, for example "not available" or "platform halted", no
+  longer as a general tool server error.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
 

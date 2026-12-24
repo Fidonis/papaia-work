@@ -420,7 +420,7 @@ async def prepare_turn(
         ids = [m.id for m in messages]
         earlier = history.build(
             messages,
-            await history.stored_calls(db, ids),
+            await history.stored_calls(db, messages, budget=result_budget if send_results else 0),
             char_budget=char_budget,
             result_budget=result_budget,
             send_results=send_results,
