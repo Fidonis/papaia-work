@@ -26,7 +26,7 @@ export function toAttachment(file: File, limits: FilesInfo): Attachment {
 
 /** A name as it is shown before work-bff cleaned it: no control or direction characters. */
 export function shownName(name: string): string {
-  return name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "");
+  return name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
 }
 
 export function isPicture(file: File): boolean {

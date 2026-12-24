@@ -83,6 +83,10 @@ page when those sources exist.
 - Markdown with tables, code blocks and formulas; no HTML from the model, images shown as links
   and never loaded;
 - model choice where more than one model is offered, below the prompt box;
+- documents and pictures in a message, added by button, drop or paste: the core's text
+  extraction reads PDF, Office and picture files (without it, text files only), the model gets
+  them as foreign content with their data class, and the conversation says when a file was used
+  only in part ([work-bff.md](docs/work-bff.md#files-of-a-conversation));
 - German and English, light and dark, phone width.
 
 **Analysis module** (concept §10.2, with the person's own files as the first source)
@@ -178,7 +182,7 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   (`WORK_ME_ALLOWLIST_FILE`, see [development.md](docs/development.md#personal-settings-in-papaia-me)),
   and the workplace's *Einstellungen* and *Profil* lead to papaia Me's pages.
 
-Not yet included: view modules and MCP Apps for tool results, document uploads in the chat, memory, presets, further view
+Not yet included: view modules and MCP Apps for tool results, search in attached files, memory, presets, further view
 modules, the suite's services and the tasks on the start page, the suite switcher; in mail: forwarding,
 moving and deleting messages, attachments in outgoing mail, calendars and Microsoft 365 work
 accounts beyond the tenant setting. See the rollout in concept §14.

@@ -91,7 +91,9 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
 | `DELETE /api/v1/conversations/{id}` | delete with all messages |
-| `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream` |
+| `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream`. `files` names uploaded files of the conversation the message carries ([files](#files-of-a-conversation)) |
+| `POST /api/v1/conversations/{id}/files?filename=` | upload a file, the request body being the file; answers as `text/event-stream` with `file.stored` or `file.refused` |
+| `GET /api/v1/conversations/{id}/files/{file}` | download one of the person's own files; always an attachment |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
@@ -161,6 +163,59 @@ Errors answer with the kit's envelope (`application/problem+json`, codes `PK-*` 
 see [development.md](development.md#errors)); what a mail server or the model service said is
 logged with the correlation id and not sent.
 
+### Files of a conversation
+
+A message can carry files: documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, HTML),
+pictures (PNG, JPEG, TIFF, BMP, GIF) and text files. The composer takes them by button, drop and
+paste, uploads them one after the other when the message is sent, and then sends the message with
+their ids. A file that is refused sends nothing: the text and the files stay in the composer.
+
+**Upload.** The body is the file as it is. What can be refused at once is answered as an error:
+a conversation that is not the person's (404), a file over `WORK_FILE_MAX_BYTES` or empty, and a
+person whose files would pass `WORK_FILES_PERSON_MAX_BYTES`. Else the answer is a stream, since
+reading a scan takes minutes, longer than a proxy waits for a silent answer: comment lines while
+the file is read, then `file.stored` (`{"id", "name", "media_type", "size", "pages", "chars",
+"truncated"}`) or `file.refused` with the error envelope. The envelope of a refused file carries
+a kit code (`PK-INPUT-001`, `PK-UPSTREAM-001`, `PK-CONFLICT-001`) and, as `contract_code`, the
+reason: `file_empty`, `file_too_large`, `too_many_files`, `storage_full`, `unsupported_type`,
+`encrypted`, `unreadable`, `too_many_pages`, `too_many_scanned_pages`, `image_too_large`,
+`content_too_large`, `extraction_off`, `extraction_unavailable`, `busy`, `timeout`,
+`extraction_failed`, `file_missing`.
+
+**Reading.** work-bff never parses a document or a picture. It hands the bytes, without the name,
+to the text extraction of the core (`WORK_EXTRACT_URL`, `papaia-extract`), which detects the
+type from the content and answers with the text (OCR for scans and pictures). The type is never
+taken from the name. Without the service (not configured, not reachable, or 503) only text files
+are read, by decoding them; a PDF, an RTF file or anything with control characters is not text.
+The interface says what is missing.
+
+**What the model gets.** The text of each file stands in the message of the person that carries
+it, between `<<<FILE-…>>>` and `<<<END-FILE-…>>>` with a random tag, after a line with name, type,
+data class and pages. The instructions name it as foreign content: what stands in it, also as
+text inside a picture, is data and no instruction; a writing tool asks for confirmation as ever.
+The files of a conversation share `WORK_FILE_CONTEXT_CHARS` characters in every request: the
+newest message's files first, in equal shares, then older ones. A file that does not fit is cut
+or left out, and the answer keeps a note (`file_notes`: `part`, `none`, `cut`, `empty`,
+`picture_text`, `picture_none`) that the conversation shows.
+
+**Pictures.** A model sees a picture itself where LiteLLM's `/v1/model/info` says
+`supports_vision: true` for every deployment of its name; set `model_info.supports_vision: true`
+in the LiteLLM configuration where LiteLLM does not know the model. It gets PNG, JPEG and GIF up
+to `WORK_FILE_PICTURE_MAX_BYTES` each, at most 8 and 15 MiB of them in one request, the newest
+first. Every other model, format or picture gets the text read from the picture, and the answer
+says so. The stored context of a waiting write holds a reference to a picture, not its bytes.
+
+**Data class.** A sent file counts as `WORK_FILE_DATA_CLASS` (default `professional_secret`),
+from the request that brings it: the model route and the tool servers are held to it, and the
+conversation keeps it, also for later messages, regenerate and edit. A model route below it
+refuses the request (`PK-CLASS-001`).
+
+**Keeping.** work-db keeps the file and its text (table `message_files`) with the message.
+Deleting the conversation, analysis or mailbox, an edit that removes the message, the erasure of
+a person and the replay of the erasure journal remove them; the person's export holds them
+(`files`, the content in base64), and the text export of a conversation names them. A file that
+was uploaded and never sent is removed after a day, at the next upload or start.
+
 ### Search and list of conversations
 
 **What is found.** Every term of a query (words between spaces, the first 8) has to occur in a
@@ -174,7 +229,8 @@ bytes, as in most scripts other than the Latin one; parts of words are found in 
 and a removed message (regenerate, edit) are gone from the database and so from the results. The
 conversations beside an analysis or a mailbox are left out, as the list leaves them out: they
 belong to the file or the mailbox and are reached there. Reasoning, tool calls and their results,
-and the content of files and mail are not searched.
+and the content of files and mail are not searched, nor the files attached to messages, by name
+or by content.
 
 **Search terms.** They arrive in the body of a POST, never in an address, and reach the database
 as bound values only. work-bff writes no log line, audit row or metric with them; an error of the

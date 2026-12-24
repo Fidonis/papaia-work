@@ -139,7 +139,7 @@ function stream(events: [string, unknown][]): Response {
 
 let posts: { url: string; body: unknown }[];
 
-function view(messages: Message[], upload: () => Response) {
+function view(messages: Message[], upload: (signal: AbortSignal) => Response) {
   posts = [];
   const conversation: Conversation = {
     id: "c1",
@@ -155,7 +155,7 @@ function view(messages: Message[], upload: () => Response) {
       if ((init.method ?? "GET") === "GET") return Response.json(conversation);
       if (url.includes("/files?")) {
         posts.push({ url, body: init.body });
-        return upload();
+        return upload(init.signal!);
       }
       posts.push({ url, body: JSON.parse(String(init.body)) });
       return stream([
@@ -234,6 +234,24 @@ describe("files in a conversation", () => {
     expect(chip).toHaveTextContent("geheim.pdf");
     expect(chip).toHaveTextContent("Die Datei ist mit einem Kennwort geschützt.");
     expect(chip).toHaveTextContent("work-test-0001");
+    expect(posts).toHaveLength(1);
+  });
+
+  it("sends nothing when the upload is stopped, and gives the draft back", async () => {
+    view([], (signal) => {
+      // work-bff is still reading the file when the person stops it.
+      const reading = new ReadableStream({
+        start: (controller) =>
+          signal.addEventListener("abort", () => controller.error(new DOMException("stopped", "AbortError"))),
+      });
+      return new Response(reading, { status: 200, headers: { "content-type": "text/event-stream" } });
+    });
+    await attachAndSend("scan.pdf");
+    expect(await screen.findByText("scan.pdf wird gelesen … (1 von 1)")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Anhalten" }));
+    await waitFor(() => expect(box()).toHaveValue("Welche Frist?"));
+    expect(within(screen.getByRole("list", { name: "Angehängte Dateien" })).getByText("scan.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("scan.pdf wird gelesen … (1 von 1)")).not.toBeInTheDocument();
     expect(posts).toHaveLength(1);
   });
 
