@@ -87,6 +87,8 @@ page when those sources exist.
   extraction reads PDF, Office and picture files (without it, text files only), the model gets
   them as foreign content with their data class, and the conversation says when a file was used
   only in part ([work-bff.md](docs/work-bff.md#files-of-a-conversation));
+- dictation and reading aloud over the speech routes of the model gateway (the core's profile
+  `voice`), nothing of the audio kept ([work-bff.md](docs/work-bff.md#dictation-and-reading-aloud));
 - German and English, light and dark, phone width.
 
 **Analysis module** (concept §10.2, with the person's own files as the first source)
