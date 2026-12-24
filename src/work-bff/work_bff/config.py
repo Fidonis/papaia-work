@@ -224,6 +224,9 @@ class Settings(BaseSettings):
     # The catalogue entry of the knowledge search, whose hits are listed as sources with document
     # and pages; empty: its results are shown like those of any other server.
     knowledge_server: str = "qdrant.collections"
+    # The calculation tools of the workplace (`mcp/builtin.py`): `on` (also where it is empty),
+    # new conversations start with them; `off`: they are offered nowhere.
+    calculation_tools: str = "on"
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -285,6 +288,13 @@ class Settings(BaseSettings):
         if value not in ("", "on", "off"):
             raise ValueError("WORK_WEB_SEARCH_DEFAULT is on or off")
         return value
+
+    @field_validator("calculation_tools")
+    @classmethod
+    def _check_calculation_tools(cls, value: str) -> str:
+        if value not in ("", "on", "off"):
+            raise ValueError("WORK_CALCULATION_TOOLS is on or off")
+        return value or "on"
 
     @field_validator("text_data_class", "file_data_class", "input_data_class", "mail_data_class")
     @classmethod

@@ -181,9 +181,11 @@ def tool_dict(
     row: MessageTool,
     action_id: str | None = None,
     sources: list[dict[str, Any]] | None = None,
+    calculation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A tool line as the browser shows it (event payload and stored message alike). `sources`
-    is a list for a web or knowledge search, also an empty one, and None for every other call."""
+    is a list for a web or knowledge search, also an empty one, and None for every other call;
+    `calculation` the answer of a calculation tool. The result of any other tool stays here."""
     status, error = row.status, row.error
     if error == "stopped":
         # Lines stopped before the status "stopped" existed kept it as their error.
@@ -204,6 +206,7 @@ def tool_dict(
         "arguments": row.arguments,
         "action_id": action_id,
         "sources": sources,
+        "calculation": calculation,
     }
 
 
@@ -223,7 +226,7 @@ def connection_required(ref: ToolRef, outcome: ToolOutcome) -> bytes:
 
 def tool_finished(row_id: str, outcome: ToolOutcome) -> bytes:
     """The event of a finished tool call; a failure carries the request's correlation id, a web
-    or knowledge search its sources."""
+    or knowledge search its sources, a calculation its answer."""
     failed = outcome.error is not None
     return sse(
         "tool.finished",

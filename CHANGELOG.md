@@ -103,6 +103,13 @@ All notable changes to this project are documented in this file. The format foll
   what the search returned, and numbers the statements that cite them. A link appears only where the
   document carries a safe web address. The text export lists them as well. New setting
   `WORK_KNOWLEDGE_SERVER` (default `qdrant.collections`, empty: off).
+- **Calculation tools**: the model computes expressions, calendar dates and working days, units and
+  totals of small tables with tools of the workplace instead of by itself. They run in work-bff
+  without network, use decimal arithmetic, refuse ambiguous numbers, percentages and units, and
+  return the input as it was understood; the tool line of the answer shows it with the result.
+  They are on in new conversations and are switched per conversation and in a person's defaults
+  like a tool server; existing conversations keep their selection. New setting
+  `WORK_CALCULATION_TOOLS` (`on`/`off`, default `on`). No migration of work-db.
 - **Token budget per answer**: `WORK_TURN_TOKEN_BUDGET` (default `0`, no limit) stops further tool
   calls once the model calls of an answer used that many tokens; the model then writes its answer.
 - **Search over the own conversations** (#60): the page of all conversations searches titles and

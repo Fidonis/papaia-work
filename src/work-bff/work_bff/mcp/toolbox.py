@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from work_bff.auth.sessions import Principal
+from work_bff.calc import tools as calculation
 from work_bff.correlation import current_correlation_id
 from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
-from work_bff.mcp import knowledge, websearch
+from work_bff.mcp import builtin, knowledge, websearch
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
@@ -106,6 +108,7 @@ class McpToolBox:
         # The web search is among the tools: the instructions then say how to use it.
         self.web_search = any(websearch.is_search_call(name, web_search) for name in self._refs)
         self.knowledge = bool(self._knowledge)
+        self.calculation = any(builtin.is_builtin(r.server_id) for r in self._refs.values())
 
     @property
     def specs(self) -> list[dict[str, Any]]:
@@ -150,6 +153,8 @@ class McpToolBox:
     ) -> ToolOutcome:
         if server is None or not McpService.offered(server):
             return _failed("The server is no longer available.", ref.max_class, "unavailable")
+        if builtin.is_builtin(server.id):
+            return self._calculated(ref, arguments)
         try:
             result = await self._service.call(
                 self._principal, server, ref.tool, arguments, may_repeat=may_repeat
@@ -198,6 +203,20 @@ class McpToolBox:
         if result.is_error:
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
+
+    def _calculated(self, ref: ToolRef, arguments: dict[str, Any]) -> ToolOutcome:
+        """A calculation tool, run here; the browser gets the answer with the line."""
+        answer, refused = calculation.run(ref.tool, arguments)
+        text = json.dumps(answer, ensure_ascii=False)
+        if len(text) > self._chars:
+            message = "The answer is too long. Ask for fewer groups or shorter names."
+            answer, refused = {"error": {"code": "result_too_long", "message": message}}, True
+            text = json.dumps(answer)
+        if refused:
+            outcome = _failed(text, builtin.RESULT_CLASS, "tool_error")
+        else:
+            outcome = ToolOutcome(_storable(text), builtin.RESULT_CLASS)
+        return replace(outcome, shown={"calculation": answer})
 
 
 def offered_tools(

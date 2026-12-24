@@ -198,6 +198,8 @@ class MessageToolOut(BaseModel):
     # A web search: title and address of what it returned; a knowledge search: the documents.
     # Null for every other call.
     sources: list[DocumentSource | Source] | None = None
+    # The answer of a calculation tool of the workplace, with the input as it was understood.
+    calculation: dict[str, Any] | None = None
 
 
 class MessageOut(BaseModel):

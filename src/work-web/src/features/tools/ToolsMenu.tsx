@@ -22,9 +22,10 @@ import { Popover } from "../../frame/parts";
 import { useToast } from "../../frame/toasts";
 import { useI18n, type MessageKey } from "../../i18n";
 import { isDataClass, routeTakes } from "../../lib/dataClasses";
+import { isBuiltin, serverTitle, toolTitle } from "./builtin";
 import { connectServer } from "./connect";
 
-export const STATE_KEYS: Record<McpServer["state"], MessageKey> = {
+const STATE_KEYS: Record<McpServer["state"], MessageKey> = {
   connected: "tools.state.connected",
   sign_in: "tools.state.sign_in",
   unreachable: "tools.state.unreachable",
@@ -33,6 +34,11 @@ export const STATE_KEYS: Record<McpServer["state"], MessageKey> = {
   request: "tools.state.request",
   requested: "tools.state.requested",
 };
+
+/** What the lists say about the state of an entry. */
+export function stateKey(server: McpServer): MessageKey {
+  return isBuiltin(server.id) ? "tools.state.builtin" : STATE_KEYS[server.state];
+}
 
 /** Tools a selection switches on. */
 export function countTools(servers: McpServer[], items: SelectionItem[]): number {
@@ -159,11 +165,11 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
               tone={server.state === "connected" && !withheld.includes(server) ? "neutral" : "warning"}
               icon="plug"
             >
-              {server.title}
+              {serverTitle(server, t)}
               {server.external ? <span className="tool-ext">{t("tools.external")}</span> : null}
             </Badge>
             <IconButton
-              label={t("tools.remove", { server: server.title })}
+              label={t("tools.remove", { server: serverTitle(server, t) })}
               icon="close"
               onClick={() => void save(items.filter((i) => i.server_id !== server.id))}
             />
@@ -314,7 +320,7 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
                     symbol="plug"
                     primary={
                       <>
-                        {server.title}
+                        {serverTitle(server, t)}
                         {server.external ? (
                           <>
                             {" "}
@@ -328,7 +334,7 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
                         ? t("tools.state.withheld", { max: title(server.max_class) })
                         : server.new_off
                           ? `${t(STATE_KEYS[server.state])} · ${t("tools.newOff")}`
-                          : t(STATE_KEYS[server.state])
+                          : t(stateKey(server))
                     }
                     trail={
                       usable ? (
@@ -338,7 +344,7 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
                           checked={on}
                           // A withheld server can still be switched off.
                           disabled={!takes && !on}
-                          aria-label={server.title}
+                          aria-label={serverTitle(server, t)}
                           onChange={() => toggle(server)}
                         />
                       ) : server.state === "sign_in" && server.mode === "oauth" ? (
@@ -392,11 +398,11 @@ function SingleTools({
   const item = items.find((i) => i.server_id === server.id);
   return (
     <fieldset className="pk-field">
-      <legend className="pk-sr-only">{server.title}</legend>
+      <legend className="pk-sr-only">{serverTitle(server, t)}</legend>
       {server.tools.map((tool) => (
         <label key={tool.name}>
           <input type="checkbox" checked={!item?.tools || item.tools.includes(tool.name)} onChange={() => onToggle(tool.name)} />{" "}
-          {tool.title || tool.name}
+          {toolTitle(server.id, tool, t)}
           {tool.access === "write" ? (
             <>
               {" "}

@@ -238,6 +238,7 @@ export class TurnStore {
           ...(data.correlation_id !== undefined ? { correlation_id: text(data.correlation_id) } : {}),
           ...(data.data_class ? { data_class: String(data.data_class) } : {}),
           ...(data.sources ? { sources: data.sources as ToolLine["sources"] } : {}),
+          ...(data.calculation ? { calculation: data.calculation as ToolLine["calculation"] } : {}),
         });
         return false;
       case "connection.required":

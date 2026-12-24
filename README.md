@@ -347,6 +347,8 @@ workplace keeps language and appearance in work-db and takes the time zone from
   operator confirmed the pairing (`papaia-ctl pairing approve --client=papaia-work
   --audience=mcp-websearch --effects=rx`) and an administrator approved the server and its tool
   `web_search` under *Anbindungen freischalten*. Search terms go to external search engines.
+- Calculation (expressions, dates, units, totals) needs no server: work-bff computes it itself, and
+  new conversations start with it. `WORK_CALCULATION_TOOLS=off` takes it away for everybody.
 - Hits of the knowledge search (the catalogue entry `qdrant.collections`, `WORK_KNOWLEDGE_SERVER`)
   are listed below the answer with document, pages and collection. It needs the server
   (qdrant-mcp-rbac from 0.7.0 on) approved like any other; pages appear for documents whose ingest

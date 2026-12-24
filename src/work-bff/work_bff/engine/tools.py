@@ -41,7 +41,7 @@ class ToolOutcome:
     # `data_class` counts for the model requests that carry it. False for the workplace's own
     # notes about a call that did not run or did not answer.
     tool_text: bool = True
-    # What the browser gets with the finished line beside its state (`sources`).
+    # What the browser gets with the finished line beside its state (`sources`, `calculation`).
     shown: dict[str, Any] = field(default_factory=dict)
 
 

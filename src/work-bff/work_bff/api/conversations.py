@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, date, datetime
 from functools import partial
@@ -79,7 +80,7 @@ from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
-from work_bff.mcp import knowledge, websearch
+from work_bff.mcp import builtin, knowledge, websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -460,6 +461,19 @@ async def _sources(
     return found
 
 
+async def _calculations(db: AsyncSession, rows: list[MessageTool]) -> dict[str, dict[str, Any]]:
+    """The answers of the calculation tools among `rows`, by tool line."""
+    lines = [r.id for r in rows if builtin.is_builtin(r.server_id)]
+    found: dict[str, dict[str, Any]] = {}
+    if lines:
+        query = select(MessageTool.id, MessageTool.result).where(MessageTool.id.in_(lines))
+        for row_id, result in await db.execute(query):
+            answer = json.loads(result) if result else None
+            if isinstance(answer, dict):
+                found[row_id] = answer
+    return found
+
+
 async def _tool_lines(
     db: AsyncSession, message_ids: list[str], settings: Settings
 ) -> dict[str, list[MessageToolOut]]:
@@ -479,10 +493,13 @@ async def _tool_lines(
         )
     }
     sources = await _sources(db, rows, settings)
+    results = await _calculations(db, rows)
     lines: dict[str, list[MessageToolOut]] = {}
     for row in rows:
         lines.setdefault(row.message_id, []).append(
-            MessageToolOut(**tool_dict(row, actions.get(row.id), sources.get(row.id)))
+            MessageToolOut(
+                **tool_dict(row, actions.get(row.id), sources.get(row.id), results.get(row.id))
+            )
         )
     return lines
 
@@ -632,6 +649,7 @@ async def _run(
             servers=servers,
             web_search=toolbox is not None and toolbox.web_search,
             knowledge=toolbox is not None and toolbox.knowledge,
+            calculation=toolbox is not None and toolbox.calculation,
         )
         prepare = partial(
             prepare_turn,

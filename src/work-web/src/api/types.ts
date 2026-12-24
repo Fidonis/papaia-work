@@ -182,6 +182,8 @@ export interface ToolLine {
   action_id: string | null;
   /** A web or knowledge search: what it returned; null or absent for every other call. */
   sources?: Source[] | null;
+  /** A calculation tool of the workplace: its answer with the input as it was understood. */
+  calculation?: Record<string, unknown> | null;
 }
 
 /** A page the web search returned. */

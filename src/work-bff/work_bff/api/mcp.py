@@ -32,7 +32,7 @@ from work_bff.db import Conversation, McpAccessRequest, McpPersonDefault, McpSer
 from work_bff.erasure import journaled
 from work_bff.erasure.person import object_ref
 from work_bff.errors import Path, Source, WorkError, translate
-from work_bff.mcp import websearch
+from work_bff.mcp import builtin, websearch
 from work_bff.mcp.model import McpError
 from work_bff.mcp.service import McpService
 from work_bff.state import AppState, get_state
@@ -59,7 +59,7 @@ async def usable_server(state: AppState, principal: Principal, server_id: str) -
     approved yet, for the test sign-in (§11.1)."""
     mcp = service(state)
     server = await mcp.server(server_id)
-    if server is None or server.state == "removed":
+    if server is None or server.state == "removed" or builtin.is_builtin(server.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     if is_admin(state, principal):
         return server

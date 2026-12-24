@@ -101,6 +101,17 @@ it with a Markdown link to the value `cite` of the hit, exactly as in the result
 `page_end`) and the place matters. Use only values of the hits and never invent one; say so when \
 the hits do not support a statement."""
 
+_CALCULATION_DE = """- Rechnen: Berechnen Sie Zahlen, Daten, Einheiten und Summen mit den \
+Rechenwerkzeugen statt im Kopf, auch einfache. Vergleichen Sie die Eingabe, die das Werkzeug \
+zurückgibt (`input`), mit dem, was gemeint war, und übernehmen Sie das Ergebnis unverändert oder \
+sagen Sie, wie Sie gerundet haben. Lehnt ein Werkzeug eine mehrdeutige Angabe ab, schreiben Sie \
+sie eindeutig oder fragen Sie nach."""
+
+_CALCULATION_EN = """- Calculation: compute figures, dates, units and totals with the calculation \
+tools instead of in your head, simple ones too. Compare the input the tool returns (`input`) with \
+what was meant, and take over the result unchanged or say how you rounded it. When a tool refuses \
+an ambiguous value, write it unambiguously or ask."""
+
 _SERVERS = {
     "de": ("## Hinweise der eingeschalteten Server", "Hinweise von {title}:"),
     "en": ("## Notes of the servers switched on", "Notes from {title}:"),
@@ -181,11 +192,13 @@ def system_prompt(
     unsent: bool = False,
     web_search: bool = False,
     knowledge: bool = False,
+    calculation: bool = False,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
     of earlier calls; `unsent`: there are some this model does not get. `web_search`: the web
-    search is among the tools; `knowledge`: the knowledge search is."""
+    search is among the tools; `knowledge`: the knowledge search is;
+    `calculation`: the calculation tools are."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -200,6 +213,8 @@ def system_prompt(
         parts.append(_SEARCH_EN if english else _SEARCH_DE)
     if tools and knowledge:
         parts.append(_KNOWLEDGE_EN if english else _KNOWLEDGE_DE)
+    if tools and calculation:
+        parts.append(_CALCULATION_EN if english else _CALCULATION_DE)
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
         parts.append(_servers(instructions, locale))

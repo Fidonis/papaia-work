@@ -661,6 +661,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_MCP_MAX_TOOLS`, `WORK_MCP_MAX_CALLS`, `WORK_MCP_RESULT_CHARS` | Active tools per conversation, tool calls per step, characters of a result sent to the model |
 | `WORK_CONTEXT_RESULT_CHARS` | Characters of earlier tool results sent with later steps of a conversation (default 120,000; see [A conversation turn](#a-conversation-turn)) |
 | `WORK_KNOWLEDGE_SERVER` | The catalogue entry of the knowledge search, whose hits are listed as sources with document and pages (default `qdrant.collections`; see [mcp-servers.md](mcp-servers.md) §10.8). Empty: its results are shown like those of any other server |
+| `WORK_CALCULATION_TOOLS` | The calculation tools of the workplace: `on` (default) starts new conversations with them, `off` offers them nowhere (see [mcp-servers.md](mcp-servers.md) §10.9) |
 | `WORK_TURN_TOKEN_BUDGET` | Tokens (prompt and answer) all model calls of one answer may use before no further tool runs and the model writes its answer. `0` (default): no limit |
 | `PAPAIA_HALT_DIR`, `PAPAIA_MODE` | The core's folder `state/`, mounted read-only, with the platform halt; empty: halt off (stand-alone). With `PAPAIA_MODE=suite` the folder is required |
 | `WORK_AUDIT_URL`, `WORK_AUDIT_CERT_FILE`, `WORK_AUDIT_KEY_FILE`, `WORK_AUDIT_CA_FILE` | Delivery of audit rows to papaia-audit over mutual TLS with a client certificate of the audit ingest CA; without a certificate the rows stay in the outbox of work-db |
