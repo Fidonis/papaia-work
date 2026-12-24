@@ -46,6 +46,8 @@ def test_models_without_embeddings(signed_in: TestClient) -> None:
         "route_classes": {},
         "text_class": "internal",
         "mail_class": "professional_secret",
+        "file_class": "professional_secret",
+        "vision": [],
     }
 
 
@@ -59,6 +61,8 @@ def test_models_allowlist_and_default(make_client) -> None:  # type: ignore[no-u
         "route_classes": {},
         "text_class": "internal",
         "mail_class": "professional_secret",
+        "file_class": "professional_secret",
+        "vision": [],
     }
 
 
