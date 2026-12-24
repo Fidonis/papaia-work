@@ -817,11 +817,10 @@ async def stream_turn(
                     messages.append(_tool_note(call_id, _withheld_note(ref)))
                     continue
                 try:
-                    arguments = json.loads(call["function"]["arguments"] or "{}")
-                    if not isinstance(arguments, dict):
-                        raise ValueError("arguments are not an object")
+                    arguments = _call_arguments(call["function"]["arguments"])
                 except ValueError:
-                    messages.append(_tool_note(call_id, "The arguments are not a JSON object."))
+                    note = "The arguments are not a usable JSON object; not run."
+                    messages.append(_tool_note(call_id, note))
                     continue
                 if ref.access == "write":
                     writes.append((ref, call_id, arguments))
@@ -922,6 +921,33 @@ async def stream_turn(
                 except Exception:
                     logger.exception("could not store the stopped answer")
         locks.release(turn.conversation_id)
+
+
+# Levels of objects and lists the arguments of a call may nest; the API cannot write far deeper.
+_ARGUMENT_LEVELS = 32
+
+
+def _call_arguments(raw: str) -> dict[str, Any]:
+    """The arguments of a tool call as the model wrote them. ValueError for anything but a JSON
+    object, and for what `json` reads but no answer can carry: a lone surrogate (not UTF-8), NaN
+    and Infinity (not JSON) and deep nesting. Kept with a tool line, they would break the event
+    stream and every later reading of the conversation."""
+    try:
+        arguments = json.loads(raw or "{}")
+    except RecursionError:
+        raise ValueError("arguments are nested too deeply") from None
+    if not isinstance(arguments, dict) or not _nested_within(arguments, _ARGUMENT_LEVELS):
+        raise ValueError("arguments are not an object of a few levels")
+    json.dumps(arguments, ensure_ascii=False, allow_nan=False).encode()
+    return arguments
+
+
+def _nested_within(value: object, levels: int) -> bool:
+    if isinstance(value, dict):
+        value = list(value.values())
+    if not isinstance(value, list):
+        return True
+    return levels > 0 and all(_nested_within(item, levels - 1) for item in value)
 
 
 def _taking(

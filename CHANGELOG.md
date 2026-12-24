@@ -167,6 +167,9 @@ All notable changes to this project are documented in this file. The format foll
   with what it has.
 - **Tokens of an answer**: `turn.finished` and the stored message count the tokens of all model
   calls of an answer, not of the last one only.
+- **Unusable tool arguments**: a call whose arguments hold text that cannot be encoded, `NaN` or
+  `Infinity`, or nest deeper than 32 levels is not run, and the model is told. Such a call could
+  end the answer with an error and leave the conversation impossible to open.
 - **Older conversations can be reached** (#60): the list of all conversations ended after the
   newest 100.
 - **A long answer keeps its conversation busy** (#59): a step that ran longer than the model

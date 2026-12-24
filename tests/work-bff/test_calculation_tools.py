@@ -113,6 +113,39 @@ def test_a_refusal_reaches_the_model_and_the_line(
     assert "decimal_separator" in result
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        # A lone surrogate, in text that is calculated with and in a name that is echoed.
+        '{"expression": "1+\\ud800"}',
+        '{"rows": [{"g": "\\ud800", "v": 1}], "column": "v", "group_by": ["g"]}',
+        # No JSON, though `json` reads them.
+        '{"rows": [{"g": NaN, "v": 1}], "column": "v", "group_by": ["g"]}',
+        '{"values": [1e999]}',
+        # Deeper than the answer of a later request can be written, and than it can be read.
+        '{"values": ' + "[" * 200 + "]" * 200 + "}",
+        '{"values": ' + "[" * 100_000 + "]" * 100_000 + "}",
+    ],
+)
+def test_arguments_no_answer_can_carry_are_not_run(
+    client: TestClient, fake_llm: FakeLiteLLM, arguments: str
+) -> None:
+    call = tool_call(AGGREGATE if "rows" in arguments or "values" in arguments else CALCULATE, {})
+    call["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"] = arguments
+    fake_llm.queue = [[call, "[DONE]"], [delta("Ohne."), "[DONE]"]]
+    cid = _new_conversation(client)
+
+    events = dict(_say(client, cid, "Rechne."))
+
+    assert "tool.started" not in events
+    assert events["turn.finished"]["message"]["content"] == "Ohne."
+    (note,) = [m["content"] for m in fake_llm.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "not run" in note
+    opened = client.get(f"/api/v1/conversations/{cid}")
+    assert opened.status_code == 200
+    assert [m["tools"] for m in opened.json()["messages"]] == [[], []]
+
+
 def test_a_person_switches_them_off_per_conversation_and_by_default(
     client: TestClient, fake_llm: FakeLiteLLM
 ) -> None:
