@@ -38,7 +38,6 @@ All notable changes to this project are documented in this file. The format foll
   waiting write expires, a write that has run stays done, and the class of the conversation does
   not drop. The edit is audited and journaled as a deletion, and the person export names when a
   message was edited (`edited_at`).
-
 - **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
   both platforms and scans them on a pull request that changes them, and every night for the
   default branch and the newest release branch once it is on `main`.
@@ -60,6 +59,11 @@ All notable changes to this project are documented in this file. The format foll
 - **Tool servers by the class of the conversation** (#56): a server whose class is below it is not
   offered, also within a step once a tool result raises the class. The conversation names the
   server and the reason instead of leaving it out silently.
+
+### Fixed
+
+- **A long answer keeps its conversation busy** (#59): a step that ran longer than the model
+  timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 
 ## [0.5.0] - 2026-12-23
 

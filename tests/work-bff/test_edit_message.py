@@ -4,10 +4,12 @@ removed by a request that is refused."""
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -15,7 +17,8 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from papaia_kit.audit import validate_event
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from conftest import (
     FakeLiteLLM,
@@ -29,7 +32,17 @@ from mcpfakes import FakeMcpServer, tool_call
 from mefakes import EXPORT_SCHEMA_FILE
 from test_mcp import _conversation_with_qdrant
 from test_tool_audit import _confirm, _event, _halt, _pending_write, make_mcp, qdrant
-from work_bff.db import MessageTool, PendingAction
+from work_bff.db import (
+    Conversation,
+    ConversationClass,
+    Database,
+    Message,
+    MessageTool,
+    PendingAction,
+    utcnow,
+)
+from work_bff.engine import turns
+from work_bff.engine.llm import Chunk
 from work_bff.state import AppState
 
 __all__ = ["make_mcp", "qdrant"]
@@ -275,6 +288,82 @@ def test_no_edit_while_an_answer_is_written(signed_in: TestClient, fake_llm: Fak
     read_events(_edit(signed_in, cid, 0, "Andere Frage"))
     # The step released the conversation again.
     assert locks.try_acquire(cid)
+
+
+def test_a_long_answer_keeps_the_conversation_busy(
+    signed_in: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cid = _new(signed_in)
+    state = _state(signed_in)
+    now = [0.0]
+    monkeypatch.setattr(turns, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    taken: list[bool] = []
+
+    async def slow(**_: Any) -> AsyncIterator[Chunk]:
+        # Longer in total than the age at which a lock counts as left behind.
+        for _ in range(3):
+            now[0] += state.settings.llm_timeout - 1
+            yield Chunk(content="x")
+        taken.append(state.turn_locks.try_acquire(cid))
+
+    monkeypatch.setattr(state.llm, "stream_chat", slow)
+    _ask(signed_in, cid, "Erste Frage")
+
+    assert taken == [False]
+
+
+async def test_a_delete_meanwhile_waits_for_the_edit(
+    postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The edit holds the conversation's row on PostgreSQL. A deletion that arrives while it runs
+    waits, so the edit does not fail once its line is in the erasure journal."""
+    db = Database(postgres_url)
+    try:
+        await db.migrate()
+        async with db.sessionmaker() as session, session.begin():
+            conversation = Conversation(owner="anna")
+            session.add(conversation)
+            await session.flush()
+            session.add(ConversationClass(conversation_id=conversation.id, data_class="internal"))
+            question, answer = (
+                Message(conversation_id=conversation.id, position=i, role=role, content=text)
+                for i, (role, text) in enumerate([("user", "Alt"), ("assistant", "Antwort")])
+            )
+            session.add_all([question, answer])
+
+        async def delete_it() -> None:
+            async with db.sessionmaker() as session, session.begin():
+                await session.execute(
+                    delete(Conversation).where(Conversation.id == conversation.id)
+                )
+
+        read = turns._messages
+        meanwhile: list[asyncio.Task[None]] = []
+        finished_early: list[bool] = []
+
+        async def read_then_delete(session: AsyncSession, conversation_id: str) -> list[Message]:
+            rows = await read(session, conversation_id)
+            meanwhile.append(asyncio.create_task(delete_it()))
+            done, _ = await asyncio.wait(meanwhile, timeout=1)
+            finished_early.append(bool(done))
+            return rows
+
+        monkeypatch.setattr(turns, "_messages", read_then_delete)
+        await turns.prepare_turn(
+            db.sessionmaker,
+            conversation_id=conversation.id,
+            owner="anna",
+            model="m",
+            content="Neu",
+            system="s",
+            char_budget=100,
+            data_class="internal",
+            edit=turns.Edit(question.id, answer.id, utcnow()),
+        )
+        await asyncio.wait_for(meanwhile[0], timeout=30)
+        assert finished_early == [False]
+    finally:
+        await db.dispose()
 
 
 def test_a_conversation_that_changed_since_is_left_alone(signed_in: TestClient) -> None:

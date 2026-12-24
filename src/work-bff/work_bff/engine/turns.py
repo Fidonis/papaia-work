@@ -71,7 +71,8 @@ class TurnError(Exception):
 class TurnLocks:
     """One running step per conversation in this process.
 
-    A lock older than `max_age` is treated as left behind by a step that never ended.
+    A running step renews its lock with every chunk of the model and every finished tool call.
+    A lock not renewed for `max_age` is treated as left behind by a step that never ended.
     """
 
     def __init__(self, max_age: float) -> None:
@@ -85,6 +86,11 @@ class TurnLocks:
             return False
         self._busy[conversation_id] = now
         return True
+
+    def renew(self, conversation_id: str) -> None:
+        """The step holding the lock is still at work: its age counts from now."""
+        if conversation_id in self._busy:
+            self._busy[conversation_id] = time.monotonic()
 
     def release(self, conversation_id: str) -> None:
         self._busy.pop(conversation_id, None)
@@ -265,11 +271,14 @@ async def prepare_turn(
     `data_class` is the class of what this step adds (the person's input, a mailbox); the step
     carries at least the class the conversation already holds, and the conversation keeps it."""
     async with sessionmaker() as db, db.begin():
-        conversation = await db.scalar(
-            select(Conversation).where(
-                Conversation.id == conversation_id, Conversation.owner == owner
-            )
+        query = select(Conversation).where(
+            Conversation.id == conversation_id, Conversation.owner == owner
         )
+        if edit is not None:
+            # A deletion takes no turn lock. On PostgreSQL it waits for this row, so it cannot
+            # take the messages away once the edit is in the erasure journal.
+            query = query.with_for_update()
+        conversation = await db.scalar(query)
         if conversation is None:
             raise TurnError("not_found", 404)
         # Before a removed answer goes: its tool results were in the context once.
@@ -533,6 +542,7 @@ async def stream_turn(
         """Stores the tool line; a result the model gets raises the class of the calls after
         it, kept with the conversation in the same transaction."""
         nonlocal request_class
+        locks.renew(turn.conversation_id)
         if outcome.tool_text:
             request_class = highest([request_class, outcome.data_class])
         async with sessionmaker() as db, db.begin():
@@ -646,6 +656,7 @@ async def stream_turn(
                     tools=named or None,
                     tool_choice="none" if named and (not offer or calls_left <= 0) else None,
                 ):
+                    locks.renew(turn.conversation_id)
                     if chunk.prompt_tokens is not None:
                         usage["prompt_tokens"] = chunk.prompt_tokens
                     if chunk.completion_tokens is not None:

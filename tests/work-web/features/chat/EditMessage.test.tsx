@@ -72,9 +72,11 @@ interface Setup {
   /** What the conversation holds when it is read again. */
   stored?: () => Message[];
   locale?: Locale;
+  /** The personal setting; false: Ctrl+Enter sends. */
+  sendOnEnter?: boolean;
 }
 
-function setup({ messages = TWO_TURNS, answer, stored, locale = "de" }: Setup = {}) {
+function setup({ messages = TWO_TURNS, answer, stored, locale = "de", sendOnEnter = true }: Setup = {}) {
   posts = [];
   const conversation: Conversation = {
     id: "c1",
@@ -97,7 +99,8 @@ function setup({ messages = TWO_TURNS, answer, stored, locale = "de" }: Setup = 
     }),
   );
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  client.setQueryData(keys.me, { csrf_token: "t", partner_name: "papaia", settings: DEFAULT_SETTINGS } as Me);
+  const settings = { ...DEFAULT_SETTINGS, send_on_enter: sendOnEnter };
+  client.setQueryData(keys.me, { csrf_token: "t", partner_name: "papaia", settings } as Me);
   client.setQueryData<ModelList>(keys.models, { models: ["m"], default: "m" });
   client.setQueryData<Conversation>(keys.conversation("c1"), conversation);
   render(
@@ -134,6 +137,16 @@ describe("editing an own message", () => {
     expect(screen.queryByRole("textbox", { name: "Ihre Nachricht" })).not.toBeInTheDocument();
     expect(editButtons()[1]).toHaveFocus();
     expect(posts).toEqual([]);
+  });
+
+  it("sends with Ctrl+Enter where Enter adds a line", async () => {
+    setup({ sendOnEnter: false });
+    await userEvent.click(editButtons()[1]!);
+    await userEvent.type(field(), "{Enter}und mehr");
+    expect(field()).toHaveValue("Zweite Frage\nund mehr");
+    expect(posts).toEqual([]);
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(posts).toHaveLength(1));
   });
 
   it("sends the last message at once and moves on to the composer", async () => {
