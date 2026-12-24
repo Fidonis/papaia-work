@@ -144,7 +144,10 @@ export function Composer({
     add(pasted);
   };
 
-  const megabytes = (bytes: number) => numberText(locale, bytes / 1024 / 1024, bytes < 10 * 1024 * 1024 ? 1 : 0);
+  const sizeText = (bytes: number) =>
+    bytes < 1024 * 1024
+      ? `${numberText(locale, Math.ceil(bytes / 1024))} KB`
+      : `${numberText(locale, bytes / 1024 / 1024, 1)} MB`;
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -184,7 +187,7 @@ export function Composer({
               <li key={attachment.key} className={refused || attachment.failure ? "refused" : undefined}>
                 <Icon name="file-text" size="sm" />
                 <bdi>{name}</bdi>
-                <span className="muted">{megabytes(attachment.file.size)} MB</span>
+                <span className="muted">{sizeText(attachment.file.size)}</span>
                 <IconButton label={t("files.remove", { name })} icon="close" onClick={() => remove(attachment.key)} />
                 {attachment.problem ? (
                   <span className="file-problem">{refused ? t(refused) : null}</span>

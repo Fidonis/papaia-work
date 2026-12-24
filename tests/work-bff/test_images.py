@@ -384,7 +384,7 @@ def test_nginx_keeps_work_bffs_metrics_off_the_edge() -> None:
 
 def test_the_api_keeps_its_stream_settings() -> None:
     body = _pick(_locations(_render()), "/api/v1/conversations/1/messages").body
-    for line in ("proxy_buffering off;", "proxy_read_timeout 900s;", "client_max_body_size 12m;"):
+    for line in ("proxy_buffering off;", "proxy_read_timeout 900s;", "client_max_body_size 21m;"):
         assert line in body
 
 
