@@ -23,14 +23,19 @@ class JournalWriteError(RuntimeError):
 
 
 async def journaled(
-    erasure: WorkErasure | None, object_ref: str, sub: str, *, correlation_id: object
+    erasure: WorkErasure | None,
+    object_ref: str,
+    sub: str,
+    *,
+    correlation_id: object,
+    reason: str = "user_request",
 ) -> int | None:
     """Write the journal line of a deletion before its transaction; its `seq`, or None while
     the journal is off. If the line cannot be written, this raises and nothing is deleted."""
     if erasure is None:
         return None
     try:
-        entry = await erasure.record(object_ref, sub, correlation_id=correlation_id)
+        entry = await erasure.record(object_ref, sub, correlation_id=correlation_id, reason=reason)
     except Exception as exc:
         logger.warning("erasure journal: a line could not be written (%s)", type(exc).__name__)
         raise JournalWriteError("erasure journal not writable") from exc

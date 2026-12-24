@@ -337,14 +337,14 @@ async def prepare_turn(
     of what this step adds (the person's input, a mailbox); the step carries at least the class
     the conversation already holds, and the conversation keeps it."""
     async with sessionmaker() as db, db.begin():
-        query = select(Conversation).where(
-            Conversation.id == conversation_id, Conversation.owner == owner
+        # A deletion takes no turn lock. On PostgreSQL one of the two waits for this row: a
+        # deletion cannot take messages away once the edit is in the erasure journal, and a
+        # message sent while its conversation is deleted (also by its age) finds none.
+        conversation = await db.scalar(
+            select(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.owner == owner)
+            .with_for_update()
         )
-        if edit is not None:
-            # A deletion takes no turn lock. On PostgreSQL it waits for this row, so it cannot
-            # take the messages away once the edit is in the erasure journal.
-            query = query.with_for_update()
-        conversation = await db.scalar(query)
         if conversation is None:
             raise TurnError("not_found", 404)
         # Before a removed answer goes: its tool results were in the context once.
@@ -483,7 +483,7 @@ async def prepare_resume(
         if action is None:
             raise TurnError("action_not_found", 404)
         row = await db.get(MessageTool, action.message_tool_id)
-        conversation = await db.get(Conversation, conversation_id)
+        conversation = await db.get(Conversation, conversation_id, with_for_update=True)
         if row is None or conversation is None:
             raise TurnError("action_not_found", 404)
         last = await db.scalar(

@@ -67,6 +67,9 @@ class Me(BaseModel):
     admin: bool = False
     mcp: McpInfo | None = None
     files: FilesInfo
+    # The organisation's retention period in days: conversations without activity for longer
+    # are deleted (`work_bff.retention`). 0: none.
+    retention_days: int = 0
 
 
 class Profile(BaseModel):
@@ -326,6 +329,8 @@ class ConversationSummary(BaseModel):
     model: str | None
     created_at: datetime
     updated_at: datetime
+    # From when the retention period deletes it unless there is activity; null: never.
+    delete_after: datetime | None = None
 
 
 class ConversationDetail(ConversationSummary):
@@ -460,8 +465,13 @@ class AnalysisSummary(BaseModel):
     updated_at: datetime
 
 
+class AnalysisListItem(AnalysisSummary):
+    # From when the retention period deletes it unless there is activity; null: never.
+    delete_after: datetime | None = None
+
+
 class AnalysisList(BaseModel):
-    items: list[AnalysisSummary]
+    items: list[AnalysisListItem]
 
 
 class AnalysisDetail(AnalysisSummary):

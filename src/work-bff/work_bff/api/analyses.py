@@ -35,6 +35,7 @@ from work_bff.analysis.views import (
 from work_bff.api.schemas import (
     AnalysisDetail,
     AnalysisList,
+    AnalysisListItem,
     AnalysisPatch,
     AnalysisSummary,
     ColumnInfo,
@@ -51,6 +52,7 @@ from work_bff.erasure.applied import store_applied
 from work_bff.erasure.person import category_ref, object_ref
 from work_bff.frame.preferences import Preferences
 from work_bff.guard import require_effect
+from work_bff.retention import delete_after
 from work_bff.state import AppState, get_state
 
 router = APIRouter(prefix="/api/v1/analyses", tags=["analyses"])
@@ -116,13 +118,24 @@ def _title(name: str) -> str:
 
 @router.get("", response_model=AnalysisList)
 async def list_analyses(principal: CurrentPrincipal, state: State) -> AnalysisList:
+    days = state.settings.retention_days
     async with state.db.sessionmaker() as db:
-        rows = await db.scalars(
-            select(Analysis)
+        rows = await db.execute(
+            # With the last change of its conversation: the retention period counts both.
+            select(Analysis, Conversation.updated_at)
+            .join(Conversation, Conversation.id == Analysis.conversation_id)
             .where(Analysis.owner == principal.sub)
             .order_by(Analysis.updated_at.desc())
         )
-        return AnalysisList(items=[_summary(a) for a in rows])
+        return AnalysisList(
+            items=[
+                AnalysisListItem(
+                    **_summary(analysis).model_dump(),
+                    delete_after=delete_after(days, analysis.updated_at, answered),
+                )
+                for analysis, answered in rows
+            ]
+        )
 
 
 @router.post("", response_model=AnalysisDetail, status_code=status.HTTP_201_CREATED)
@@ -189,15 +202,16 @@ async def patch_analysis(
 ) -> AnalysisDetail:
     analysis = await _owned(state, principal, analysis_id)
     async with state.db.sessionmaker() as db, db.begin():
+        # A deletion locks the conversation first, also one by age: the change waits for it and
+        # finds nothing, or the deletion sees the change and keeps the analysis.
+        conversation = await db.get(Conversation, analysis.conversation_id, with_for_update=True)
         stored = await db.get(Analysis, analysis.id)
-        if stored is None:
+        if stored is None or conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         if body.title is not None:
             stored.title = body.title.strip()
             analysis.title = stored.title
-            conversation = await db.get(Conversation, analysis.conversation_id)
-            if conversation is not None:
-                conversation.title = stored.title
+            conversation.title = stored.title
         if body.view is not None:
             stored.view = normalize(body.view, analysis.columns).model_dump()
             analysis.view = stored.view

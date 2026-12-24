@@ -174,6 +174,12 @@ Errors answer with the kit's envelope (`application/problem+json`, codes `PK-*` 
 see [development.md](development.md#errors)); what a mail server or the model service said is
 logged with the correlation id and not sent.
 
+With a retention period (`WORK_RETENTION_DAYS`), `GET /api/v1/me` carries it as
+`retention_days`, and conversations (list, search, one) and listed analyses carry `delete_after`:
+from when they are deleted unless there is activity
+([development.md](development.md#retention-period-and-clearing-a-history)). The conversation list
+and the analyses state the period and mark what goes within a week.
+
 ### Files of a conversation
 
 A message can carry files: documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, HTML),

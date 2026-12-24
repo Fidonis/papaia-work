@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 
 import httpx
 from fastapi import FastAPI, Request
@@ -15,7 +16,7 @@ from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
-from work_bff import __version__
+from work_bff import __version__, retention
 from work_bff.api import (
     analyses,
     catalog_widgets,
@@ -230,6 +231,28 @@ def create_app(
             logger.info("preferences in work-db: WORK_PREFS_URL is not set")
         presets = PresetSource(settings.presets_file, db.sessionmaker)
         await presets.refresh()
+        sweeper = None
+        stop_sweep = asyncio.Event()
+        if settings.retention_days:
+
+            def may_delete() -> bool:
+                # Not while stopping, halted or behind the erasure journal: a deletion then
+                # would mark a restored database as replayed.
+                return (
+                    not stop_sweep.is_set()
+                    and not halt.halted()
+                    and (erasure is None or erasure.gate.background_allowed())
+                )
+
+            expire = partial(
+                retention.expire,
+                db.sessionmaker,
+                days=settings.retention_days,
+                erasure=erasure,
+                audit=audit,
+                may_go_on=may_delete,
+            )
+            sweeper = asyncio.create_task(retention.watch(expire, stop_sweep))
         app.state.work = AppState(
             settings=settings,
             db=db,
@@ -255,6 +278,10 @@ def create_app(
         try:
             yield
         finally:
+            # The running step ends first: it writes to the journal, work-db and the outbox.
+            stop_sweep.set()
+            if sweeper is not None:
+                await sweeper
             if listener is not None:
                 listener.stop()
             stop_watch.set()

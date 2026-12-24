@@ -11,6 +11,7 @@ import { Icon } from "../../frame/Icon";
 import { SignOutForm } from "../../frame/parts";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
+import { RetentionNote } from "../chat/Retention";
 import { Section } from "./Section";
 
 const NOTE_MAX = 2000;
@@ -192,6 +193,7 @@ export function SettingsPage() {
         ) : null}
 
         <Section id="s-data" title={t("settings.data")} lead={t("settings.data.lead")}>
+          <RetentionNote />
           <div className="pk-cluster">
             <a className="pk-btn" data-pk-variant="secondary" href="/api/v1/me/export" download>
               <Icon name="download" size="sm" />

@@ -85,13 +85,15 @@ exposes:
         until: deleted_by_person
         note:
           de: >-
-            Gespräche, Analysen, Postfächer, eigene Vorlagen, Anmeldungen und Einstellungen bis die Person sie
-            löscht oder ihre Daten insgesamt gelöscht werden; Sitzungen höchstens 12 Stunden.
-            Jede Löschung steht im Löschjournal und gilt nach einer Wiederherstellung erneut.
+            Gespräche, Analysen, Postfächer, eigene Vorlagen, Anmeldungen und Einstellungen bis die
+            Person sie oder alle ihre Daten löscht; Gespräche und Analysen auch nach der
+            Betreiberfrist, falls gesetzt; Sitzungen max. 12 Stunden. Das Löschjournal wiederholt
+            Löschungen nach einer Wiederherstellung.
           en: >-
-            Conversations, analyses, mailboxes, own templates, sign-ins and settings until the person deletes
-            them or all of the person's data is erased; sessions 12 hours at most. Every
-            deletion is in the erasure journal and applies again after a restore.
+            Conversations, analyses, mailboxes, own templates, sign-ins and settings until the
+            person deletes them or all their data; conversations and analyses also after the
+            operator's period, where set; sessions 12 hours at most. Every deletion is in the
+            erasure journal and applies again after a restore.
       categories:
         - id: conversations
           title: {de: "Gespräche", en: "Conversations"}

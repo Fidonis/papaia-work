@@ -32,6 +32,7 @@ import { EmptyState, ErrorMessage, Loading } from "../../frame/states";
 import { useI18n } from "../../i18n";
 import { failureOf, type Failure } from "../../lib/errors";
 import { SearchField, SearchResults, useSearchInput } from "./ConversationSearch";
+import { DeletionMark, RetentionNote } from "./Retention";
 import { useTurns } from "./turns";
 
 type ConversationColumn = "name" | "changed";
@@ -81,6 +82,7 @@ export function ConversationsPage() {
     <section className="page">
       <div className="page-inner">
         <SearchField text={search.text} onText={search.setText} onSubmit={search.submit} />
+        <RetentionNote />
         {search.query ? (
           <SearchResults query={search.query} />
         ) : (
@@ -102,7 +104,8 @@ export function ConversationsPage() {
                         <td>
                           <Link className="pk-link" to={`/c/${conversation.id}`}>
                             {label}
-                          </Link>
+                          </Link>{" "}
+                          <DeletionMark at={conversation.delete_after} />
                         </td>
                         <td>
                           <Moment value={conversation.updated_at} />
