@@ -15,6 +15,7 @@ import { rowLabel } from "../../frame/panel";
 import { ErrorMessage } from "../../frame/states";
 import { useI18n } from "../../i18n";
 import { failureOf } from "../../lib/errors";
+import { DeletionMark } from "./Retention";
 
 /** The longest query work-bff takes. */
 const QUERY_MAX = 200;
@@ -145,7 +146,11 @@ export function SearchResults({ query }: { query: string }) {
                   </Link>
                 }
                 meta={hit.snippet.length ? <Snippet hit={hit} /> : null}
-                trail={<Moment value={hit.updated_at} show="list" />}
+                trail={
+                  <>
+                    <DeletionMark at={hit.delete_after} /> <Moment value={hit.updated_at} show="list" />
+                  </>
+                }
               />
             ))}
           </List>

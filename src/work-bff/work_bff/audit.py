@@ -43,6 +43,8 @@ WRITER = "papaia-work"
 CATALOG_ID = "work"
 USER_ROLES = frozenset({"work-user"})
 _PLACEHOLDER = re.compile(r"%s|\?")
+# What `object_ref.id` of `papaia.audit/1` may hold.
+_OBJECT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}")
 
 
 class _Rows:
@@ -266,4 +268,32 @@ def operation_event(
         event["error_code"] = error_code
     if detail is not None:
         event["detail"] = dict(detail)
+    return event
+
+
+def service_deletion_event(
+    account: str, *, operation: str, correlation_id: str, person: str, count: int
+) -> dict[str, Any]:
+    """The row of conversations deleted without the person asking: by the retention period or a
+    command of the core. The service `account` acted; `person` is whose data went. Names no
+    conversation and no content."""
+    event: dict[str, Any] = {
+        "format": AUDIT_FORMAT,
+        "time": _now(),
+        "writer": WRITER,
+        "result": "allowed",
+        "event": "operation",
+        "correlation_id": correlation_id,
+        "role": "server",
+        "sub": account,
+        "identity_kind": "service",
+        "service_account": account,
+        "azp": account,
+        "catalog_id": CATALOG_ID,
+        "operation": operation,
+        "effect": "delete",
+        "detail": {"count": count},
+    }
+    if _OBJECT_ID.fullmatch(person):
+        event["object_ref"] = {"type": "person", "id": person}
     return event

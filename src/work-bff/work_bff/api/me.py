@@ -104,6 +104,7 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
             per_message=state.settings.files_per_message,
             extraction=state.extractor.configured,
         ),
+        retention_days=state.settings.retention_days,
     )
 
 
