@@ -46,9 +46,13 @@ All notable changes to this project are documented in this file. The format foll
   space free, and as much again while it runs. work-bff answers nothing until it is done; its
   health check now allows 10 minutes for the start. The database user creates the extension
   `pg_trgm`, which the user of the installation's work-db may.
-- **Going back after an edit.** Editing a message writes a line into the erasure journal that
-  0.5.0 and older do not know: their `erasure-replay` stops at it. Once a message has been
-  edited, replay the journal with this version before going back to an older one.
+- **Going back after an edit or a deletion by age.** Editing a message, the retention period
+  and `history-clear` write lines into the erasure journal that 0.5.0 and older do not know:
+  their `erasure-replay` stops at them. Once one of them has written, replay the journal with
+  this version before going back to an older one.
+- **Retention period.** It is off unless `WORK_RETENTION_DAYS` is set. Setting it deletes,
+  from a minute after the next start, every conversation without activity for longer, also
+  those that exist already.
 - **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
   themselves need no migration and no new setting.
 - **Widgets.** They appear once a module declares them and the core copies them into
@@ -63,6 +67,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Retention period and clearing a history** (#73): with `WORK_RETENTION_DAYS`, conversations
+  without activity for longer are deleted with their messages, files, tool results and search
+  entries, those of analyses (with the analysis) and mailboxes (the mailbox stays) included.
+  The conversation list and the analyses state the period and mark what goes within a week. An
+  answer that is being written is never cut off, and there is no exemption per conversation.
+  New commands `history-count` and `history-clear` do the same for one account, for
+  `papaia-ctl work clear-history`; settings, sign-ins and mail accounts stay. Each deletion is
+  in the erasure journal and the audit, without content. No migration of work-db.
 - **Documents and pictures in a conversation** (#57): files are added to a message by button,
   drop and paste. The text extraction of the core reads PDF, Office and picture files, also
   scans; work-bff parses none of them, and text files work without the service. The model gets

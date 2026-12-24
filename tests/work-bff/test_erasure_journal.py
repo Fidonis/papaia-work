@@ -18,6 +18,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,6 +26,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 # Skipped only where the kit cannot lock the journal (fcntl); on Linux, as in CI, a missing
 # piece fails the run instead of skipping it.
@@ -35,11 +37,13 @@ from fastapi.testclient import TestClient
 from papaia_kit.erasure import ErasureKey
 
 from conftest import FakeLiteLLM, assert_envelope, audit_rows
-from erasurefakes import ANNA, add_person, add_server, rows_naming
+from erasurefakes import ANNA, BEN, add_person, add_server, rows_naming
 from mefakes import BASE, DATA, PERSON, bearer, me_settings, new_key, realm, run
+from retentionfakes import add_analysis, add_conversation, days_ago
 from tlsfakes import FakeCA
+from work_bff import retention
 from work_bff.config import Settings
-from work_bff.db import Conversation, Database, MailAccount, WebSession, utcnow
+from work_bff.db import Analysis, Conversation, Database, MailAccount, WebSession, utcnow
 from work_bff.main import create_app
 from work_bff.state import AppState
 
@@ -336,7 +340,9 @@ def test_a_restored_database_is_refused_until_the_journal_is_replayed(
         assert client.get("/healthz").json() == {"status": "ok"}
 
 
-def _command(settings: Settings, command: str, **env: str) -> list[dict[str, Any]]:
+def _command(
+    settings: Settings, command: str, *, code: int = 0, **env: str
+) -> list[dict[str, Any]]:
     """Run a command of the core in a new process, as the core does; its JSON lines."""
     environment = {
         **os.environ,
@@ -359,8 +365,121 @@ def _command(settings: Settings, command: str, **env: str) -> list[dict[str, Any
         # Not the folder of a developer's .env.
         cwd=Path(settings.erasure_local_dir).parent,
     )
-    assert done.returncode == 0, done.stderr
+    assert done.returncode == code, done.stderr
     return [json.loads(line) for line in done.stdout.splitlines()]
+
+
+# --- deletions by age ----------------------------------------------------------------------------
+
+
+def _seed_by_age(client: TestClient) -> tuple[set[str], str, str]:
+    """Conversations of two people: the ids idle for 31 days, one of 29 days and one as old as
+    the first whose answer is being written."""
+
+    async def add() -> tuple[set[str], str, str]:
+        async with _state(client).db.sessionmaker() as db, db.begin():
+            idle = {await add_conversation(db, ANNA, idle=31) for _number in range(6)}
+            idle.add(await add_analysis(db, ANNA, idle=31, view_idle=31))
+            idle.add(await add_conversation(db, BEN, idle=31))
+            young = await add_conversation(db, ANNA, idle=29)
+            written = await add_conversation(db, ANNA, idle=31, status="streaming")
+            return idle, young, written
+
+    found: tuple[set[str], str, str] = run(client, add)
+    return found
+
+
+def _conversations(client: TestClient) -> set[str]:
+    async def ids() -> set[str]:
+        async with _state(client).db.sessionmaker() as db:
+            return set(await db.scalars(select(Conversation.id)))
+
+    found: set[str] = run(client, ids)
+    return found
+
+
+def _named(lines: list[dict[str, Any]]) -> list[str]:
+    assert all(line["object_ref"].startswith("conversations:") for line in lines)
+    return [i for line in lines for i in line["object_ref"].split(":")[1].split(".")]
+
+
+def test_clearing_a_history_is_journaled_and_applies_again_after_a_restore(
+    journal: Settings, fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    database = _database(journal)
+    backup = tmp_path / "backup.db"
+    with _app(journal, fake_llm) as client:
+        idle, young, written = _seed_by_age(client)
+    kept = {young, written}
+    shutil.copyfile(database, backup)
+
+    (result,) = _command(
+        journal,
+        "history-clear",
+        PAPAIA_PERSON_SUB=ANNA,
+        PAPAIA_HISTORY_BEFORE=days_ago(30).date().isoformat(),
+    )
+    assert (result["conversations"], result["analyses"], result["journaled"]) == (6, 1, True)
+    lines = _lines(journal)
+    # Seven conversations of one person: two lines, neither with the subject or any content.
+    assert [len(_named([line])) for line in lines] == [6, 1]
+    assert {line["reason"] for line in lines} == {"operator_request"}
+    assert {line["subject_ref"] for line in lines} == {_key(journal).subject_ref(ANNA)}
+    assert ANNA not in json.dumps(lines)
+    cleared = set(_named(lines))
+    assert len(cleared) == 7
+    assert cleared < idle
+    with _app(journal, fake_llm) as client:
+        assert _conversations(client) == (idle - cleared) | kept
+        assert _applied(client) == 2
+
+    # The backup comes back with everything; a clearing now would hide what has to be replayed.
+    shutil.copyfile(backup, database)
+    assert _command(journal, "history-clear", code=1, PAPAIA_PERSON_SUB=BEN) == []
+    assert len(_lines(journal)) == 2
+    with _app(journal, fake_llm) as client:
+        assert _conversations(client) == idle | kept
+        status, body = _replay_lifecycle(client)
+        assert status == 200, body
+        assert (body["applied"], body["ready"]) == (2, True)
+        assert _conversations(client) == (idle - cleared) | kept
+        assert _count(client, Analysis) == 0
+
+
+def test_the_retention_period_is_journaled_and_waits_for_the_replay(
+    journal: Settings, fake_llm: FakeLiteLLM, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = _database(journal)
+    backup = tmp_path / "backup.db"
+    with _app(journal, fake_llm) as client:
+        idle, young, written = _seed_by_age(client)
+    shutil.copyfile(database, backup)
+    # The start marks the unfinished answer as interrupted: nothing writes it any more.
+    gone = idle | {written}
+    with _app(journal, fake_llm) as client:
+        erasure = _state(client).erasure
+        assert erasure is not None
+        audit = _state(client).audit
+        sessionmaker = _state(client).db.sessionmaker
+
+        async def expire() -> None:
+            await retention.expire(sessionmaker, days=30, erasure=erasure, audit=audit)
+
+        run(client, expire)
+        assert _conversations(client) == {young}
+    lines = _lines(journal)
+    assert set(_named(lines)) == gone
+    assert {line["reason"] for line in lines} == {"retention"}
+
+    # Behind the journal, the service deletes nothing and writes nothing.
+    shutil.copyfile(backup, database)
+    monkeypatch.setattr(retention, "FIRST_RUN_SECONDS", 0.05)
+    with _app(journal.model_copy(update={"retention_days": 30}), fake_llm) as client:
+        time.sleep(1.0)
+        assert _conversations(client) == gone | {young}
+        assert len(_lines(journal)) == len(lines)
+        assert _replay_lifecycle(client)[0] == 200
+        assert _conversations(client) == {young}
 
 
 def test_the_erasure_of_a_person_is_journaled_and_replayed(
