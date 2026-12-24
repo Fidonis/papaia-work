@@ -110,9 +110,9 @@ def conversation(client: TestClient, model: str | None = None) -> str:
 
 def upload(client: TestClient, cid: str, name: str, data: bytes) -> httpx.Response:
     return client.post(
-        f"/api/v1/conversations/{cid}/files?filename={quote(name)}",
+        f"/api/v1/conversations/{cid}/files",
         content=data,
-        headers={"Content-Type": "application/octet-stream"},
+        headers={"Content-Type": "application/octet-stream", "X-File-Name": quote(name, safe="")},
     )
 
 

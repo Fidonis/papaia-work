@@ -92,7 +92,7 @@ uv run pytest                       # runs tests/work-bff
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
 | `DELETE /api/v1/conversations/{id}` | delete with all messages |
 | `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream`. `files` names uploaded files of the conversation the message carries ([files](#files-of-a-conversation)) |
-| `POST /api/v1/conversations/{id}/files?filename=` | upload a file, the request body being the file; answers as `text/event-stream` with `file.stored` or `file.refused` |
+| `POST /api/v1/conversations/{id}/files` | upload a file: the request body is the file, `X-File-Name` its name, percent-encoded; answers as `text/event-stream` with `file.stored` or `file.refused` |
 | `GET /api/v1/conversations/{id}/files/{file}` | download one of the person's own files; always an attachment |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
@@ -170,7 +170,8 @@ pictures (PNG, JPEG, TIFF, BMP, GIF) and text files. The composer takes them by 
 paste, uploads them one after the other when the message is sent, and then sends the message with
 their ids. A file that is refused sends nothing: the text and the files stay in the composer.
 
-**Upload.** The body is the file as it is. What can be refused at once is answered as an error:
+**Upload.** The body is the file as it is, its name in the header `X-File-Name` (UTF-8,
+percent-encoded), not in the address, which access logs keep. What can be refused at once is answered as an error:
 a conversation that is not the person's (404), a file over `WORK_FILE_MAX_BYTES` or empty, and a
 person whose files would pass `WORK_FILES_PERSON_MAX_BYTES`. Else the answer is a stream, since
 reading a scan takes minutes, longer than a proxy waits for a silent answer: comment lines while

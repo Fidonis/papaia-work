@@ -1,6 +1,7 @@
 """Files of a conversation: upload one to send it with the next message, and open one again.
 
-The file is the request body as it is (no multipart), so its size can be capped early. Reading
+The file is the request body as it is (no multipart), so its size can be capped early; its name
+comes percent-encoded in `X-File-Name`, not in the address, which access logs keep. Reading
 it can take minutes (OCR of a scan), longer than a proxy waits for a silent answer, so the
 upload answers with a stream: comments while the file is read, then `file.stored` with the file,
 or `file.refused` with the error envelope. What can be refused before (the conversation, the
@@ -13,9 +14,9 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import undefer
@@ -47,7 +48,7 @@ async def upload(
     request: Request,
     principal: CurrentPrincipal,
     state: State,
-    filename: Annotated[str, Query(min_length=1, max_length=1024)],
+    x_file_name: Annotated[str, Header(min_length=1, max_length=4096)],
 ) -> StreamingResponse:
     async with state.db.sessionmaker() as db:
         found = await db.scalar(
@@ -62,9 +63,8 @@ async def upload(
     async with state.db.sessionmaker() as db:
         if await store.used(db, principal.sub) + len(data) > state.settings.files_person_max_bytes:
             raise FileRefused("storage_full")
-    stream = _read_and_keep(
-        request, state, principal, conversation_id, store.clean_name(filename), data
-    )
+    name = store.clean_name(unquote(x_file_name))
+    stream = _read_and_keep(request, state, principal, conversation_id, name, data)
     return StreamingResponse(
         stream,
         media_type="text/event-stream",

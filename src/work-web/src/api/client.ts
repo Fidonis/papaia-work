@@ -155,13 +155,16 @@ export async function uploadConversationFile(
   signal: AbortSignal,
 ): Promise<FileInfo> {
   const correlationId = newCorrelationId();
-  const query = new URLSearchParams({ filename: file.name || "upload" });
-  const response = await fetch(`/api/v1/conversations/${conversationId}/files?${query}`, {
+  // The name travels in a header, since access logs keep addresses; a lone surrogate, which
+  // cannot be encoded, becomes U+FFFD.
+  const name = new TextDecoder().decode(new TextEncoder().encode(file.name || "upload"));
+  const response = await fetch(`/api/v1/conversations/${conversationId}/files`, {
     method: "POST",
     credentials: "same-origin",
     headers: {
       ...headers("POST", false, correlationId),
       "Content-Type": "application/octet-stream",
+      "X-File-Name": encodeURIComponent(name),
       Accept: "text/event-stream",
     },
     body: file,

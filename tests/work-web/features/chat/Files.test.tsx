@@ -137,7 +137,7 @@ function stream(events: [string, unknown][]): Response {
   return new Response(`: reading\n\n${body}`, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
-let posts: { url: string; body: unknown }[];
+let posts: { url: string; body: unknown; name?: string }[];
 
 function view(messages: Message[], upload: (signal: AbortSignal) => Response) {
   posts = [];
@@ -153,8 +153,8 @@ function view(messages: Message[], upload: (signal: AbortSignal) => Response) {
     "fetch",
     vi.fn(async (url: string, init: RequestInit) => {
       if ((init.method ?? "GET") === "GET") return Response.json(conversation);
-      if (url.includes("/files?")) {
-        posts.push({ url, body: init.body });
+      if (url.endsWith("/files")) {
+        posts.push({ url, body: init.body, name: (init.headers as Record<string, string>)["X-File-Name"] });
         return upload(init.signal!);
       }
       posts.push({ url, body: JSON.parse(String(init.body)) });
@@ -198,9 +198,11 @@ describe("files in a conversation", () => {
 
   it("uploads the files and then sends the message that carries them", async () => {
     view([], () => stream([["file.stored", STORED]]));
-    await attachAndSend("vertrag.pdf");
+    await attachAndSend("Kündigung Meier.pdf");
     await waitFor(() => expect(posts).toHaveLength(2));
-    expect(posts[0]!.url).toBe("/api/v1/conversations/c1/files?filename=vertrag.pdf");
+    // The name stays out of the address, which access logs keep.
+    expect(posts[0]!.url).toBe("/api/v1/conversations/c1/files");
+    expect(posts[0]!.name).toBe("K%C3%BCndigung%20Meier.pdf");
     expect(posts[1]).toMatchObject({
       url: "/api/v1/conversations/c1/messages",
       body: { content: "Welche Frist?", files: ["f1"] },
