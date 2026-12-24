@@ -622,6 +622,8 @@ export interface AdminServer {
   default_on: boolean;
   /** Kept off in new conversations by the installation, whatever `default_on` says. */
   new_off?: boolean;
+  /** The web search: no higher class can be set than the catalogue declares for it. */
+  class_limit?: string | null;
   access: "all" | "roles" | "request";
   roles: string[];
   instructions_mode: "use" | "ignore" | "replace";

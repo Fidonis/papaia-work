@@ -169,6 +169,7 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "https_required", _A): _INPUT,
     (Source.HTTP, "not_internal", _A): _INPUT,
     (Source.HTTP, "audience_missing", _A): _INPUT,
+    (Source.HTTP, "above_catalogue_class", _A): _INPUT,
     (Source.HTTP, "server_removed", _A): _CONFLICT,
     (Source.HTTP, "not_discovered", _A): _CONFLICT,
     (Source.HTTP, "state_conflict", _A): _CONFLICT,

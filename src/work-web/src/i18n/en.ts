@@ -709,6 +709,7 @@ export const en: Record<MessageKey, string> = {
   "admin.f.mode": "The person's identity",
   "admin.f.maxClass": "Highest data class",
   "admin.maxClassHelp": "Conversations with content above it do not offer the server.",
+  "admin.maxClassHelpLimit": "Conversations with content above it do not offer the server. The platform catalogue declares the web search up to “{max}”; a higher class cannot be chosen.",
   "admin.maxClassHelpExternal": "Data leaves the installation. Choose what the agreement with the provider allows.",
   "admin.f.audience": "Audience",
   "admin.f.identityHeaders": "Send the person's address and id (attribution only)",

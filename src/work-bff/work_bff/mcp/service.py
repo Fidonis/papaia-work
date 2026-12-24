@@ -21,6 +21,7 @@ import time
 import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -267,9 +268,13 @@ class McpService:
         self._catalog_digest = catalog.digest if catalog is not None else None
         entries = directory.read_catalogue(catalog, client_id=self.settings.oidc_client_id)
         # The web search is on in new conversations once approved, unless an administrator
-        # says otherwise (`websearch.starts_on`).
+        # says otherwise (`websearch.starts_on`), and never above its declared data class.
+        search = self.settings.web_search_server
         changes = await directory.reconcile(
-            self._sessionmaker, entries, on_when_new=self.settings.web_search_server
+            self._sessionmaker,
+            entries,
+            on_when_new=search,
+            class_limit=partial(websearch.class_limit, entry=search),
         )
         if changes:
             self.changed()

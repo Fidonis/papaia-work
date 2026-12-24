@@ -162,6 +162,8 @@ class AdminServer(BaseModel):
     mode_hint: ModeName
     audience: str | None
     max_class: str
+    # The web search: no higher class can be set than the catalogue declares for it.
+    class_limit: str | None = None
     state: str
     health: str
     health_detail: str

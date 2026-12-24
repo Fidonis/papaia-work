@@ -2,6 +2,8 @@
 
 - **Which server it is**: the one whose catalogue entry has that id, never its title. Of its
   tools the model gets `web_search` alone; the entry has no tool that fetches a page.
+- **Data class**: the terms leave the installation, so the server's maximum class is never
+  above what the entry declares for `web_search` (`class_limit`).
 - **What a new conversation starts with**: `WORK_WEB_SEARCH_DEFAULT=off` beats the
   administrator's and the person's default (`starts_on`). A person still switches it on in a
   conversation.
@@ -22,6 +24,7 @@ from urllib.parse import urlsplit
 
 from work_bff.db import McpServer
 from work_bff.mcp.directory import catalogue_of, slugify
+from work_bff.mcp.model import DATA_CLASSES
 
 TOOL = "web_search"
 # The envelope codes of the search server the workplace shows as its own; anything else is a
@@ -35,6 +38,16 @@ def is_search(server: McpServer, entry: str) -> bool:
     """Whether `server` is the web search of the core."""
     catalogue = catalogue_of(server)
     return bool(entry) and catalogue is not None and catalogue.get("entry") == entry
+
+
+def class_limit(server: McpServer, entry: str) -> str | None:
+    """The highest data class the web search may be set to: what its catalogue entry declares
+    for `web_search`, also where an operator lowered that. None for every other server."""
+    catalogue = catalogue_of(server)
+    if catalogue is None or not is_search(server, entry):
+        return None
+    declared = (catalogue.get("tool_classes") or {}).get(TOOL)
+    return declared if declared in DATA_CLASSES else "internal"
 
 
 def off_in_new(server: McpServer, entry: str, default: str) -> bool:

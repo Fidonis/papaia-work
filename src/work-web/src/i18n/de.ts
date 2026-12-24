@@ -708,6 +708,7 @@ export const de = {
   "admin.f.mode": "Identität der Person",
   "admin.f.maxClass": "Höchste Datenklasse",
   "admin.maxClassHelp": "Gespräche mit Inhalten darüber bieten den Server nicht an.",
+  "admin.maxClassHelpLimit": "Gespräche mit Inhalten darüber bieten den Server nicht an. Der Plattformkatalog lässt die Websuche nur bis „{max}“ zu; höher lässt sie sich nicht einstellen.",
   "admin.maxClassHelpExternal": "Daten verlassen die Installation. Wählen Sie, was der Vertrag mit dem Anbieter erlaubt.",
   "admin.f.audience": "Zielgruppe (Audience)",
   "admin.f.identityHeaders": "Adresse und Kennung der Person mitsenden (nur zur Zuordnung)",

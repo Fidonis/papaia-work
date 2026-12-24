@@ -78,17 +78,24 @@ def router(qdrant: FakeMcpServer, search_server: FakeMcpServer) -> Any:
     return router
 
 
-@pytest.fixture
-def services_file(tmp_path: Path) -> Path:
-    path = tmp_path / "services.json"
-    web = entry(
+def web_entry(data_class: str = "internal") -> dict[str, Any]:
+    """The core's entry, declaring `web_search` up to `data_class`."""
+    return entry(
         "websearch.web",
         "https://mcp-websearch:8443/mcp",
         provider="core:web-search-mcp",
         audience="mcp-websearch",
-        operations=[operation("web_search"), operation("describe_access")],
+        operations=[
+            operation("web_search", data_class=data_class),
+            operation("describe_access"),
+        ],
     )
-    write_catalogue(path, catalogue(qdrant_entry(), web))
+
+
+@pytest.fixture
+def services_file(tmp_path: Path) -> Path:
+    path = tmp_path / "services.json"
+    write_catalogue(path, catalogue(qdrant_entry(), web_entry()))
     return path
 
 
@@ -353,8 +360,54 @@ def test_a_refusal_of_the_search_shows_its_code_and_not_the_server_s_text(
     assert finished["sources"] == []
     (note,) = [m["content"] for m in fake_llm.requests[-1]["messages"] if m["role"] == "tool"]
     assert "PK-RATE-001" in note and "Server says" not in note
+    assert "Do not search again" in note
     line = stored_line(client, cid)
     assert (line["error"], line["sources"]) == ("PK-RATE-001", [])
+
+
+def test_after_refused_arguments_the_model_may_search_again(
+    mcp_client: Callable[..., TestClient], search_server: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = started(mcp_client)
+    search_server.call_error = {"code": -32602, "message": "x", "data": {"code": "PK-INPUT-001"}}
+
+    searching(client, fake_llm, _new_conversation(client))
+
+    (note,) = [m["content"] for m in fake_llm.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "Correct the arguments" in note and "Do not search again" not in note
+
+
+def test_the_search_takes_no_class_above_what_the_catalogue_declares(
+    mcp_client: Callable[..., TestClient],
+    search_server: FakeMcpServer,
+    fake_llm: FakeLiteLLM,
+    services_file: Path,
+) -> None:
+    client = started(mcp_client)
+    url = f"/api/v1/admin/mcp/servers/{server_of(client)}"
+    for above in ("confidential", "professional_secret"):
+        assert client.patch(url, json={"max_class": above}).status_code == 422
+    admin = admin_servers(client)["websearch-web"]
+    assert (admin["max_class"], admin["class_limit"]) == ("internal", "internal")
+    assert admin_servers(client)["qdrant"]["class_limit"] is None
+    # Lowering stays the administrator's choice and survives a reconciliation.
+    assert client.patch(url, json={"max_class": "public"}).status_code == 200
+    test_mcp.reconcile(client)
+    assert admin_servers(client)["websearch-web"]["max_class"] == "public"
+    assert client.patch(url, json={"max_class": "internal"}).status_code == 200
+
+    # A class the catalogue declares lower later reaches the approved server.
+    write_catalogue(services_file, catalogue(qdrant_entry(), web_entry("public")))
+    test_mcp.reconcile(client)
+    approve(client, "websearch-web", ["web_search"])
+    admin = admin_servers(client)["websearch-web"]
+    assert (admin["max_class"], admin["class_limit"]) == ("public", "public")
+    cid = _new_conversation(client)
+    body = {"items": [{"server_id": server_of(client), "tools": None}]}
+    assert client.put(f"/api/v1/conversations/{cid}/servers", json=body).status_code == 200
+    _say(client, cid)
+    assert _offered(fake_llm.requests[-1]) == []
+    assert search_server.calls == []
 
 
 def test_without_the_setting_the_entry_is_a_server_like_any_other(

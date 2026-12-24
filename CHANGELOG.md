@@ -55,7 +55,8 @@ All notable changes to this project are documented in this file. The format foll
   needs a search, and each person switches it off per conversation. The answer lists the sources
   with title and address, only what the search returned and only `http(s)`, and numbers the cited
   statements; the tool line shows the search terms that left the installation. The search is not
-  offered to a conversation above the server's data class, which the conversation says. New
+  offered to a conversation above the server's data class, which the conversation says and which
+  cannot be set above the class the catalogue declares for `web_search`. New
   settings `WORK_WEB_SEARCH_SERVER` and `WORK_WEB_SEARCH_DEFAULT` (`on`/`off`; `off` keeps the
   search off in every new conversation, as the core does in security profile `kritis`). The text
   export lists the search terms and the sources; the person export and the deletion cover them
@@ -108,6 +109,8 @@ All notable changes to this project are documented in this file. The format foll
   timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 - **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
   changed `azp` does not send an approved server back to review.
+- A conversation started on the start page before the list of tool servers has loaded starts with
+  the default servers, no longer with none.
 
 ## [0.5.0] - 2026-12-23
 

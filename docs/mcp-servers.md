@@ -734,8 +734,10 @@ The web search of the core is a catalogue server like any other (`websearch.web`
 - **Data class.** The search terms come from the conversation and leave the installation, so the
   class rule of §10.2 applies to them: a conversation above the server's class is not offered the
   search, and the composer says why. The workplace cannot tell how confidential typed text is;
-  typed text counts as `WORK_TEXT_DATA_CLASS`, and the help of the workplace tells people so. An
-  administrator who raises the maximum class of the server lets higher content reach the search.
+  typed text counts as `WORK_TEXT_DATA_CLASS`, and the help of the workplace tells people so. The
+  maximum class of the search cannot be set above what its catalogue entry declares for
+  `web_search` (`internal`, or lower where the operator lowered it), because the terms go to
+  external search engines.
 - **Model.** While the search is offered, the instructions say to search only when a question
   needs it, to keep confidential and personal details out of the terms, and to link each
   statement to the address of the result it rests on.

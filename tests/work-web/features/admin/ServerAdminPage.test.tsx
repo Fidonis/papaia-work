@@ -162,3 +162,20 @@ describe("the approval of a tool server", () => {
     expect(screen.getByText(/Kein Werkzeug dieses Servers ist freigegeben/)).toBeInTheDocument();
   });
 });
+
+describe("the highest data class", () => {
+  const options = () =>
+    Array.from(screen.getByRole<HTMLSelectElement>("combobox", { name: "Höchste Datenklasse" }).options, (o) => o.value);
+
+  it("offers no class above the one the catalogue declares for the web search", () => {
+    const search = { ...SERVER, max_class: "internal", class_limit: "internal" };
+    setup(search, search);
+    expect(options()).toEqual(["public", "internal"]);
+    expect(screen.getByText(/nur bis „Intern“ zu/)).toBeInTheDocument();
+  });
+
+  it("offers every class for any other server", () => {
+    setup(SERVER, SERVER);
+    expect(options()).toHaveLength(8);
+  });
+});

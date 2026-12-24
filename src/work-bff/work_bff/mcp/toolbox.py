@@ -153,9 +153,14 @@ class McpToolBox:
                 current_correlation_id(),
             )
             if search and exc.envelope in websearch.CODES:
+                # Refused arguments searched nothing and can be put right.
+                advice = (
+                    "Correct the arguments before you search again."
+                    if exc.envelope == "PK-INPUT-001"
+                    else "Do not search again in this answer; say that the search failed."
+                )
                 return ToolOutcome(
-                    f"The web search failed ({exc.envelope}) and returned nothing. Do not "
-                    "search again in this answer; say that the search failed.",
+                    f"The web search failed ({exc.envelope}) and returned nothing. {advice}",
                     ref.max_class,
                     exc.envelope,
                     tool_text=False,

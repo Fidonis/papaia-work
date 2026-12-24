@@ -114,6 +114,7 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (H, "https_required", A, "PK-INPUT-001", 422),
     (H, "not_internal", A, "PK-INPUT-001", 422),
     (H, "audience_missing", A, "PK-INPUT-001", 422),
+    (H, "above_catalogue_class", A, "PK-INPUT-001", 422),
     (H, "server_removed", A, "PK-CONFLICT-001", 409),
     (H, "not_discovered", A, "PK-CONFLICT-001", 409),
     (H, "state_conflict", A, "PK-CONFLICT-001", 409),
