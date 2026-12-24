@@ -376,7 +376,13 @@ async def create_conversation(
 ) -> ConversationSummary:
     start = None
     if body.preset is not None:
-        start = await start_from(state, principal, body.preset, own_model=body.model is not None)
+        start = await start_from(
+            state,
+            principal,
+            body.preset,
+            own_model=body.model is not None,
+            own_tools=body.servers is not None,
+        )
     model = await _resolve_model(state, body.model, None) if body.model else None
     if start is not None and model is None:
         model = start.model

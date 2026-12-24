@@ -2,7 +2,7 @@
 // and what a new version of its source would change.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api, ApiError } from "../../api/client";
@@ -112,11 +112,12 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
   const [form, setForm] = useState<Form>(() => formOf(preset));
   // Another version (saved, or taken over from the source) fills the form again, without
   // remounting it: the keyboard focus stays.
-  const [shown, setShown] = useState(preset?.version);
-  if (preset && preset.version !== shown) {
-    setShown(preset.version);
+  const [shown, setShown] = useState(preset?.revision);
+  if (preset && preset.revision !== shown) {
+    setShown(preset.revision);
     setForm(formOf(preset));
   }
+  const actions = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
 
@@ -142,7 +143,8 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
   const path = preset ? `/${encodeURIComponent(preset.id)}` : "";
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const next = await send(path, preset ? "PUT" : "POST", bodyOf(form));
+    const body = bodyOf(form);
+    const next = await send(path, preset ? "PUT" : "POST", preset ? { ...body, revision: preset.revision } : body);
     if (next && !preset) void navigate(`/admin/presets/${next.id}`, { replace: true });
   };
 
@@ -187,7 +189,7 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
   return (
     <section className="page">
       <div className="page-inner">
-        <div className="pk-cluster">
+        <div className="pk-cluster" ref={actions} tabIndex={-1}>
           <Link to="/admin/presets" className="pk-btn" data-pk-variant="ghost" data-pk-size="sm">
             {t("presets.back")}
           </Link>
@@ -200,7 +202,12 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
                   <Button
                     size="sm"
                     disabled={busy}
-                    onClick={() => void send(`${path}/enabled`, "PUT", { enabled: preset.state !== "enabled" })}
+                    onClick={() =>
+                      void send(`${path}/enabled`, "PUT", {
+                        enabled: preset.state !== "enabled",
+                        revision: preset.revision,
+                      })
+                    }
                   >
                     {t(preset.state === "enabled" ? "presets.disable" : "presets.enable")}
                   </Button>
@@ -224,7 +231,12 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
             offer={preset.offer}
             options={options}
             busy={busy}
-            decide={(take) => void send(`${path}/new-version`, "POST", { take })}
+            decide={(take) =>
+              void send(`${path}/new-version`, "POST", { take, revision: preset.offer_revision }).then((next) => {
+                // The comparison and its buttons are gone: the focus would be lost with them.
+                if (next) actions.current?.focus();
+              })
+            }
           />
         ) : null}
         <form className="pk-card" onSubmit={(event) => void submit(event)}>

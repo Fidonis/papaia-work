@@ -89,7 +89,7 @@ uv run pytest                       # runs tests/work-bff
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply; `preset` starts it with a [preset](#presets), whose model and tool servers apply where the request names none |
 | `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
 | `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
-| `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the source's new version of a preset changed here, or keep the own one |
+| `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
 | `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
@@ -265,10 +265,14 @@ one written in the workplace starts disabled. An administrator can open and star
 is not offered, to try it. `roles` limits who sees it (empty: everybody with access); the file's
 roles are the initial ones, later only the administration changes them.
 
-**Updates.** A preset nobody changed follows its source. One changed here keeps the change; the
-administration shows the new version and what differs, and takes it or keeps the own one. A
-preset the file no longer names is hidden and cannot be started; its settings and changes stay
-and apply again when it returns.
+**Updates.** An enabled preset never changes on its own: a new version of its source with other
+content waits, and so does one for a preset changed here. The administration shows it with what
+differs and takes it or keeps the current one. A preset that is not enabled and that nobody
+changed follows its source, as does a version that only renames the same content. Enabling,
+changing and deciding name the content that was shown (`revision`, `offer_revision`); where it
+has changed in the meantime, the request answers `409` `PK-CONFLICT-001`. A preset the file no
+longer names is hidden and cannot be started; its settings and changes stay and apply again when
+it returns.
 
 **In a conversation.** The conversation keeps the version it was started with: its
 instructions go into the system prompt after the rules of the workplace, which they do not

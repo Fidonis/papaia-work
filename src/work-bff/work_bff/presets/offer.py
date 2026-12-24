@@ -42,16 +42,20 @@ def may_start(preset: Preset, roles: Sequence[str], *, admin: bool) -> bool:
     return admin and preset.owner is None and preset.removed_at is None
 
 
-async def find(db: AsyncSession, key: str) -> Preset | None:
-    """The preset of an address. Links of other modules carry no dots (kit `contract/pages.md`):
-    there the id stands with hyphens instead, if only one preset then matches."""
+async def find(db: AsyncSession, key: str, roles: Sequence[str], *, admin: bool) -> Preset | None:
+    """The preset of an address as the person may start it, None else.
+
+    Links of other modules carry no dots (kit `contract/pages.md`): there the id stands with
+    hyphens instead. Only presets the person may start count, so that one they do not see never
+    takes the address of another; of two, the one in their choice."""
     preset = await db.get(Preset, key)
     if preset is not None or "." in key:
-        return preset
-    found = list(
-        await db.scalars(select(Preset).where(func.replace(Preset.id, ".", "-") == key).limit(2))
-    )
-    return found[0] if len(found) == 1 else None
+        return preset if preset is not None and may_start(preset, roles, admin=admin) else None
+    found = list(await db.scalars(select(Preset).where(func.replace(Preset.id, ".", "-") == key)))
+    matches = [p for p in found if offered_to(p, roles)] or [
+        p for p in found if may_start(p, roles, admin=admin)
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 async def content_of(db: AsyncSession, version_id: str) -> PresetContent:

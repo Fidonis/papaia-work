@@ -844,7 +844,7 @@ export const de = {
   "presets.state.disabled": "Ausgeschaltet",
   "presets.removed": "Nicht mehr bereitgestellt",
   "presets.removedHint": "Die Herkunft stellt diese Vorlage zurzeit nicht bereit. Einstellungen und Änderungen bleiben erhalten.",
-  "presets.changed": "Hier geändert",
+  "presets.changed": "Weicht von der Herkunft ab",
   "presets.newVersion": "Neue Version",
   "presets.everybody": "Alle",
   "presets.lang.de": "Deutsch",
@@ -869,11 +869,11 @@ export const de = {
   "presets.try": "Ausprobieren",
   "presets.back": "Alle Vorlagen",
   "presets.update.title": "Neue Version verfügbar",
-  "presets.update.text": "Die Herkunft liefert Version {version}. Ihre Änderungen bleiben, bis Sie entscheiden.",
-  "presets.update.own": "Ihre Fassung",
+  "presets.update.text": "Die Herkunft liefert Version {version}. Bis Sie entscheiden, gilt die bisherige Fassung.",
+  "presets.update.own": "Bisherige Fassung",
   "presets.update.theirs": "Neue Version",
   "presets.update.take": "Neue Version übernehmen",
-  "presets.update.keep": "Eigene Fassung behalten",
+  "presets.update.keep": "Bisherige Fassung behalten",
 } as const;
 
 export type MessageKey = keyof typeof de;

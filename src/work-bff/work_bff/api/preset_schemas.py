@@ -52,7 +52,8 @@ class AdminPresetSummary(BaseModel):
     state: Literal["new", "enabled", "disabled"]
     # Its source does not provide it at the moment; settings and changes are kept.
     removed: bool
-    # Changed here, so a later version of the source does not replace it.
+    # Differs from what the source provided when it was last decided: changed here, or the
+    # source's newer content was declined.
     changed: bool
     update_available: bool
     roles: list[str]
@@ -69,6 +70,10 @@ class AdminPreset(AdminPresetSummary):
     base_version: str | None
     # The content of the new version of the source, to compare; None without one.
     offer: PresetContent | None
+    # What a decision refers to: the content shown, and that of the source's new version. A
+    # decision on anything else answers 409, so that nobody releases text they have not seen.
+    revision: str
+    offer_revision: str | None
 
 
 class PresetToolOption(BaseModel):
@@ -89,10 +94,19 @@ class PresetWrite(BaseModel):
     )
 
 
+class PresetChange(PresetWrite):
+    # `AdminPreset.revision` of the preset the change was made on.
+    revision: str = Field(max_length=36)
+
+
 class PresetEnabled(BaseModel):
     enabled: bool
+    # `AdminPreset.revision`; enabling releases exactly that content.
+    revision: str = Field(max_length=36)
 
 
 class PresetNewVersion(BaseModel):
     # True: take the source's version; False: keep the own one and drop the notice.
     take: bool
+    # `AdminPreset.offer_revision`, the new version that was compared.
+    revision: str = Field(max_length=36)

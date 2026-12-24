@@ -68,8 +68,9 @@ All notable changes to this project are documented in this file. The format foll
 
 - **Presets** (#76): instructions, tools and a model under one name. Administrators create,
   change, try, enable and disable them and choose the roles that see them; presets of add-ons and
-  the operator are imported and offered once enabled, changes made here outlast updates, and a new
-  version of the source is shown with what differs. People start a conversation from the start page
+  the operator are imported and offered once enabled, changes made here outlast updates, and an
+  enabled preset takes new content of its source only once an administrator has taken the new
+  version, which is shown with what differs. People start a conversation from the start page
   or from the preset's own address `/presets/<id>`, which other modules link as
   `work:preset:<id>`. The conversation keeps the version it was started with; a preset never
   widens rights, and what is left out of it is said.

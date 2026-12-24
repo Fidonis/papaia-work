@@ -21,6 +21,7 @@ from work_bff.api.preset_schemas import (
     AdminPreset,
     AdminPresetList,
     AdminPresetSummary,
+    PresetChange,
     PresetDetail,
     PresetEnabled,
     PresetList,
@@ -77,8 +78,8 @@ async def _startable(
     await state.presets.refresh()
     admin = state.settings.admin_role in principal.roles
     async with state.db.sessionmaker() as db:
-        preset = await offer.find(db, key)
-        if preset is None or not offer.may_start(preset, principal.roles, admin=admin):
+        preset = await offer.find(db, key, principal.roles, admin=admin)
+        if preset is None:
             raise _not_found()
         content = await offer.content_of(db, preset.current_version_id)
     return preset, preset.current_version_id, content
@@ -96,14 +97,22 @@ class Start:
 
 
 async def start_from(
-    state: AppState, principal: Principal, key: str, *, own_model: bool = False
+    state: AppState,
+    principal: Principal,
+    key: str,
+    *,
+    own_model: bool = False,
+    own_tools: bool = False,
 ) -> Start:
-    """`own_model`: the person chose a model for the conversation, the preset's is not used."""
+    """`own_model`, `own_tools`: the person chose a model or the tool servers for the
+    conversation; those of the preset are not used, and none of them counts as left out."""
     preset, version_id, content = await _startable(state, principal, key)
     model, left_out = (None, None) if own_model else await _model_for(state, content.model)
-    tools = await offer.plan_tools(
-        state.mcp, principal, content.tools, limit=state.settings.mcp_max_tools
-    )
+    tools = offer.ToolPlan()
+    if not own_tools:
+        tools = await offer.plan_tools(
+            state.mcp, principal, content.tools, limit=state.settings.mcp_max_tools
+        )
     return Start(preset.id, version_id, model, left_out, tools)
 
 
@@ -155,7 +164,6 @@ async def get_preset(key: str, principal: CurrentPrincipal, state: State) -> Pre
 
 def _summary(preset: Preset, content: PresetContent) -> AdminPresetSummary:
     imported = preset.source_type != _MANUAL
-    changed = imported and preset.current_version_id != preset.base_version_id
     return AdminPresetSummary(
         id=preset.id,
         title=content.title,
@@ -163,8 +171,8 @@ def _summary(preset: Preset, content: PresetContent) -> AdminPresetSummary:
         source_name=preset.source_name,
         state=preset.state,  # type: ignore[arg-type]  # stored values
         removed=preset.removed_at is not None,
-        changed=changed,
-        update_available=changed and preset.source_version_id != preset.base_version_id,
+        changed=imported and preset.current_version_id != preset.base_version_id,
+        update_available=imported and preset.source_version_id != preset.base_version_id,
         roles=list(preset.roles or []),
     )
 
@@ -195,7 +203,15 @@ async def _detail(db: AsyncSession, preset: Preset) -> AdminPreset:
         source_version=source.label if source else None,
         base_version=base.label if base else None,
         offer=offered,
+        revision=preset.current_version_id,
+        offer_revision=preset.source_version_id if offered else None,
     )
+
+
+def _same(shown: str, held: str | None) -> None:
+    """Refuses a decision on a content that is not the one the preset holds now."""
+    if shown != held:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="preset_changed")
 
 
 async def _locked(db: AsyncSession, preset_id: str) -> Preset:
@@ -322,7 +338,7 @@ async def get_one(preset_id: str, _: Admin, state: State) -> AdminPreset:
 
 
 @router.put("/api/v1/admin/presets/{preset_id}", response_model=AdminPreset)
-async def change(preset_id: str, body: PresetWrite, admin: Admin, state: State) -> AdminPreset:
+async def change(preset_id: str, body: PresetChange, admin: Admin, state: State) -> AdminPreset:
     acting = await require_effect(state, admin, "change_preset", Effect.WRITE)
     async with state.db.sessionmaker() as db:
         found = await _locked(db, preset_id)
@@ -337,6 +353,7 @@ async def change(preset_id: str, body: PresetWrite, admin: Admin, state: State) 
     content = body.content.stored()
     async with state.db.sessionmaker() as db, db.begin():
         preset = await _locked(db, preset_id)
+        _same(body.revision, preset.current_version_id)
         current = await db.get_one(PresetVersion, preset.current_version_id)
         preset.roles = _roles(body)
         preset.updated_at = utcnow()
@@ -379,6 +396,8 @@ async def set_enabled(
         preset = await _locked(db, preset_id)
         if body.enabled and preset.removed_at is not None:
             raise HTTPException(status.HTTP_409_CONFLICT, detail="preset_removed")
+        if body.enabled:
+            _same(body.revision, preset.current_version_id)
         preset.state = "enabled" if body.enabled else "disabled"
         preset.updated_at = utcnow()
         await db.flush()
@@ -396,6 +415,7 @@ async def decide_new_version(
         preset = await _locked(db, preset_id)
         if preset.source_version_id is None or (preset.source_version_id == preset.base_version_id):
             raise HTTPException(status.HTTP_409_CONFLICT, detail="no_new_version")
+        _same(body.revision, preset.source_version_id)
         preset.base_version_id = preset.source_version_id
         if body.take:
             preset.current_version_id = preset.source_version_id

@@ -786,6 +786,9 @@ export interface AdminPreset extends AdminPresetSummary {
   base_version: string | null;
   /** The content of the source's new version; null without one. */
   offer: PresetContent | null;
+  /** The content shown and that of the new version: a decision names what it was made on. */
+  revision: string;
+  offer_revision: string | null;
 }
 
 export interface PresetOptions {

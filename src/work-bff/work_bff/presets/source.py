@@ -2,8 +2,9 @@
 
 The file is looked at before presets are listed, opened or started, and read again when it
 changed. A new preset arrives as "new" and is offered to nobody until an administrator enables
-it. A later version of the source replaces the content only where nobody changed it here; a
-changed one is kept and the new version waits for the administrator. A preset the file no longer
+it. A later version of the source replaces the content only of a preset that is not enabled and
+that nobody changed here; an enabled or a changed one is kept and the new version waits for the
+administrator, who so has seen the instructions everybody gets. A preset the file no longer
 names is hidden, never discarded: the core leaves one out while a tool of it is not declared, and
 it returns with the same id. Without a file there are no presets; while the file cannot be read
 or is invalid, the last good state stays.
@@ -115,9 +116,10 @@ async def _apply(sessionmaker: async_sessionmaker[AsyncSession], entries: list[F
             )
             db.add(version)
             current = await db.get(PresetVersion, row.current_version_id)
-            # Unchanged here, or changed to what the source now says: the new version applies.
-            follows = row.current_version_id == row.base_version_id or (
-                current is not None and current.content == content
+            # The content in use (only its version's name is new), or one nobody released
+            # or changed here: the new version applies. Else it waits for the administrator.
+            follows = (current is not None and current.content == content) or (
+                row.state != "enabled" and row.current_version_id == row.base_version_id
             )
             row.source_version_id = version.id
             if follows:

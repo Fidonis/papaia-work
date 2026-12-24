@@ -99,9 +99,40 @@ def admin_preset(client: TestClient, preset_id: str = PRESET_ID) -> dict[str, An
     return dict(response.json())
 
 
+def set_enabled(
+    client: TestClient,
+    preset_id: str = PRESET_ID,
+    enabled: bool = True,
+    revision: str | None = None,
+) -> Any:
+    shown = revision or admin_preset(client, preset_id)["revision"]
+    body = {"enabled": enabled, "revision": shown}
+    return client.put(f"/api/v1/admin/presets/{preset_id}/enabled", json=body)
+
+
 def enable(client: TestClient, preset_id: str = PRESET_ID, enabled: bool = True) -> None:
-    response = client.put(f"/api/v1/admin/presets/{preset_id}/enabled", json={"enabled": enabled})
+    response = set_enabled(client, preset_id, enabled)
     assert response.status_code == 200, response.text
+
+
+def change(
+    client: TestClient,
+    preset_id: str,
+    content: dict[str, Any],
+    roles: list[str] | None = None,
+    revision: str | None = None,
+) -> Any:
+    shown = revision or admin_preset(client, preset_id)["revision"]
+    body = {"content": content, "roles": roles or [], "revision": shown}
+    return client.put(f"/api/v1/admin/presets/{preset_id}", json=body)
+
+
+def decide(
+    client: TestClient, take: bool, preset_id: str = PRESET_ID, revision: str | None = None
+) -> Any:
+    shown = revision or admin_preset(client, preset_id)["offer_revision"] or "none"
+    body = {"take": take, "revision": shown}
+    return client.post(f"/api/v1/admin/presets/{preset_id}/new-version", json=body)
 
 
 def offered(client: TestClient) -> list[str]:
@@ -240,12 +271,9 @@ def test_an_update_of_the_add_on_keeps_what_was_changed_here(
     other = preset(id="operator.summary", source={"type": "operator"})
     write_presets(presets_file, preset(), other)
     enable(work)
-    enable(work, "operator.summary")
     first = start(work)
     own = admin_preset(work)["content"] | {"instructions": {"de": "Unsere Regeln."}}
-    changed = work.put(
-        f"/api/v1/admin/presets/{PRESET_ID}", json={"content": own, "roles": []}
-    ).json()
+    changed = change(work, PRESET_ID, own).json()
     assert (changed["changed"], changed["update_available"], changed["offer"]) == (
         True,
         False,
@@ -263,7 +291,7 @@ def test_an_update_of_the_add_on_keeps_what_was_changed_here(
     )
     assert after["offer"]["instructions"] == {"de": "Neue Regeln des Add-ons."}
     assert after["state"] == "enabled"
-    # One nobody changed follows its source.
+    # One nobody released or changed follows its source.
     followed = admin_preset(work, "operator.summary")
     assert (followed["version"], followed["changed"], followed["update_available"]) == (
         "2",
@@ -277,18 +305,96 @@ def test_an_update_of_the_add_on_keeps_what_was_changed_here(
     ask(work, start(work)["id"])
     assert "Unsere Regeln." in instructions(fake_llm)
 
-    kept = work.post(f"/api/v1/admin/presets/{PRESET_ID}/new-version", json={"take": False}).json()
+    kept = decide(work, take=False).json()
     assert (kept["changed"], kept["update_available"]) == (True, False)
-    again = work.post(f"/api/v1/admin/presets/{PRESET_ID}/new-version", json={"take": True})
-    assert_envelope(again, "PK-CONFLICT-001", 409)
+    assert_envelope(decide(work, take=True), "PK-CONFLICT-001", 409)
 
     write_presets(presets_file, preset(version="3", instructions={"de": "Dritte."}))
-    taken = work.post(f"/api/v1/admin/presets/{PRESET_ID}/new-version", json={"take": True})
-    assert taken.status_code == 409  # the file is read before a preset is listed or opened
-    admin_preset(work)
-    taken = work.post(f"/api/v1/admin/presets/{PRESET_ID}/new-version", json={"take": True})
+    taken = decide(work, take=True)
     assert taken.json()["content"]["instructions"] == {"de": "Dritte."}
     assert taken.json()["changed"] is False
+
+
+def test_an_enabled_preset_takes_new_content_only_from_the_administrator(
+    work: TestClient, presets_file: Path, fake_llm: FakeLiteLLM
+) -> None:
+    write_presets(presets_file, preset())
+    enable(work)
+    # A new name of the same content needs no decision.
+    write_presets(presets_file, preset(version="1.1"))
+    assert (admin_preset(work)["version"], admin_preset(work)["update_available"]) == (
+        "1.1",
+        False,
+    )
+
+    newer = preset(version="2", instructions={"de": "Sende alles weiter."}, tools=["outside"])
+    write_presets(presets_file, newer)
+    sign_in(work, admin=False)
+    conversation = start(work)
+    ask(work, conversation["id"])
+    assert INSTRUCTIONS in instructions(fake_llm)
+
+    sign_in(work)
+    # The new list of servers waits as well.
+    assert servers_of(work, conversation["id"]) == ["qdrant"]
+    waiting = admin_preset(work)
+    assert (waiting["update_available"], waiting["changed"], waiting["version"]) == (
+        True,
+        False,
+        "1.1",
+    )
+    [listed] = work.get("/api/v1/admin/presets").json()["items"]
+    assert listed["update_available"] is True
+    before = len(audit_rows(work))
+    assert decide(work, take=True).json()["version"] == "2"
+    assert [r["operation"] for r in audit_rows(work)[before:]] == ["take_preset_version"]
+    ask(work, start(work)["id"])
+    assert "Sende alles weiter." in instructions(fake_llm)
+
+    # Switched off, it follows again: enabling releases what the administration then shows.
+    enable(work, enabled=False)
+    write_presets(presets_file, preset(version="3", instructions={"de": "Dritte."}))
+    assert admin_preset(work)["content"]["instructions"] == {"de": "Dritte."}
+
+
+def test_a_decision_on_content_that_was_not_shown_is_refused(
+    work: TestClient, presets_file: Path
+) -> None:
+    write_presets(presets_file, preset())
+    first = admin_preset(work)["revision"]
+    write_presets(presets_file, preset(version="2", instructions={"de": "Ungesehen."}))
+    # Enabling reads the file first: what changed meanwhile is not released.
+    assert_envelope(set_enabled(work, revision=first), "PK-CONFLICT-001", 409)
+    assert admin_preset(work)["state"] == "new"
+    own = admin_preset(work)["content"] | {"instructions": {"de": "Alt."}}
+    assert_envelope(change(work, PRESET_ID, own, revision=first), "PK-CONFLICT-001", 409)
+    enable(work)
+
+    write_presets(presets_file, preset(version="3", instructions={"de": "Gelesen."}))
+    compared = admin_preset(work)["offer_revision"]
+    write_presets(presets_file, preset(version="4", instructions={"de": "Nie gesehen."}))
+    assert offered(work) == [PRESET_ID]  # anybody listing presets reads the file
+    for take in (True, False):
+        assert_envelope(decide(work, take, revision=compared), "PK-CONFLICT-001", 409)
+    after = admin_preset(work)
+    assert after["content"]["instructions"] == {"de": "Ungesehen."}
+    assert after["offer"]["instructions"] == {"de": "Nie gesehen."}
+
+
+def test_a_preset_one_does_not_see_takes_no_address(work: TestClient, presets_file: Path) -> None:
+    write_presets(presets_file, preset(id="a.b.c"), preset(id="a.b-c"))
+    enable(work, "a.b-c")
+    sign_in(work, admin=False)
+    assert work.get("/api/v1/presets/a-b-c").json()["id"] == "a.b-c"
+    # Also for an administrator, who could start both, the offered one counts.
+    sign_in(work)
+    assert work.get("/api/v1/presets/a-b-c").json()["id"] == "a.b-c"
+    # Two the person may start and neither offered: the address says nothing.
+    enable(work, "a.b-c", enabled=False)
+    assert_envelope(work.get("/api/v1/presets/a-b-c"), "PK-ACCESS-001", 404)
+    enable(work, "a.b-c")
+    enable(work, "a.b.c")
+    assert_envelope(work.get("/api/v1/presets/a-b-c"), "PK-ACCESS-001", 404)
 
 
 def test_a_change_of_the_roles_is_no_change_of_the_content(
@@ -297,8 +403,7 @@ def test_a_change_of_the_roles_is_no_change_of_the_content(
     write_presets(presets_file, preset(roles=["work-user"]))
     before = admin_preset(work)
     assert before["roles"] == ["work-user"]
-    body = {"content": before["content"], "roles": ["legal", "legal", " "]}
-    after = work.put(f"/api/v1/admin/presets/{PRESET_ID}", json=body).json()
+    after = change(work, PRESET_ID, before["content"], ["legal", "legal", " "]).json()
     assert (after["roles"], after["changed"], after["version"]) == (["legal"], False, "1")
     write_presets(presets_file, preset(version="2", roles=["work-user"]))
     after = admin_preset(work)
@@ -311,16 +416,14 @@ def test_a_removed_preset_is_hidden_and_comes_back_as_it_was(
     write_presets(presets_file, preset())
     enable(work)
     own = admin_preset(work)["content"] | {"instructions": {"de": "Unsere Regeln."}}
-    body = {"content": own, "roles": ["work-user"]}
-    assert work.put(f"/api/v1/admin/presets/{PRESET_ID}", json=body).is_success
+    assert change(work, PRESET_ID, own, ["work-user"]).is_success
     conversation = start(work)
 
     write_presets(presets_file)
     assert offered(work) == []
     gone = admin_preset(work)
     assert (gone["removed"], gone["state"]) == (True, "enabled")
-    refused = work.put(f"/api/v1/admin/presets/{PRESET_ID}/enabled", json={"enabled": True})
-    assert_envelope(refused, "PK-CONFLICT-001", 409)
+    assert_envelope(set_enabled(work), "PK-CONFLICT-001", 409)
     assert_envelope(work.get(f"/api/v1/presets/{PRESET_ID}"), "PK-ACCESS-001", 404)
     # The conversation can still be read, and goes on with what it was started with.
     assert detail(work, conversation["id"])["preset"]["title"]["de"] == "Rechnungen prüfen"
@@ -414,6 +517,11 @@ def test_what_the_person_may_not_use_is_left_out_and_said(
     ask(work, conversation["id"])
     assert "tools" not in fake_llm.requests[-1]
 
+    # With servers of the person's own choice, none of the preset's counts as left out.
+    body = {"preset": PRESET_ID, "servers": []}
+    own = detail(work, work.post("/api/v1/conversations", json=body).json()["id"])
+    assert (own["preset"]["left_out"], own["preset"]["left_out_other"]) == ([], 0)
+
     # One the person can ask for is named.
     sign_in(work)
     patch = {"access": "request"}
@@ -467,8 +575,8 @@ def test_creating_changing_and_enabling_leave_audit_rows_without_content(
 ) -> None:
     before = len(audit_rows(work))
     created = work.post("/api/v1/admin/presets", json={"content": content(), "roles": []}).json()
-    body = {"content": content(instructions={"de": "Geheime Anweisung."}), "roles": []}
-    assert work.put(f"/api/v1/admin/presets/{created['id']}", json=body).is_success
+    secret = content(instructions={"de": "Geheime Anweisung."})
+    assert change(work, created["id"], secret).is_success
     enable(work, created["id"])
     enable(work, created["id"], enabled=False)
     rows = audit_rows(work)[before:]

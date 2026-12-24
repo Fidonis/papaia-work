@@ -58,9 +58,13 @@ const CHANGED: AdminPreset = {
   source_version: "2",
   base_version: "1",
   offer: { ...CONTENT, instructions: { de: "Neue Regeln." } },
+  revision: "v-own",
+  offer_revision: "v-new",
 };
 
 let requests: { method: string; url: string; body: unknown }[];
+// What the administration answers with.
+let decided: AdminPreset;
 
 function answer(body: unknown) {
   return Promise.resolve(
@@ -70,6 +74,7 @@ function answer(body: unknown) {
 
 function setup(path: string, pattern: string, element: React.ReactNode, seed: [readonly unknown[], unknown][] = []) {
   requests = [];
+  decided = CHANGED;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit) => {
@@ -77,7 +82,7 @@ function setup(path: string, pattern: string, element: React.ReactNode, seed: [r
       requests.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (url === "/api/v1/conversations") return answer({ id: "c1", title: "", model: "chat-small" });
       if (url === "/api/v1/conversations/c1") return answer({ id: "c1", model: "chat-small", messages: [] });
-      if (url.startsWith("/api/v1/admin/presets")) return answer(CHANGED);
+      if (url.startsWith("/api/v1/admin/presets")) return answer(decided);
       return answer({});
     }),
   );
@@ -177,7 +182,20 @@ describe("a preset in the administration", () => {
     expect(screen.queryByRole("heading", { name: "Titel (Deutsch)" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Neue Version übernehmen" }));
     await waitFor(() => expect(requests.some((r) => r.url.endsWith("/new-version"))).toBe(true));
-    expect(requests.find((r) => r.url.endsWith("/new-version"))?.body).toEqual({ take: true });
+    expect(requests.find((r) => r.url.endsWith("/new-version"))?.body).toEqual({ take: true, revision: "v-new" });
+  });
+
+  it("enables what is shown and keeps the focus once the comparison is gone", async () => {
+    setup(`/admin/presets/${DETAIL.id}`, "/admin/presets/:id", <PresetAdminPage />, seed);
+    await userEvent.click(screen.getByRole("button", { name: "Ausschalten" }));
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith("/enabled"))).toBe(true));
+    expect(requests.find((r) => r.url.endsWith("/enabled"))?.body).toEqual({ enabled: false, revision: "v-own" });
+
+    decided = { ...CHANGED, update_available: false, offer: null, offer_revision: null };
+    await userEvent.click(screen.getByRole("button", { name: "Bisherige Fassung behalten" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Neue Version verfügbar" })).toBeNull());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toContainElement(screen.getByRole("link", { name: "Alle Vorlagen" }));
   });
 
   it("saves content and roles", async () => {
@@ -193,6 +211,7 @@ describe("a preset in the administration", () => {
     expect(requests.find((r) => r.method === "PUT")?.body).toEqual({
       content: { ...CONTENT, tools: [] },
       roles: ["legal", "finance"],
+      revision: "v-own",
     });
   });
 
