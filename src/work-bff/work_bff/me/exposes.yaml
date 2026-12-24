@@ -40,8 +40,8 @@ exposes:
       - name: work-admin
         title: {de: "Arbeitsplatz verwalten", en: "Manage the workplace"}
         description:
-          de: "Gibt MCP-Server und ihre Werkzeuge für den Arbeitsplatz frei."
-          en: "Approves MCP servers and their tools for the workplace."
+          de: "Gibt MCP-Server und ihre Werkzeuge für den Arbeitsplatz frei und verwaltet die Vorlagen."
+          en: "Approves MCP servers and their tools for the workplace and manages the templates."
     # The switcher entry as papaia-work declares it (work_bff/me/declaration.py, UI_ENTRY):
     # `admin_url` is the page "Anbindungen freischalten", where the MCP servers of the
     # modules are approved; persons with work-admin alone see the entry too.
@@ -59,6 +59,7 @@ exposes:
         targets:
           conversation: {pattern: "/c/{id}"}
           analysis: {pattern: "/analyses/{id}"}
+          preset: {pattern: "/presets/{id}"}
           mail: {pattern: /mail}
           admin: {pattern: /admin/integrations}
         admin_url: /admin/integrations
@@ -99,12 +100,13 @@ exposes:
           purpose:
             de: >-
               Gespräche mit dem Modell: Nachrichten, angehängte Dateien mit ihrem Text,
-              Werkzeugaufrufe mit ihren Argumenten und Ergebnissen und wartende Bestätigungen,
-              damit die Person sie wieder öffnen und fortsetzen kann.
+              Werkzeugaufrufe mit ihren Argumenten und Ergebnissen, wartende Bestätigungen und die
+              Vorlage, mit der ein Gespräch begonnen wurde, damit die Person sie wieder öffnen
+              und fortsetzen kann.
             en: >-
               Conversations with the model: messages, attached files with their text, tool calls
-              with their arguments and results, and pending confirmations, so the person can
-              reopen and continue them.
+              with their arguments and results, pending confirmations and the template a
+              conversation was started with, so the person can reopen and continue them.
           legal_basis:
             de: >-
               Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die

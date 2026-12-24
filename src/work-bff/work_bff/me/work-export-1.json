@@ -53,6 +53,20 @@
             "description": "The highest data class the conversation's model requests carried (x-papaia-data-class); null before the first.",
             "enum": ["public", "internal", "partner_contact", "personal", "employee", "confidential", "special", "professional_secret", null]
           },
+          "preset": {
+            "description": "The preset the conversation was started with, as it was then; `left_out`, `left_out_other` and `model_left_out` are what it started without. null without one.",
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["id", "title", "version"],
+            "properties": {
+              "id": {"type": "string"},
+              "title": {"type": "object", "additionalProperties": {"type": "string"}},
+              "version": {"type": "string"},
+              "left_out": {"type": "array", "items": {"type": "string"}},
+              "left_out_other": {"type": "integer"},
+              "model_left_out": {"type": ["string", "null"]}
+            }
+          },
           "created_at": {"type": "string", "format": "date-time"},
           "updated_at": {"type": "string", "format": "date-time"},
           "messages": {

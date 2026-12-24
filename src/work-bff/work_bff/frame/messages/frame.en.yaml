@@ -23,6 +23,9 @@ page.connections: Accounts and sign-ins
 page.profile: Profile
 page.integrations: Enable integrations
 page.integration: Integration
+page.preset: Template
+page.presets: Templates
+page.preset_admin: Manage template
 page.help: Help
 page.connected: Connection
 page.specimen: Specimen

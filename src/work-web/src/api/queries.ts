@@ -4,31 +4,36 @@ import { useCallback } from "react";
 import { useI18n } from "../i18n";
 import { api, setCsrfToken } from "./client";
 import type {
-  Analysis,
-  AnalysisList,
-  Conversation,
-  ConversationList,
-  ConversationSummary,
   AccessRequest,
+  AdminPreset,
+  AdminPresetSummary,
   AdminServer,
   AdminServerList,
+  Analysis,
+  AnalysisList,
   CatalogWidgetData,
   CatalogWidgetInfo,
   CatalogWidgetList,
+  Conversation,
+  ConversationList,
+  ConversationSummary,
   Dashboard,
   Frame,
-  McpConnection,
-  McpServerList,
-  Selection,
   MailAccountList,
   MailFolderList,
   MailMessage,
   MailPage,
+  McpConnection,
+  McpServerList,
   Me,
   ModelList,
   PersonalSettings,
+  PresetDetail,
+  PresetList,
+  PresetOptions,
   Profile,
   SearchResults,
+  Selection,
 } from "./types";
 
 export const keys = {
@@ -46,6 +51,11 @@ export const keys = {
   searchTerm: ["conversation-search-term"] as const,
   conversation: (id: string) => ["conversation", id] as const,
   analyses: ["analyses"] as const,
+  presets: ["presets"] as const,
+  preset: (id: string) => ["presets", id] as const,
+  adminPresets: ["admin-presets"] as const,
+  adminPreset: (id: string) => ["admin-presets", id] as const,
+  presetOptions: ["admin-preset-options"] as const,
   analysis: (id: string) => ["analysis", id] as const,
   analysisRows: (id: string) => ["analysis-rows", id] as const,
   analysisContext: (id: string) => ["analysis-context", id] as const,
@@ -403,5 +413,44 @@ export function useAccessRequests() {
   return useQuery({
     queryKey: keys.adminRequests,
     queryFn: async () => (await api<{ items: AccessRequest[] }>("/api/v1/admin/mcp/requests")).items,
+  });
+}
+
+/** The presets the person may start a conversation with. */
+export function usePresets() {
+  return useQuery({
+    queryKey: keys.presets,
+    queryFn: async () => (await api<PresetList>("/api/v1/presets")).items,
+  });
+}
+
+export function usePreset(id: string) {
+  return useQuery({
+    queryKey: keys.preset(id),
+    queryFn: () => api<PresetDetail>(`/api/v1/presets/${encodeURIComponent(id)}`),
+  });
+}
+
+export function useAdminPresets(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.adminPresets,
+    queryFn: async () => (await api<{ items: AdminPresetSummary[] }>("/api/v1/admin/presets")).items,
+    enabled,
+  });
+}
+
+export function useAdminPreset(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.adminPreset(id ?? ""),
+    queryFn: () => api<AdminPreset>(`/api/v1/admin/presets/${encodeURIComponent(id ?? "")}`),
+    enabled: Boolean(id),
+  });
+}
+
+export function usePresetOptions(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.presetOptions,
+    queryFn: () => api<PresetOptions>("/api/v1/admin/presets/options"),
+    enabled,
   });
 }

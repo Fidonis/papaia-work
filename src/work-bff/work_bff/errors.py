@@ -182,6 +182,10 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.MAIL, "reauth_required", _A): Target("WORK-MAIL-007"),
     (Source.MAIL, "busy", _A): Target("WORK-MAIL-101", 503),
     (Source.MAIL, "oauth_failed", _A): _MAIL_UPSTREAM,
+    (Source.HTTP, "unknown_tool", _A): _INPUT,
+    (Source.HTTP, "preset_removed", _A): _CONFLICT,
+    (Source.HTTP, "no_new_version", _A): _CONFLICT,
+    (Source.HTTP, "preset_changed", _A): _CONFLICT,
     # --- integrations, for people ---------------------------------------------------------------
     (Source.HTTP, "mcp_off", _A): _NOT_FOUND,
     (Source.HTTP, "server_not_allowed", _A): _NOT_FOUND,

@@ -170,6 +170,9 @@ class Settings(BaseSettings):
     # usually <PAPAIA_CONFIG_DIR>/platform/services.json. Empty: no servers of the
     # installation, only those an administrator adds.
     mcp_directory_file: str = ""
+    # The presets of add-ons and the operator, rendered by the core beside that catalogue
+    # (`presets.json`). Empty or a missing file: no presets of the installation.
+    presets_file: str = ""
     # Hosts where the person's papaia token (forward, exchange) and identity headers may go,
     # comma-separated; ".example.org" also allows every host below it. Container names without
     # a dot are always internal.

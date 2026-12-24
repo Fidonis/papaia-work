@@ -68,6 +68,7 @@ UI_ENTRY: Mapping[str, Any] = {
             "visible_for_roles": ["work-user", "work-admin"],
             "targets": {
                 "conversation": {"pattern": "/c/{id}"},
+                "preset": {"pattern": "/presets/{id}"},
                 "analysis": {"pattern": "/analyses/{id}"},
                 "mail": {"pattern": "/mail"},
                 "admin": {"pattern": INTEGRATIONS_PATH},

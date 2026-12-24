@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from work_bff import paging, search
 from work_bff.analysis.views import ViewResult, ViewSpec
 from work_bff.api.mcp_schemas import SelectionItem
+from work_bff.api.preset_schemas import ConversationPresetOut
 from work_bff.dashboard import Widget
 from work_bff.mail.model import Capabilities, Folder
 from work_bff.preferences import PersonalSettings
@@ -313,6 +314,8 @@ class ConversationDetail(ConversationSummary):
     messages: list[MessageOut]
     # The data class of the conversation's next model request; it never drops.
     data_class: str
+    # The preset the conversation was started with; null without one.
+    preset: ConversationPresetOut | None = None
 
 
 class ConversationList(BaseModel):
@@ -354,6 +357,9 @@ class ConversationCreate(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     # The servers chosen before the conversation existed (the start page); null: the defaults.
     servers: list[SelectionItem] | None = Field(default=None, max_length=100)
+    # The preset to start with (its id): it gives the instructions, and the model and servers
+    # that `model` and `servers` do not name.
+    preset: str | None = Field(default=None, max_length=120)
 
 
 class ConversationPatch(BaseModel):

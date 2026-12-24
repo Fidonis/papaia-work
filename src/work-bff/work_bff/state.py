@@ -24,6 +24,7 @@ from work_bff.frame.assets import WebAssets
 from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
 from work_bff.me.access import MeGate
+from work_bff.presets.source import PresetSource
 from work_bff.security import Crypto
 from work_bff.widgets import WidgetService
 
@@ -49,6 +50,8 @@ class AppState:
     web: WebAssets
     # The extraction service of the core for the files of conversations.
     extractor: Extractor
+    # Keeps the presets of work-db in step with the core's file (WORK_PRESETS_FILE).
+    presets: PresetSource
     # Refreshes sessions with the identity provider; None with the dev sign-in.
     keeper: SessionKeeper | None = None
     # None while the mail module is off (no WORK_MAIL_CREDENTIALS_KEY).
