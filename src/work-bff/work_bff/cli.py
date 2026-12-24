@@ -7,6 +7,13 @@
 - `person-export`: the export `papaia.work-export/1` of the person `PAPAIA_PERSON_SUB`.
 - `person-erase`: delete every row of the person `PAPAIA_PERSON_SUB` and print the receipt
   `{"categories": [...], "journal": [...]}` over every category of the storage declaration.
+- `history-count`: what `history-clear` would delete, without changing anything.
+- `history-clear`: delete the conversations of `PAPAIA_PERSON_SUB`, those of analyses and
+  mailboxes included, without activity since 00:00 UTC of `PAPAIA_HISTORY_BEFORE`
+  (`YYYY-MM-DD`; unset: all of them). Settings, sign-ins and mail accounts stay. Both print
+  `{"conversations": n, "analyses": n, "messages": n, "files": n, "tool_calls": n,
+  "skipped": n, "dry_run": ..., "journaled": ...}`; `skipped` were in use, an answer being
+  written. `history-clear` deletes in steps: after a failure run it again.
 
 Every command takes the request's correlation id from `PAPAIA_CORRELATION_ID`. Output goes to
 standard output as one JSON line; logs go to standard error. Exit 0 on success, 1 on a failure,
@@ -19,13 +26,16 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 from collections.abc import Awaitable, Callable, Coroutine
-from datetime import UTC, datetime, timedelta
+from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from papaia_kit.correlation import accept_correlation_id
 
+from work_bff import retention
 from work_bff.audit import WorkAudit
 from work_bff.config import Settings, get_settings
 from work_bff.db import Database
@@ -34,13 +44,24 @@ from work_bff.me.data import CTL_EXPORT_MAX_BYTES, export_document
 
 logger = logging.getLogger("work_bff.cli")
 
-COMMANDS = ("erasure-replay", "post-restore", "person-export", "person-erase")
+COMMANDS = (
+    "erasure-replay",
+    "post-restore",
+    "person-export",
+    "person-erase",
+    "history-count",
+    "history-clear",
+)
 TRIGGERS = ("restore", "rollback", "recover-snapshot")
 SERVICE_ACCOUNT = "papaia-ctl"
 
 
 class UsageError(Exception):
     pass
+
+
+class Refused(Exception):
+    """The state does not allow the command; the message says what to do."""
 
 
 def _sub() -> str:
@@ -154,11 +175,68 @@ async def person_erase(settings: Settings) -> dict[str, Any]:
     return await _with_db(settings, run)
 
 
+def _history_before() -> datetime:
+    """The end of what `history-clear` deletes: 00:00 UTC of the given day, else now."""
+    text = os.environ.get("PAPAIA_HISTORY_BEFORE")
+    if text is None:
+        return datetime.now(UTC)
+    # Set but empty is a mistake of the caller, never "everything".
+    try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+            raise ValueError(text)
+        day = date.fromisoformat(text)
+    except ValueError:
+        raise UsageError("PAPAIA_HISTORY_BEFORE is not a date as YYYY-MM-DD") from None
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
+
+
+def _history_result(counts: retention.Counts, *, dry_run: bool, journaled: bool) -> dict[str, Any]:
+    return {**asdict(counts), "dry_run": dry_run, "journaled": journaled}
+
+
+async def history_count(settings: Settings) -> dict[str, Any]:
+    sub = _sub()
+    before = _history_before()
+
+    async def run(db: Database, _audit: WorkAudit) -> dict[str, Any]:
+        counts = await retention.preview(db.sessionmaker, sub=sub, before=before)
+        return _history_result(counts, dry_run=True, journaled=bool(settings.erasure_key_file))
+
+    return await _with_db(settings, run)
+
+
+async def history_clear(settings: Settings) -> dict[str, Any]:
+    sub = _sub()
+    before = _history_before()
+    by = retention.Deletion(SERVICE_ACCOUNT, "clear_history", "operator_request", _correlation_id())
+
+    async def run(db: Database, audit: WorkAudit) -> dict[str, Any]:
+        erasure = None
+        if settings.erasure_key_file:
+            erasure = await _erasure(settings, db, audit)
+            # A line written now would mark a restored work-db as replayed.
+            check = await asyncio.to_thread(erasure.gate.check)
+            if not check.ready:
+                raise Refused(
+                    "work-db is behind the erasure journal; let the core replay the journal first"
+                )
+        else:
+            logger.warning("erasure journal off: the deletion is not journaled")
+        counts = await retention.delete_idle(
+            db.sessionmaker, sub=sub, before=before, by=by, erasure=erasure, audit=audit
+        )
+        return _history_result(counts, dry_run=False, journaled=erasure is not None)
+
+    return await _with_db(settings, run)
+
+
 _RUN: dict[str, Callable[[Settings], Coroutine[Any, Any, dict[str, Any]]]] = {
     "erasure-replay": erasure_replay,
     "post-restore": post_restore,
     "person-export": person_export,
     "person-erase": person_erase,
+    "history-count": history_count,
+    "history-clear": history_clear,
 }
 
 
@@ -170,6 +248,9 @@ def run(command: str, settings: Settings | None = None) -> int:
     except UsageError as exc:
         print(f"papaia-work-bff {command}: {exc}", file=sys.stderr)
         return 2
+    except Refused as exc:
+        print(f"papaia-work-bff {command}: {exc}", file=sys.stderr)
+        return 1
     except Exception:
         logger.exception("papaia-work-bff %s failed", command)
         return 1

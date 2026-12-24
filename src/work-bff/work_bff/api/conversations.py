@@ -86,6 +86,7 @@ from work_bff.mcp import websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
+from work_bff.retention import delete_after
 from work_bff.state import AppState, get_state
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
@@ -98,13 +99,14 @@ _SSE_HEADERS = {
 }
 
 
-def _summary(conversation: Conversation) -> ConversationSummary:
+def _summary(conversation: Conversation, retention_days: int) -> ConversationSummary:
     return ConversationSummary(
         id=conversation.id,
         title=conversation.title,
         model=conversation.model,
         created_at=as_utc(conversation.created_at),
         updated_at=as_utc(conversation.updated_at),
+        delete_after=delete_after(retention_days, conversation.updated_at),
     )
 
 
@@ -218,7 +220,10 @@ async def list_conversations(
     if len(rows) > limit:
         last = rows[limit - 1]
         following = paging.encode(kind, paging.Position(last.id, as_utc(last.updated_at)))
-    return ConversationList(items=[_summary(c) for c in rows[:limit]], next_page_token=following)
+    days = state.settings.retention_days
+    return ConversationList(
+        items=[_summary(c, days) for c in rows[:limit]], next_page_token=following
+    )
 
 
 def _title_key(dialect: str) -> ColumnElement[str]:
@@ -245,7 +250,7 @@ async def search_conversations(
     return SearchResults(
         items=[
             SearchHit(
-                **_summary(hit.conversation).model_dump(),
+                **_summary(hit.conversation, state.settings.retention_days).model_dump(),
                 message_id=hit.message_id,
                 role=hit.role,
                 snippet=[SnippetPart(text=p.text, match=p.match) for p in hit.snippet],
@@ -383,7 +388,7 @@ async def create_conversation(
         else:
             # A new conversation starts with the servers on by default (concept W2 §10.2).
             await state.mcp.apply_defaults(conversation.id, principal)
-    return _summary(conversation)
+    return _summary(conversation, state.settings.retention_days)
 
 
 @router.get("/{conversation_id}", response_model=ConversationDetail)
@@ -398,7 +403,7 @@ async def get_conversation(
         )
         if conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
-        summary = _summary(conversation)
+        summary = _summary(conversation, state.settings.retention_days)
         ids = [m.id for m in conversation.messages]
         tools = await _tool_lines(db, ids, state.settings.web_search_server)
         files = await _files(db, ids)
@@ -505,7 +510,7 @@ async def patch_conversation(
         if model is not None:
             conversation.model = model
         conversation.updated_at = utcnow()
-    return _summary(conversation)
+    return _summary(conversation, state.settings.retention_days)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

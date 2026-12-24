@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     # Above `mcp_result_chars`, so a result of the last answer still fits.
     context_result_chars: int = Field(default=120_000, ge=0)
     max_message_chars: int = 100_000
+    # Retention period in days: conversations, those of analyses and mailboxes included,
+    # without activity for longer are deleted (`work_bff.retention`). 0 or empty: none.
+    retention_days: int = Field(default=0, ge=0, le=36_500)
 
     # --- Analysis -----------------------------------------------------------
     analysis_max_bytes: int = 10 * 1024 * 1024
@@ -263,6 +266,11 @@ class Settings(BaseSettings):
     # (`papaia-work-bff erasure-replay`, `post-restore`).
     lifecycle_port: int = Field(default=0, ge=0, le=65535)
     lifecycle_client_ca_file: str = ""
+
+    @field_validator("retention_days", mode="before")
+    @classmethod
+    def _empty_is_no_period(cls, value: object) -> object:
+        return 0 if value == "" else value
 
     @field_validator(
         "public_url",

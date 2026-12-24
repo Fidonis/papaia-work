@@ -11,12 +11,16 @@ content:
   `tool_sign_in:<server id>`: one object of the person;
 - `message:<id>:<cutoff>`: the message and every later one of its conversation, removed when the
   person edited it at `cutoff`; nothing once the message itself was edited at or after that;
+- `conversations:<id>.<id>…`: up to `GROUP_SIZE` conversations of the person, deleted together
+  by their age (`work_bff.retention`), those of analyses and mailboxes included. Several in one
+  line, as every line written makes the kit read the whole journal again;
 - `person:<correlation id>` (kind `erase_subject`): every row of the person.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -77,12 +81,17 @@ ERASABLE_CATEGORIES = ("conversations", "analyses", "mail_accounts")
 # others, as the workplace's own "Alle Gespräche löschen" does.
 OWN_CONVERSATIONS = Conversation.id.not_in(select(Analysis.conversation_id))
 
+# Six conversation ids and the prefix still fit the 256 characters of an object reference.
+GROUP_SIZE = 6
+
 _CUTOFF_FORMAT = "%Y%m%dT%H%M%S.%fZ"
 _ID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _REF = re.compile(
     rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|person|message)"
     rf":(?P<id>{_ID})(?::(?P<cutoff>[0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z))?(?::(?P<receipt>{_ID}))?"
 )
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_GROUP = re.compile(rf"conversations:(?P<ids>{_UUID}(?:\.{_UUID}){{0,{GROUP_SIZE - 1}}})")
 
 
 def cutoff(moment: datetime) -> str:
@@ -120,6 +129,14 @@ def message_ref(message_id: str, moment: datetime) -> str:
     return ref
 
 
+def conversations_ref(ids: Sequence[str]) -> str:
+    """One to `GROUP_SIZE` conversations of one person, deleted together."""
+    ref = "conversations:" + ".".join(ids)
+    if _GROUP.fullmatch(ref) is None:
+        raise ValueError("not conversation ids for one object reference")
+    return ref
+
+
 def person_ref(correlation_id: str) -> str:
     """The object reference of the erasure of a person, named by its request."""
     ref = f"person:{correlation_id}"
@@ -134,10 +151,15 @@ class Ref:
     id: str
     before: datetime | None = None
     receipt_id: str | None = None
+    # Of `conversations`: the conversations named.
+    ids: tuple[str, ...] = ()
 
 
 def parse_ref(text: str) -> Ref:
     """The object reference of an entry of this module; ValueError for any other form."""
+    group = _GROUP.fullmatch(text)
+    if group is not None:
+        return Ref("conversations", "", ids=tuple(group["ids"].split(".")))
     parsed = _REF.fullmatch(text)
     if parsed is None:
         raise ValueError("unknown object reference")
@@ -261,6 +283,11 @@ async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
     if ref.type == "conversation":
         result = await db.execute(
             delete(Conversation).where(Conversation.id == ref.id, Conversation.owner == sub)
+        )
+        erased.add("conversations", _rows(result))
+    elif ref.type == "conversations":
+        result = await db.execute(
+            delete(Conversation).where(Conversation.id.in_(ref.ids), Conversation.owner == sub)
         )
         erased.add("conversations", _rows(result))
     elif ref.type == "analysis":
