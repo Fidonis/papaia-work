@@ -79,7 +79,7 @@ def _class_refused(ref: ToolRef) -> ToolOutcome:
     return _failed(
         "The server refused the call: the requested data is above the data class the chosen "
         "model or this server is cleared for. Nothing was returned. Do not repeat the call; tell "
-        "the person that this data needs a model cleared for it.",
+        "the person that this data needs a model and a connection cleared for it.",
         ref.max_class,
         "class_exceeded",
     )
@@ -163,14 +163,15 @@ class McpToolBox:
             )
         return await self._call(server, ref, arguments, may_repeat=may_repeat)
 
-    def _cleared(self, server: McpServer) -> str | None:
+    def _cleared(self, server: McpServer, ref: ToolRef) -> str | None:
         """The class named to the server: the class of the model's route, but never above the
-        server's maximum class. An administrator may have lowered that one, and a result
-        without a class counts as it, so nothing above it may come back."""
+        server's maximum class, neither as it is now nor as it was when the tool was offered
+        (`ref`). An administrator may have changed it since, and a result without a class counts
+        as `ref`'s, so nothing above either may come back."""
         route = self._route_class() if self._route_class is not None else None
         if route is None or route not in DATA_CLASSES:
             return None
-        return min(route, server.max_class, key=class_rank)
+        return min(route, server.max_class, ref.max_class, key=class_rank)
 
     async def _call(
         self,
@@ -189,7 +190,7 @@ class McpToolBox:
                 ref.tool,
                 arguments,
                 may_repeat=may_repeat,
-                route_class=self._cleared(server),
+                route_class=self._cleared(server, ref),
             )
         except SignInRequired:
             return _failed(
