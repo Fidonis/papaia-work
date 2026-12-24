@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     Select,
     String,
     Text,
@@ -87,8 +88,46 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     # When the person last edited the message (migration 0001); None: never edited.
     edited_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Of an answer: the files of the conversation the model got only in part or not at all
+    # (`engine/attachments.py`; migration 0004). None: it got every file as it is.
+    file_notes: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON(none_as_null=True), default=None
+    )
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class MessageFile(Base):
+    """A file the person brought to a conversation, with the text read from it (migration 0004).
+
+    It belongs to the conversation and, once sent, to the message that carries it: deleting
+    either removes it. `message_id` None: uploaded but not sent (yet); such a row is swept after
+    a day (`work_bff.files.store`). `text` is foreign content.
+    """
+
+    __tablename__ = "message_files"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    message_id: Mapped[str | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True, default=None
+    )
+    # Order on the message.
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(255))
+    # Detected from the content, never taken from the name.
+    media_type: Mapped[str] = mapped_column(String(128))
+    size: Mapped[int] = mapped_column(Integer)
+    pages: Mapped[int | None] = mapped_column(Integer, default=None)
+    # The text does not hold all of the file: the extraction cut it.
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+    text_chars: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    # Loaded only where they are sent to the model or exported.
+    text: Mapped[str] = mapped_column(Text, default="", deferred=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
 class ConversationClass(Base):

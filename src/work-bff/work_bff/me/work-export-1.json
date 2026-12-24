@@ -119,6 +119,28 @@
         }
       }
     },
+    "files": {
+      "description": "The files the person brought to conversations, with the text read from them; `content` is the file in base64. `message` is the index of the carrying message in its conversation, null while the file was not sent.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "conversation_id", "message", "name", "media_type", "size", "pages", "truncated", "text", "content", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "conversation_id": {"type": "string"},
+          "message": {"type": ["integer", "null"], "minimum": 0},
+          "name": {"type": "string"},
+          "media_type": {"type": "string"},
+          "size": {"type": "integer", "minimum": 0},
+          "pages": {"type": ["integer", "null"]},
+          "truncated": {"type": "boolean"},
+          "text": {"type": "string"},
+          "content": {"type": "string", "contentEncoding": "base64"},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
     "tool_calls": {
       "description": "Tool calls of the person's conversations with their arguments and the text the tool returned.",
       "type": "array",

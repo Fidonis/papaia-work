@@ -39,3 +39,4 @@ conversation.untitled: Untitled conversation
 export.user: You
 export.searched: "Searched:"
 export.sources: "Sources:"
+export.files: "Files:"

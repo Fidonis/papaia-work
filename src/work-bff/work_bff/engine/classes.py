@@ -34,7 +34,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from work_bff.db import Analysis, ConversationClass, Message, MessageTool, utcnow
+from work_bff.db import Analysis, ConversationClass, Message, MessageFile, MessageTool, utcnow
 from work_bff.mcp.model import DATA_CLASSES, class_rank
 
 HEADER = "x-papaia-data-class"
@@ -72,9 +72,18 @@ def takes(limit: str, data_class: str) -> bool:
 
 async def holds_files(db: AsyncSession, conversation_id: str) -> bool:
     """Whether the conversation holds content of an uploaded file, which takes the class of
-    files: today the table of its analysis. Whatever else brings a file into a conversation
-    answers here as well."""
+    files: the table of its analysis, or a file sent with a message. Whatever else brings a file
+    into a conversation answers here as well."""
     found = await db.scalar(select(Analysis.id).where(Analysis.conversation_id == conversation_id))
+    if found is None:
+        found = await db.scalar(
+            select(MessageFile.id)
+            .where(
+                MessageFile.conversation_id == conversation_id,
+                MessageFile.message_id.is_not(None),
+            )
+            .limit(1)
+        )
     return found is not None
 
 

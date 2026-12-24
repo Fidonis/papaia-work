@@ -47,7 +47,9 @@ function show(children: ReactNode, queries = new QueryClient(), locale: "de" | "
   );
 }
 
-const view = (message: ViewMessage) => <MessageView message={message} partnerName="papaia" isLast busy={false} />;
+const view = (message: ViewMessage) => (
+  <MessageView conversationId="c1" message={message} partnerName="papaia" isLast busy={false} />
+);
 
 describe("an answer that searched the web", () => {
   it("lists title and address of what the search returned and numbers the cited statements", () => {

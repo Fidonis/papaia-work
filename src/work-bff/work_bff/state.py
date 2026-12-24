@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from fastapi import Request
@@ -17,6 +18,7 @@ from work_bff.config import Settings
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks
+from work_bff.files.extract import Extractor
 from work_bff.frame.assets import WebAssets
 from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
@@ -44,6 +46,8 @@ class AppState:
     halt: HaltGuard
     # The front end's files every document links (the Vite manifest, or Vite's dev server).
     web: WebAssets
+    # The extraction service of the core for the files of conversations.
+    extractor: Extractor
     # Refreshes sessions with the identity provider; None with the dev sign-in.
     keeper: SessionKeeper | None = None
     # None while the mail module is off (no WORK_MAIL_CREDENTIALS_KEY).
@@ -62,6 +66,8 @@ class AppState:
     # Language, appearance and time zone from the core service prefs; None while it is off
     # (no WORK_PREFS_URL): the frame keeps them in work-db.
     prefs: PlatformPreferences | None = None
+    # One upload at a time takes its room in work-db (`files.store.add`).
+    files_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 def get_state(request: Request) -> AppState:

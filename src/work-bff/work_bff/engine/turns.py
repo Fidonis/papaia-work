@@ -28,6 +28,10 @@ the server, as declared then, takes the conversation's class.
 The text of a tool result is kept with its tool line, and later steps send it again with the call
 (`engine/history.py`). A writing call waits for the person's confirmation in every step, also one
 that follows on from an earlier result.
+
+A message of the person may carry files (`engine/attachments.py`): the step attaches the uploaded
+ones to it, and the context holds their text, or a picture, as foreign content. The data class of
+files then counts for the step and for the conversation.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -45,21 +49,24 @@ import anyio
 from papaia_kit.halt import HALTED_CODE, PlatformHalted
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import undefer
 
 from work_bff.correlation import current_correlation_id
 from work_bff.db import (
     Conversation,
     McpServer,
     Message,
+    MessageFile,
     MessageTool,
     PendingAction,
     utcnow,
 )
-from work_bff.engine import history
+from work_bff.engine import attachments, history
 from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
+from work_bff.files.extract import FileRefused
 from work_bff.mcp import websearch
 
 logger = logging.getLogger(__name__)
@@ -144,6 +151,8 @@ class PreparedTurn:
     resume: Resume | None = None
     # The data class of the step's first model call; tool results raise it for the next ones.
     data_class: str = HIGHEST
+    # The files the model does not get as they are, kept with the answer.
+    file_notes: list[dict[str, Any]] = field(default_factory=list)
     started_at: float = field(default_factory=time.monotonic)
 
 
@@ -158,9 +167,11 @@ def message_error(message: Message) -> tuple[str | None, str | None]:
     return code, class_of(code) if code else None
 
 
-def message_dict(message: Message) -> dict[str, Any]:
+def message_dict(message: Message, files: Sequence[MessageFile] = ()) -> dict[str, Any]:
     code, error_class = message_error(message)
     return {
+        "files": [attachments.file_dict(f) for f in files],
+        "file_notes": message.file_notes or [],
         "id": message.id,
         "role": message.role,
         "content": message.content,
@@ -269,6 +280,29 @@ async def _messages(db: AsyncSession, conversation_id: str) -> list[Message]:
     return list(await db.scalars(query.order_by(Message.position)))
 
 
+async def _attach(
+    db: AsyncSession, conversation_id: str, message_id: str, file_ids: Sequence[str]
+) -> list[MessageFile]:
+    """The uploaded files of the conversation that the new message carries, in their order."""
+    if not file_ids:
+        return []
+    rows = await db.scalars(
+        select(MessageFile).where(
+            MessageFile.id.in_(file_ids),
+            MessageFile.conversation_id == conversation_id,
+            MessageFile.message_id.is_(None),
+        )
+    )
+    found = {row.id: row for row in rows}
+    if len(found) != len(set(file_ids)) or len(set(file_ids)) != len(file_ids):
+        raise FileRefused("file_missing")
+    for position, file_id in enumerate(file_ids):
+        found[file_id].message_id = message_id
+        found[file_id].position = position
+    await db.flush()
+    return [found[file_id] for file_id in file_ids]
+
+
 async def prepare_turn(
     sessionmaker: async_sessionmaker[AsyncSession],
     *,
@@ -281,6 +315,8 @@ async def prepare_turn(
     result_budget: int,
     send_results: bool,
     data_class: str,
+    file_terms: attachments.Terms,
+    files: Sequence[str] = (),
     edit: Edit | None = None,
     record_edit: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
 ) -> PreparedTurn:
@@ -289,10 +325,13 @@ async def prepare_turn(
     With `edit`, `content` replaces the text of that message and every later message is removed;
     `record_edit` gets the number removed and writes in the same transaction.
 
+    `files` names uploaded files the new message carries; `file_terms` holds what files are held
+    to.
+
     `system` writes the instructions, given what the context holds of earlier tool calls
-    (`results`, `unsent`; `engine/history.py`). `data_class` is the class of what this step adds
-    (the person's input, a mailbox); the step carries at least the class the conversation already
-    holds, and the conversation keeps it."""
+    (`results`, `unsent`) and of files (`files`; `engine/history.py`). `data_class` is the class
+    of what this step adds (the person's input, a mailbox); the step carries at least the class
+    the conversation already holds, and the conversation keeps it."""
     async with sessionmaker() as db, db.begin():
         query = select(Conversation).where(
             Conversation.id == conversation_id, Conversation.owner == owner
@@ -350,6 +389,8 @@ async def prepare_turn(
             )
             db.add(user_message)
             messages.append(user_message)
+            await db.flush()
+            await _attach(db, conversation_id, user_message.id, files)
         else:
             while messages and messages[-1].role == "assistant":
                 await db.delete(messages.pop())
@@ -376,24 +417,42 @@ async def prepare_turn(
         conversation.updated_at = utcnow()
         await db.flush()
 
+        ids = [m.id for m in messages]
         earlier = history.build(
             messages,
-            await history.stored_calls(db, [m.id for m in messages]),
+            await history.stored_calls(db, ids),
             char_budget=char_budget,
             result_budget=result_budget,
             send_results=send_results,
+            files=await attachments.sent_files(db, ids),
+            terms=file_terms,
         )
-        instructions = system(results=earlier.results, unsent=earlier.unsent)
+        if earlier.files:
+            turn_class = await keep_class(
+                db, conversation_id, highest([turn_class, file_terms.data_class])
+            )
+        assistant.file_notes = earlier.file_notes or None
+        carried: list[MessageFile] = []
+        if user_message is not None:
+            carried = list(
+                await db.scalars(
+                    select(MessageFile)
+                    .where(MessageFile.message_id == user_message.id)
+                    .order_by(MessageFile.position)
+                )
+            )
+        instructions = system(results=earlier.results, unsent=earlier.unsent, files=earlier.files)
         context = [{"role": "system", "content": instructions}, *earlier.messages]
         return PreparedTurn(
             conversation_id=conversation_id,
             assistant_id=assistant.id,
             model=model,
             context=context,
-            user_message=message_dict(user_message) if user_message else None,
+            user_message=message_dict(user_message, carried) if user_message else None,
             new_title=new_title,
             owner=owner,
             data_class=turn_class,
+            file_notes=earlier.file_notes,
         )
 
 
@@ -529,6 +588,20 @@ async def stream_turn(
             )
             return message
 
+    pictures: dict[str, str | None] = {}
+
+    async def picture(file_id: str) -> tuple[str, bytes] | None:
+        async with sessionmaker() as db:
+            row = await db.scalar(
+                select(MessageFile)
+                .where(
+                    MessageFile.id == file_id,
+                    MessageFile.conversation_id == turn.conversation_id,
+                )
+                .options(undefer(MessageFile.data))
+            )
+            return (row.media_type, row.data) if row is not None else None
+
     async def add_tool(ref: ToolRef, status: str, arguments: dict[str, Any]) -> MessageTool:
         row = MessageTool(
             message_id=turn.assistant_id,
@@ -592,6 +665,7 @@ async def stream_turn(
                 "user_message": turn.user_message,
                 "model": turn.model,
                 "data_class": request_class,
+                "file_notes": turn.file_notes,
             },
         )
         if turn.new_title:
@@ -660,7 +734,8 @@ async def stream_turn(
             try:
                 async for chunk in llm.stream_chat(
                     model=turn.model,
-                    messages=messages,
+                    # Pictures are put in only here: the context of a paused step stores none.
+                    messages=await attachments.resolve_pictures(messages, picture, pictures),
                     user=pseudonym,
                     data_class=asked,
                     tools=named or None,

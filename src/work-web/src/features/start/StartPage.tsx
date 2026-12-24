@@ -3,7 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api } from "../../api/client";
-import { keys, useCatalogWidgets, useDashboard, useMe, useSettings, withConversation } from "../../api/queries";
+import {
+  keys,
+  useCatalogWidgets,
+  useDashboard,
+  useMe,
+  useModels,
+  useSettings,
+  withConversation,
+} from "../../api/queries";
 import type {
   CatalogWidgetInfo,
   Conversation,
@@ -19,11 +27,13 @@ import { Moment } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
 import { EmptyState, ErrorMessage } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
+import { highestClass } from "../../lib/dataClasses";
 import { failureOf, type Failure } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
+import { currentModel, type Attachment } from "../chat/files";
 import { ModelSelect } from "../chat/ModelSelect";
 import { ToolChips, ToolsMenu, useDraftTools } from "../tools/ToolsMenu";
-import { useTurns } from "../chat/turns";
+import { useTurns, type Draft } from "../chat/turns";
 import { DashboardGrid } from "./DashboardGrid";
 import { MAX_WIDGETS, compact } from "./grid";
 import { createWidget } from "./kinds";
@@ -51,16 +61,23 @@ export function StartPage() {
   const [preset, setPreset] = useState<{ text: string; nonce: number }>();
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
+  const [unsent, setUnsent] = useState<Draft | null>(null);
   const hero = useRef<HTMLDivElement>(null);
   const [today] = useState(() => new Date());
   // Servers chosen before the conversation exists; sent along when it is created.
   const tools = useDraftTools();
   const toolsOn = Boolean(me.data?.mcp);
 
+  const models = useModels();
+  const [attached, setAttached] = useState(0);
+  // With a file the new conversation gets the class of files.
+  const dataClass = attached ? highestClass([models.data?.text_class, models.data?.file_class]) : undefined;
+  const chosen = currentModel(models.data, model);
+
   const partner = me.data?.partner_name ?? "papaia";
   const firstName = (me.data?.name ?? "").split(" ")[0] ?? "";
 
-  const send = async (text: string) => {
+  const send = async (text: string, files?: Attachment[]) => {
     setCreating(true);
     setError(null);
     try {
@@ -78,10 +95,12 @@ export function StartPage() {
       // The panel shows the new conversation at once; the list comes again from work-bff.
       queryClient.setQueryData<ConversationList>(keys.conversations, (list) => withConversation(list, created, true));
       void queryClient.invalidateQueries({ queryKey: keys.conversations });
-      void turns.start({ conversationId: created.id, content: text, model, locale });
+      void turns.start({ conversationId: created.id, content: text, files, model, locale });
       void navigate(`/c/${created.id}`, { state: announced(t("panel.created")) });
     } catch (err) {
       setError(failureOf(err));
+      // Nothing was sent: the message and its files go back to the composer.
+      if (files?.length) setUnsent({ nonce: Date.now(), text, files });
     } finally {
       setCreating(false);
     }
@@ -107,15 +126,19 @@ export function StartPage() {
           <Composer
             partnerName={partner}
             busy={creating}
-            onSend={(text) => void send(text)}
+            onSend={(text, files) => void send(text, files)}
             onStop={() => undefined}
             autoFocus
             large
             preset={preset}
             sendOnEnter={settings.send_on_enter}
-            toolbar={toolsOn ? <ToolsMenu selection={tools} model={model} /> : undefined}
-            above={toolsOn ? <ToolChips selection={tools} /> : undefined}
-            partner={<ModelSelect value={model} onChange={setModel} />}
+            files={me.data?.files}
+            seesPictures={!models.data || Boolean(chosen && models.data.vision?.includes(chosen))}
+            onFiles={setAttached}
+            restore={unsent}
+            toolbar={toolsOn ? <ToolsMenu selection={tools} model={model} dataClass={dataClass} /> : undefined}
+            above={toolsOn ? <ToolChips selection={tools} dataClass={dataClass} /> : undefined}
+            partner={<ModelSelect value={model} onChange={setModel} dataClass={dataClass} />}
           />
           {error ? <ErrorMessage failure={error} /> : null}
           <div className="start-row">

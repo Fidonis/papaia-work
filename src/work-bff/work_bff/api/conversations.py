@@ -27,10 +27,12 @@ from work_bff.api.schemas import (
     ConversationPatch,
     ConversationSummary,
     DeletedCount,
+    FileNote,
+    FileOut,
     MailView,
-    MessageCreate,
     MessageEdit,
     MessageOut,
+    MessageSend,
     MessageToolOut,
     Regenerate,
 )
@@ -40,12 +42,14 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import (
     Conversation,
     MailConversation,
+    MessageFile,
     MessageTool,
     PendingAction,
     as_utc,
     listed_conversations,
     utcnow,
 )
+from work_bff.engine import attachments
 from work_bff.engine.classes import (
     highest,
     holds_content_without_class,
@@ -69,6 +73,7 @@ from work_bff.erasure import journaled
 from work_bff.erasure.applied import store_applied
 from work_bff.erasure.person import OWN_CONVERSATIONS, category_ref, message_ref, object_ref
 from work_bff.errors import Path, Source, WorkError
+from work_bff.files.extract import FileRefused
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
@@ -132,10 +137,13 @@ async def _resolve_model(
     return default
 
 
-async def conversation_class(state: AppState, conversation_id: str) -> str:
+async def conversation_class(
+    state: AppState, conversation_id: str, *, with_files: bool = False
+) -> str:
     """The data class of the conversation: of its next model request and for the tool servers
     it offers. What a person types, its files, the mail for the conversation beside a mailbox,
-    and the class it already holds (`engine/classes.py`)."""
+    and the class it already holds (`engine/classes.py`). `with_files`: the request brings
+    files the conversation does not hold yet."""
     settings = state.settings
     async with state.db.sessionmaker() as db:
         beside_mailbox = await db.scalar(
@@ -143,7 +151,7 @@ async def conversation_class(state: AppState, conversation_id: str) -> str:
                 MailConversation.conversation_id == conversation_id
             )
         )
-        files = await holds_files(db, conversation_id)
+        files = with_files or await holds_files(db, conversation_id)
         former = await holds_content_without_class(db, conversation_id)
         held = await stored_class(db, conversation_id)
     return highest(
@@ -188,6 +196,8 @@ async def export_conversation(
     searches = await _searches(
         state, [m.id for m in conversation.messages], state.settings.web_search_server
     )
+    async with state.db.sessionmaker() as db:
+        files = await _files(db, [m.id for m in conversation.messages])
     current = await preferences.current(
         principal, accept_language=request.headers.get("accept-language")
     )
@@ -202,6 +212,9 @@ async def export_conversation(
         lines.append(f"{who}:")
         if message.content.strip():
             lines.append(message.content.strip())
+        if message.id in files:
+            names = ", ".join(f.name for f in files[message.id])
+            lines.append(f"{texts['export.files']} {names}")
         # What left the installation and what the answer rests on.
         lines += [f"{texts['export.searched']} {query}" for query, _ in searched]
         sources = {s["url"]: s["title"] for _, found in searched for s in found}
@@ -306,9 +319,9 @@ async def get_conversation(
         if conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         summary = _summary(conversation)
-        tools = await _tool_lines(
-            db, [m.id for m in conversation.messages], state.settings.web_search_server
-        )
+        ids = [m.id for m in conversation.messages]
+        tools = await _tool_lines(db, ids, state.settings.web_search_server)
+        files = await _files(db, ids)
         messages = []
         for m in conversation.messages:
             error, error_class = message_error(m)
@@ -324,6 +337,11 @@ async def get_conversation(
                     model=m.model,
                     created_at=as_utc(m.created_at),
                     tools=tools.get(m.id, []),
+                    files=[
+                        FileOut.model_validate(attachments.file_dict(f))
+                        for f in files.get(m.id, [])
+                    ],
+                    file_notes=[FileNote.model_validate(n) for n in m.file_notes or []],
                 )
             )
     return ConversationDetail(
@@ -331,6 +349,19 @@ async def get_conversation(
         messages=messages,
         data_class=await conversation_class(state, conversation_id),
     )
+
+
+async def _files(db: AsyncSession, message_ids: list[str]) -> dict[str, list[MessageFile]]:
+    """The files of these messages, by message, in their order."""
+    rows = await db.scalars(
+        select(MessageFile)
+        .where(MessageFile.message_id.in_(message_ids))
+        .order_by(MessageFile.position)
+    )
+    files: dict[str, list[MessageFile]] = {}
+    for row in rows:
+        files.setdefault(str(row.message_id), []).append(row)
+    return files
 
 
 async def _sources(
@@ -437,6 +468,16 @@ async def delete_conversation(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _file_terms(state: AppState, *, vision: bool) -> attachments.Terms:
+    settings = state.settings
+    return attachments.Terms(
+        data_class=settings.file_class,
+        char_budget=settings.file_context_chars,
+        picture_max_bytes=settings.file_picture_max_bytes,
+        vision=vision,
+    )
+
+
 def _check_content(state: AppState, content: str) -> None:
     if len(content) > state.settings.max_message_chars:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="message_too_long")
@@ -446,11 +487,20 @@ def _check_content(state: AppState, content: str) -> None:
 
 @router.post("/{conversation_id}/messages")
 async def post_message(
-    conversation_id: str, body: MessageCreate, principal: CurrentPrincipal, state: State
+    conversation_id: str, body: MessageSend, principal: CurrentPrincipal, state: State
 ) -> StreamingResponse:
     _check_content(state, body.content)
+    if len(body.files) > state.settings.files_per_message:
+        raise FileRefused("too_many_files")
     return await _run(
-        state, principal, conversation_id, body.model, body.locale, body.content, body.mail
+        state,
+        principal,
+        conversation_id,
+        body.model,
+        body.locale,
+        body.content,
+        body.mail,
+        files=body.files,
     )
 
 
@@ -486,6 +536,7 @@ async def _run(
     content: str | None,
     mail: MailView | None = None,
     edit: Edit | None = None,
+    files: list[str] | None = None,
 ) -> StreamingResponse:
     conversation = await _owned(state, principal, conversation_id)
     acting: Acting | None = None
@@ -505,7 +556,7 @@ async def _run(
             extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
         if extra is None:
             extra = await mail_hint(state, principal.sub, locale)
-        data_class = await conversation_class(state, conversation_id)
+        data_class = await conversation_class(state, conversation_id, with_files=bool(files))
         require_route_class(state, model, data_class)
         toolbox, servers = await _toolbox(state, principal, conversation_id, model, data_class)
         offering = toolbox is not None and len(toolbox) > 0
@@ -533,6 +584,8 @@ async def _run(
             result_budget=state.settings.context_result_chars,
             send_results=await state.llm.supports_tools(model),
             data_class=data_class,
+            file_terms=_file_terms(state, vision=await state.llm.vision(model)),
+            files=files or [],
         )
         if edit is None or acting is None:
             turn = await prepare()

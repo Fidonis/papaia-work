@@ -8,6 +8,7 @@ summary names counts only, never content. The export (`papaia.work-export/1`, sc
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -29,6 +30,7 @@ from work_bff.db import (
     McpPersonDefault,
     McpServer,
     Message,
+    MessageFile,
     MessageTool,
     as_utc,
 )
@@ -39,8 +41,10 @@ SUMMARY_TEXTS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
     "conversations": {
         "title": {"de": "Gespräche", "en": "Conversations"},
         "purpose": {
-            "de": "Damit Sie frühere Gespräche wieder öffnen und fortsetzen können.",
-            "en": "So you can open and continue earlier conversations.",
+            "de": "Damit Sie frühere Gespräche mit den angehängten Dateien wieder öffnen und "
+            "fortsetzen können.",
+            "en": "So you can open and continue earlier conversations with the files attached "
+            "to them.",
         },
         "retention": {
             "de": "Bis Sie das Gespräch löschen.",
@@ -150,6 +154,8 @@ async def export_document(
     settings = await preferences.load(sessionmaker, sub)
     start_page = await dashboard.load(sessionmaker, sub)
     analysis_of = {a.conversation_id: a.id for a in analyses}
+    message_index = {m.id: n for c in conversations for n, m in enumerate(c.messages)}
+    files = await _files(sessionmaker, sub, message_index)
     return {
         "format": EXPORT_FORMAT,
         "exported_at": datetime.now(UTC).isoformat(),
@@ -195,6 +201,7 @@ async def export_document(
             }
             for a in analyses
         ],
+        "files": files,
         # Servers and names only: passwords and tokens are never exported.
         "mail_accounts": [
             {
@@ -210,6 +217,36 @@ async def export_document(
         ],
         **tools,
     }
+
+
+async def _files(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str, message_index: Mapping[str, int]
+) -> list[dict[str, Any]]:
+    """The files of the person's conversations with their texts."""
+    async with sessionmaker() as db:
+        rows = await db.scalars(
+            select(MessageFile)
+            .join(Conversation, Conversation.id == MessageFile.conversation_id)
+            .where(Conversation.owner == sub)
+            .options(undefer(MessageFile.text), undefer(MessageFile.data))
+            .order_by(MessageFile.created_at, MessageFile.position)
+        )
+        return [
+            {
+                "id": f.id,
+                "conversation_id": f.conversation_id,
+                "message": message_index.get(f.message_id or ""),
+                "name": f.name,
+                "media_type": f.media_type,
+                "size": f.size,
+                "pages": f.pages,
+                "truncated": f.truncated,
+                "text": f.text,
+                "content": base64.b64encode(f.data).decode("ascii"),
+                "created_at": as_utc(f.created_at).isoformat(),
+            }
+            for f in rows
+        ]
 
 
 def _at(value: datetime | None) -> str | None:

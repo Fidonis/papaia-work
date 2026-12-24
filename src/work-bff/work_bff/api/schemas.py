@@ -39,6 +39,15 @@ class MePages(BaseModel):
     profile: str
 
 
+class FilesInfo(BaseModel):
+    """What the composer needs to know about files."""
+
+    max_bytes: int
+    per_message: int
+    # The extraction service of the core is configured; without it only text files are read.
+    extraction: bool
+
+
 class Me(BaseModel):
     sub: str
     name: str
@@ -55,6 +64,7 @@ class Me(BaseModel):
     # The person may approve MCP servers (*Verwaltung > Werkzeuge*).
     admin: bool = False
     mcp: McpInfo | None = None
+    files: FilesInfo
 
 
 class Profile(BaseModel):
@@ -149,6 +159,10 @@ class ModelList(BaseModel):
     # conversation starts at `text_class`, the mail assistant asks with the higher of both.
     text_class: str = "internal"
     mail_class: str = "professional_secret"
+    # The class of a conversation with a file (WORK_FILE_DATA_CLASS).
+    file_class: str = "professional_secret"
+    # Models that see pictures; the others get the text read from a picture.
+    vision: list[str] = Field(default_factory=list)
 
 
 class Source(BaseModel):
@@ -178,6 +192,37 @@ class MessageToolOut(BaseModel):
     sources: list[Source] | None = None
 
 
+class FileOut(BaseModel):
+    """A file of a conversation; its content is read at `.../files/{id}`."""
+
+    id: str
+    name: str
+    media_type: str
+    size: int
+    pages: int | None = None
+    # Characters of the text read from it; 0: none.
+    chars: int
+    # The text does not hold all of the file.
+    truncated: bool = False
+
+
+class FileNote(BaseModel):
+    """A file the model call of an answer got only in part or not at all.
+
+    state: part (the first `sent` of `total` characters) | cut (the extraction did not read all
+    of it) | none (left out) | empty (no text) | picture_text | picture_none (the picture itself
+    was not sent).
+    """
+
+    id: str
+    name: str
+    state: str
+    sent: int | None = None
+    total: int | None = None
+    # picture_*: no_vision (the model sees no pictures) | limit (too large or too many).
+    reason: str | None = None
+
+
 class MessageOut(BaseModel):
     id: str
     role: Literal["user", "assistant"]
@@ -190,6 +235,10 @@ class MessageOut(BaseModel):
     model: str | None = None
     created_at: datetime
     tools: list[MessageToolOut] = Field(default_factory=list)
+    # The files of a message of the person.
+    files: list[FileOut] = Field(default_factory=list)
+    # Of an answer: what the model got only in part.
+    file_notes: list[FileNote] = Field(default_factory=list)
 
 
 class FrameAction(BaseModel):
@@ -293,6 +342,11 @@ class MessageCreate(BaseModel):
     locale: str = Field(default="de", max_length=10)
     # Only for the conversation beside a mailbox.
     mail: MailView | None = None
+
+
+class MessageSend(MessageCreate):
+    # Uploaded files of the conversation the message carries, in their order.
+    files: list[str] = Field(default_factory=list, max_length=20)
 
 
 class MessageEdit(MessageCreate):

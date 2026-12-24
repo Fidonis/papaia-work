@@ -1,14 +1,16 @@
 import { classes } from "@papaia/kit";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { useConversation, useMe, useSettings } from "../../api/queries";
+import { useConversation, useMe, useModels, useSettings } from "../../api/queries";
 import { Button, IconButton, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { editLosses, needsNotice, type EditLosses } from "./editLosses";
 import { EditDialog, EditMessage } from "./EditMessage";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
+import { highestClass } from "../../lib/dataClasses";
 import { ErrorText, NETWORK } from "../../lib/errors";
+import { currentModel, type Attachment } from "./files";
 import { MessageView, type ViewMessage } from "./MessageView";
 import { ConversationModelSelect } from "./ModelSelect";
 import { sourcesBefore } from "./Sources";
@@ -16,20 +18,24 @@ import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 
 export function merge(stored: ViewMessage[], live: LiveTurn | undefined): ViewMessage[] {
-  if (!live) return stored;
+  // A message with files that was not sent is back in the composer.
+  if (!live || live.notSent) return stored;
   let list = stored;
+  let user = live.userMessage;
   if (live.editOf) {
     // A refused edit removed nothing.
     if (!live.stored && live.status === "failed") return stored;
     const at = list.findIndex((m) => m.id === live.editOf);
+    // The message keeps its files.
+    if (at >= 0 && user) user = { ...user, files: user.files?.length ? user.files : list[at]?.files };
     if (at >= 0) list = list.slice(0, at);
   }
   if (live.regenerate) {
     while (list.length && list[list.length - 1]?.role === "assistant") list = list.slice(0, -1);
   }
-  const user = live.userMessage;
   if (user && !list.some((m) => m.id === user.id)) list = [...list, user];
-  if (live.stored || live.status === "streaming") {
+  // While files are uploaded there is no answer yet.
+  if (live.stored || (live.status === "streaming" && !live.uploading)) {
     list = [
       ...list.filter((m) => m.id !== live.assistantId),
       {
@@ -43,6 +49,7 @@ export function merge(stored: ViewMessage[], live: LiveTurn | undefined): ViewMe
         correlation_id: live.error?.correlationId ?? null,
         model: live.model,
         tools: live.tools,
+        file_notes: live.fileNotes,
       },
     ];
   }
@@ -77,6 +84,10 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [preset, setPreset] = useState<{ text: string; nonce: number }>();
+  const models = useModels();
+  // Files attached to the message being written, in the conversation they belong to.
+  const [attached, setAttached] = useState({ conversation: conversationId, count: 0 });
+  const onFiles = useCallback((count: number) => setAttached({ conversation: conversationId, count }), [conversationId]);
 
   const partner = me.data?.partner_name ?? "papaia";
   const busy = live?.status === "streaming";
@@ -97,10 +108,22 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
     pinned.current = true;
   }, [conversationId]);
 
-  const send = (text: string) => {
+  const send = (text: string, files?: Attachment[]) => {
     pinned.current = true;
-    void turns.start({ conversationId, content: text, model: conversation.data?.model, locale, extra });
+    void turns.start({ conversationId, content: text, files, model: conversation.data?.model, locale, extra });
   };
+  // The composer takes a message that was not sent back; it is taken only once.
+  const restore = live?.restore;
+  useEffect(() => {
+    if (restore) turns.restored(conversationId);
+  }, [restore, turns, conversationId]);
+  // With a file the conversation gets the class of files, which the model and the tools of the
+  // next message are held to.
+  const withFiles = attached.conversation === conversationId && attached.count > 0;
+  const dataClass = withFiles
+    ? highestClass([conversation.data?.data_class ?? models.data?.text_class, models.data?.file_class])
+    : conversation.data?.data_class;
+  const model = currentModel(models.data, conversation.data?.model);
   const regenerate = () => {
     pinned.current = true;
     void turns.start({ conversationId, model: conversation.data?.model, locale, extra });
@@ -218,10 +241,20 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
                   />
                 ) : undefined
               }
+              conversationId={conversationId}
               onDecide={decide}
               dataClass={conversation.data?.data_class}
             />
           ))}
+          {live?.uploading && busy ? (
+            <p className="note" role="status">
+              {t("files.reading", {
+                name: live.uploading.name,
+                index: String(live.uploading.index),
+                count: String(live.uploading.count),
+              })}
+            </p>
+          ) : null}
           {connection ? (
             <ConnectionCard
               serverId={connection.serverId}
@@ -252,7 +285,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
                         {t("app.retry")}
                       </Button>
                     ) : null
-                  ) : unstoredFailure.content ? (
+                  ) : unstoredFailure.content && !unstoredFailure.notSent ? (
                     <Button variant="ghost" size="sm" onClick={() => send(unstoredFailure.content ?? "")}>
                       {t("app.retry")}
                     </Button>
@@ -261,6 +294,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
                 </>
               }
             >
+              {unstoredFailure.failedFile ? <bdi>{unstoredFailure.failedFile}: </bdi> : null}
               <ErrorText
                 failure={
                   unstoredFailure.error
@@ -268,6 +302,7 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
                     : { code: NETWORK }
                 }
               />
+              {unstoredFailure.notSent ? <> {t("files.notSent")}</> : null}
             </Notice>
           ) : null}
         </div>
@@ -290,21 +325,23 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
           sendOnEnter={settings.send_on_enter}
           preset={preset}
           autoFocus
+          files={me.data?.files}
+          seesPictures={!models.data || Boolean(model && models.data.vision?.includes(model))}
+          onFiles={onFiles}
+          restore={restore}
           toolbar={
             toolsOn ? (
-              <ToolsMenu
-                selection={toolSelection}
-                model={conversation.data?.model ?? null}
-                dataClass={conversation.data?.data_class}
-              />
+              <ToolsMenu selection={toolSelection} model={conversation.data?.model ?? null} dataClass={dataClass} />
             ) : undefined
           }
           above={
             toolsOn ? (
-              <ToolChips selection={toolSelection} dataClass={conversation.data?.data_class} />
+              <ToolChips selection={toolSelection} dataClass={dataClass} />
             ) : undefined
           }
-          partner={<ConversationModelSelect conversationId={conversationId} disabled={busy} />}
+          partner={
+            <ConversationModelSelect conversationId={conversationId} disabled={busy} dataClass={dataClass} />
+          }
         />
         <p className="disclaimer">{t("chat.disclaimer", { partner })}</p>
       </div>

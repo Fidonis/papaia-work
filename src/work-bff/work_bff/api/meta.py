@@ -52,6 +52,7 @@ async def models(_: CurrentPrincipal, state: State) -> ModelList:
         offered = await state.llm.models()
         default = await state.llm.default_model()
         no_tools = await state.llm.no_tools()
+        vision = await state.llm.seeing()
     except LLMError as exc:
         raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
     routes = route_classes(state.catalog.get() if state.catalog is not None else None)
@@ -62,4 +63,6 @@ async def models(_: CurrentPrincipal, state: State) -> ModelList:
         route_classes={m: routes[m] for m in offered if m in routes},
         text_class=state.settings.text_class,
         mail_class=state.settings.mail_data_class,
+        file_class=state.settings.file_class,
+        vision=vision,
     )

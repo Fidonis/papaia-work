@@ -14,6 +14,8 @@ export interface EditLosses {
   ran: ToolLine[];
   /** Writes that may have run: they failed or were stopped on the way. */
   mayHaveRun: ToolLine[];
+  /** Names of the files of later messages; they are deleted with them. */
+  files: string[];
 }
 
 function mayHaveRun(line: ToolLine): boolean {
@@ -32,6 +34,7 @@ export function editLosses(messages: Message[], messageId: string): EditLosses {
     answers: 1 + later.filter((m) => m.role === "user").length,
     ran: writes.filter((line) => line.status === "done"),
     mayHaveRun: writes.filter(mayHaveRun),
+    files: later.flatMap((m) => m.files ?? []).map((file) => file.name),
   };
 }
 

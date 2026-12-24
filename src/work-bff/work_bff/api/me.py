@@ -19,7 +19,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
 
 from work_bff import dashboard, preferences
-from work_bff.api.schemas import DashboardOut, MailInfo, McpInfo, Me, MePages, Profile
+from work_bff.api.schemas import (
+    DashboardOut,
+    FilesInfo,
+    MailInfo,
+    McpInfo,
+    Me,
+    MePages,
+    Profile,
+)
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.oidc import OIDCError, display_name, profile_claims
 from work_bff.auth.sessions import Principal
@@ -91,6 +99,11 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
         )
         if state.mcp is not None
         else None,
+        files=FilesInfo(
+            max_bytes=state.settings.file_max_bytes,
+            per_message=state.settings.files_per_message,
+            extraction=state.extractor.configured,
+        ),
     )
 
 

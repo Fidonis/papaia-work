@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { MessageStatus, Source, ToolLine } from "../../api/types";
+import type { FileNote, Message, MessageStatus, Source, ToolLine } from "../../api/types";
 import { IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
+import { FileNotes, MessageFiles } from "./FileList";
 import { CitationsProvider, Markdown } from "./Markdown";
 import { answerSources, SourceList, webAddress } from "./Sources";
 import { ToolLines } from "./ToolLines";
@@ -22,6 +23,8 @@ export interface ViewMessage {
   correlation_id?: string | null;
   model: string | null;
   tools?: ToolLine[];
+  files?: Message["files"];
+  file_notes?: FileNote[];
 }
 
 interface Props {
@@ -36,6 +39,8 @@ interface Props {
   onEdit?: () => void;
   /** The editor of an own message, shown in place of its text. */
   editor?: ReactNode;
+  /** The conversation, to link its files. */
+  conversationId: string;
   /** The person's decision on a write waiting in this answer. */
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
   /** The conversation's data class, named with a refusal by class. */
@@ -55,6 +60,7 @@ export function MessageView({
   onRegenerate,
   onEdit,
   editor,
+  conversationId,
   onDecide,
   dataClass,
   earlierSources = NO_SOURCES,
@@ -83,6 +89,7 @@ export function MessageView({
     return (
       <div className="msg me">
         <span className="pk-sr-only">{t("chat.you")}:</span>
+        {message.files?.length ? <MessageFiles files={message.files} conversationId={conversationId} /> : null}
         {editor ?? (
           <>
             <div className="bubble">{message.content}</div>
@@ -122,6 +129,7 @@ export function MessageView({
             <div className="reasoning-text">{message.reasoning}</div>
           </details>
         ) : null}
+        {message.file_notes?.length ? <FileNotes notes={message.file_notes} /> : null}
         {waiting && !message.reasoning ? (
           <p className="thinking">
             <span className="dots" aria-hidden>

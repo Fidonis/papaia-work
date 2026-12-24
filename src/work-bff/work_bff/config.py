@@ -113,6 +113,22 @@ class Settings(BaseSettings):
     # Characters of an analysis (columns, open view, rows) sent with each question.
     analysis_context_chars: int = 60_000
 
+    # --- Files of a conversation --------------------------------------------
+    # The text extraction of the core (`papaia-extract`), which work-bff hands documents and
+    # pictures to; it never parses them itself. Empty: text files only.
+    extract_url: str = ""
+    # Largest file of a conversation. The service has a limit of its own (EXTRACT_MAX_BYTES of
+    # the core), and work-web takes no larger request on this path than 21 MiB.
+    file_max_bytes: int = Field(default=20 * 1024 * 1024, ge=1, le=20 * 1024 * 1024)
+    # Files one message may carry.
+    files_per_message: int = Field(default=5, ge=1, le=20)
+    # What one person's files and their text may take in work-db.
+    files_person_max_bytes: int = Field(default=200 * 1024 * 1024, ge=0)
+    # Characters of the files of a conversation sent with each question; the newest first.
+    file_context_chars: int = Field(default=100_000, ge=1_000)
+    # Largest picture given to a model that accepts pictures; a larger one goes as its text.
+    file_picture_max_bytes: int = Field(default=5 * 1024 * 1024, ge=0)
+
     # --- Mail ---------------------------------------------------------------
     # The person's mail accounts are configured in the workplace for now; they move to papaia Me
     # and the connection registry later (concept D11).
@@ -256,6 +272,7 @@ class Settings(BaseSettings):
         "me_url",
         "web_dev_url",
         "prefs_url",
+        "extract_url",
     )
     @classmethod
     def _strip_slash(cls, value: str) -> str:
@@ -312,6 +329,13 @@ class Settings(BaseSettings):
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("WORK_TIME_ZONE is not a zone of the time zone database") from None
+        return value
+
+    @field_validator("extract_url")
+    @classmethod
+    def _check_extract_url(cls, value: str) -> str:
+        if value and not value.startswith(("http://", "https://")):
+            raise ValueError("WORK_EXTRACT_URL must be an http or https URL")
         return value
 
     @field_validator("prefs_url")
