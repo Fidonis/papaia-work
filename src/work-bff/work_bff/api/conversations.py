@@ -59,6 +59,7 @@ from work_bff.engine.classes import (
     highest,
     holds_content_without_class,
     holds_files,
+    route_classes,
     stored_class,
 )
 from work_bff.engine.llm import LLMError
@@ -751,6 +752,10 @@ async def _toolbox(
         result_chars=state.settings.mcp_result_chars,
         writes=ToolAudit(state, principal),
         web_search=state.settings.web_search_server,
+        # Read again for each call: the class of a route may change with the catalogue.
+        route_class=lambda: route_classes(
+            state.catalog.get() if state.catalog is not None else None
+        ).get(model),
     )
     return toolbox, servers
 

@@ -177,6 +177,7 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (P, "rpc_error", A, "WORK-MCP-101", 502),
     (P, "result_too_large", A, "WORK-MCP-004", 422),
     (P, "tool_error", A, "WORK-MCP-004", 422),
+    (P, "class_exceeded", A, "PK-CLASS-001", 403),
     (P, "unavailable", A, "PK-ACCESS-001", 404),
     (P, "protocol_unsupported", A, "WORK-MCP-103", 409),
     (P, "no_sign_in", A, "WORK-MCP-005", 422),

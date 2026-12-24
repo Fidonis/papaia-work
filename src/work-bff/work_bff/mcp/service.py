@@ -56,6 +56,7 @@ from work_bff.mcp import directory, websearch
 from work_bff.mcp.client import McpSession, probe
 from work_bff.mcp.credentials import CredentialStore, DbCredentialStore
 from work_bff.mcp.model import (
+    DATA_CLASSES,
     INTERNAL_ONLY,
     McpAuthRequired,
     McpError,
@@ -78,6 +79,8 @@ logger = logging.getLogger(__name__)
 
 PROBE_EVERY = 300.0
 LOOP_EVERY = 60.0
+# The class of the model route a tool's result goes to; a server serves nothing above it.
+ROUTE_CLASS_HEADER = "X-Papaia-Route-Class"
 _REFRESH_BEFORE = 60.0
 # Refusals of the token exchange with an internal code of their own; any other is
 # `exchange_failed`. `identity_revoked`: the identity provider no longer accepts the session's
@@ -894,14 +897,24 @@ class McpService:
         arguments: dict[str, Any],
         *,
         may_repeat: bool,
+        route_class: str | None = None,
     ) -> ToolResult:
         """Runs one tool as the person. A reading call is repeated once after a refused
         token; a writing call never is (§9.2). Servers of the installation also get the
-        request's correlation id in `_meta` (papaia-kit)."""
+        request's correlation id in `_meta` (papaia-kit).
+
+        `route_class` is the class of the model route the result goes to. Only a server of the
+        platform catalogue gets it (`ROUTE_CLASS_HEADER`); without one, or with a value off the
+        scale, no header is sent and the server applies its own default."""
         correlation_id = current_correlation_id()
         meta = mcp_meta(correlation_id) if server.internal and correlation_id else None
+        named = route_class if route_class in DATA_CLASSES else None
+        if directory.catalogue_of(server) is None:
+            named = None
         for attempt in (1, 2):
             headers = await self.identity(server, principal)
+            if named is not None:
+                headers = {**headers, ROUTE_CLASS_HEADER: named}
             session = McpSession(
                 self._http(server),
                 server.url,

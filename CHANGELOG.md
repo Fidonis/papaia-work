@@ -63,6 +63,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Route class for tool servers** (#79): a tool call to a server of the platform catalogue names
+  the class of the chosen model's route in `X-Papaia-Route-Class`, never above the server's
+  maximum class. The search server (qdrant-mcp-rbac 0.7.0) then serves collections above
+  `internal` and a person's own documents to a model cleared for them, and refuses them to any
+  other; the tool line says so. No header goes to servers an administrator added, or when the
+  catalogue does not name the model's route.
 - **Documents and pictures in a conversation** (#57): files are added to a message by button,
   drop and paste. The text extraction of the core reads PDF, Office and picture files, also
   scans; work-bff parses none of them, and text files work without the service. The model gets

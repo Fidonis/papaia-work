@@ -646,6 +646,8 @@ export const de = {
   "toolLine.running": "läuft …",
   "toolLine.done": "fertig",
   "toolLine.failed": "fehlgeschlagen",
+  "toolLine.classExceeded": "Das gewählte Modell oder diese Anbindung ist für diese Daten nicht freigegeben.",
+  "toolLine.classExceededTodo": "Wählen Sie ein Modell, das für diese Daten freigegeben ist, und stellen Sie die Frage erneut.",
   "toolLine.stopped": "angehalten",
   "toolLine.pending": "wartet auf Bestätigung",
   "toolLine.confirmed": "bestätigt",

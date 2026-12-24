@@ -56,6 +56,34 @@ describe("ToolLines", () => {
     expect(screen.getByText("fertig")).toBeInTheDocument();
   });
 
+  it("says that the chosen model is not cleared when the server refuses by data class", () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider locale="de">
+          <ToolLines
+            tools={[
+              line({
+                status: "failed",
+                access: "read",
+                action_id: null,
+                error: "PK-CLASS-001",
+                error_class: "class_exceeded",
+                correlation_id: "work-test-0001",
+              }),
+            ]}
+            busy={false}
+          />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const what = "Das gewählte Modell oder diese Anbindung ist für diese Daten nicht freigegeben.";
+    expect(container.querySelector(".tool-error-short")?.textContent).toBe(what);
+    expect(container.querySelector("details > p")?.textContent).toBe(
+      `${what} Wählen Sie ein Modell, das für diese Daten freigegeben ist, und stellen Sie die Frage erneut. ` +
+        "Kennung: work-test-0001",
+    );
+  });
+
   it("shows part 1 of a failure collapsed and the whole message open", () => {
     const { container } = render(
       <QueryClientProvider client={new QueryClient()}>
