@@ -187,6 +187,13 @@ def test_the_health_checks_follow_the_scheme(name: str, command: str) -> None:
         assert script in final
 
 
+def test_work_bff_has_time_to_migrate_before_it_counts_as_unhealthy() -> None:
+    final = _final_stage(_dockerfile("work-bff"))
+    (options,) = re.findall(r"^HEALTHCHECK (.*)\\$", final, re.M)
+    period = re.search(r"--start-period=(\d+)s", options)
+    assert period and int(period.group(1)) >= 600
+
+
 # --- reproducible builds (docs/release.md) ---------------------------------------------------
 
 

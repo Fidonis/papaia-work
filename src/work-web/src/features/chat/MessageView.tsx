@@ -29,6 +29,8 @@ export interface ViewMessage {
 
 interface Props {
   message: ViewMessage;
+  /** The place a search led to: marked, and able to take the focus. */
+  found?: boolean;
   partnerName: string;
   isLast: boolean;
   busy: boolean;
@@ -53,6 +55,7 @@ const NO_SOURCES: Source[] = [];
 
 export function MessageView({
   message,
+  found = false,
   partnerName,
   isLast,
   busy,
@@ -85,9 +88,13 @@ export function MessageView({
     wasEditing.current = editing;
   }, [editing]);
 
+  const place = { "data-message": message.id, tabIndex: found ? -1 : undefined };
+  const said = found ? <span className="pk-sr-only">{t("chat.found")}: </span> : null;
+
   if (message.role === "user") {
     return (
-      <div className="msg me">
+      <div className={found ? "msg me found" : "msg me"} {...place}>
+        {said}
         <span className="pk-sr-only">{t("chat.you")}:</span>
         {message.files?.length ? <MessageFiles files={message.files} conversationId={conversationId} /> : null}
         {editor ?? (
@@ -111,7 +118,8 @@ export function MessageView({
   const waitingWrites = tools.filter(isWaiting);
   const waiting = streaming && !message.content && !tools.some((line) => line.status === "running");
   return (
-    <div className="msg" aria-busy={streaming}>
+    <div className={found ? "msg found" : "msg"} aria-busy={streaming} {...place}>
+      {said}
       <span className="avatar partner" aria-hidden>
         {partnerName.charAt(0).toLowerCase()}
       </span>

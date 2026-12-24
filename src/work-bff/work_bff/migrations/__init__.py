@@ -27,6 +27,7 @@ from work_bff.migrations import (
     baseline,
     m0001_add_messages_edited_at,
     m0002_add_message_tools_results,
+    m0003_add_conversation_search,
     m0004_add_message_files,
 )
 from work_bff.migrations.model import (
@@ -54,6 +55,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     baseline.MIGRATION,
     m0001_add_messages_edited_at.MIGRATION,
     m0002_add_message_tools_results.MIGRATION,
+    m0003_add_conversation_search.MIGRATION,
     m0004_add_message_files.MIGRATION,
 )
 

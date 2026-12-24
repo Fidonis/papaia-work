@@ -5,17 +5,18 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from functools import partial
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from papaia_kit.authz import Effect
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import InstrumentedAttribute, selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
-from work_bff import preferences
+from work_bff import paging, preferences, search
 from work_bff.api.analyses import analysis_context
 from work_bff.api.mail import mail_context, mail_hint
 from work_bff.api.mcp import checked_selection
@@ -25,6 +26,7 @@ from work_bff.api.schemas import (
     ConversationDetail,
     ConversationList,
     ConversationPatch,
+    ConversationSearch,
     ConversationSummary,
     DeletedCount,
     FileNote,
@@ -35,6 +37,9 @@ from work_bff.api.schemas import (
     MessageSend,
     MessageToolOut,
     Regenerate,
+    SearchHit,
+    SearchResults,
+    SnippetPart,
 )
 from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
@@ -46,7 +51,7 @@ from work_bff.db import (
     MessageTool,
     PendingAction,
     as_utc,
-    listed_conversations,
+    listed_filter,
     utcnow,
 )
 from work_bff.engine import attachments
@@ -170,10 +175,82 @@ async def list_conversations(
     principal: CurrentPrincipal,
     state: State,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    page_token: Annotated[str | None, Query(max_length=paging.TOKEN_MAX)] = None,
+    sort: Literal["updated", "title"] = "updated",
+    order: Literal["asc", "desc"] = "desc",
 ) -> ConversationList:
+    """A page of the person's conversations, by default newest first; `page_token` is the
+    `next_page_token` of the page before, taken with the same `sort` and `order`. Under
+    `sort=title` it names only the last row, whose title is read again; 422 once that row is
+    gone, and the list is read from its start."""
+    by_time = sort == "updated"
+    down = order == "desc"
+    kind = f"{sort}:{order}"
+    after = paging.decode(kind, page_token, timed=by_time) if page_token else None
     async with state.db.sessionmaker() as db:
-        rows = await db.scalars(listed_conversations(principal.sub).limit(limit))
-        return ConversationList(items=[_summary(c) for c in rows])
+        key: ColumnElement[Any] | InstrumentedAttribute[Any] = Conversation.updated_at
+        if not by_time:
+            key = _title_key(db.get_bind().dialect.name)
+        statement = select(Conversation).where(*listed_filter(principal.sub))
+        if after is not None:
+            value: Any = after.at
+            if not by_time:
+                value = await db.scalar(
+                    select(key).where(
+                        Conversation.id == after.id, Conversation.owner == principal.sub
+                    )
+                )
+                if value is None:
+                    raise paging.bad_page_token()
+            statement = statement.where(
+                paging.after(key, Conversation.id, value, after.id, descending=down)
+            )
+        statement = statement.order_by(
+            key.desc() if down else key.asc(),
+            Conversation.id.desc() if down else Conversation.id.asc(),
+        )
+        rows = list(await db.scalars(statement.limit(limit + 1)))
+    following = None
+    if len(rows) > limit:
+        last = rows[limit - 1]
+        at = as_utc(last.updated_at) if by_time else None
+        following = paging.encode(kind, paging.Position(last.id, at))
+    return ConversationList(items=[_summary(c) for c in rows[:limit]], next_page_token=following)
+
+
+def _title_key(dialect: str) -> ColumnElement[str]:
+    """The order by name. The database of the module orders by code point, which puts "Äpfel"
+    behind "Zucker"; PostgreSQL's ICU root order does not."""
+    if dialect == "postgresql":
+        return Conversation.title.collate("und-x-icu")
+    return func.lower(Conversation.title)
+
+
+@router.post("/search", response_model=SearchResults)
+async def search_conversations(
+    body: ConversationSearch, principal: CurrentPrincipal, state: State
+) -> SearchResults:
+    """Search over the titles and messages of the own conversations (`work_bff.search`). A POST
+    although it reads: the terms must not stand in the address. No audit row: nothing changes."""
+    after = None
+    if body.page_token:
+        after = paging.decode("search", body.page_token, timed=True)
+    async with state.db.sessionmaker() as db:
+        hits, following = await search.search(
+            db, principal.sub, body.query, limit=body.limit, after=after
+        )
+    return SearchResults(
+        items=[
+            SearchHit(
+                **_summary(hit.conversation).model_dump(),
+                message_id=hit.message_id,
+                role=hit.role,
+                snippet=[SnippetPart(text=p.text, match=p.match) for p in hit.snippet],
+            )
+            for hit in hits
+        ],
+        next_page_token=None if following is None else paging.encode("search", following),
+    )
 
 
 @router.get("/{conversation_id}/export")

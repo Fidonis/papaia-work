@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import { useI18n } from "../i18n";
@@ -28,6 +28,7 @@ import type {
   ModelList,
   PersonalSettings,
   Profile,
+  SearchResults,
 } from "./types";
 
 export const keys = {
@@ -36,6 +37,13 @@ export const keys = {
   profile: ["profile"] as const,
   models: ["models"] as const,
   conversations: ["conversations"] as const,
+  // Under `conversations`, so that whatever invalidates the list reaches them as well.
+  /** The pages of /c, one list per order. */
+  conversationPages: ["conversations", "pages"] as const,
+  /** The results of the search over the conversations, one list per query. */
+  conversationSearch: ["conversations", "search"] as const,
+  /** What /c searches for, kept while the person opens a result and comes back. */
+  searchTerm: ["conversation-search-term"] as const,
   conversation: (id: string) => ["conversation", id] as const,
   analyses: ["analyses"] as const,
   analysis: (id: string) => ["analysis", id] as const,
@@ -115,6 +123,61 @@ export function useConversations() {
   return useQuery({
     queryKey: keys.conversations,
     queryFn: () => api<ConversationList>("/api/v1/conversations"),
+  });
+}
+
+/** Conversations of a page of /c. */
+export const CONVERSATION_PAGE = 50;
+/** Results of a page of the search. */
+export const SEARCH_PAGE = 20;
+
+export interface ConversationOrder {
+  sort: "updated" | "title";
+  order: "asc" | "desc";
+}
+
+/** The pages as one list; a conversation that moved from one page to another shows once. */
+function listed<T extends { id: string }>(data: InfiniteData<{ items: T[] }, unknown>): T[] {
+  const seen = new Set<string>();
+  return data.pages.flatMap((page) =>
+    page.items.filter((item) => !seen.has(item.id) && Boolean(seen.add(item.id))),
+  );
+}
+
+/** Every conversation of the person in one order, a page at a time (the table of /c). */
+export function useConversationPages({ sort, order }: ConversationOrder) {
+  return useInfiniteQuery({
+    queryKey: [...keys.conversationPages, sort, order],
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ sort, order, limit: String(CONVERSATION_PAGE) });
+      // Opaque, and without any text of the person: the address is logged.
+      if (pageParam) params.set("page_token", pageParam);
+      return api<ConversationList>(`/api/v1/conversations?${params.toString()}`, { signal });
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_page_token,
+    select: listed,
+    // The table stays while another order loads.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The conversations that match `query`, a page at a time; nothing is asked for an empty one. */
+export function useConversationSearch(query: string) {
+  return useInfiniteQuery({
+    queryKey: [...keys.conversationSearch, query],
+    // The terms travel in the body, never in the address.
+    queryFn: ({ pageParam, signal }) =>
+      api<SearchResults>("/api/v1/conversations/search", {
+        method: "POST",
+        body: { query, limit: SEARCH_PAGE, page_token: pageParam },
+        signal,
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_page_token,
+    select: listed,
+    enabled: query !== "",
+    placeholderData: keepPreviousData,
   });
 }
 

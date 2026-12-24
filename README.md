@@ -74,7 +74,8 @@ page when those sources exist.
 - sign-in through the identity provider (OIDC code flow with PKCE); the tokens stay on the
   server, the browser holds one session cookie and a CSRF token (D9);
 - conversations of the person: new, grouped by day in the frame's panel, the list of all of
-  them, rename, delete, export as text;
+  them (loaded page by page while scrolling) with a search over titles and messages that opens a
+  conversation at the matching place, rename, delete, export as text;
 - answers streamed as server-sent events (§6.4), with the model's reasoning collapsible;
 - stop an answer (the partial text is kept as "stopped"), regenerate the last answer;
 - edit an own message and send it again: the later messages are removed, after a notice when

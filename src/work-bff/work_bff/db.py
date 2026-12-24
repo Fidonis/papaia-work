@@ -16,8 +16,10 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    Connection,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     Select,
@@ -33,6 +35,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.sql.elements import ColumnElement
 
 if TYPE_CHECKING:
     from work_bff.migrations import Migration
@@ -52,6 +55,8 @@ class Base(DeclarativeBase):
 
 class Conversation(Base):
     __tablename__ = "conversations"
+    # The pages of the conversation list and of the search (`work_bff.paging`).
+    __table_args__ = (Index("ix_conversations_owner_updated", "owner", "updated_at", "id"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     owner: Mapped[str] = mapped_column(String(255), index=True)
@@ -95,6 +100,38 @@ class Message(Base):
     )
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+# The word index covers the first 100,000 characters of a message (one of the person is at most
+# that long), and no more than 150,000 bytes of them: a tsvector holds 1 MB, and one that would
+# pass it refuses the message and stops the search migration. A hyphenated word counts as itself
+# and as its parts, in two languages: four times its bytes at most, and half as much again where
+# lower case is the longer form of a letter. Beyond 150,000 bytes, as in most scripts but the
+# Latin one, the first 150,000 / 4 characters are covered.
+SEARCH_TEXT_CHARS = 100_000
+SEARCH_TEXT_BYTES = 150_000
+_WORD_TEXT = (
+    f"left(content, CASE WHEN octet_length(left(content, {SEARCH_TEXT_CHARS})) > "
+    f"{SEARCH_TEXT_BYTES} THEN {SEARCH_TEXT_BYTES // 4} ELSE {SEARCH_TEXT_CHARS} END)"
+)
+# What the conversation search needs on PostgreSQL (`work_bff.search`), kept outside the model:
+# the ORM never reads or writes it, and SQLite has none of it. The search migration creates the
+# same; here it brings `create_all` to the same schema.
+_SEARCH_SCHEMA = (
+    "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+    "ALTER TABLE messages ADD COLUMN search_vector tsvector GENERATED ALWAYS AS "
+    f"(strip(to_tsvector('german'::regconfig, {_WORD_TEXT})) || "
+    f"strip(to_tsvector('english'::regconfig, {_WORD_TEXT}))) STORED",
+    "CREATE INDEX ix_messages_search_vector ON messages USING gin (search_vector)",
+    "CREATE INDEX ix_messages_content_trgm ON messages USING gin (content gin_trgm_ops)",
+)
+
+
+@event.listens_for(Message.__table__, "after_create")
+def _create_search_schema(_table: Any, connection: Connection, **_kw: Any) -> None:
+    if connection.dialect.name == "postgresql":
+        for statement in _SEARCH_SCHEMA:
+            connection.exec_driver_sql(statement)
 
 
 class MessageFile(Base):
@@ -570,14 +607,16 @@ class ErasureState(Base):
 
 class Database:
     def __init__(self, url: str) -> None:
-        kwargs: dict[str, Any] = {}
+        # An error of a statement would otherwise carry its bound values, the person's messages
+        # and search terms among them, into the log. PostgreSQL's own message is not covered.
+        kwargs: dict[str, Any] = {"hide_parameters": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False}
         else:
             kwargs["pool_pre_ping"] = True
         self.engine: AsyncEngine = create_async_engine(url, **kwargs)
         if url.startswith("sqlite"):
-            _enable_sqlite_foreign_keys(self.engine)
+            _prepare_sqlite(self.engine)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def migrate(self, chain: Sequence[Migration] | None = None) -> list[str]:
@@ -595,13 +634,15 @@ class Database:
             yield session
 
 
-def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
-    # SQLite ignores ON DELETE CASCADE unless the pragma is set per connection.
+def _prepare_sqlite(engine: AsyncEngine) -> None:
+    # SQLite ignores ON DELETE CASCADE unless the pragma is set per connection, and compares
+    # without regard to case in ASCII only; the search folds with `work_casefold`.
     @event.listens_for(engine.sync_engine, "connect")
     def _on_connect(dbapi_connection: Any, _record: Any) -> None:
         cur = dbapi_connection.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
+        dbapi_connection.create_function("work_casefold", 1, str.casefold)
 
 
 def as_utc(value: datetime) -> datetime:
@@ -609,17 +650,22 @@ def as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def listed_conversations(owner: str) -> Select[Conversation]:
-    """The person's conversations as the list and the frame's panel show them, newest first.
+def listed_filter(owner: str) -> tuple[ColumnElement[bool], ...]:
+    """The person's conversations as the list, the frame's panel and the search take them.
 
     Conversations of an analysis or a mailbox are reached through those and left out.
     """
     return (
+        Conversation.owner == owner,
+        Conversation.id.not_in(select(Analysis.conversation_id)),
+        Conversation.id.not_in(select(MailConversation.conversation_id)),
+    )
+
+
+def listed_conversations(owner: str) -> Select[Conversation]:
+    """`listed_filter`'s conversations, newest first."""
+    return (
         select(Conversation)
-        .where(
-            Conversation.owner == owner,
-            Conversation.id.not_in(select(Analysis.conversation_id)),
-            Conversation.id.not_in(select(MailConversation.conversation_id)),
-        )
-        .order_by(Conversation.updated_at.desc())
+        .where(*listed_filter(owner))
+        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
     )
