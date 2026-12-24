@@ -421,7 +421,12 @@ async def create_conversation(
     elif start is not None:
         # The preset decides, also where it names no server: none is switched on then.
         chosen = start.tools.selection
-    conversation = Conversation(owner=principal.sub, title=body.title.strip(), model=model)
+    conversation = Conversation(
+        owner=principal.sub,
+        title=body.title.strip(),
+        model=model,
+        without_memory=not body.memory,
+    )
     async with state.db.sessionmaker() as db, db.begin():
         db.add(conversation)
         if start is not None:
@@ -489,6 +494,7 @@ async def get_conversation(
         messages=messages,
         data_class=await conversation_class(state, conversation_id),
         preset=_preset_out(preset),
+        memory=not conversation.without_memory,
     )
 
 
@@ -608,6 +614,8 @@ async def patch_conversation(
             conversation.title = body.title.strip()
         if model is not None:
             conversation.model = model
+        if body.memory is not None:
+            conversation.without_memory = not body.memory
         conversation.updated_at = utcnow()
     return _summary(conversation, state.settings.retention_days)
 
@@ -840,6 +848,9 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
         locks=state.turn_locks,
         # Every model call of the step, also those after a tool, asks the platform halt.
         check_model=lambda: require_model(state),
+        memory=None
+        if state.memory is None
+        else partial(state.memory.headers, principal, turn.conversation_id),
     )
     return StreamingResponse(events, media_type="text/event-stream", headers=_SSE_HEADERS)
 

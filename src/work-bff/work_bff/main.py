@@ -41,6 +41,7 @@ from work_bff.config import Settings, get_settings
 from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
+from work_bff.engine.memory import PlatformMemory
 from work_bff.engine.turns import TurnLocks, recover_interrupted
 from work_bff.erasure.gate import ErasureGateMiddleware
 from work_bff.error_handlers import install as install_error_handlers
@@ -271,6 +272,7 @@ def create_app(
             me=me_gate,
             erasure=erasure,
             prefs=prefs,
+            memory=PlatformMemory(settings.memory_key_file, sessions, keeper),
         )
         try:
             yield

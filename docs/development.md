@@ -277,6 +277,30 @@ Every chat request to LiteLLM names the data class of what it carries in the hea
 - **Model ids are the core's aliases.** The module key reaches `papaia-chat` and `papaia-structured`, and work-bff looks up the class of a route under the model id, so there is no mapping: `WORK_MODELS` names aliases or stays empty (then the list is what the key reaches), and `WORK_DEFAULT_MODEL` is an alias such as `papaia-chat`.
 - **work-web**: `/api/v1/models` returns `route_classes` (the class of each offered model's route the catalogue names), `text_class` and `mail_class`. The model choice marks a model whose route is below the conversation's class (`lib/dataClasses.ts`), and a refusal by class names the class of the request after what happened ("Datenklasse der Anfrage: …", texts `dataClass.*`): from `turn.failed`, from the conversation for a stored answer or a refusal before the stream, and from the two settings in the mail assistant.
 
+### The memory of the platform
+
+`work_bff/engine/memory.py` (Fidonis/papaia#913; `docs/memory.md` of the core). The workplace stores
+no memory. A model request of a conversation, and no other (not the assistant of a single mail),
+carries three headers for the model gateway, which takes them out again and adds the entries:
+
+- `x-papaia-person-token`: the session's access token, taken anew for each request of a step;
+- `x-papaia-module-key`: the proof in `WORK_MEMORY_KEY_FILE`, read for each request. The core writes
+  the file only while its profile `memory` is on, so switching it needs no restart;
+- `x-papaia-conversation`: the id of the conversation, the origin of what is learned.
+
+Without the file, without a token (the development sign-in) or where the person switched the memory
+off for the conversation (`conversations.without_memory`), a request is as it was without the
+memory. When the service is away, the gateway answers without the entries. Token and proof go into
+no log, not into work-db (the session keeps its token encrypted, as before) and to no tool server;
+`tests/work-bff/test_memory.py` proves it.
+
+The gateway may learn from the last message when it is the person's. The text of a file stands in
+that message, so the request then starts it with `Attached document(s):`, the mark `papaia-memory`
+learns nothing from. Mail beside a conversation and analyses stand in the instructions, tool
+results in messages of their own.
+
+An answer does not say that it knew entries or that one was proposed: the gateway does not tell.
+
 ### Correlation id, audit rows and the platform halt
 
 These come from papaia-kit ([kit-integration.md](kit-integration.md) §8).
@@ -691,6 +715,7 @@ All settings of work-bff are `WORK_*` environment variables, read by `src/work-b
 | `WORK_DATABASE_URL` | PostgreSQL (`postgresql+asyncpg://…`) or SQLite for development |
 | `WORK_RETENTION_DAYS` | Retention period in days for conversations without activity (default 0: none; [Retention period](#retention-period-and-clearing-a-history)) |
 | `WORK_ANALYSIS_MAX_BYTES`, `WORK_ANALYSIS_MAX_ROWS` | Limits of an uploaded table |
+| `WORK_MEMORY_KEY_FILE` | The proof of the workplace for [the memory of the platform](#the-memory-of-the-platform), written by the core (`/run/papaia-memory/key` in its profile). Empty, or no such file: no memory |
 | `WORK_ME_URL` | Link to papaia Me on the settings page and the target of `/me` (empty: no link, `/me` leads to `/settings`) |
 | `WORK_ME_ALLOWLIST_FILE` | The allow list of the audience `papaia-work-me` (`azp-allowlist.json`, mounted read only from `WORK_ME_AZP_DIR`); switches on the module API for papaia Me and needs an https `WORK_OIDC_ISSUER`. Empty: off |
 | `WORK_INSTALLATION_NAME` | The installation's name without a platform catalogue (1 to 60 characters, default `papaia`), also on the page after signing out |

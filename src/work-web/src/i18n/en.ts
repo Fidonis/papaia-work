@@ -327,6 +327,8 @@ export const en: Record<MessageKey, string> = {
   "settings.showReasoning.help": "For models that deliver their reasoning.",
   "settings.notes": "Personal notes",
   "settings.notes.lead": "{partner} takes these notes into account in every conversation. They go to the model with every message; do not write anything confidential.",
+  "settings.notes.memory":
+    "You write these notes yourself, and only the workplace uses them; the memory collects entries from conversations and counts in every area you allow it for.",
   "settings.notes.enabled": "Use the notes",
   "settings.aboutMe": "What {partner} should know about you",
   "settings.aboutMe.placeholder": "For example: I work in purchasing and often prepare supplier meetings.",
@@ -334,6 +336,9 @@ export const en: Record<MessageKey, string> = {
   "settings.answerStyle.placeholder": "For example: brief, in bullet points. Please explain technical terms.",
   "settings.chars": "{n} of {max} characters",
   "settings.save": "Save notes",
+  "memory.here": "Use the memory in this conversation",
+  "memory.open": "View the memory",
+  "memory.failed": "The choice for the memory was not saved. Try again.",
   "retention.period":
     "Retention period in days: {days}. The workplace permanently deletes conversations and analyses, also the conversations beside a mailbox, with their files, once they have not changed for longer.",
   "retention.deletes": "Deletion from",

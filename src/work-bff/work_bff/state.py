@@ -18,6 +18,7 @@ from work_bff.auth.sessions import SessionStore
 from work_bff.config import Settings
 from work_bff.db import Database
 from work_bff.engine.llm import LLMClient
+from work_bff.engine.memory import PlatformMemory
 from work_bff.engine.turns import TurnLocks
 from work_bff.files.extract import Extractor
 from work_bff.frame.assets import WebAssets
@@ -70,6 +71,8 @@ class AppState:
     # Language, appearance and time zone from the core service prefs; None while it is off
     # (no WORK_PREFS_URL): the frame keeps them in work-db.
     prefs: PlatformPreferences | None = None
+    # The memory of the platform (WORK_MEMORY_KEY_FILE).
+    memory: PlatformMemory | None = None
     # One upload at a time takes its room in work-db (`files.store.add`).
     files_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Uploads each person has in work (`api/files.py`).

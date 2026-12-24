@@ -70,6 +70,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Memory across conversations** (#75): with the core's profile `memory`, the model knows what the
+  memory of the platform holds about the person, their teams and the company. The workplace keeps
+  no memory of its own: people see and change their entries in papaia Me, which the conversation
+  and the settings link. A switch in the conversation, and on the start page before the first
+  message, holds the memory out of it. Text of files teaches the memory nothing. The personal notes
+  stay as they are. Needs a core with Fidonis/papaia#964; without it nothing changes. work-db
+  gains the column `conversations.without_memory`.
 - **Presets** (#76): instructions, tools and a model under one name. Administrators create,
   change, try, enable and disable them and choose the roles that see them; presets of add-ons and
   the operator are imported and offered once enabled, changes made here outlast updates, and an

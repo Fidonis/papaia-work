@@ -248,6 +248,8 @@ async def _without_files(
                 "data_class": classes.get(c.id),
                 # The preset it was started with, as it was then; null without one.
                 "preset": presets.get(c.id),
+                # false: held without the memory of the platform.
+                "memory": not c.without_memory,
                 "created_at": as_utc(c.created_at).isoformat(),
                 "updated_at": as_utc(c.updated_at).isoformat(),
                 "messages": [

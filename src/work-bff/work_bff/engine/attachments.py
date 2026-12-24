@@ -38,6 +38,7 @@ MIN_PART = 200
 # the core), so that number is not acted on.
 UNDECLARED_WINDOW = 4096
 PICTURE_REF = "work-file:"
+FILE_OPENS = "<<<FILE-"
 PICTURE_GONE = "(The picture is no longer available.)"
 
 
@@ -213,7 +214,7 @@ def _markers(file: Attached, data_class: str) -> tuple[str, str]:
     source = f"{file.name} · {file.media_type} · {data_class}"
     if file.pages is not None:
         source += f" · pages: {file.pages}"
-    return f"<<<FILE-{tag}>>> {source}", f"<<<END-FILE-{tag}>>>"
+    return f"{FILE_OPENS}{tag}>>> {source}", f"<<<END-FILE-{tag}>>>"
 
 
 def _body(file: Attached, part: Part) -> str:

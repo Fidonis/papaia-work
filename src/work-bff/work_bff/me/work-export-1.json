@@ -67,6 +67,10 @@
               "model_left_out": {"type": ["string", "null"]}
             }
           },
+          "memory": {
+            "description": "false: the person holds the memory of the platform out of the conversation.",
+            "type": "boolean"
+          },
           "created_at": {"type": "string", "format": "date-time"},
           "updated_at": {"type": "string", "format": "date-time"},
           "messages": {

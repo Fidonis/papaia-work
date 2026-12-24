@@ -26,6 +26,7 @@ from sqlalchemy import (
     String,
     Text,
     event,
+    false,
     select,
 )
 from sqlalchemy.ext.asyncio import (
@@ -64,6 +65,8 @@ class Conversation(Base):
     model: Mapped[str | None] = mapped_column(String(200), default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    # The person holds the memory of the platform out of it (`engine/memory.py`).
+    without_memory: Mapped[bool] = mapped_column(server_default=false())
 
     messages: Mapped[list[Message]] = relationship(
         back_populates="conversation",

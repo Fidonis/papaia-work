@@ -386,8 +386,11 @@ Rules against injection:
 
 ### 7.6 Memory and presets
 
-- **Memory**: entries only from what the person says or confirms, with origin; the person sees,
-  edits, exports and deletes them. The same rules as Assist's memory, kept separately.
+- **Memory**: the memory of the platform (Fidonis/papaia#913, `docs/memory.md` of the core), with
+  entries of the person, their teams and the company. The workplace keeps none of its own and has
+  no editor: people keep their entries in papaia Me, and the model gateway adds what counts to
+  each request of a conversation. The person can hold it out of a conversation. The personal
+  notes ("about me", "answer style") stay beside it.
 - **Presets** replace LibreChat's preconfigured assistants and prompts: instructions, a tool
   selection and a model. Add-ons ship presets as files; they are imported once and versioned, and
   changes made in the UI are kept (fixing the overwrite of today, Fidonis/papaia#368).
@@ -936,7 +939,7 @@ from the manager (W2 D25, open question 1 there).
 - from phase 2: the analysis module on the person's own files (§10.2);
 - the personal settings of the workplace (§6.2).
 
-Still missing from phase 1: tools and the tool catalogue, uploads in the chat, memory, the start
+Still missing from phase 1: tools and the tool catalogue, uploads in the chat, the start
 page with services and the suite switcher, the shared UI package. The analysis of warehouse sources
 waits for the tools and the token exchange.
 
@@ -951,7 +954,7 @@ waits for the tools and the token exchange.
 | Upload, parsing, OCR | upload to work-engine, parsing and OCR through the core's document services | 1 |
 | Retrieval over large uploads | ingest through `qdrant-ingest` where the `rag` profile runs | 4 |
 | Web search (SearXNG, Firecrawl, Jina) | tools in the catalogue | 2 |
-| Memory | work-engine memory: confirmed entries, export and deletion | 1 |
+| Memory | the memory of the platform (§7.6), kept in papaia Me | 1 |
 | Speech in and out | voice routes of LiteLLM; any audio format the browser plays | 4 |
 | Preconfigured assistants and prompts | presets in work-db, imported from add-ons without overwriting UI changes | 4 |
 | MCP tools of the six servers | tool catalogue, one audience per call | 1 |

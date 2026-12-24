@@ -424,6 +424,26 @@
   margin-right: auto;
 }
 
+.memory-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-2);
+  margin-bottom: 0;
+  font-size: var(--text-sm);
+}
+
+.memory-choice label {
+  font-size: inherit;
+}
+
+.start-hero .memory-choice,
+.pk-side-panel-foot .memory-choice {
+  justify-content: flex-start;
+}
+
 .disclaimer {
   margin-top: var(--space-1);
   margin-bottom: 0;

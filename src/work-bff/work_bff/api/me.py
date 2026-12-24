@@ -25,6 +25,7 @@ from work_bff.api.schemas import (
     MailInfo,
     McpInfo,
     Me,
+    MemoryInfo,
     MePages,
     Profile,
 )
@@ -105,6 +106,9 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
             extraction=state.extractor.configured,
         ),
         retention_days=state.settings.retention_days,
+        memory=MemoryInfo(url=me_page(state, "memory"))
+        if state.memory is not None and state.memory.on
+        else None,
     )
 
 

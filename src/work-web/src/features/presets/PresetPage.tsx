@@ -13,6 +13,7 @@ import { highestClass } from "../../lib/dataClasses";
 import { failureOf } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
 import { currentModel, type Attachment } from "../chat/files";
+import { MemoryChoice } from "../chat/MemoryChoice";
 import { ModelSelect } from "../chat/ModelSelect";
 import { useStartConversation } from "../chat/useStartConversation";
 import { LeftOut } from "./LeftOut";
@@ -49,6 +50,7 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [suggestion, setSuggestion] = useState<{ text: string; nonce: number }>();
   const [attached, setAttached] = useState(0);
+  const [memory, setMemory] = useState(true);
   const model = picked ?? preset.model ?? settings.default_model;
   const dataClass = attached ? highestClass([models.data?.text_class, models.data?.file_class]) : undefined;
   const chosen = currentModel(models.data, model);
@@ -57,7 +59,12 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
   const description = localized(preset.description, locale);
 
   const send = (text: string, files?: Attachment[]) =>
-    void start({ preset: preset.id, ...(picked ? { model: picked } : {}) }, picked, text, files);
+    void start(
+      { preset: preset.id, ...(picked ? { model: picked } : {}), ...(memory ? {} : { memory: false }) },
+      picked,
+      text,
+      files,
+    );
 
   return (
     <section className="start" aria-label={localized(preset.title, locale)}>
@@ -83,6 +90,7 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
             restore={unsent}
             partner={<ModelSelect value={model} onChange={setPicked} dataClass={dataClass} />}
           />
+          <MemoryChoice on={memory} onChange={setMemory} disabled={creating} />
           {error ? <ErrorMessage failure={error} /> : null}
           <div className="start-row">
             <div className="pk-cluster">

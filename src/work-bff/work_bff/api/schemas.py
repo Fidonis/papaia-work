@@ -50,6 +50,13 @@ class FilesInfo(BaseModel):
     extraction: bool
 
 
+class MemoryInfo(BaseModel):
+    """The memory of the platform, which people keep in papaia Me."""
+
+    # The page of papaia Me; null where the catalogue does not name papaia Me.
+    url: str | None
+
+
 class Me(BaseModel):
     sub: str
     name: str
@@ -70,6 +77,8 @@ class Me(BaseModel):
     # The organisation's retention period in days: conversations without activity for longer
     # are deleted (`work_bff.retention`). 0: none.
     retention_days: int = 0
+    # null: the installation has no memory.
+    memory: MemoryInfo | None = None
 
 
 class Profile(BaseModel):
@@ -339,6 +348,8 @@ class ConversationDetail(ConversationSummary):
     data_class: str
     # The preset the conversation was started with; null without one.
     preset: ConversationPresetOut | None = None
+    # The memory of the platform counts here, where the installation has one.
+    memory: bool = True
 
 
 class ConversationList(BaseModel):
@@ -383,11 +394,14 @@ class ConversationCreate(BaseModel):
     # The preset to start with (its id): it gives the instructions, and the model and servers
     # that `model` and `servers` do not name.
     preset: str | None = Field(default=None, max_length=120)
+    # false: without the memory of the platform.
+    memory: bool = True
 
 
 class ConversationPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     model: str | None = Field(default=None, max_length=200)
+    memory: bool | None = None
 
 
 class MailView(BaseModel):

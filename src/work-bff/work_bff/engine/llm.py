@@ -174,10 +174,12 @@ class LLMClient:
         data_class: str,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = None,
+        memory: Mapping[str, str] | None = None,
     ) -> AsyncIterator[Chunk]:
         """Streams one answer. `data_class` is the class of everything the request carries; it
-        goes into the header `x-papaia-data-class`, never into the body."""
-        headers = {HEADER: checked(data_class)}
+        goes into the header `x-papaia-data-class`, never into the body. `memory`: the headers
+        of `engine/memory.py`, for a request of a conversation."""
+        headers = {**(memory or {}), HEADER: checked(data_class)}
         payload: dict[str, Any] = {
             "model": model,
             "messages": messages,

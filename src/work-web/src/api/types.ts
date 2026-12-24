@@ -55,6 +55,8 @@ export interface Me {
   files?: FilesInfo;
   /** The organisation's retention period in days; 0: none. */
   retention_days?: number;
+  /** The memory of the platform with its page in papaia Me; null or absent: none installed. */
+  memory?: { url: string | null } | null;
 }
 
 /** A header action of the kit's frame; `href` may hold `{name}` of a path parameter. */
@@ -268,6 +270,8 @@ export interface Conversation extends ConversationSummary {
   data_class?: string;
   /** The preset the conversation was started with, as it was then. */
   preset?: ConversationPreset | null;
+  /** The memory of the platform counts here; absent (a new conversation): as it was started. */
+  memory?: boolean;
 }
 
 export interface ConversationList {

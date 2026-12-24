@@ -253,6 +253,10 @@ class Settings(BaseSettings):
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
     me_url: str = ""
+    # What the workplace proves itself with at the model gateway for the memory of the platform
+    # (`engine/memory.py`), written by papaia-ctl while the core's profile `memory` is on. Empty,
+    # or no file there: no memory.
+    memory_key_file: str = ""
 
     # --- papaia Me (personal-area contract, version 2) -----------------------
     # The allow list of the realm sync (`azp-allowlist.json`, mounted read-only): which clients

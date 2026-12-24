@@ -69,6 +69,7 @@ from work_bff.db import (
 from work_bff.engine import attachments, history
 from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
+from work_bff.engine.memory import marked
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
@@ -155,6 +156,8 @@ class PreparedTurn:
     resume: Resume | None = None
     # The data class of the step's first model call; tool results raise it for the next ones.
     data_class: str = HIGHEST
+    # The person holds the memory of the platform out of the conversation.
+    without_memory: bool = False
     # The files the model does not get as they are, kept with the answer.
     file_notes: list[dict[str, Any]] = field(default_factory=list)
     started_at: float = field(default_factory=time.monotonic)
@@ -455,6 +458,7 @@ async def prepare_turn(
             user_message=message_dict(user_message, carried) if user_message else None,
             new_title=new_title,
             owner=owner,
+            without_memory=conversation.without_memory,
             data_class=turn_class,
             file_notes=earlier.file_notes,
         )
@@ -541,6 +545,7 @@ async def prepare_resume(
             user_message=None,
             new_title=None,
             owner=owner,
+            without_memory=conversation.without_memory,
             resume=resume,
             data_class=turn_class,
             file_notes=assistant.file_notes or [],
@@ -555,13 +560,16 @@ async def stream_turn(
     pseudonym: str,
     locks: TurnLocks,
     check_model: Callable[[], None] | None = None,
+    memory: Callable[[], Awaitable[dict[str, str]]] | None = None,
 ) -> AsyncIterator[bytes]:
     """Streams one step. With tools, the model may call them up to `max_calls` times and within
     the `token_budget`: reading tools run at once as the person; a writing tool stops the step
     with a confirmation card (W1 §7.4), and `prepare_resume` continues it after the person's
     decision.
 
-    `check_model` runs before every model call and raises `PlatformHalted` to refuse it."""
+    `check_model` runs before every model call and raises `PlatformHalted` to refuse it.
+    `memory` gives the headers for the memory of the platform (`engine/memory.py`); none are sent
+    where the person switched it off for the conversation."""
     text_parts: list[str] = []
     current: list[str] = []
     reasoning: list[str] = []
@@ -741,15 +749,18 @@ async def stream_turn(
                 except PlatformHalted:
                     halted = True
                     break
+            remember = await memory() if memory is not None and not turn.without_memory else {}
             try:
+                # Pictures are put in only here: the context of a paused step stores none.
+                sent = await attachments.resolve_pictures(messages, picture, pictures)
                 async for chunk in llm.stream_chat(
                     model=turn.model,
-                    # Pictures are put in only here: the context of a paused step stores none.
-                    messages=await attachments.resolve_pictures(messages, picture, pictures),
+                    messages=marked(sent) if remember else sent,
                     user=pseudonym,
                     data_class=asked,
                     tools=named or None,
                     tool_choice="none" if named and (not offer or calls_left <= 0) else None,
+                    **({"memory": remember} if remember else {}),
                 ):
                     locks.renew(turn.conversation_id)
                     if chunk.prompt_tokens is not None:

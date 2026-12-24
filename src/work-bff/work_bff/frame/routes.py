@@ -187,11 +187,16 @@ def _logo_type(data: bytes) -> str | None:
 
 
 # papaia Me's pages that take over `/settings` (the workplace's group page) and `/profile`.
-ME_PAGES: Final = {"settings": "/groups/papaia-work", "profile": "/account"}
+ME_PAGES: Final = {
+    "settings": "/groups/papaia-work",
+    "profile": "/account",
+    "memory": "/memory",
+}
 
 
 def me_page(state: AppState, which: str) -> str | None:
-    """papaia Me's page for the workplace's settings (`settings`) or the profile (`profile`),
+    """papaia Me's page for the workplace's settings (`settings`), the profile (`profile`) or the
+    memory of the platform (`memory`),
     when the platform catalogue names papaia Me (`ui[]` entry `me`); None otherwise."""
     catalog = state.catalog.get() if state.catalog is not None else None
     surface = catalog.surface("me") if catalog is not None else None

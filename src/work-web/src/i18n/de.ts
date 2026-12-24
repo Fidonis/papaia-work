@@ -327,6 +327,8 @@ export const de = {
   "settings.showReasoning.help": "Bei Modellen, die ihren Gedankengang mitliefern.",
   "settings.notes": "Persönliche Hinweise",
   "settings.notes.lead": "{partner} berücksichtigt diese Hinweise in jedem Gespräch. Sie gehen mit jeder Nachricht an das Modell; schreiben Sie nichts Vertrauliches hinein.",
+  "settings.notes.memory":
+    "Diese Hinweise schreiben Sie selbst, und nur der Arbeitsplatz verwendet sie; das Gedächtnis sammelt Einträge aus Gesprächen und gilt in allen Bereichen, für die Sie es zulassen.",
   "settings.notes.enabled": "Hinweise verwenden",
   "settings.aboutMe": "Was {partner} über Sie wissen soll",
   "settings.aboutMe.placeholder": "Zum Beispiel: Ich arbeite im Einkauf und bereite oft Lieferantengespräche vor.",
@@ -334,6 +336,9 @@ export const de = {
   "settings.answerStyle.placeholder": "Zum Beispiel: Kurz und in Stichpunkten. Fachbegriffe bitte erklären.",
   "settings.chars": "{n} von {max} Zeichen",
   "settings.save": "Hinweise speichern",
+  "memory.here": "Gedächtnis in diesem Gespräch verwenden",
+  "memory.open": "Gedächtnis ansehen",
+  "memory.failed": "Die Wahl zum Gedächtnis wurde nicht gespeichert. Versuchen Sie es noch einmal.",
   "retention.period":
     "Aufbewahrungsdauer in Tagen: {days}. Gespräche und Analysen, auch die Gespräche beim E-Mail-Postfach, in denen sich länger nichts geändert hat, löscht der Arbeitsplatz mit ihren Dateien endgültig.",
   "retention.deletes": "Löschung ab",

@@ -13,6 +13,7 @@ import { highestClass } from "../../lib/dataClasses";
 import { failureOf } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
 import { currentModel, type Attachment } from "../chat/files";
+import { MemoryChoice } from "../chat/MemoryChoice";
 import { ModelSelect } from "../chat/ModelSelect";
 import { ToolChips, ToolsMenu, useDraftTools } from "../tools/ToolsMenu";
 import { useStartConversation } from "../chat/useStartConversation";
@@ -45,6 +46,7 @@ export function StartPage() {
   // Servers chosen before the conversation exists; sent along when it is created.
   const tools = useDraftTools();
   const toolsOn = Boolean(me.data?.mcp);
+  const [memory, setMemory] = useState(true);
 
   const models = useModels();
   const [attached, setAttached] = useState(0);
@@ -59,6 +61,7 @@ export function StartPage() {
     const body: Record<string, unknown> = model ? { model } : {};
     // Without the list, work-bff starts the conversation with the defaults itself.
     if (toolsOn && !tools.pending) body.servers = tools.items;
+    if (!memory) body.memory = false;
     void start(body, model, text, files);
   };
 
@@ -96,6 +99,7 @@ export function StartPage() {
             above={toolsOn ? <ToolChips selection={tools} dataClass={dataClass} /> : undefined}
             partner={<ModelSelect value={model} onChange={setModel} dataClass={dataClass} />}
           />
+          <MemoryChoice on={memory} onChange={setMemory} disabled={creating} />
           {error ? <ErrorMessage failure={error} /> : null}
           <div className="start-row">
             <div className="pk-cluster">

@@ -32,7 +32,7 @@ export function useStartConversation() {
       // What a preset gave the conversation is only in the conversation itself.
       const full = body.preset
         ? await api<Conversation>(`/api/v1/conversations/${created.id}`)
-        : { ...created, messages: [] };
+        : { ...created, messages: [], memory: body.memory !== false };
       queryClient.setQueryData<Conversation>(keys.conversation(created.id), full);
       // The panel shows the new conversation at once; the list comes again from work-bff.
       queryClient.setQueryData<ConversationList>(keys.conversations, (list) => withConversation(list, created, true));

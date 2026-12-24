@@ -12,6 +12,7 @@ import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
 import { highestClass } from "../../lib/dataClasses";
 import { ErrorText, NETWORK } from "../../lib/errors";
 import { currentModel, type Attachment } from "./files";
+import { ConversationMemory } from "./MemoryChoice";
 import { MessageView, type ViewMessage } from "./MessageView";
 import { ConversationModelSelect } from "./ModelSelect";
 import { sourcesBefore } from "./Sources";
@@ -370,6 +371,7 @@ export function ConversationView({
             <ConversationModelSelect conversationId={conversationId} disabled={busy} dataClass={dataClass} />
           }
         />
+        <ConversationMemory conversationId={conversationId} />
         <p className="disclaimer">{t("chat.disclaimer", { partner })}</p>
       </div>
     </>

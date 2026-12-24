@@ -11,6 +11,7 @@ import { Icon } from "../../frame/Icon";
 import { SignOutForm } from "../../frame/parts";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useErrorText } from "../../lib/errors";
+import { MemoryLink } from "../chat/MemoryChoice";
 import { RetentionNote } from "../chat/Retention";
 import { Section } from "./Section";
 
@@ -138,6 +139,11 @@ export function SettingsPage() {
         </Section>
 
         <Section id="s-notes" title={t("settings.notes")} lead={t("settings.notes.lead", { partner })}>
+          {person.memory ? (
+            <p className="muted">
+              {t("settings.notes.memory")} <MemoryLink />
+            </p>
+          ) : null}
           <Switch
             label={t("settings.notes.enabled")}
             checked={settings.notes_enabled}
