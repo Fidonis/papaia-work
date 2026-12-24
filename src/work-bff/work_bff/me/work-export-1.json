@@ -29,6 +29,10 @@
         "default_model": {"type": ["string", "null"], "maxLength": 200},
         "send_on_enter": {"type": "boolean"},
         "show_reasoning": {"type": "boolean"},
+        "auto_tools": {
+          "description": "Whether new conversations choose tool servers for each question.",
+          "type": "boolean"
+        },
         "notes_enabled": {"type": "boolean"},
         "about_me": {"type": "string", "maxLength": 2000},
         "answer_style": {"type": "string", "maxLength": 2000}
@@ -67,6 +71,10 @@
               "model_left_out": {"type": ["string", "null"]}
             }
           },
+          "auto_tools": {
+            "description": "Whether tool servers are chosen for each question of this conversation.",
+            "type": "boolean"
+          },
           "created_at": {"type": "string", "format": "date-time"},
           "updated_at": {"type": "string", "format": "date-time"},
           "messages": {
@@ -86,6 +94,11 @@
                   "description": "When the person last edited the message and sent it again; null: never.",
                   "type": ["string", "null"],
                   "format": "date-time"
+                },
+                "tool_picks": {
+                  "description": "Of an answer: the titles of the tool servers chosen for its question.",
+                  "type": "array",
+                  "items": {"type": "string"}
                 }
               }
             }

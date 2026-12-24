@@ -9,6 +9,8 @@ export interface PersonalSettings {
   default_model: string | null;
   send_on_enter: boolean;
   show_reasoning: boolean;
+  /** New conversations choose tool servers for each question. */
+  auto_tools: boolean;
   notes_enabled: boolean;
   about_me: string;
   answer_style: string;
@@ -188,6 +190,18 @@ export interface Message {
   files?: Array<Pick<FileInfo, "name"> & Partial<FileInfo>>;
   /** Of an answer: what the model got only in part. */
   file_notes?: FileNote[];
+  /** Of an answer: the tool servers chosen for its question. */
+  tool_picks?: ToolPick[];
+}
+
+/** A tool server chosen automatically for a question. */
+export interface ToolPick {
+  server_id: string;
+  title: string;
+  /** The person has to sign in at its provider first. */
+  sign_in: boolean;
+  /** And is asked to with this answer: once in a conversation. */
+  ask: boolean;
 }
 
 export type ToolStatus =
@@ -617,6 +631,8 @@ export interface McpServer {
   web_search?: boolean;
   /** The installation keeps it off in new conversations. */
   new_off?: boolean;
+  /** May be chosen automatically for a question. */
+  auto_pick?: boolean;
   key_scope: "admin" | "personal" | null;
   tools: McpToolBrief[];
 }
@@ -635,6 +651,8 @@ export interface SelectionItem {
 
 export interface Selection {
   items: SelectionItem[];
+  /** Servers are chosen for each question as well. */
+  auto?: boolean;
 }
 
 export interface McpConnection {
@@ -682,6 +700,8 @@ export interface AdminOAuth {
 }
 
 export interface AdminServer {
+  /** False: never chosen automatically for a question. */
+  auto_pick?: boolean;
   id: string;
   slug: string;
   origin: string;

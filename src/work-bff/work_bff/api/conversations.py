@@ -43,6 +43,7 @@ from work_bff.api.schemas import (
     SearchHit,
     SearchResults,
     SnippetPart,
+    ToolPick,
 )
 from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
@@ -75,6 +76,7 @@ from work_bff.engine.turns import (
     TurnError,
     check_edit,
     message_error,
+    own_questions,
     prepare_resume,
     prepare_turn,
     stream_turn,
@@ -88,7 +90,7 @@ from work_bff.files.extract import FileRefused
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
-from work_bff.mcp import builtin, knowledge, websearch
+from work_bff.mcp import builtin, choice, knowledge, websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -416,7 +418,17 @@ async def create_conversation(
     elif start is not None:
         # The preset decides, also where it names no server: none is switched on then.
         chosen = start.tools.selection
-    conversation = Conversation(owner=principal.sub, title=body.title.strip(), model=model)
+    # A preset's tool selection and servers the person chose take precedence over the choice.
+    auto = body.auto_tools
+    if auto is None and body.servers is None:
+        auto = (await preferences.load(state.db.sessionmaker, principal.sub)).auto_tools
+    conversation = Conversation(
+        owner=principal.sub,
+        title=body.title.strip(),
+        model=model,
+        tools_auto=bool(auto) and start is None and state.mcp is not None,
+        tools_own=body.servers is not None or start is not None,
+    )
     async with state.db.sessionmaker() as db, db.begin():
         db.add(conversation)
         if start is not None:
@@ -476,6 +488,7 @@ async def get_conversation(
                         for f in files.get(m.id, [])
                     ],
                     file_notes=[FileNote.model_validate(n) for n in m.file_notes or []],
+                    tool_picks=[ToolPick.model_validate(p) for p in m.tool_picks or []],
                 )
             )
         preset = await offer.kept(db, conversation_id)
@@ -738,7 +751,31 @@ async def _run(
             extra = await mail_hint(state, principal.sub, locale)
         data_class = await conversation_class(state, conversation_id, with_files=bool(files))
         require_route_class(state, model, data_class)
-        toolbox, servers = await _toolbox(state, principal, conversation_id, model, data_class)
+        picks: list[dict[str, Any]] = []
+        if (
+            conversation.tools_auto
+            and state.mcp is not None
+            and await state.llm.supports_tools(model)
+        ):
+            questions, asked = await own_questions(
+                state.db.sessionmaker, conversation_id, content, edit
+            )
+            picks = await choice.choose(
+                state.mcp,
+                state.llm,
+                principal,
+                selection=await state.mcp.selection(conversation_id),
+                own_selection=conversation.tools_own,
+                questions=questions,
+                asked=asked,
+                model=model,
+                data_class=data_class,
+                locale=locale,
+                user=state.crypto.pseudonym(principal.sub),
+            )
+        toolbox, servers = await _toolbox(
+            state, principal, conversation_id, model, data_class, picks
+        )
         offering = toolbox is not None and len(toolbox) > 0
         async with state.db.sessionmaker() as db:
             preset = await offer.kept(db, conversation_id)
@@ -776,6 +813,7 @@ async def _run(
             data_class=data_class,
             file_terms=_file_terms(state, model, vision=await state.llm.vision(model)),
             files=files or [],
+            tool_picks=picks,
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -840,19 +878,37 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
 
 
 async def _toolbox(
-    state: AppState, principal: Principal, conversation_id: str, model: str, data_class: str | None
+    state: AppState,
+    principal: Principal,
+    conversation_id: str,
+    model: str,
+    data_class: str | None,
+    picks: list[dict[str, Any]],
 ) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
     """The tools of the servers switched on in the conversation (concept W2 §10.3) that take
     content of the conversation's `data_class` (None: of all of them; the engine applies the
-    class at every model call), and the approved instructions of those servers."""
+    class at every model call), and the approved instructions of those servers. `picks` are the
+    servers chosen for this question, offered beside those switched on."""
     mcp = state.mcp
     if mcp is None:
         return None, []
     selection = await mcp.selection(conversation_id)
+    picked = {p["server_id"] for p in picks}
+    # What the person switched on for single tools stays as they did.
+    selection = {**dict.fromkeys(picked), **selection}
     offered: list[Offered] = []
     servers: list[tuple[str, str]] = []
     if selection and await state.llm.supports_tools(model):
         people = await mcp.person_servers(principal)
+        if picked:
+            # Under the tool limit the chosen servers come before the rest, behind what the
+            # person wants on in any case. The choice made sure they fit.
+            own = await mcp.defaults(principal)
+            people.sort(
+                key=lambda p: (
+                    0 if choice.kept_on(p.server, own) else 1 if p.server.id in picked else 2
+                )
+            )
         offered, used = offered_tools(people, selection, conversation_class=data_class)
         offered = offered[: state.settings.mcp_max_tools]
         servers = [(p.server.title, p.instructions) for p in used]
@@ -900,7 +956,9 @@ async def decide(
         # server below the conversation's class (`stream_turn`). No class filter here: the
         # engine applies it at each model call, and the step, which holds tool calls, can
         # still name the tools where no server is left.
-        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None)
+        turn.toolbox, _ = await _toolbox(
+            state, principal, conversation_id, turn.model, None, turn.tool_picks
+        )
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
     except BaseException:

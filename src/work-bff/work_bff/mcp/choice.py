@@ -1,0 +1,275 @@
+"""The automatic choice of tool servers: which of them a question needs (concept W2 §10.10).
+
+In a conversation with the choice on, each question gets the servers it needs beside those the
+conversation has switched on. The choice is made by the conversation's own model in a request of
+its own, from
+
+- the person's own questions: the current one and up to two before it, so that "and last month?"
+  keeps its server. Nothing else of the conversation: no answer, no file, no mail, no tool
+  result, so no foreign text can change the choice;
+- of every candidate its approved title, description and tool names.
+
+The request carries the data class of the answer and goes to the answer's model. The reply only
+selects among candidates, which are servers the person could switch on themselves. Whatever
+fails, the answer goes on without a choice.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from work_bff.auth.sessions import Principal
+from work_bff.db import McpServer
+from work_bff.engine.classes import takes
+from work_bff.engine.llm import LLMClient
+from work_bff.mcp import builtin, websearch
+from work_bff.mcp.service import McpService
+
+logger = logging.getLogger(__name__)
+
+# Servers chosen for one question, at most.
+MAX_PICKS = 3
+# The answer waits for the choice at most this long.
+SECONDS = 15.0
+# Questions before the current one that go with it.
+EARLIER = 2
+_QUESTION_CHARS = 4000
+_EARLIER_CHARS = 500
+_DESCRIPTION_CHARS = 500
+_TOOL_NAMES = 40
+_LIST = re.compile(r"\[[^\[\]]*\]")
+
+_RULES = {
+    "de": (
+        "Wählen Sie aus, welche Werkzeug-Server zur Beantwortung der letzten Frage einer Person "
+        "gebraucht werden. Ein Server wird nur gebraucht, wenn die Antwort seine Daten oder "
+        "Funktionen verlangt. Bei allgemeinen Fragen, Texten, Übersetzungen und Grüßen wird "
+        "keiner gebraucht. Beantworten Sie die Frage nicht. Antworten Sie nur mit einer "
+        "JSON-Liste der Kennungen, höchstens {count}, die passendste zuerst; [] wenn keiner "
+        'gebraucht wird. Beispiel: ["kennung"]'
+    ),
+    "en": (
+        "Choose which tool servers are needed to answer a person's last question. A server is "
+        "needed only if the answer requires its data or functions. General questions, writing, "
+        "translating and greetings need none. Do not answer the question. Reply with nothing "
+        "but a JSON list of the ids, at most {count}, the best match first; [] if none is "
+        'needed. Example: ["id"]'
+    ),
+}
+_LABELS = {
+    "de": ("Server", "Werkzeuge", "Frühere Fragen der Person", "Letzte Frage der Person"),
+    "en": ("Servers", "Tools", "Earlier questions of the person", "Last question of the person"),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    server_id: str
+    # How the model names it.
+    key: str
+    title: str
+    description: str
+    tools: tuple[str, ...]
+
+
+def request(
+    candidates: Sequence[Candidate], questions: Sequence[str], locale: str
+) -> list[dict[str, str]]:
+    """The chat messages of the choice. `questions` are the person's own, the current one last."""
+    lang = "en" if locale.startswith("en") else "de"
+    servers, tools, earlier, last = _LABELS[lang]
+    lines = [
+        f"- {c.key}: {c.title}. {c.description[:_DESCRIPTION_CHARS]} "
+        f"({tools}: {', '.join(c.tools[:_TOOL_NAMES])})"
+        for c in candidates
+    ]
+    system = "\n".join([_RULES[lang].format(count=MAX_PICKS), "", f"{servers}:", *lines])
+    before = [q[:_EARLIER_CHARS] for q in questions[:-1][-EARLIER:]]
+    parts = [f"{earlier}:", *(f"- {q}" for q in before), ""] if before else []
+    parts += [f"{last}:", *(q[:_QUESTION_CHARS] for q in questions[-1:])]
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": "\n".join(parts)},
+    ]
+
+
+def read(reply: str, candidates: Sequence[Candidate]) -> list[str] | None:
+    """The server ids the reply names, in its order; None when it holds no list. Names that are
+    no candidate are ignored. The last list counts: a model may reason before it."""
+    ids = {c.key.casefold(): c.server_id for c in candidates}
+    for text in reversed(_LIST.findall(reply)):
+        try:
+            value = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            found = (ids.get(v.strip().casefold()) for v in value)
+            return list(dict.fromkeys(i for i in found if i is not None))
+    return None
+
+
+async def ask(
+    llm: LLMClient,
+    *,
+    model: str,
+    candidates: Sequence[Candidate],
+    questions: Sequence[str],
+    locale: str,
+    user: str,
+    data_class: str,
+) -> list[str] | None:
+    """The choice of the model; None when it did not come or cannot be read."""
+    reply: list[str] = []
+    async with asyncio.timeout(SECONDS):
+        async for chunk in llm.stream_chat(
+            model=model,
+            messages=request(candidates, questions, locale),
+            user=user,
+            data_class=data_class,
+        ):
+            reply.append(chunk.content)
+    found = read("".join(reply), candidates)
+    if found is None:
+        logger.warning("tool choice: the reply of the model names no list")
+    return found
+
+
+async def choose(
+    mcp: McpService,
+    llm: LLMClient,
+    principal: Principal,
+    *,
+    selection: Mapping[str, list[str] | None],
+    own_selection: bool,
+    questions: Sequence[str],
+    asked: set[str],
+    model: str,
+    data_class: str,
+    locale: str,
+    user: str,
+) -> list[dict[str, Any]]:
+    """The servers chosen for the next answer, as `messages.tool_picks` keeps them: `server_id`,
+    `title`, `sign_in` (the person has to sign in first) and `ask` (and is asked to now: not yet
+    in this conversation, `asked`). Empty when none is needed or the choice failed.
+
+    `selection` is what the conversation has switched on; the picks come on top of it and are
+    chosen to fit within the tool limit together with what the person wants on. With
+    `own_selection` the person has made that selection: a web search it lacks stays off."""
+    try:
+        return await _choose(
+            mcp,
+            llm,
+            principal,
+            selection=selection,
+            own_selection=own_selection,
+            questions=questions,
+            asked=asked,
+            model=model,
+            data_class=data_class,
+            locale=locale,
+            user=user,
+        )
+    except Exception as exc:
+        # The choice is a help: without it the answer comes with what is switched on.
+        logger.warning("tool choice failed: %s %s", type(exc).__name__, exc)
+        return []
+
+
+def kept_on(server: McpServer, own: Mapping[str, bool]) -> bool:
+    """A server that stays on whatever is chosen: the calculation tools, and one the person
+    set to on. It comes first under the tool limit."""
+    return builtin.is_builtin(server.id) or own.get(server.id) is True
+
+
+async def _choose(
+    mcp: McpService,
+    llm: LLMClient,
+    principal: Principal,
+    *,
+    selection: Mapping[str, list[str] | None],
+    own_selection: bool,
+    questions: Sequence[str],
+    asked: set[str],
+    model: str,
+    data_class: str,
+    locale: str,
+    user: str,
+) -> list[dict[str, Any]]:
+    settings = mcp.settings
+    own = await mcp.defaults(principal)
+    servers = await mcp.choosable(principal)
+
+    def count(server: McpServer, names: list[str]) -> int:
+        chosen = selection.get(server.id)
+        return len(names) if chosen is None else len(set(chosen) & set(names))
+
+    on = [(s, n) for s, n in servers if s.id in selection and takes(s.max_class, data_class)]
+    # Room left beside what stays on in any case.
+    room = settings.mcp_max_tools - sum(count(s, n) for s, n in on if kept_on(s, own))
+    # With more switched on than the model gets, a server already on can be chosen as well:
+    # it then comes before the ones that are cut.
+    crowded = sum(count(s, n) for s, n in on) > settings.mcp_max_tools
+    by_id: dict[str, tuple[McpServer, list[str]]] = {}
+    candidates: list[Candidate] = []
+    for server, names in servers:
+        usable = (
+            server.auto_pick
+            and names
+            and not kept_on(server, own)
+            and own.get(server.id) is not False
+            and takes(server.max_class, data_class)
+            and not websearch.off_in_new(
+                server, settings.web_search_server, settings.web_search_default
+            )
+            # Switched off in this conversation, as far as anyone can tell: it stays off.
+            and not (
+                own_selection
+                and server.id not in selection
+                and websearch.is_search(server, settings.web_search_server)
+            )
+            and (server.id not in selection or crowded)
+            and len(names) <= room
+        )
+        if not usable:
+            continue
+        by_id[server.id] = (server, names)
+        candidates.append(
+            Candidate(server.id, server.slug, server.title, server.description, tuple(names))
+        )
+    if not candidates:
+        return []
+    named = await ask(
+        llm,
+        model=model,
+        candidates=candidates,
+        questions=questions,
+        locale=locale,
+        user=user,
+        data_class=data_class,
+    )
+    chosen = [by_id[server_id] for server_id in (named or [])[:MAX_PICKS]]
+    states = await asyncio.gather(*(mcp.person_server(principal, s) for s, _ in chosen))
+    picks: list[dict[str, Any]] = []
+    for (server, names), state in zip(chosen, states, strict=True):
+        sign_in = state.state == "sign_in" and server.mode == "oauth"
+        if state.state != "connected" and not sign_in:
+            continue
+        size = len(names) if sign_in else len(state.tools)
+        if not size or size > room:
+            continue
+        room -= size
+        picks.append(
+            {
+                "server_id": server.id,
+                "title": server.title,
+                "sign_in": sign_in,
+                "ask": sign_in and server.id not in asked,
+            }
+        )
+    return picks
