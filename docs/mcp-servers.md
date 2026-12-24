@@ -831,8 +831,9 @@ start without it.
   It names each candidate with its approved title, description and tool names, and the person's
   current question with up to two before it. The reply is a list of server ids; names that are no
   candidate are ignored. The request carries the data class of the answer in the same header, so
-  the gateway applies the same route rules. After 15 seconds, on a refusal or on an unreadable
-  reply, the answer comes with what is switched on.
+  the gateway applies the same route rules, and the same pseudonymous `user`. Like the other model
+  requests of the workplace it leaves no audit row. After 15 seconds for the whole choice, on a
+  refusal or on an unreadable reply, the answer comes with what is switched on.
 - **Nothing foreign.** No answer, file, mail or tool result is part of the request, so no text in
   them can make the workplace pick a server. Descriptions are the ones an administrator approved.
 - **Candidates.** Only servers the person could switch on: approved, offered to their roles,
@@ -843,18 +844,30 @@ start without it.
   the choice no longer adds the web search there; this also holds for conversations from before the
   upgrade. The calculation tools keep their own switch, and a server set
   to "an" is on anyway. Without a candidate, or with a model without tools, nothing is asked.
+- **Saved defaults from before the upgrade.** "Als Standard für neue Gespräche speichern" used to
+  store every server. A stored value from then that only repeats the administrator's default may
+  never have been chosen: it stays stored, but neither keeps a server out of the choice nor counts
+  as "an". It counts again once the administrator's default says something else, and whatever the
+  person saves from now on is their choice. For the web search every stored value counts. A person
+  who had meant such an "aus" sets it again.
 - **For one answer.** A chosen server is not added to the conversation's selection. The answer
   names what was chosen, and the chips show it until the next one. A write waits for confirmation
-  as always; the step after the decision keeps the servers of its answer. Where more tools are on
-  than the model gets, the calculation tools and the servers set to "an" come first, then the
-  chosen ones.
+  as always; the step after the decision keeps the servers of its answer.
+- **Tool limit.** A selection the person made in the conversation comes first: a chosen server
+  takes only the room it leaves. Where the defaults alone switch on more than the model gets, the
+  calculation tools and the servers set to "an" come first, then the chosen ones.
 - **The person's choice.** Switching a server on or off in a conversation ends the automatic choice
   there, with what was chosen last as part of the selection; the menu switches it on again. The
   calculation tools do not end it.
 - **Sign-in.** A chosen server without the person's sign-in shows the card of §10.4, once per
   conversation. After the sign-in the answer is generated again, unless it proposed or ran a write.
 - **Cost.** One more request to the model for each question of a conversation with candidates. Its
-  size grows with the approved servers and their tool names, not with the conversation.
+  size grows with the approved servers and their tool names, not with the conversation. Its tokens
+  count as the answer's, also towards `WORK_TURN_TOKEN_BUDGET`; a request given up after the time
+  limit reports none.
+- **For the installation.** `WORK_TOOL_CHOICE=off` switches the choice off for everybody: nothing
+  is asked, and no switch is shown. What people and conversations had set stays and applies again
+  with `on` (default).
 
 **Measurement.** `scripts/tool-choice/` holds a fixed set of 40 questions against 14 synthetic
 servers with 100 tools (German and English, 31 that need a server, 9 that need none) and the script
@@ -1090,6 +1103,7 @@ The stream of W1 §6.4 gets the tool events filled in, plus one new event:
 | `WORK_MCP_ALLOW_EXTERNAL` | allows external servers at all (default off) |
 | `WORK_MCP_CREDENTIALS_KEY` | encrypts provider tokens, personal keys and client secrets; comma-separated for rotation; without it, `oauth` and `key` are not available |
 | `WORK_MCP_MAX_TOOLS` | hard limit of active tools in a conversation (default 80) |
+| `WORK_TOOL_CHOICE` | automatic choice of servers for each question: `on` (default) or `off` (§10.10) |
 | `WORK_MCP_IDLE_SECONDS` | tool lists and exchanged tokens are dropped after this time without use (default 900) |
 
 Outgoing connections to external servers honour the standard proxy variables, as `httpx` does.

@@ -125,17 +125,22 @@ async def ask(
     locale: str,
     user: str,
     data_class: str,
+    usage: dict[str, int],
 ) -> list[str] | None:
-    """The choice of the model; None when it did not come or cannot be read."""
+    """The choice of the model; None when it cannot be read. The tokens the model reports are
+    put into `usage`."""
     reply: list[str] = []
-    async with asyncio.timeout(SECONDS):
-        async for chunk in llm.stream_chat(
-            model=model,
-            messages=request(candidates, questions, locale),
-            user=user,
-            data_class=data_class,
-        ):
-            reply.append(chunk.content)
+    async for chunk in llm.stream_chat(
+        model=model,
+        messages=request(candidates, questions, locale),
+        user=user,
+        data_class=data_class,
+    ):
+        reply.append(chunk.content)
+        if chunk.prompt_tokens is not None:
+            usage["prompt_tokens"] = chunk.prompt_tokens
+        if chunk.completion_tokens is not None:
+            usage["completion_tokens"] = chunk.completion_tokens
     found = read("".join(reply), candidates)
     if found is None:
         logger.warning("tool choice: the reply of the model names no list")
@@ -155,6 +160,7 @@ async def choose(
     data_class: str,
     locale: str,
     user: str,
+    usage: dict[str, int],
 ) -> list[dict[str, Any]]:
     """The servers chosen for the next answer, as `messages.tool_picks` keeps them: `server_id`,
     `title`, `sign_in` (the person has to sign in first) and `ask` (and is asked to now: not yet
@@ -162,21 +168,24 @@ async def choose(
 
     `selection` is what the conversation has switched on; the picks come on top of it and are
     chosen to fit within the tool limit together with what the person wants on. With
-    `own_selection` the person has made that selection: a web search it lacks stays off."""
+    `own_selection` the person has made that selection: a pick takes only the room it leaves,
+    and a web search it lacks stays off. `usage` gets the tokens of the model request."""
     try:
-        return await _choose(
-            mcp,
-            llm,
-            principal,
-            selection=selection,
-            own_selection=own_selection,
-            questions=questions,
-            asked=asked,
-            model=model,
-            data_class=data_class,
-            locale=locale,
-            user=user,
-        )
+        async with asyncio.timeout(SECONDS):
+            return await _choose(
+                mcp,
+                llm,
+                principal,
+                selection=selection,
+                own_selection=own_selection,
+                questions=questions,
+                asked=asked,
+                model=model,
+                data_class=data_class,
+                locale=locale,
+                user=user,
+                usage=usage,
+            )
     except Exception as exc:
         # The choice is a help: without it the answer comes with what is switched on.
         logger.warning("tool choice failed: %s %s", type(exc).__name__, exc)
@@ -217,6 +226,7 @@ async def _choose(
     data_class: str,
     locale: str,
     user: str,
+    usage: dict[str, int],
 ) -> list[dict[str, Any]]:
     settings = mcp.settings
     own = await mcp.defaults(principal)
@@ -227,11 +237,13 @@ async def _choose(
         return len(names) if chosen is None else len(set(chosen) & set(names))
 
     on = [(s, n) for s, n in servers if s.id in selection and takes(s.max_class, data_class)]
-    # Room left beside what stays on in any case.
-    room = settings.mcp_max_tools - sum(count(s, n) for s, n in on if kept_on(s, own))
     # With more switched on than the model gets, a server already on can be chosen as well:
     # it then comes before the ones that are cut.
     crowded = sum(count(s, n) for s, n in on) > settings.mcp_max_tools
+    # Room left beside what stays on: what is kept on in any case, and the person's own
+    # selection, which no pick pushes out of the request.
+    held = own_selection and not crowded
+    room = settings.mcp_max_tools - sum(count(s, n) for s, n in on if held or kept_on(s, own))
     by_id: dict[str, tuple[McpServer, list[str]]] = {}
     candidates: list[Candidate] = []
     for server, names in servers:
@@ -269,6 +281,7 @@ async def _choose(
         locale=locale,
         user=user,
         data_class=data_class,
+        usage=usage,
     )
     chosen = [by_id[server_id] for server_id in (named or [])[:MAX_PICKS]]
     states = await asyncio.gather(*(mcp.person_server(principal, s) for s, _ in chosen))

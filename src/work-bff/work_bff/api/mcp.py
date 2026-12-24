@@ -102,7 +102,9 @@ async def list_servers(
             personal_default=None if p.server.id in off else own.get(p.server.id),
             web_search=websearch.is_search(p.server, entry),
             new_off=p.server.id in off,
-            auto_pick=p.server.auto_pick and not builtin.is_builtin(p.server.id),
+            auto_pick=state.settings.tool_choice == "on"
+            and p.server.auto_pick
+            and not builtin.is_builtin(p.server.id),
             key_scope=(p.server.config or {}).get("key_scope", "admin")
             if p.server.mode == "key"
             else None,
@@ -174,7 +176,7 @@ async def get_selection(
     chosen = await mcp.selection(conversation_id)
     return Selection(
         items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()],
-        auto=conversation.tools_auto,
+        auto=conversation.tools_auto and state.settings.tool_choice == "on",
     )
 
 
@@ -211,20 +213,21 @@ async def put_selection(
     await _own_conversation(state, principal, conversation_id)
     chosen = await checked_selection(state, principal, body.items)
     await mcp.set_selection(conversation_id, chosen)
+    auto = body.auto and state.settings.tool_choice == "on"
     async with state.db.sessionmaker() as db, db.begin():
         # Without touching `updated_at`: switching tools is no activity of the conversation.
         await db.execute(
             update(Conversation)
             .where(Conversation.id == conversation_id)
             .values(
-                tools_auto=body.auto,
+                tools_auto=auto,
                 # Without the choice it is the person's own selection, for good.
                 tools_own=Conversation.tools_own if body.auto else True,
                 updated_at=Conversation.updated_at,
             )
         )
     return Selection(
-        items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()], auto=body.auto
+        items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()], auto=auto
     )
 
 

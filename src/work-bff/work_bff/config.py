@@ -249,6 +249,9 @@ class Settings(BaseSettings):
     # The calculation tools of the workplace (`mcp/builtin.py`): `on` (also where it is empty),
     # new conversations start with them; `off`: they are offered nowhere.
     calculation_tools: str = "on"
+    # The automatic choice of tool servers (`mcp/choice.py`), one model request more for each
+    # question: `on` (also where it is empty); `off`: nothing is chosen and no switch is shown.
+    tool_choice: str = "on"
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -317,11 +320,11 @@ class Settings(BaseSettings):
             raise ValueError("WORK_WEB_SEARCH_DEFAULT is on or off")
         return value
 
-    @field_validator("calculation_tools")
+    @field_validator("calculation_tools", "tool_choice")
     @classmethod
-    def _check_calculation_tools(cls, value: str) -> str:
+    def _check_on_or_off(cls, value: str, info: ValidationInfo) -> str:
         if value not in ("", "on", "off"):
-            raise ValueError("WORK_CALCULATION_TOOLS is on or off")
+            raise ValueError(f"WORK_{(info.field_name or '').upper()} is on or off")
         return value or "on"
 
     @field_validator("text_data_class", "file_data_class", "input_data_class", "mail_data_class")

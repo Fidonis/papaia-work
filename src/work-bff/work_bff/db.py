@@ -475,6 +475,9 @@ class McpPersonDefault(Base):
         ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
     )
     on: Mapped[bool] = mapped_column(Boolean)
+    # False: saved before migration 0006, when a value may only have repeated the
+    # administrator's default (`McpService.defaults` says which of those count).
+    explicit: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false())
 
 
 class MessageTool(Base):

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 import test_mcp
 from conftest import FakeLiteLLM, delta, read_events
@@ -30,7 +31,10 @@ from test_mcp import (
     sign_in,
     write_catalogue,
 )
+from work_bff.config import Settings
+from work_bff.db import McpPersonDefault
 from work_bff.mcp import choice
+from work_bff.mcp.service import McpService
 
 issuer, qdrant, mcp_client = test_mcp.issuer, test_mcp.qdrant, test_mcp.mcp_client
 provider = test_mcp.provider
@@ -216,6 +220,145 @@ def test_a_server_the_person_switched_off_is_never_chosen(
 
     assert _candidates(fake_llm) == {"crm"}
     assert "tools" not in fake_llm.requests[-1]
+
+
+def _saved_before_the_upgrade(client: TestClient, slug: str, on: bool) -> None:
+    """A stored default as "Save as my default" left it before migration 0006."""
+    server_id = _id(client, slug)
+
+    async def add() -> None:
+        async with client.app.state.work.db.sessionmaker() as db, db.begin():  # type: ignore[attr-defined]
+            db.add(McpPersonDefault(sub="dev-user", server_id=server_id, on=on, explicit=False))
+
+    client.portal.call(add)  # type: ignore[union-attr]
+
+
+def _own_default(client: TestClient, slug: str) -> bool | None:
+    listed = client.get("/api/v1/mcp/servers").json()["items"]
+    return {s["id"]: s["personal_default"] for s in listed}[_id(client, slug)]
+
+
+def test_an_old_default_that_repeats_the_administrators_is_kept_but_is_no_choice(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
+) -> None:
+    client = _client(mcp_client)
+    approve(client, "crm", CRM[:1])
+    approve(client, "qdrant", ["search"], default_on=True)
+    _saved_before_the_upgrade(client, "crm", False)
+    _saved_before_the_upgrade(client, "qdrant", False)
+    fake_llm.choice = '["qdrant", "crm"]'
+
+    # "off" for a server that is off anyway may never have been chosen; the other one was.
+    assert (_own_default(client, "crm"), _own_default(client, "qdrant")) == (None, False)
+    _say(client, _new_conversation(client))
+    assert _candidates(fake_llm) == {"crm"}
+
+    # It takes effect once the administrator's default says something else.
+    server = f"/api/v1/admin/mcp/servers/{_id(client, 'crm')}"
+    assert client.patch(server, json={"default_on": True}).status_code == 200
+    assert _own_default(client, "crm") is False
+    cid = _new_conversation(client)
+    assert _selection(client, cid) == {"items": [], "auto": True}
+    assert client.patch(server, json={"default_on": False}).status_code == 200
+
+    # Saved now, the same value is the person's choice.
+    body = {"items": {_id(client, "crm"): False}}
+    assert client.put("/api/v1/me/mcp-defaults", json=body).status_code == 200
+    assert _own_default(client, "crm") is False
+    asked = len(fake_llm.choices)
+    _say(client, _new_conversation(client))
+    assert len(fake_llm.choices) == asked
+
+
+@pytest.mark.parametrize(("size", "chosen"), [(5, ["Zoo"]), (10, [])])
+def test_a_pick_takes_only_the_room_the_persons_own_selection_leaves(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, size: int, chosen: list[str]
+) -> None:
+    client = _client(mcp_client)
+    approve(client, "crm", CRM)
+    approve(client, "wiki", WIKI[:30])
+    approve(client, "zoo", ZOO[:size])
+    cid = _new_conversation(client)
+    # 75 tools of the person's own, then the choice again.
+    _put(client, cid, ["crm", "wiki"])
+    _put(client, cid, ["crm", "wiki"], auto=True)
+    fake_llm.choice = '["zoo"]'
+
+    events = _say(client, cid)
+
+    assert _chosen(events) == chosen
+    offered = _offered(fake_llm.requests[-1])
+    assert sum(not name.startswith("zoo__") for name in offered) == 75
+    assert len(offered) == 75 + (size if chosen else 0)
+
+
+def test_the_installation_switches_the_choice_off(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
+) -> None:
+    client = _client(mcp_client)
+    approve(client, "crm", CRM[:1])
+    before = _new_conversation(client)
+    settings = client.app.state.work.settings  # type: ignore[attr-defined]
+    fake_llm.choice = '["crm"]'
+
+    settings.tool_choice = "off"
+    after = _new_conversation(client)
+    asked = client.post("/api/v1/conversations", json={"auto_tools": True}).json()["id"]
+    for cid in (before, after, asked):
+        assert _chosen(_say(client, cid)) == []
+        assert _selection(client, cid)["auto"] is False
+    _put(client, after, [], auto=True)
+    assert _selection(client, after)["auto"] is False
+    assert fake_llm.choices == []
+    listed = client.get("/api/v1/mcp/servers").json()["items"]
+    assert not any(s["auto_pick"] for s in listed)
+
+    # What a conversation had comes back with the setting.
+    settings.tool_choice = "on"
+    assert _selection(client, before)["auto"] is True
+    assert _chosen(_say(client, before)) == ["Crm"]
+
+
+def test_the_installation_setting_is_on_or_off(settings: Settings) -> None:
+    values = settings.model_dump()
+    assert Settings(**{**values, "tool_choice": ""}).tool_choice == "on"
+    with pytest.raises(ValidationError, match="WORK_TOOL_CHOICE"):
+        Settings(**{**values, "tool_choice": "no"})
+
+
+def test_the_tokens_of_the_choice_count_as_the_answers(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
+) -> None:
+    client = _client(mcp_client)
+    approve(client, "crm", CRM[:1])
+    fake_llm.choice_usage = {"prompt_tokens": 100, "completion_tokens": 5}
+
+    events = dict(_say(client, _new_conversation(client)))
+
+    # Beside the 12 and 7 of the answer.
+    assert events["turn.finished"]["usage"] == {"prompt_tokens": 112, "completion_tokens": 12}
+
+
+def test_the_time_limit_covers_the_listing_of_a_chosen_server(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(mcp_client)
+    approve(client, "crm", CRM[:1])
+    fake_llm.choice = '["crm"]'
+
+    async def never(*args: Any) -> None:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(McpService, "person_server", never)
+    monkeypatch.setattr(choice, "SECONDS", 0.5)
+
+    events = _say(client, _new_conversation(client))
+
+    assert len(fake_llm.choices) == 1
+    assert _chosen(events) == []
+    assert dict(events)["turn.finished"]["message"]["status"] == "complete"
 
 
 def test_what_the_person_switched_on_stays_beside_the_choice(

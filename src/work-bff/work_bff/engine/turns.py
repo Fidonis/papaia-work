@@ -159,6 +159,8 @@ class PreparedTurn:
     file_notes: list[dict[str, Any]] = field(default_factory=list)
     # The tool servers chosen for the question (`mcp/choice.py`), kept with the answer.
     tool_picks: list[dict[str, Any]] = field(default_factory=list)
+    # Tokens used before the answer's first model call: by the choice of tool servers.
+    usage: dict[str, int] = field(default_factory=dict)
     started_at: float = field(default_factory=time.monotonic)
 
 
@@ -595,7 +597,7 @@ async def stream_turn(
     current: list[str] = []
     reasoning: list[str] = []
     # Tokens of all model calls of the step.
-    usage: dict[str, int] = {}
+    usage: dict[str, int] = dict(turn.usage)
     persisted = False
     running: set[str] = set()
     positions = iter(range(1_000))

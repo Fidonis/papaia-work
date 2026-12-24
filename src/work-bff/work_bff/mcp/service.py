@@ -1018,11 +1018,23 @@ class McpService:
                 )
 
     async def defaults(self, principal: Principal) -> dict[str, bool]:
+        """The person's own choices for new conversations. A value saved before migration 0006
+        that only repeats the administrator's default may never have been chosen ("Save as my
+        default" stored every server): it stays stored and counts once it differs. For the web
+        search of the core every stored value counts."""
         async with self._sessionmaker() as db:
-            rows = await db.scalars(
-                select(McpPersonDefault).where(McpPersonDefault.sub == principal.sub)
+            rows = await db.execute(
+                select(McpPersonDefault, McpServer)
+                .join(McpServer, McpServer.id == McpPersonDefault.server_id)
+                .where(McpPersonDefault.sub == principal.sub)
             )
-            return {r.server_id: r.on for r in rows}
+            return {
+                own.server_id: own.on
+                for own, server in rows.tuples()
+                if own.explicit
+                or own.on != server.default_on
+                or websearch.is_search(server, self.settings.web_search_server)
+            }
 
     async def apply_defaults(self, conversation_id: str, principal: Principal) -> None:
         """A new conversation starts with the administrator's defaults, changed by the

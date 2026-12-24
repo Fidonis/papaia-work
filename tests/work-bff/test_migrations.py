@@ -510,7 +510,7 @@ def test_the_start_stops_on_a_failing_migration(
         make_client()
 
 
-async def test_the_tool_choice_step_drops_saved_defaults_that_say_nothing(
+async def test_the_tool_choice_step_keeps_saved_defaults_and_marks_what_is_a_choice(
     database_url: str,
 ) -> None:
     step = next(i for i, m in enumerate(MIGRATIONS) if m.revision == "0006_add_tool_choice")
@@ -580,12 +580,16 @@ async def test_the_tool_choice_step_drops_saved_defaults_that_say_nothing(
 
         async with db.sessionmaker() as session:
             kept = {
-                (d.sub, d.server_id): d.on for d in await session.scalars(select(McpPersonDefault))
+                (d.sub, d.server_id): (d.on, d.explicit)
+                for d in await session.scalars(select(McpPersonDefault))
             }
             conversation = await session.get(Conversation, "c")
             server = await session.get(McpServer, "on")
-        # What differs from the default stays, and everything about the web search.
-        assert kept == {k: v for k, v in saved.items() if k[0] == "other" or k[1] == "search"}
+        # Nothing is removed. Only what differs from the default is a choice for certain.
+        assert {k: on for k, (on, _) in kept.items()} == saved
+        assert {k for k, (_, explicit) in kept.items() if explicit} == {
+            k for k in saved if k[0] == "other"
+        }
         assert conversation is not None
         assert (conversation.tools_auto, conversation.tools_own) == (False, True)
         assert server is not None and server.auto_pick is True

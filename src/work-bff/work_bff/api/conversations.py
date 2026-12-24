@@ -431,7 +431,10 @@ async def create_conversation(
         owner=principal.sub,
         title=body.title.strip(),
         model=model,
-        tools_auto=bool(auto) and start is None and state.mcp is not None,
+        tools_auto=bool(auto)
+        and start is None
+        and state.mcp is not None
+        and state.settings.tool_choice == "on",
         tools_own=body.servers is not None or start is not None,
     )
     async with state.db.sessionmaker() as db, db.begin():
@@ -786,8 +789,11 @@ async def _run(
         data_class = await conversation_class(state, conversation_id, with_files=bool(files))
         require_route_class(state, model, data_class)
         picks: list[dict[str, Any]] = []
+        # Tokens of the choice: they count as the answer's.
+        spent: dict[str, int] = {}
         if (
             conversation.tools_auto
+            and state.settings.tool_choice == "on"
             and state.mcp is not None
             and await state.llm.supports_tools(model)
         ):
@@ -806,6 +812,7 @@ async def _run(
                 data_class=data_class,
                 locale=locale,
                 user=state.crypto.pseudonym(principal.sub),
+                usage=spent,
             )
             picks = await choice.unless_gone(gone, choosing)
         toolbox, servers = await _toolbox(
@@ -857,6 +864,7 @@ async def _run(
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
+        turn.usage = spent
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise

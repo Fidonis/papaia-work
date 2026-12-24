@@ -164,6 +164,8 @@ class FakeLiteLLM:
         self.choice_classes: list[str] = []
         self.choice = "[]"
         self.choice_status = 200
+        # The tokens the model reports for the choice; None: none.
+        self.choice_usage: dict[str, int] | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/model/info":
@@ -196,9 +198,10 @@ class FakeLiteLLM:
         self.choice_classes.append(request.headers["x-papaia-data-class"])
         if self.choice_status != 200:
             return httpx.Response(self.choice_status, json={"error": {"message": "broke"}})
+        usage = [] if self.choice_usage is None else [{"choices": [], "usage": self.choice_usage}]
         return httpx.Response(
             200,
-            content=sse_body(delta(self.choice), "[DONE]"),
+            content=sse_body(delta(self.choice), *usage, "[DONE]"),
             headers={"content-type": "text/event-stream"},
         )
 
