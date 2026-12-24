@@ -37,6 +37,14 @@ export interface FilesInfo {
   extraction: boolean;
 }
 
+/** The speech functions the core's model gateway offers (profile voice). */
+export interface VoiceInfo {
+  dictation: boolean;
+  read_aloud: boolean;
+  /** The longest recording; the browser stops it there. */
+  max_seconds: number;
+}
+
 export interface Me {
   sub: string;
   name: string;
@@ -53,6 +61,7 @@ export interface Me {
   admin?: boolean;
   mcp?: McpInfo | null;
   files?: FilesInfo;
+  voice?: VoiceInfo;
   /** The organisation's retention period in days; 0: none. */
   retention_days?: number;
 }

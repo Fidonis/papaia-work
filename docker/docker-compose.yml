@@ -46,6 +46,11 @@ services:
       WORK_LITELLM_API_KEY: ${WORK_LITELLM_API_KEY:-}
       WORK_MODELS: ${WORK_MODELS:-}
       WORK_DEFAULT_MODEL: ${WORK_DEFAULT_MODEL:-}
+      # Dictation and reading aloud: the gateway's speech routes; empty: neither is offered.
+      WORK_VOICE_STT_MODEL: ${WORK_VOICE_STT_MODEL:-}
+      WORK_VOICE_TTS_MODEL: ${WORK_VOICE_TTS_MODEL:-}
+      WORK_VOICE_TTS_VOICE_DE: ${WORK_VOICE_TTS_VOICE_DE:-Karlsson.wav}
+      WORK_VOICE_TTS_VOICE_EN: ${WORK_VOICE_TTS_VOICE_EN:-Emily.wav}
       # Empty counts as not set: typed text is `internal`, files `professional_secret`.
       WORK_TEXT_DATA_CLASS: ${WORK_TEXT_DATA_CLASS:-}
       WORK_FILE_DATA_CLASS: ${WORK_FILE_DATA_CLASS:-}

@@ -397,6 +397,16 @@ def test_the_api_keeps_its_stream_settings() -> None:
     assert "proxy_request_buffering off;" in body
 
 
+def test_a_recording_is_passed_on_as_it_arrives_and_only_so_large() -> None:
+    body = _pick(_locations(_render()), "/api/v1/dictation").body
+    for line in (
+        "client_max_body_size 5m;",
+        "proxy_request_buffering off;",
+        "proxy_pass $work_bff;",
+    ):
+        assert line in body
+
+
 def test_the_headers_come_from_the_server_block_only() -> None:
     conf = _render()
     # add_header in a location would drop the server's headers there.
@@ -406,7 +416,7 @@ def test_the_headers_come_from_the_server_block_only() -> None:
         "Content-Security-Policy": "$work_csp",
         "X-Content-Type-Options": '"nosniff"',
         "Referrer-Policy": "$work_referrer_policy",
-        "Permissions-Policy": '"camera=(), microphone=(), geolocation=()"',
+        "Permissions-Policy": '"camera=(), microphone=(self), geolocation=()"',
         "Cache-Control": "$work_cache_control",
     }
 
@@ -420,6 +430,7 @@ def test_the_policy_allows_the_identity_provider_as_form_action() -> None:
         "script-src": "'self'",
         "style-src": "'self'",
         "img-src": "'self' data:",
+        "media-src": "'self' blob:",
         "font-src": "'self'",
         "connect-src": "'self'",
         "frame-ancestors": "'none'",

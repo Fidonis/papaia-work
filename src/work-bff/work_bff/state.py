@@ -76,6 +76,9 @@ class AppState:
     uploads: Counter[str] = field(default_factory=Counter)
     # One new preset of a person at a time is counted against their limit (`api/own_presets.py`).
     own_presets_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Recordings and parts of answers each person has in work (`api/voice.py`).
+    dictations: Counter[str] = field(default_factory=Counter)
+    readings: Counter[str] = field(default_factory=Counter)
 
 
 def get_state(request: Request) -> AppState:

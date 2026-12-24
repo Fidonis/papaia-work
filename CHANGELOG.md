@@ -73,6 +73,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Dictate and read aloud** (#78): a button at the input records speech and puts the text
+  into the field, for the person to check and send; a button at an answer reads it aloud, with
+  pause and stop, leaving out code, tables and addresses. Audio goes through work-bff to the
+  speech routes of the model gateway and is not stored or logged. Dictated text has the data
+  class of typed text in its conversation, an answer read aloud the class of the conversation.
+  Both buttons appear where the core's profile `voice` is on (a core from 1.16.0 on,
+  Fidonis/papaia#956); `work-web` now allows the microphone for its own pages.
 - **Own presets** (#82): a person writes presets for themselves, from nothing, as a copy of an
   offered one or from the settings of a conversation, and changes, copies and deletes them under
   `/presets`. Nobody else can see or open them; the administration sees their number only. They
