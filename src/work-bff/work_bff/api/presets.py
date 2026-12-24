@@ -154,8 +154,11 @@ async def list_presets(principal: CurrentPrincipal, state: State) -> PresetList:
             for preset, content in rows
             if preset.owner is not None or offer.offered_to(preset, principal.roles)
         ]
+        own_count = await db.scalar(
+            select(func.count()).select_from(Preset).where(Preset.owner == principal.sub)
+        )
     items.sort(key=lambda p: (p.own, next(iter(p.title.values()), "").casefold(), p.id))
-    return PresetList(items=items, own_enabled=own_enabled)
+    return PresetList(items=items, own_enabled=own_enabled, own_count=int(own_count or 0))
 
 
 @router.get("/api/v1/presets/{key}", response_model=PresetDetail)

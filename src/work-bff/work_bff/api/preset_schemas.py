@@ -29,6 +29,8 @@ class PresetList(BaseModel):
     items: list[PresetSummary]
     # False: the installation has presets of persons switched off (WORK_OWN_PRESETS).
     own_enabled: bool
+    # How many the person holds, also while they are switched off and not among `items`.
+    own_count: int
 
 
 class PresetDetail(PresetSummary):

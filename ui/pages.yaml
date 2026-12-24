@@ -40,6 +40,9 @@ pages:
   - {module: work, path: "/admin/integrations/{id}", title_key: page.integration, kinds: [formular, zerstörend], needs_neighbours: true, person: anna}
   - {module: work, path: /admin/presets, title_key: page.presets, kinds: [tabelle], needs_neighbours: false, person: admin}
   - {module: work, path: "/admin/presets/{id}", title_key: page.preset_admin, kinds: [formular], needs_neighbours: false, person: admin}
+  - {module: work, path: /presets, title_key: page.own_presets, kinds: [tabelle], needs_neighbours: false, person: anna}
+  - {module: work, path: /presets/new, title_key: page.own_preset_new, kinds: [formular], needs_neighbours: false, person: anna}
+  - {module: work, path: "/presets/{id}/edit", title_key: page.own_preset_edit, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: "/presets/{id}", target: preset, title_key: page.preset, primary_action_key: action.new_conversation, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: /help, title_key: page.help, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /verbindung, title_key: page.connected, kinds: [zustand], needs_neighbours: false, person: anna}

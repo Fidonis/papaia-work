@@ -16,6 +16,8 @@ import { ConversationsPage, DeletePage, RenamePage } from "./features/chat/Conve
 import { TurnProvider } from "./features/chat/turns";
 import { HelpPage } from "./features/help/HelpPage";
 import { MailPage } from "./features/mail/MailPage";
+import { OwnPresetEditPage } from "./features/presets/OwnPresetEditPage";
+import { OwnPresetsPage } from "./features/presets/OwnPresetsPage";
 import { PresetPage } from "./features/presets/PresetPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { ConnectionsPage } from "./features/settings/ConnectionsPage";
@@ -73,8 +75,11 @@ export function appRoutes({
     // the old paths /verwaltung/werkzeuge… with 308.
     { path: "admin/integrations", element: allowed(admin, <ToolsAdminPage />) },
     { path: "admin/integrations/:id", element: allowed(admin, <ServerAdminPage />) },
-    // A preset's own address, which other modules link to.
+    // The person's own presets, and a preset's own address, which other modules link to.
+    { path: "presets", element: <OwnPresetsPage /> },
+    { path: "presets/new", element: <OwnPresetEditPage /> },
     { path: "presets/:id", element: <PresetPage /> },
+    { path: "presets/:id/edit", element: <OwnPresetEditPage /> },
     { path: "admin/presets", element: allowed(admin, <PresetsAdminPage />) },
     { path: "admin/presets/:id", element: allowed(admin, <PresetAdminPage />) },
     { path: "help", element: <HelpPage /> },

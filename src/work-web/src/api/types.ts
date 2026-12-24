@@ -753,10 +753,16 @@ export interface PresetSummary {
   id: string;
   title: Localized;
   description: Localized;
+  /** The person's own, not one of the organisation. */
+  own: boolean;
 }
 
 export interface PresetList {
   items: PresetSummary[];
+  /** False: own presets are switched off for the installation. */
+  own_enabled: boolean;
+  /** How many the person holds, also while they are switched off. */
+  own_count: number;
 }
 
 /** What a conversation started with a preset gets, and what is left out of it. */
@@ -778,6 +784,9 @@ export interface ConversationPreset {
   left_out: string[];
   left_out_other: number;
   model_left_out: string | null;
+  own: boolean;
+  /** Own presets are switched off: the conversation goes on without its instructions. */
+  off: boolean;
 }
 
 export interface PresetContent {
@@ -817,4 +826,52 @@ export interface AdminPreset extends AdminPresetSummary {
 export interface PresetOptions {
   tools: { ref: string; title: string; state: string }[];
   models: string[];
+}
+
+export interface AdminPresetList {
+  items: AdminPresetSummary[];
+  /** Presets persons keep for themselves: their number and nothing else. */
+  own_count: number;
+  own_enabled: boolean;
+}
+
+/** A preset as its person writes it: one text per field, in the language they work in. */
+export interface OwnPresetText {
+  language: "de" | "en";
+  title: string;
+  description: string;
+  instructions: string;
+  tools: string[];
+  model: string | null;
+  examples: string[];
+}
+
+export interface OwnPreset extends Omit<OwnPresetText, "tools"> {
+  id: string;
+  /** `title` is null for a server the person may not use at the moment. */
+  tools: { ref: string; title: string | null }[];
+  model_available: boolean;
+  revision: string;
+}
+
+export interface OwnPresetList {
+  enabled: boolean;
+  /** The most presets one person can keep. */
+  limit: number;
+  items: { id: string; title: string; description: string }[];
+}
+
+/** What the person may put into a preset. */
+export interface OwnPresetOptions {
+  tools: { ref: string; title: string }[];
+  models: string[];
+}
+
+/** What a new preset starts from; nothing is stored until it is saved. */
+export interface OwnPresetDraft {
+  content: OwnPresetText;
+  left_out: string[];
+  left_out_other: number;
+  model_left_out: string | null;
+  whole_servers: boolean;
 }

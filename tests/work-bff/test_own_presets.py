@@ -358,7 +358,13 @@ def test_switched_off_nobody_creates_or_uses_own_presets_and_they_are_kept(
     ):
         assert_envelope(response, "PK-ACCESS-001", 403)
     listed = work.get("/api/v1/presets").json()
-    assert (listed["own_enabled"], listed["items"]) == (False, [])
+    assert (listed["own_enabled"], listed["own_count"], listed["items"]) == (False, 1, [])
+    frame = work.get("/api/v1/frame").json()
+    conversation_page = next(p for p in frame["pages"] if p["path"] == "/c/{id}")
+    assert "/presets/new?conversation={id}" not in [
+        a["href"] for a in conversation_page["more_actions"]
+    ]
+    assert "/presets/new?conversation=" not in work.get(f"/c/{conversation['id']}").text
     admin = work.get("/api/v1/admin/presets").json()
     assert (admin["own_count"], admin["own_enabled"]) == (1, False)
     # The conversation started before goes on without the instructions, and says so.
@@ -379,6 +385,8 @@ def test_switched_off_nobody_creates_or_uses_own_presets_and_they_are_kept(
 
     switch(work, True)
     assert offered(work) == [created["id"]]
+    page = work.get(f"/c/{conversation['id']}").text
+    assert f'href="/presets/new?conversation={conversation["id"]}"' in page
     ask(work, conversation["id"])
     assert SECRET in instructions(fake_llm)
     # Deleting stays possible while they are off.
