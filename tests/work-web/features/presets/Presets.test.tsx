@@ -1,0 +1,204 @@
+import "@testing-library/jest-dom/vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+
+import { keys } from "@/api/queries";
+import type { AdminPreset, Me, PresetDetail, PresetOptions } from "@/api/types";
+import { PresetAdminPage } from "@/features/admin/PresetAdminPage";
+import { TurnProvider } from "@/features/chat/turns";
+import { PresetChoice } from "@/features/presets/PresetChoice";
+import { PresetNote } from "@/features/presets/PresetNote";
+import { PresetPage } from "@/features/presets/PresetPage";
+import { ToastProvider } from "@/frame/toasts";
+import { I18nProvider } from "@/i18n";
+
+import { FRAME } from "../../frame/fixture";
+
+const DETAIL: PresetDetail = {
+  id: "paperless.invoice-check",
+  title: { de: "Rechnungen prüfen", en: "Check invoices" },
+  description: { de: "Prüft Rechnungen" },
+  examples: { de: ["Ist die letzte Rechnung richtig?"] },
+  offered: true,
+  tools: ["Vektorsuche"],
+  left_out: ["Paperless"],
+  left_out_other: 1,
+  model: "chat-small",
+  model_left_out: null,
+};
+
+const OPTIONS: PresetOptions = {
+  tools: [{ ref: "qdrant", title: "Vektorsuche", state: "approved" }],
+  models: ["chat-large", "chat-small"],
+};
+
+const CONTENT = {
+  title: { de: "Rechnungen prüfen" },
+  description: {},
+  instructions: { de: "Unsere Regeln." },
+  tools: ["qdrant"],
+  model: null,
+  examples: {},
+};
+
+const CHANGED: AdminPreset = {
+  id: DETAIL.id,
+  title: CONTENT.title,
+  source_type: "addon",
+  source_name: "papaia-paperless",
+  state: "enabled",
+  removed: false,
+  changed: true,
+  update_available: true,
+  roles: ["legal"],
+  content: CONTENT,
+  version: "local-2",
+  source_version: "2",
+  base_version: "1",
+  offer: { ...CONTENT, instructions: { de: "Neue Regeln." } },
+};
+
+let requests: { method: string; url: string; body: unknown }[];
+
+function answer(body: unknown) {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }),
+  );
+}
+
+function setup(path: string, pattern: string, element: React.ReactNode, seed: [readonly unknown[], unknown][] = []) {
+  requests = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init: RequestInit) => {
+      const method = init.method ?? "GET";
+      requests.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url === "/api/v1/conversations") return answer({ id: "c1", title: "", model: "chat-small" });
+      if (url === "/api/v1/conversations/c1") return answer({ id: "c1", model: "chat-small", messages: [] });
+      if (url.startsWith("/api/v1/admin/presets")) return answer(CHANGED);
+      return answer({});
+    }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  client.setQueryData(keys.frame("de"), FRAME);
+  client.setQueryData(keys.me, { csrf_token: "token-1", admin: true, name: "Dev" } as Me);
+  client.setQueryData(keys.models, { models: ["chat-large", "chat-small"], default: "chat-large" });
+  for (const [key, data] of seed) client.setQueryData(key, data);
+  render(
+    <QueryClientProvider client={client}>
+      <I18nProvider locale="de">
+        <ToastProvider>
+          <TurnProvider>
+            <MemoryRouter initialEntries={[path]}>
+              <Routes>
+                <Route path={pattern} element={element} />
+                <Route path="*" element={<p>Gespräch geöffnet</p>} />
+              </Routes>
+            </MemoryRouter>
+          </TurnProvider>
+        </ToastProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("the page of a preset", () => {
+  const open = (detail: PresetDetail = DETAIL) =>
+    setup(`/presets/${detail.id}`, "/presets/:id", <PresetPage />, [[keys.preset(detail.id), detail]]);
+
+  it("says what the conversation gets and what is left out", () => {
+    open();
+    expect(screen.getByRole("heading", { name: "Rechnungen prüfen" })).toBeInTheDocument();
+    expect(screen.getByText("Werkzeuge: Vektorsuche")).toBeInTheDocument();
+    expect(screen.getByText(/Nicht verfügbar für Sie: Paperless\./)).toBeInTheDocument();
+    expect(screen.getByText(/Weitere Werkzeuge, die nicht verfügbar sind: 1\./)).toBeInTheDocument();
+    expect(screen.queryByText(/noch nicht freigegeben/)).not.toBeInTheDocument();
+  });
+
+  it("starts the conversation with the preset alone, from an example question and the keyboard", async () => {
+    open();
+    await userEvent.click(screen.getByRole("button", { name: "Ist die letzte Rechnung richtig?" }));
+    const box = screen.getByRole("textbox");
+    expect(box).toHaveValue("Ist die letzte Rechnung richtig?");
+    await userEvent.type(box, "{Enter}");
+    await waitFor(() => expect(screen.getByText("Gespräch geöffnet")).toBeInTheDocument());
+    const created = requests.find((r) => r.method === "POST" && r.url === "/api/v1/conversations");
+    // Neither a model nor tool servers of the person's defaults replace what the preset says.
+    expect(created?.body).toEqual({ preset: DETAIL.id });
+  });
+
+  it("says when only an administrator sees it", () => {
+    open({ ...DETAIL, offered: false });
+    expect(screen.getByText(/noch nicht freigegeben/)).toBeInTheDocument();
+  });
+});
+
+describe("the presets of a new conversation", () => {
+  it("are links to their own pages", () => {
+    setup("/", "/", <PresetChoice />, [
+      [keys.presets, [{ id: DETAIL.id, title: DETAIL.title, description: DETAIL.description }]],
+    ]);
+    expect(screen.getByRole("link", { name: "Rechnungen prüfen" })).toHaveAttribute("href", `/presets/${DETAIL.id}`);
+  });
+
+  it("are named at the top of the conversation", () => {
+    setup(
+      "/",
+      "/",
+      <PresetNote
+        preset={{ id: DETAIL.id, title: DETAIL.title, version: "1", left_out: [], left_out_other: 0, model_left_out: "x" }}
+      />,
+    );
+    expect(screen.getByText("Vorlage: Rechnungen prüfen")).toBeInTheDocument();
+    expect(screen.getByText(/Das Modell x steht nicht zur Verfügung/)).toBeInTheDocument();
+  });
+});
+
+describe("a preset in the administration", () => {
+  const seed: [readonly unknown[], unknown][] = [
+    [keys.presetOptions, OPTIONS],
+    [keys.adminPreset(DETAIL.id), CHANGED],
+  ];
+  const open = () => setup(`/admin/presets/${DETAIL.id}`, "/admin/presets/:id", <PresetAdminPage />, seed);
+
+  it("shows what a new version would change and takes the decision", async () => {
+    open();
+    expect(screen.getByRole("heading", { name: "Neue Version verfügbar" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Anweisungen (Deutsch)" })).toBeInTheDocument();
+    expect(screen.getByText("Neue Regeln.")).toBeInTheDocument();
+    // Only what differs.
+    expect(screen.queryByRole("heading", { name: "Titel (Deutsch)" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Neue Version übernehmen" }));
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith("/new-version"))).toBe(true));
+    expect(requests.find((r) => r.url.endsWith("/new-version"))?.body).toEqual({ take: true });
+  });
+
+  it("saves content and roles", async () => {
+    open();
+    const roles = screen.getByRole("textbox", { name: "Rollen" });
+    await userEvent.clear(roles);
+    await userEvent.type(roles, "legal, finance");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Vektorsuche" }));
+    await userEvent.click(screen.getByRole("button", { name: "Speichern" }));
+    await waitFor(() => expect(requests.some((r) => r.method === "PUT")).toBe(true));
+    expect(requests.find((r) => r.method === "PUT")?.body).toEqual({
+      content: { ...CONTENT, tools: [] },
+      roles: ["legal", "finance"],
+    });
+  });
+
+  it("needs a title and instructions before it can be created", async () => {
+    setup("/admin/presets/new", "/admin/presets/:id", <PresetAdminPage />, [[keys.presetOptions, OPTIONS]]);
+    const save = screen.getByRole("button", { name: "Speichern" });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Titel (Deutsch)" }), "Verträge");
+    await userEvent.type(screen.getByRole("textbox", { name: "Anweisungen (Deutsch)" }), "Kurz antworten.");
+    expect(save).toBeEnabled();
+  });
+});

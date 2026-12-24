@@ -2,6 +2,7 @@ import { classes } from "@papaia/kit";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useConversation, useMe, useModels, useSettings } from "../../api/queries";
+import { PresetNote } from "../presets/PresetNote";
 import { Button, IconButton, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
@@ -224,6 +225,7 @@ export function ConversationView({
         }}
       >
         <div className={compact ? "messages-inner compact" : "messages-inner"}>
+          {conversation.data?.preset ? <PresetNote preset={conversation.data.preset} /> : null}
           {note}
           {isEmpty && (empty || suggestions?.length) ? (
             <div className="conv-empty">

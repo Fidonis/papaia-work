@@ -195,3 +195,21 @@ form.page-inner.narrow {
     margin-bottom: var(--space-2);
   }
 }
+
+/* Presets: the line at the top of a conversation, and a new version beside the own wording. */
+.preset-note {
+  margin-block-end: var(--space-3);
+}
+
+.preset-diff {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-3);
+  margin-block: var(--space-2) var(--space-4);
+}
+
+.preset-diff dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
