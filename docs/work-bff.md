@@ -86,7 +86,10 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/models` | models offered in the workplace and the default |
 | `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone or has changed since answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations/search` | the person's conversations that match `query` (1 to 200 characters), newest first: `limit` (1 to 50, default 20) and `page_token` as above; each result names the matching message and a plain-text snippet in pieces ([search and list](#search-and-list-of-conversations)) |
-| `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |
+| `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply; `preset` starts it with a [preset](#presets), whose model and tool servers apply where the request names none |
+| `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
+| `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
+| `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
 | `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
@@ -241,6 +244,47 @@ The download in the workplace (Settings) holds every file. papaia Me takes at mo
 module (`ME_EXPORT_MAX_BYTES` of the core, default) and `papaia-ctl person export` 100 MiB, and
 both leave out a larger answer as a whole. So in these two the content and the text that do not
 fit are null and the entry says `left_out`; name, type, size and date of every file stay.
+
+### Presets
+
+A preset holds a title, a description, instructions, tool servers, a model and example
+questions, in German and English (at least one of the two). It is offered on the start page and
+has a page of its own, `/presets/{id}`.
+
+**Sources.** Administrators write presets under `/admin/presets`. Those of add-ons and of the
+operator come from the file the core renders (`WORK_PRESETS_FILE`,
+`{"schema_version": 1, "presets": […]}`: `id` with a dot, `version`, `source` (`type`
+`addon` or `operator`, `name`), `title`, `description`, `instructions`, `tools` (ids of
+catalogue entries), optionally `model`, `roles` and `examples`; unknown fields are ignored; 200
+presets and 1 MiB at most). work-bff reads it at start and again, when it has changed, before
+presets are listed, opened or started. An invalid file changes nothing and is logged without its
+content.
+
+**Release.** A preset of a source arrives as "new" and is offered to nobody until it is enabled;
+one written in the workplace starts disabled. An administrator can open and start a preset that
+is not offered, to try it. `roles` limits who sees it (empty: everybody with access); the file's
+roles are the initial ones, later only the administration changes them.
+
+**Updates.** An enabled preset never changes on its own: a new version of its source with other
+content waits, and so does one for a preset changed here. The administration shows it with what
+differs and takes it or keeps the current one. A preset that is not enabled and that nobody
+changed follows its source, as does a version that only renames the same content. Enabling,
+changing and deciding name the content that was shown (`revision`, `offer_revision`); where it
+has changed in the meantime, the request answers `409` `PK-CONFLICT-001`. A preset the file no
+longer names is hidden and cannot be started; its settings and changes stay and apply again when
+it returns.
+
+**In a conversation.** The conversation keeps the version it was started with: its
+instructions go into the system prompt after the rules of the workplace, which they do not
+override. A preset never widens rights. A tool server the person may not use, that is not
+approved or that exceeds `WORK_MCP_MAX_TOOLS` is left out, as is a model that is not offered
+or does not take the class of typed text; the preset's page and the conversation say so. A
+server is named only to people who see it. Data classes and the confirmation of writing tools
+are unchanged.
+
+**Audit.** `create_preset`, `change_preset`, `enable_preset`, `disable_preset`,
+`take_preset_version` and `keep_preset_version` write a `papaia.audit/1` row with the preset's
+id, never its content.
 
 ### Search and list of conversations
 

@@ -1,0 +1,152 @@
+"""Who may see and start a preset, and what a conversation started with one gets.
+
+A preset never widens rights: of its tool servers a person gets those they may use and that are
+approved, of its model only one the workplace offers them. The rest is left out and said.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from work_bff.auth.sessions import Principal
+from work_bff.db import ConversationPreset, McpServer, Preset, PresetVersion
+from work_bff.mcp import websearch
+from work_bff.mcp.service import McpService
+from work_bff.presets.model import PresetContent
+
+_SERVER_PREFIX = "server:"
+# Tool servers that are part of the workplace itself: they follow the person's defaults, so
+# that choosing a preset does not switch them off.
+_BUILTIN = "builtin"
+
+
+def offered_to(preset: Preset, roles: Sequence[str]) -> bool:
+    """Whether the preset is among the choice of a person with these roles."""
+    return (
+        preset.owner is None
+        and preset.state == "enabled"
+        and preset.removed_at is None
+        and (not preset.roles or bool(set(preset.roles) & set(roles)))
+    )
+
+
+def may_start(preset: Preset, roles: Sequence[str], *, admin: bool) -> bool:
+    """An administrator may also start one that is not offered, to test it."""
+    if offered_to(preset, roles):
+        return True
+    return admin and preset.owner is None and preset.removed_at is None
+
+
+async def find(db: AsyncSession, key: str, roles: Sequence[str], *, admin: bool) -> Preset | None:
+    """The preset of an address as the person may start it, None else.
+
+    Links of other modules carry no dots (kit `contract/pages.md`): there the id stands with
+    hyphens instead. Only presets the person may start count, so that one they do not see never
+    takes the address of another; of two, the one in their choice."""
+    preset = await db.get(Preset, key)
+    if preset is not None or "." in key:
+        return preset if preset is not None and may_start(preset, roles, admin=admin) else None
+    found = list(await db.scalars(select(Preset).where(func.replace(Preset.id, ".", "-") == key)))
+    matches = [p for p in found if offered_to(p, roles)] or [
+        p for p in found if may_start(p, roles, admin=admin)
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+async def content_of(db: AsyncSession, version_id: str) -> PresetContent:
+    version = await db.get_one(PresetVersion, version_id)
+    return PresetContent.model_validate(version.content)
+
+
+def tool_ref(server: McpServer) -> str:
+    """How a preset names a server: by its catalogue entry, which stays when the server is
+    removed and comes back; one added by hand by its id."""
+    if server.source_key is None:
+        return f"{_SERVER_PREFIX}{server.id}"
+    entry = (server.config or {}).get("catalogue", {}).get("entry")
+    return str(entry or server.source_key.rsplit("/", 1)[-1])
+
+
+def servers_by_ref(servers: Sequence[McpServer]) -> dict[str, McpServer]:
+    """The server a reference means; of two with the same one, the approved one."""
+    found: dict[str, McpServer] = {}
+    for server in sorted(servers, key=lambda s: (s.state == "approved", s.updated_at)):
+        found[tool_ref(server)] = server
+    return found
+
+
+@dataclass(slots=True)
+class ToolPlan:
+    """The servers a conversation starts with, and what it starts without."""
+
+    selection: dict[str, list[str] | None] = field(default_factory=dict)
+    available: list[str] = field(default_factory=list)
+    # Titles of servers the person knows of; the others are only counted.
+    left_out: list[str] = field(default_factory=list)
+    left_out_other: int = 0
+
+
+async def plan_tools(
+    mcp: McpService | None, principal: Principal, refs: Sequence[str], *, limit: int
+) -> ToolPlan:
+    plan = ToolPlan()
+    if mcp is None:
+        plan.left_out_other = len(refs)
+        return plan
+    async with mcp.sessionmaker() as db:
+        rows = list(await db.scalars(select(McpServer)))
+    by_ref = servers_by_ref(rows)
+    granted, _ = await mcp.granted(principal.sub)
+    usable: list[McpServer] = []
+    for ref in refs:
+        server = by_ref.get(ref)
+        if server is None or not mcp.offered(server):
+            plan.left_out_other += 1
+        elif mcp.allowed(server, principal.roles, granted):
+            usable.append(server)
+        elif server.access == "request":
+            plan.left_out.append(server.title)
+        else:
+            plan.left_out_other += 1
+    states = await asyncio.gather(*(mcp.person_server(principal, s) for s in usable))
+    count = 0
+    for state in states:
+        if state.refused:
+            plan.left_out_other += 1
+        elif count + len(state.tools) > limit:
+            plan.left_out.append(state.server.title)
+        else:
+            count += len(state.tools)
+            plan.selection[state.server.id] = None
+            plan.available.append(state.server.title)
+    builtin = [s for s in rows if s.origin == _BUILTIN and mcp.offered(s)]
+    if builtin:
+        own = await mcp.defaults(principal)
+        for server in builtin:
+            if websearch.starts_on(
+                server, own, mcp.settings.web_search_server, mcp.settings.web_search_default
+            ):
+                plan.selection[server.id] = None
+    return plan
+
+
+@dataclass(slots=True, frozen=True)
+class Kept:
+    """The preset of a conversation as it was started."""
+
+    chosen: ConversationPreset
+    label: str
+    content: PresetContent
+
+
+async def kept(db: AsyncSession, conversation_id: str) -> Kept | None:
+    chosen = await db.get(ConversationPreset, conversation_id)
+    if chosen is None:
+        return None
+    version = await db.get_one(PresetVersion, chosen.version_id)
+    return Kept(chosen, version.label, PresetContent.model_validate(version.content))
