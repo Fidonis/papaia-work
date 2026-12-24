@@ -158,6 +158,8 @@ All notable changes to this project are documented in this file. The format foll
 - A tool server of the installation that refuses a call with an HTTP status and says why in an
   error envelope is shown with that code, for example "not available" or "platform halted", no
   longer as a general tool server error.
+- A step reads only the stored tool results it sends on, no longer every result of the
+  conversation.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
 
