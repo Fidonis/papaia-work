@@ -29,11 +29,11 @@ export function OwnPresetsPage() {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const actions = useRef<HTMLDivElement>(null);
+  const lead = useRef<HTMLParagraphElement>(null);
   const [removed, setRemoved] = useState(0);
   // The row and its buttons are gone: the focus goes back to the top of the list.
   useEffect(() => {
-    if (removed) actions.current?.focus();
+    if (removed) lead.current?.focus();
   }, [removed]);
 
   const remove = async ({ id, title }: Asked) => {
@@ -64,11 +64,13 @@ export function OwnPresetsPage() {
   return (
     <section className="page">
       <div className="page-inner">
-        <p className="pk-lead">{t("presets.mine.lead")}</p>
+        <p className="pk-lead" ref={lead} tabIndex={-1}>
+          {t("presets.mine.lead")}
+        </p>
         {presets.data && !enabled ? <Notice tone="warning">{t("presets.mine.off")}</Notice> : null}
         {full ? <Notice tone="info">{t("presets.mine.full", { limit: String(limit) })}</Notice> : null}
         {failure ? <ErrorMessage failure={failure} /> : null}
-        <div className="pk-cluster preset-actions" ref={actions} tabIndex={-1}>
+        <div className="pk-cluster preset-actions">
           {enabled && !full ? (
             <Link to="/presets/new" className="pk-btn" data-pk-variant="primary">
               <Icon name="plus" />

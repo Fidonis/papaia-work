@@ -48,7 +48,8 @@ export function OwnPresetEditPage() {
   const options = useOwnPresetOptions(enabled);
   useFrameTitle(preset.data?.title);
 
-  const failed = [list, preset, draft, options].find((q) => q.isError);
+  // Only what never arrived: a failed reload must not take the form and what was typed away.
+  const failed = [list, preset, draft, options].find((q) => q.isLoadingError);
   if (failed) {
     const failure = failureOf(failed.error);
     if (failed.error instanceof ApiError && failed.error.status === 404) {
@@ -57,11 +58,14 @@ export function OwnPresetEditPage() {
     return <ErrorMessage failure={failure} onRetry={() => void failed.refetch()} />;
   }
   if (!list.data) return <Loading />;
-  if (!enabled) {
+  const full = !id && list.data.items.length >= list.data.limit;
+  if (!enabled || full) {
     return (
       <section className="page">
         <div className="page-inner">
-          <Notice tone="warning">{t("presets.mine.off")}</Notice>
+          <Notice tone={enabled ? "info" : "warning"}>
+            {enabled ? t("presets.mine.full", { limit: String(list.data.limit) }) : t("presets.mine.off")}
+          </Notice>
           <p>
             <Link to="/presets">{t("presets.mine")}</Link>
           </p>
@@ -94,6 +98,9 @@ function Editor({ start, options }: { start: Start; options: OwnPresetOptions })
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { preset, draft, content } = start;
+  // The revision the form was filled from, not a newer one a reload brings: a change made
+  // elsewhere in the meantime answers as a conflict instead of being overwritten.
+  const [revision] = useState(preset?.revision);
   const [title, setTitle] = useState(content.title);
   const [description, setDescription] = useState(content.description);
   const [instructions, setInstructions] = useState(content.instructions);
@@ -134,7 +141,7 @@ function Editor({ start, options }: { start: Start; options: OwnPresetOptions })
     try {
       const saved = await api<OwnPreset>(
         preset ? `/api/v1/own-presets/${encodeURIComponent(preset.id)}` : "/api/v1/own-presets",
-        { method: preset ? "PUT" : "POST", body: preset ? { ...body, revision: preset.revision } : body },
+        { method: preset ? "PUT" : "POST", body: preset ? { ...body, revision } : body },
       );
       queryClient.setQueryData(keys.ownPreset(saved.id), saved);
       // What the preset's own page and the lists show is made again.

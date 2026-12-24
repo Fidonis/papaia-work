@@ -157,7 +157,7 @@ describe("the list of the own presets", () => {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(screen.getByText("Sie haben noch keine eigenen Vorlagen.")).toBeInTheDocument());
     expect(sent("DELETE").map((r) => r.url)).toEqual(["/api/v1/own-presets/p1"]);
-    expect(document.activeElement).toContainElement(screen.getByRole("link", { name: "Neue Vorlage" }));
+    expect(screen.getByText(/Vorlagen, die Sie für sich anlegen/)).toHaveFocus();
   });
 
   it("only lists and deletes while own presets are switched off", async () => {
@@ -240,6 +240,13 @@ describe("the editor of an own preset", () => {
     setup("/presets/new?conversation=c1", "/presets/new", <OwnPresetEditPage />);
     await screen.findByRole("textbox", { name: /^Titel/ });
     expect(requests.map((r) => r.url)).toContain("/api/v1/own-presets/draft?conversation=c1&language=de");
+  });
+
+  it("offers no form for a new one at the limit", async () => {
+    list = { ...LIST, limit: 1 };
+    setup("/presets/new?conversation=c1", "/presets/new", <OwnPresetEditPage />);
+    expect(await screen.findByText(/Höchstzahl von 1 Vorlagen/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("writes nothing while own presets are switched off", async () => {
