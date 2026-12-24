@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +28,10 @@ TIMEOUT = 260.0
 PARALLEL = 2
 BUSY_ATTEMPTS = 6
 MAX_BUSY_WAIT = 10.0
+# How long an answer of `GET /v1/limits`, also a failed one, stands before it is asked again,
+# and how long the page that shows the limits waits for it.
+LIMITS_FOR = 60.0
+LIMITS_TIMEOUT = 2.0
 # Refusals of the service that are about the file and reach the person under their own name.
 _REFUSALS = frozenset(
     {
@@ -83,6 +88,9 @@ class Extractor:
             else None
         )
         self._slots = asyncio.Semaphore(PARALLEL)
+        # The service's `max_bytes` as last read, and when to read it again.
+        self._service_bytes: int | None = None
+        self._limits_due = 0.0
 
     @property
     def configured(self) -> bool:
@@ -91,6 +99,22 @@ class Extractor:
     async def aclose(self) -> None:
         if self._http is not None:
             await self._http.aclose()
+
+    async def max_bytes(self, own: int) -> int:
+        """The largest file to take: `own`, or less where the service takes less. While it does
+        not say, what it said last, else `own`; it refuses what is above its limit itself."""
+        if self._http is not None and time.monotonic() >= self._limits_due:
+            try:
+                response = await self._http.get("/v1/limits", timeout=LIMITS_TIMEOUT)
+                response.raise_for_status()
+                value = response.json()["max_bytes"]
+                if type(value) is not int or value < 1:
+                    raise ValueError("max_bytes is not a size")
+                self._service_bytes = value
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                logger.warning("limits of the text extraction not read: %s", exc)
+            self._limits_due = time.monotonic() + LIMITS_FOR
+        return own if self._service_bytes is None else min(own, self._service_bytes)
 
     async def read(self, data: bytes) -> Content:
         """The text of the file, or FileRefused."""

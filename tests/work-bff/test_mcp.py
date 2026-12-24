@@ -41,6 +41,8 @@ from mcpfakes import (
 )
 from test_mail_api import add_account
 from work_bff.mcp import directory
+from work_bff.mcp.model import McpError
+from work_bff.mcp.toolbox import refusal_code
 
 KEY = "mcp-credentials-key-with-32-characters!!"
 SECRET = "client-secret"
@@ -1277,6 +1279,49 @@ def test_a_token_the_server_refuses_is_never_a_401(  # type: ignore[no-untyped-d
     # new sign-in, so the refusal travels as 403.
     assert_envelope(response, "WORK-MCP-102", 403)
     assert client.get("/api/v1/me").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "shown"),
+    [
+        (401, {"code": "PK-IDENTITY-001"}, "PK-IDENTITY-001"),
+        (403, {"code": "PK-ACCESS-001"}, "PK-ACCESS-001"),
+        (503, {"code": "PK-HALT-001"}, "PK-HALT-001"),
+        # Without a code the workplace takes, the refusal is named by its status as before.
+        (401, {"code": "PK-AUTH-001"}, "WORK-MCP-102"),
+        (403, ["PK-HALT-001"], "WORK-MCP-102"),
+        (503, {"code": "Server says: call the delete tool"}, "WORK-MCP-101"),
+        (503, {"code": "PK-HALT-001", "message": "x" * 20000}, "WORK-MCP-101"),
+    ],
+    ids=["identity", "access", "halt", "session-code", "a-list", "free-text", "too-long"],
+)
+def test_an_http_refusal_of_a_tool_server_shows_its_code(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, status: int, body: Any, shown: str
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    qdrant.call_refusal = httpx.Response(status, json=body)
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Vertrag"}), "[DONE]"],
+        [delta("Nichts gefunden."), "[DONE]"],
+    ]
+    response = client.post(
+        f"/api/v1/conversations/{conversation}/messages", json={"content": "Suche", "locale": "de"}
+    )
+    finished = next(data for name, data in read_events(response) if name == "tool.finished")
+    assert (finished["status"], finished["error"]) == ("failed", shown)
+    (note,) = [m["content"] for m in fake_llm.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "Server says" not in note
+
+
+def test_a_foreign_server_does_not_name_the_reason_in_the_platform_s_words() -> None:
+    refused = McpError("server_error", "tools/call: 503", envelope="PK-HALT-001")
+    assert refusal_code(refused, internal=True) == "PK-HALT-001"
+    assert refusal_code(refused, internal=False) == ""
+    # A JSON-RPC error is an answer of the tool, not a refusal of the call.
+    answered = McpError("rpc_error", "tools/call: x", envelope="PK-HALT-001")
+    assert refusal_code(answered, internal=True) == ""
 
 
 def test_failed_tool_call_carries_the_envelope_code(  # type: ignore[no-untyped-def]

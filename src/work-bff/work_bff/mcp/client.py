@@ -17,6 +17,7 @@ import logging
 from typing import Any
 
 import httpx
+from papaia_kit.errors import is_well_formed_code
 
 from work_bff import __version__
 from work_bff.mcp.model import McpAuthRequired, McpError, ServerInfo, ToolInfo, ToolResult
@@ -26,6 +27,8 @@ logger = logging.getLogger(__name__)
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 _MAX_TOOL_PAGES = 20
 _MAX_TOOLS = 500
+# An `error.v1` envelope is a few hundred bytes; no more of a refusal is read.
+_MAX_REFUSAL = 16 * 1024
 # Name of the pagination parameter of tools/list in the MCP specification.
 _PAGE_PARAM = "cursor"
 
@@ -167,14 +170,8 @@ class McpSession:
                 headers=self._base_headers(),
                 timeout=seconds or self._timeout,
             ) as response:
-                if response.status_code == 401:
-                    raise McpAuthRequired(response.headers.get("www-authenticate", ""))
-                if response.status_code == 403:
-                    raise McpError("forbidden", method, 403)
-                if response.status_code == 404 and self._session_id:
-                    raise McpError("session_expired", method)
                 if response.status_code >= 400:
-                    raise McpError("server_error", f"{method}: {response.status_code}")
+                    raise await self._refused(response, method)
                 session_id = response.headers.get("mcp-session-id")
                 if session_id and method == "initialize":
                     self._session_id = session_id
@@ -190,6 +187,18 @@ class McpSession:
         except ValueError as exc:
             raise McpError("protocol_error", f"{method}: answer is not JSON") from exc
         return _result(message, request_id, method)
+
+    async def _refused(self, response: httpx.Response, method: str) -> McpError:
+        envelope = await _refusal_code(response)
+        if response.status_code == 401:
+            challenge = response.headers.get("www-authenticate", "")
+            return McpAuthRequired(challenge, envelope=envelope)
+        if response.status_code == 403:
+            return McpError("forbidden", method, 403, envelope=envelope)
+        if response.status_code == 404 and self._session_id:
+            return McpError("session_expired", method)
+        detail = f"{method}: {response.status_code}"
+        return McpError("server_error", detail, envelope=envelope)
 
     async def _read(self, response: httpx.Response) -> bytes:
         data = bytearray()
@@ -228,6 +237,21 @@ class McpSession:
             if isinstance(message, dict) and message.get("id") == request_id:
                 return message
         raise McpError("protocol_error", "stream ended without an answer")
+
+
+async def _refusal_code(response: httpx.Response) -> str:
+    """The code of the `error.v1` envelope an HTTP refusal carries; empty without one. Nothing
+    else of the body is used: it is the server's text."""
+    body = bytearray()
+    try:
+        async for chunk in response.aiter_bytes():
+            body += chunk
+            if len(body) > _MAX_REFUSAL:
+                return ""
+        code = json.loads(body)["code"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, RecursionError):
+        return ""
+    return code if isinstance(code, str) and is_well_formed_code(code) else ""
 
 
 def _result(message: Any, request_id: int, method: str) -> dict[str, Any]:

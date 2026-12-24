@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from sqlalchemy import func, select
 
 import test_mcp
 from conftest import FakeLiteLLM, delta
@@ -21,7 +22,7 @@ from mcpfakes import FakeMcpServer, tool_call
 from test_edit_message import _edit
 from test_mcp import _conversation_with_qdrant, _new_conversation, _offered, _say, sign_in
 from work_bff.config import Settings
-from work_bff.db import Message, MessageTool
+from work_bff.db import Conversation, Database, Message, MessageTool
 from work_bff.engine import history
 from work_bff.mcp import toolbox
 from work_bff.me.declaration import EXPORT_SCHEMA_FILE
@@ -266,6 +267,46 @@ def _conversation_of(
         ]
     messages.append(Message(id="q", role="user", content="Und?", status="complete"))
     return messages, calls
+
+
+@pytest.mark.parametrize(
+    ("sizes", "read"),
+    [
+        ((10, 70, 40), [None, None, 40]),
+        ((40, 500, 40), [40, None, 40]),
+    ],
+)
+async def test_only_the_results_the_budget_takes_are_read(
+    settings: Settings, sizes: tuple[int, ...], read: list[int | None]
+) -> None:
+    messages, calls = _conversation_of(*sizes)
+    db = Database(settings.database_url)
+    try:
+        await db.migrate()
+        async with db.sessionmaker() as session, session.begin():
+            conversation = Conversation(id="c", owner="sub", title="")
+            session.add(conversation)
+            for position, message in enumerate(messages):
+                message.conversation_id, message.position = "c", position
+                session.add(message)
+            await session.flush()
+            for message_id, (call,) in calls.items():
+                call.message_id, call.position, call.status = message_id, 0, "ok"
+                session.add(call)
+        async with db.sessionmaker() as session, session.begin():
+            found = await history.stored_calls(session, messages, budget=90)
+            results = [found[f"a{n}"][0].result for n in range(len(sizes))]
+        assert [None if r is None else len(r) for r in results] == read
+        built = history.build(
+            messages, found, char_budget=1000, result_budget=90, send_results=True
+        )
+        assert _sent(built) == read
+        # Nothing was written back.
+        async with db.sessionmaker() as session:
+            kept = await session.scalars(select(func.length(MessageTool.result)))
+            assert sorted(kept) == sorted(sizes)
+    finally:
+        await db.dispose()
 
 
 def _sent(built: history.History) -> list[int | None]:

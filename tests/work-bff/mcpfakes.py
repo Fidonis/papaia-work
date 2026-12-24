@@ -78,6 +78,8 @@ class FakeMcpServer:
         self.call_error: dict[str, Any] | None = None
         # Answers a valid token with 403: the person has no right on the server.
         self.forbidden = False
+        # Answers a tool call with this HTTP refusal.
+        self.call_refusal: httpx.Response | None = None
 
     def _answer(self, message: dict[str, Any], **headers: str) -> httpx.Response:
         if self.sse:
@@ -134,6 +136,8 @@ class FakeMcpServer:
             self.metas.append(params.get("_meta"))
             if self.on_call is not None:
                 self.on_call()
+            if self.call_refusal is not None:
+                return self.call_refusal
             if self.call_error is not None:
                 return self._answer({"jsonrpc": "2.0", "id": body["id"], "error": self.call_error})
             result: dict[str, Any] = {

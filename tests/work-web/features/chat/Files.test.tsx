@@ -68,7 +68,8 @@ describe("attaching files", () => {
   it("does not send a file that is too large or empty", async () => {
     const { onSend, box, picker } = composer();
     await userEvent.upload(picker, [file("gross.txt", "x".repeat(101)), file("leer.txt", "")]);
-    expect(screen.getByText("Die Datei ist zu groß.")).toBeInTheDocument();
+    // The limit in force is named.
+    expect(screen.getByText("Die Datei ist zu groß. Höchstens 1 KB je Datei.")).toBeInTheDocument();
     expect(screen.getByText("Die Datei ist leer.")).toBeInTheDocument();
     await userEvent.type(box, "Frage{Enter}");
     expect(onSend).not.toHaveBeenCalled();
@@ -237,6 +238,55 @@ describe("files in a conversation", () => {
     expect(chip).toHaveTextContent("Die Datei ist mit einem Kennwort geschützt.");
     expect(chip).toHaveTextContent("work-test-0001");
     expect(posts).toHaveLength(1);
+  });
+
+  it("deletes an uploaded file that was not sent when the person removes it", async () => {
+    let uploads = 0;
+    view([], () =>
+      stream(++uploads === 1 ? [["file.stored", STORED]] : [["file.refused", { code: "PK-INPUT-001" }]]),
+    );
+    await userEvent.upload(screen.getByTestId("composer-files"), [file("a.txt"), file("b.txt")]);
+    await userEvent.type(box(), "Welche Frist?{Enter}");
+    await screen.findByText(/wurde nicht gesendet/);
+    const calls = vi.mocked(fetch).mock.calls;
+    const deleted = () => calls.filter(([, init]) => init?.method === "DELETE").map(([url]) => url);
+
+    // The refused one was never stored.
+    await userEvent.click(screen.getByRole("button", { name: "b.txt entfernen" }));
+    expect(deleted()).toEqual([]);
+    screen.getByRole("button", { name: "a.txt entfernen" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(deleted()).toEqual(["/api/v1/conversations/c1/files/f1"]);
+    expect(box()).toHaveFocus();
+  });
+
+  it("keeps a file that could not be deleted and says why", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
+    render(
+      <I18nProvider locale="de">
+        <Composer
+          partnerName="papaia"
+          busy={false}
+          onSend={() => undefined}
+          onStop={() => undefined}
+          files={LIMITS}
+          restore={{
+            nonce: 1,
+            text: "Frage",
+            files: [{ key: "k", file: file("a.txt"), uploaded: STORED, conversationId: "c1" }],
+          }}
+        />
+      </I18nProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "a.txt entfernen" }));
+    const chip = await screen.findByRole("listitem");
+    expect(chip).toHaveTextContent("a.txt");
+    expect(chip).toHaveClass("refused");
   });
 
   it("sends nothing when the upload is stopped, and gives the draft back", async () => {

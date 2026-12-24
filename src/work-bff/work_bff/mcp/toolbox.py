@@ -28,6 +28,19 @@ _NAME = re.compile(r"[^A-Za-z0-9_-]")
 # the first word of the tool's error, or the envelope code of a protocol error.
 _CLASS_REFUSED = re.compile(r"^(?:Error [^:]{1,200}: )?class_exceeded\b")
 _CLASS_CODE = "PK-CLASS-001"
+# The kit's codes a server of the installation may name when it refuses a call with an HTTP
+# status. Not PK-AUTH-001, which the workplace reads as the end of its own session.
+_REFUSALS = frozenset(
+    {
+        "PK-ACCESS-001",
+        "PK-CLASS-001",
+        "PK-HALT-001",
+        "PK-IDENTITY-001",
+        "PK-INPUT-001",
+        "PK-RATE-001",
+        "PK-UPSTREAM-001",
+    }
+)
 
 
 def model_name(server_slug: str, tool: str) -> str:
@@ -37,6 +50,14 @@ def model_name(server_slug: str, tool: str) -> str:
         return name
     digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
     return f"{name[:55]}_{digest}"
+
+
+def refusal_code(exc: McpError, *, internal: bool) -> str:
+    """The code to show for an HTTP refusal, else empty. A foreign server does not say in the
+    platform's words why it refuses, and a JSON-RPC error is not a refusal of the call."""
+    if not internal or exc.code == "rpc_error" or exc.envelope not in _REFUSALS:
+        return ""
+    return exc.envelope
 
 
 def _storable(text: str) -> str:
@@ -202,6 +223,10 @@ class McpToolBox:
                 )
             if exc.envelope == _CLASS_CODE and catalogue_of(server) is not None:
                 return _class_refused(ref)
+            code = refusal_code(exc, internal=server.internal)
+            if code:
+                note = f"The tool server refused the call ({code})."
+                return ToolOutcome(note, ref.max_class, code, tool_text=False)
             return _failed(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class

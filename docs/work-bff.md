@@ -84,7 +84,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/me/widgets` | the widgets of the platform catalogue the person has: title, kind, `refresh` and the link to the module; no module is asked ([mcp-servers.md §10.6](mcp-servers.md#106-widgets-of-the-start-page)) |
 | `GET /api/v1/me/widgets/{entry}/{widget_id}` | the data of one of them, read as the person: `{state: ok\|error, count, items}`; `404 not_found` for a widget the person does not have |
 | `GET /api/v1/models` | models offered in the workplace and the default |
-| `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
+| `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone or has changed since answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations/search` | the person's conversations that match `query` (1 to 200 characters), newest first: `limit` (1 to 50, default 20) and `page_token` as above; each result names the matching message and a plain-text snippet in pieces ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
@@ -94,6 +94,7 @@ uv run pytest                       # runs tests/work-bff
 | `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream`. `files` names uploaded files of the conversation the message carries ([files](#files-of-a-conversation)) |
 | `POST /api/v1/conversations/{id}/files` | upload a file: the request body is the file, `X-File-Name` its name, percent-encoded; answers as `text/event-stream` with `file.stored` or `file.refused` |
 | `GET /api/v1/conversations/{id}/files/{file}` | download one of the person's own files; always an attachment |
+| `DELETE /api/v1/conversations/{id}/files/{file}` | remove one of the person's own files that was not sent; a sent one is refused (`PK-CONFLICT-001`) |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
@@ -169,10 +170,12 @@ A message can carry files: documents (PDF, Word, Excel, PowerPoint, OpenDocument
 pictures (PNG, JPEG, TIFF, BMP, GIF) and text files. The composer takes them by button, drop and
 paste, uploads them one after the other when the message is sent, and then sends the message with
 their ids. A file that is refused sends nothing: the text and the files stay in the composer.
+Removing a file there that was already uploaded deletes it, so it no longer counts against
+`WORK_FILES_PERSON_MAX_BYTES`.
 
 **Upload.** The body is the file as it is, its name in the header `X-File-Name` (UTF-8,
 percent-encoded), not in the address, which access logs keep. What can be refused at once is answered as an error:
-a conversation that is not the person's (404), a file over `WORK_FILE_MAX_BYTES` or empty, a
+a conversation that is not the person's (404), a file over the size limit or empty, a
 person whose files would pass `WORK_FILES_PERSON_MAX_BYTES`, and a person who already has two
 uploads in work (`busy`), since each holds its file in memory while it waits for the extraction
 that everybody shares. work-web passes an upload on as it arrives, so its temporary directory
@@ -185,6 +188,13 @@ reason: `file_empty`, `file_too_large`, `too_many_files`, `storage_full`, `unsup
 `encrypted`, `unreadable`, `too_many_pages`, `too_many_scanned_pages`, `image_too_large`,
 `content_too_large`, `extraction_off`, `extraction_unavailable`, `busy`, `timeout`,
 `extraction_failed`, `file_missing`.
+
+**Size.** The limit is `WORK_FILE_MAX_BYTES`, or less where the extraction service takes less:
+work-bff reads its `max_bytes` from `GET /v1/limits`, at most once a minute, gives the smaller
+value to the composer (`files.max_bytes` of `/api/v1/me`) and holds the upload to it before
+anything is sent on. While the service does not answer, the value it gave last applies, else
+`WORK_FILE_MAX_BYTES`. Its limits of pages and pixels need the file parsed; the service refuses
+such a file itself, with its reason.
 
 **Reading.** work-bff never parses a document or a picture. It hands the bytes, without the name,
 to the text extraction of the core (`WORK_EXTRACT_URL`, `papaia-extract`), which detects the
@@ -276,4 +286,6 @@ messages of a word, beyond which the person's own messages are tested instead.
 **Paging.** The list and the search go on from the last row of the page before (keyset), so a
 conversation that arrives or goes meanwhile does not shift the pages. A page token is opaque and
 holds an id and a time, never a title or a term. A conversation that moved to the top after the
-first page was read shows there when the list is read again.
+first page was read shows there when the list is read again. Under `sort=title` the list goes on
+only while the last row of the page is unchanged: renamed (or used) meanwhile, the next page is
+refused and the list is read from its start, so no row is skipped.
