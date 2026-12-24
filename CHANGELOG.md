@@ -155,6 +155,9 @@ All notable changes to this project are documented in this file. The format foll
   names that limit and refuses a larger file before it is uploaded.
 - The list of all conversations in the order by name no longer ends early or skips rows when the
   last one shown is renamed before the next ones are loaded.
+- A tool server of the installation that refuses a call with an HTTP status and says why in an
+  error envelope is shown with that code, for example "not available" or "platform halted", no
+  longer as a general tool server error.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
 
