@@ -211,7 +211,7 @@ export class TurnStore {
       });
       try {
         const uploaded = await uploadConversationFile(conversationId, attachment.file, controller.signal);
-        done[index] = { ...attachment, uploaded, failure: undefined };
+        done[index] = { ...attachment, uploaded, conversationId, failure: undefined };
       } catch (error) {
         const stopped = controller.signal.aborted;
         const failure = stopped ? null : failureOf(error);

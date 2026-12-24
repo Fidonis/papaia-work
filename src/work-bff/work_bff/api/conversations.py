@@ -185,11 +185,12 @@ async def list_conversations(
     """A page of the person's conversations, by default newest first; `page_token` is the
     `next_page_token` of the page before, taken with the same `sort` and `order`. Under
     `sort=title` it names only the last row, whose title is read again; 422 once that row is
-    gone, and the list is read from its start."""
+    gone or has changed since (a new title would move the place the list goes on from), and the
+    list is read from its start."""
     by_time = sort == "updated"
     down = order == "desc"
     kind = f"{sort}:{order}"
-    after = paging.decode(kind, page_token, timed=by_time) if page_token else None
+    after = paging.decode(kind, page_token) if page_token else None
     async with state.db.sessionmaker() as db:
         key: ColumnElement[Any] | InstrumentedAttribute[Any] = Conversation.updated_at
         if not by_time:
@@ -198,13 +199,16 @@ async def list_conversations(
         if after is not None:
             value: Any = after.at
             if not by_time:
-                value = await db.scalar(
-                    select(key).where(
-                        Conversation.id == after.id, Conversation.owner == principal.sub
+                last_seen = (
+                    await db.execute(
+                        select(key, Conversation.updated_at).where(
+                            Conversation.id == after.id, Conversation.owner == principal.sub
+                        )
                     )
-                )
-                if value is None:
+                ).first()
+                if last_seen is None or as_utc(last_seen[1]) != after.at:
                     raise paging.bad_page_token()
+                value = last_seen[0]
             statement = statement.where(
                 paging.after(key, Conversation.id, value, after.id, descending=down)
             )
@@ -216,8 +220,7 @@ async def list_conversations(
     following = None
     if len(rows) > limit:
         last = rows[limit - 1]
-        at = as_utc(last.updated_at) if by_time else None
-        following = paging.encode(kind, paging.Position(last.id, at))
+        following = paging.encode(kind, paging.Position(last.id, as_utc(last.updated_at)))
     return ConversationList(items=[_summary(c) for c in rows[:limit]], next_page_token=following)
 
 
@@ -237,7 +240,7 @@ async def search_conversations(
     although it reads: the terms must not stand in the address. No audit row: nothing changes."""
     after = None
     if body.page_token:
-        after = paging.decode("search", body.page_token, timed=True)
+        after = paging.decode("search", body.page_token)
     async with state.db.sessionmaker() as db:
         hits, following = await search.search(
             db, principal.sub, body.query, limit=body.limit, after=after

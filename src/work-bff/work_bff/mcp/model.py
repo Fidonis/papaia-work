@@ -50,8 +50,8 @@ class McpError(Exception):
 class McpAuthRequired(McpError):
     """The server refused the token (401). `www_authenticate` may name its metadata."""
 
-    def __init__(self, www_authenticate: str = "") -> None:
-        super().__init__("auth_required", "the server refused the token", 401)
+    def __init__(self, www_authenticate: str = "", *, envelope: str = "") -> None:
+        super().__init__("auth_required", "the server refused the token", 401, envelope=envelope)
         self.www_authenticate = www_authenticate
 
 

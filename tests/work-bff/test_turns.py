@@ -271,7 +271,13 @@ class FailingService:
     async def server(self, server_id: str) -> Any:
         # A server added by hand: no catalogue entry that could block it.
         return SimpleNamespace(
-            id=server_id, state="approved", slug="jira", mode="oauth", source_key=None, config={}
+            id=server_id,
+            state="approved",
+            slug="jira",
+            mode="oauth",
+            internal=False,
+            source_key=None,
+            config={},
         )
 
     async def call(self, *args: Any, **kwargs: Any) -> Any:

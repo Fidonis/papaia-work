@@ -182,6 +182,7 @@ export const de = {
   "files.noExtraction": "Nur Textdateien: Für PDF, Office-Dokumente und Bilder fehlt hier die Texterkennung der Plattform.",
   "files.noVision": "Das gewählte Modell sieht keine Bilder. Es erhält nur den aus dem Bild gelesenen Text.",
   "files.tooMany": "Höchstens {count} Dateien je Nachricht.",
+  "files.tooLarge": "Die Datei ist zu groß. Höchstens {max} je Datei.",
   "files.reading": "{name} wird gelesen … ({index} von {count})",
   "files.notSent": "Die Nachricht wurde nicht gesendet; Text und Dateien stehen wieder im Eingabefeld.",
   "files.notes": "Hinweise zu den Dateien",

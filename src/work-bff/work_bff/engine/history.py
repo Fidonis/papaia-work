@@ -23,9 +23,9 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm.attributes import set_committed_value
 
 from work_bff.db import Message, MessageTool
 from work_bff.engine import attachments
@@ -58,21 +58,30 @@ class History:
     file_notes: list[dict[str, Any]]
 
 
-async def stored_calls(db: AsyncSession, message_ids: list[str]) -> dict[str, list[MessageTool]]:
-    """The calls of these messages that have a result, by message, in the order they ran."""
-    rows = await db.scalars(
-        select(MessageTool)
-        .where(
-            MessageTool.message_id.in_(message_ids),
+async def stored_calls(
+    db: AsyncSession, messages: list[Message], *, budget: int
+) -> dict[str, list[MessageTool]]:
+    """The calls of these messages that have a result, by message, in the order they ran. Only
+    the results `budget` has room for are read; `result` of every other call is None."""
+    order = {
+        m.id: n for n, m in enumerate(messages) if m.role == "assistant" and m.status in _ANSWERED
+    }
+    rows = await db.execute(
+        select(MessageTool, func.length(MessageTool.result)).where(
+            MessageTool.message_id.in_(order),
             MessageTool.result.is_not(None),
             MessageTool.call_name.is_not(None),
         )
-        .options(undefer(MessageTool.result))
-        .order_by(MessageTool.position)
     )
+    found = sorted(rows.all(), key=lambda row: (order[row[0].message_id], row[0].position))
+    read = _within([(call.id, size) for call, size in found], budget)
+    wanted = select(MessageTool.id, MessageTool.result).where(MessageTool.id.in_(read))
+    results = {call_id: text for call_id, text in await db.execute(wanted)}
     calls: dict[str, list[MessageTool]] = {}
-    for row in rows:
-        calls.setdefault(row.message_id, []).append(row)
+    for call, _ in found:
+        # As loaded, not as changed: nothing is written back.
+        set_committed_value(call, "result", results.get(call.id))
+        calls.setdefault(call.message_id, []).append(call)
     return calls
 
 
@@ -121,7 +130,9 @@ def build(
     ]
 
     replayed = [call for _, _, own, _ in picked for call in own]
-    sent = _within(replayed, result_budget)
+    # One that was not read has no room (`stored_calls`).
+    sizes = [(call.id, len(call.result)) for call in replayed if call.result is not None]
+    sent = _within(sizes, result_budget)
     # Nine letters and digits: some model services take no other ids for calls.
     ids = {call.id: f"prev{n:05d}" for n, call in enumerate(replayed, 1)}
     context: list[dict[str, Any]] = []
@@ -179,18 +190,17 @@ def named_in(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _within(calls: list[MessageTool], budget: int) -> set[str]:
-    """The ids of the calls whose results are sent; `calls` oldest first."""
+def _within(sizes: list[tuple[str, int]], budget: int) -> set[str]:
+    """The ids of the calls whose results are sent; `sizes` of the results, oldest first."""
     sent: set[str] = set()
     left = budget
-    for call in reversed(calls):
-        size = len(call.result or "")
+    for call_id, size in reversed(sizes):
         if size > budget:
             continue
         if size > left:
             break
         left -= size
-        sent.add(call.id)
+        sent.add(call_id)
     return sent
 
 

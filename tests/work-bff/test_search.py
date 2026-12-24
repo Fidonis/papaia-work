@@ -525,6 +525,23 @@ def test_a_title_order_whose_last_row_is_gone_starts_over(work: TestClient) -> N
     assert [item["title"] for item in _walk(work, **params)] == ["Birne", "Dattel"]
 
 
+def test_a_title_order_whose_last_row_was_renamed_starts_over(work: TestClient) -> None:
+    for title in ("Apfel", "Birne", "Dattel"):
+        _add(work, "x", title=title)
+    params: dict[str, Any] = {"sort": "title", "order": "asc", "limit": 1}
+    first = work.get("/api/v1/conversations", params=params).json()
+    renamed = work.patch(
+        f"/api/v1/conversations/{first['items'][0]['id']}", json={"title": "Zitrone"}
+    )
+    assert renamed.status_code == 200
+    # Going on after the new name would end the list and leave "Birne" and "Dattel" out.
+    response = work.get(
+        "/api/v1/conversations", params={**params, "page_token": first["next_page_token"]}
+    )
+    assert response.status_code == 422
+    assert [item["title"] for item in _walk(work, **params)] == ["Birne", "Dattel", "Zitrone"]
+
+
 def test_the_list_keeps_the_ids_of_the_messages_it_searches(work: TestClient) -> None:
     """The place a hit names is a message the conversation returns, so the page can show it."""
     cid = _add(work, "Frage", "Der Kranich steht.").id

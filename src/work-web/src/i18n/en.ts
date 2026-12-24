@@ -182,6 +182,7 @@ export const en: Record<MessageKey, string> = {
   "files.noExtraction": "Text files only: the platform's text extraction, needed for PDF, Office documents and pictures, is not set up here.",
   "files.noVision": "The chosen model does not see pictures. It gets only the text read from them.",
   "files.tooMany": "At most {count} files per message.",
+  "files.tooLarge": "The file is too large. At most {max} per file.",
   "files.reading": "Reading {name} … ({index} of {count})",
   "files.notSent": "The message was not sent; its text and files are back in the input.",
   "files.notes": "Notes on the files",
