@@ -146,17 +146,36 @@ def result_text(payload: object, tool: str, arguments: Mapping[str, Any], limit:
         if "web_url" in stored and websearch.source_url(stored["web_url"]) is None:
             hit["payload"] = {k: v for k, v in stored.items() if k != "web_url"}
         hit["cite"] = _cite(hit)
-    answer = {**payload, "results": hits}
-    text = json.dumps(answer, ensure_ascii=False)
-    kept = list(hits)
-    while len(text) > limit and kept:
-        left_out = kept.pop()
-        answer = {**answer, "results": kept, "count": len(kept), "left_out": len(hits) - len(kept)}
+    text = json.dumps({**payload, "results": hits}, ensure_ascii=False)
+    if len(text) <= limit or not hits:
+        return text
+    # Each hit is written once to see how many have room. Dropping them one by one and writing the
+    # whole answer each time would hold up every other request while a long result is shortened.
+    room = limit - len(json.dumps({**payload, "results": []}, ensure_ascii=False))
+    fitting = 0
+    for hit in hits:
+        room -= len(json.dumps(hit, ensure_ascii=False)) + (2 if fitting else 0)
+        if room < 0:
+            break
+        fitting += 1
+    # What says how much was left out takes some room too.
+    for kept in range(fitting, 0, -1):
+        answer = {**payload, "results": hits[:kept], "count": kept, "left_out": len(hits) - kept}
         if "next_offset" in payload:
-            # The rest of the document is read on from the first piece that did not fit.
-            answer["next_offset"] = _whole(_payload(left_out).get("chunk_index"), 0, 10**9)
+            answer["next_offset"] = _read_on(tool, hits[kept])
         text = json.dumps(answer, ensure_ascii=False)
-    return text if kept or not hits else None
+        if len(text) <= limit:
+            return text
+    return None
+
+
+def _read_on(tool: str, hit: Mapping[str, Any]) -> int | str | None:
+    """Where a shortened answer is read on from, the first hit left out: a document by the index
+    of its piece, the keyword search by the id of its point."""
+    if tool == "read_document":
+        return _whole(_payload(hit).get("chunk_index"), 0, 10**9)
+    point = hit.get("id")
+    return point if isinstance(point, str | int) else None
 
 
 def sources(text: str | None) -> list[dict[str, Any]]:

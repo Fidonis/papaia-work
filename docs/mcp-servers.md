@@ -774,7 +774,8 @@ data class follow the rules above. What differs is that its hits are listed as s
 - **Foreign text.** Names, paths and collections come from the documents: control and direction
   characters are removed, they are cut at 200 characters and shown as text only.
 - **Long results** keep whole hits; `left_out` tells the model how many are missing, and
-  `next_offset` of `read_document` then points at the first one.
+  `next_offset` then points at the first one: its `chunk_index` for `read_document`, its point id
+  for `search_collection_by_keyword`.
 - **Export.** The text export lists the documents with their references. The search terms are not
   listed there, as they stay in the installation.
 

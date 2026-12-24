@@ -276,6 +276,38 @@ def test_a_long_answer_keeps_whole_hits_and_says_where_to_read_on() -> None:
     assert knowledge.result_text(payload, "read_document", {}, 50) is None
 
 
+def test_a_shortened_keyword_search_is_read_on_from_the_id_of_the_first_hit_left_out() -> None:
+    hits = [{**hit("h.pdf", n, filler="x" * 200), "id": f"point-{n}"} for n in range(20)]
+    payload = {"results": hits, "count": 20, "next_offset": "point-20"}
+    text = knowledge.result_text(payload, "search_collection_by_keyword", {}, 3_000)
+    assert text is not None and len(text) <= 3_000
+    kept = json.loads(text)
+    assert kept["next_offset"] == f"point-{len(kept['results'])}"
+
+
+def test_a_long_answer_of_many_hits_is_not_written_again_for_each_one_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written: list[int] = []
+    dumps = json.dumps
+
+    def counted(value: Any, **options: Any) -> str:
+        text = dumps(value, **options)
+        written.append(len(text))
+        return text
+
+    hits = [{"id": n, "payload": {"file_name": "a.pdf"}} for n in range(3_000)]
+    monkeypatch.setattr(knowledge.json, "dumps", counted)
+    text = knowledge.result_text({"results": hits}, "search_my_collections", {}, 20_000)
+    monkeypatch.undo()
+
+    assert text is not None and 19_000 < len(text) <= 20_000
+    kept = json.loads(text)
+    assert kept["count"] + kept["left_out"] == 3_000
+    # The whole answer once, each hit once, and the shortened answer.
+    assert sum(written) < 1_000_000
+
+
 def test_unreadable_text_has_no_sources() -> None:
     for text in (
         None,
