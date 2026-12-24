@@ -329,7 +329,7 @@ export const de = {
   "settings.chars": "{n} von {max} Zeichen",
   "settings.save": "Hinweise speichern",
   "retention.period":
-    "Aufbewahrungsdauer in Tagen: {days}. Gespräche und Analysen, in denen sich länger nichts geändert hat, löscht der Arbeitsplatz mit ihren Dateien endgültig.",
+    "Aufbewahrungsdauer in Tagen: {days}. Gespräche und Analysen, auch die Gespräche beim E-Mail-Postfach, in denen sich länger nichts geändert hat, löscht der Arbeitsplatz mit ihren Dateien endgültig.",
   "retention.deletes": "Löschung ab",
   "settings.data": "Meine Daten",
   "settings.data.lead": "Gespräche und Analysen speichert der Arbeitsplatz für Sie. Sie können sie jederzeit herunterladen oder löschen.",

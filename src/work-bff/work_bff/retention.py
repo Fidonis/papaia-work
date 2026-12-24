@@ -1,11 +1,15 @@
 """Conversations deleted by their age: the retention period of the organisation
 (`WORK_RETENTION_DAYS`) and the history of one account (`papaia-work-bff history-clear`).
 
+The period takes every conversation, those of analyses (with the analysis) and mailboxes
+included. Clearing an account takes its conversations, also those beside its mailboxes, and no
+analysis: those are a category of their own, which the person deletes by itself.
+
 The last activity of a conversation is its last change (a message, an answer, a new name or
 model); for the conversation of an analysis also the analysis's last change (its view), and a
 file that waits to be sent counts from its upload. Opening and reading is no activity. There is
-one period for all conversations, those of analyses and mailboxes included, and no exemption a
-person could set: the organisation has to be able to keep the period it states.
+one period for everything and no exemption a person could set: the organisation has to be able
+to keep the period it states.
 
 Both delete in steps of at most `GROUP_SIZE` conversations of one person, each in a transaction
 of its own with its journal line, the applied seq and one audit row with a count; messages,
@@ -33,7 +37,7 @@ from work_bff.audit import WRITER, WorkAudit, service_deletion_event
 from work_bff.db import Analysis, Conversation, Message, MessageFile, MessageTool, as_utc, utcnow
 from work_bff.erasure import journaled
 from work_bff.erasure.applied import store_applied
-from work_bff.erasure.person import GROUP_SIZE, conversations_ref
+from work_bff.erasure.person import GROUP_SIZE, OWN_CONVERSATIONS, conversations_ref
 
 if TYPE_CHECKING:
     # The journal imports the kit's erasure journal, which needs Linux.
@@ -106,12 +110,15 @@ def _chunks(ids: Sequence[str], size: int) -> Iterator[Sequence[str]]:
         yield ids[start : start + size]
 
 
-async def _idle_ids(db: AsyncSession, sub: str, before: datetime) -> list[str]:
+async def _idle_ids(db: AsyncSession, sub: str, before: datetime, *, analyses: bool) -> list[str]:
+    """The person's idle conversations; with `analyses` also those of analyses."""
     query = (
         select(Conversation.id)
         .where(Conversation.owner == sub, *idle_since(before))
         .order_by(Conversation.updated_at, Conversation.id)
     )
+    if not analyses:
+        query = query.where(OWN_CONVERSATIONS)
     return list(await db.scalars(query))
 
 
@@ -151,12 +158,13 @@ async def _count(db: AsyncSession, ids: Sequence[str]) -> Counts:
 
 
 async def preview(
-    sessionmaker: async_sessionmaker[AsyncSession], *, sub: str, before: datetime
+    sessionmaker: async_sessionmaker[AsyncSession], *, sub: str, before: datetime, analyses: bool
 ) -> Counts:
     """What `delete_idle` would remove now; nothing is changed."""
     total = Counts()
     async with sessionmaker() as db:
-        for chunk in _chunks(await _idle_ids(db, sub, before), _COUNT_CHUNK):
+        ids = await _idle_ids(db, sub, before, analyses=analyses)
+        for chunk in _chunks(ids, _COUNT_CHUNK):
             writing = await _being_written(db, chunk)
             part = await _count(db, [i for i in chunk if i not in writing])
             part.skipped = len(writing)
@@ -219,15 +227,17 @@ async def delete_idle(
     *,
     sub: str,
     before: datetime,
+    analyses: bool,
     by: Deletion,
     erasure: WorkErasure | None,
     audit: WorkAudit,
     may_go_on: Callable[[], bool] = lambda: True,
 ) -> Counts:
-    """Delete the person's conversations without activity since `before`, in steps.
-    `may_go_on` is asked before each step; once it says no, the rest stays."""
+    """Delete the person's conversations without activity since `before`, in steps; with
+    `analyses` also analyses as old. `may_go_on` is asked before each step; once it says no,
+    the rest stays."""
     async with sessionmaker() as db:
-        ids = await _idle_ids(db, sub, before)
+        ids = await _idle_ids(db, sub, before, analyses=analyses)
     total = Counts()
     for chunk in _chunks(ids, GROUP_SIZE):
         if not may_go_on():
@@ -274,6 +284,7 @@ async def expire(
                 sessionmaker,
                 sub=sub,
                 before=before,
+                analyses=True,
                 by=by,
                 erasure=erasure,
                 audit=audit,

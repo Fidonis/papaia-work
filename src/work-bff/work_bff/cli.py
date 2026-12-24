@@ -8,12 +8,12 @@
 - `person-erase`: delete every row of the person `PAPAIA_PERSON_SUB` and print the receipt
   `{"categories": [...], "journal": [...]}` over every category of the storage declaration.
 - `history-count`: what `history-clear` would delete, without changing anything.
-- `history-clear`: delete the conversations of `PAPAIA_PERSON_SUB`, those of analyses and
-  mailboxes included, without activity since 00:00 UTC of `PAPAIA_HISTORY_BEFORE`
-  (`YYYY-MM-DD`; unset: all of them). Settings, sign-ins and mail accounts stay. Both print
-  `{"conversations": n, "analyses": n, "messages": n, "files": n, "tool_calls": n,
-  "skipped": n, "dry_run": ..., "journaled": ...}`; `skipped` were in use, an answer being
-  written. `history-clear` deletes in steps: after a failure run it again.
+- `history-clear`: delete the conversations of `PAPAIA_PERSON_SUB`, those beside mailboxes
+  included, without activity since 00:00 UTC of `PAPAIA_HISTORY_BEFORE` (`YYYY-MM-DD`; unset:
+  all of them). Analyses, settings, sign-ins and mail accounts stay. Both print
+  `{"conversations": n, "messages": n, "files": n, "tool_calls": n, "skipped": n,
+  "dry_run": ..., "journaled": ...}`; `skipped` were in use, an answer being written.
+  `history-clear` deletes in steps: after a failure run it again.
 
 Every command takes the request's correlation id from `PAPAIA_CORRELATION_ID`. Output goes to
 standard output as one JSON line; logs go to standard error. Exit 0 on success, 1 on a failure,
@@ -191,7 +191,10 @@ def _history_before() -> datetime:
 
 
 def _history_result(counts: retention.Counts, *, dry_run: bool, journaled: bool) -> dict[str, Any]:
-    return {**asdict(counts), "dry_run": dry_run, "journaled": journaled}
+    result = asdict(counts)
+    # The commands leave analyses alone.
+    del result["analyses"]
+    return {**result, "dry_run": dry_run, "journaled": journaled}
 
 
 async def history_count(settings: Settings) -> dict[str, Any]:
@@ -199,7 +202,7 @@ async def history_count(settings: Settings) -> dict[str, Any]:
     before = _history_before()
 
     async def run(db: Database, _audit: WorkAudit) -> dict[str, Any]:
-        counts = await retention.preview(db.sessionmaker, sub=sub, before=before)
+        counts = await retention.preview(db.sessionmaker, sub=sub, before=before, analyses=False)
         return _history_result(counts, dry_run=True, journaled=bool(settings.erasure_key_file))
 
     return await _with_db(settings, run)
@@ -223,7 +226,13 @@ async def history_clear(settings: Settings) -> dict[str, Any]:
         else:
             logger.warning("erasure journal off: the deletion is not journaled")
         counts = await retention.delete_idle(
-            db.sessionmaker, sub=sub, before=before, by=by, erasure=erasure, audit=audit
+            db.sessionmaker,
+            sub=sub,
+            before=before,
+            analyses=False,
+            by=by,
+            erasure=erasure,
+            audit=audit,
         )
         return _history_result(counts, dry_run=False, journaled=erasure is not None)
 

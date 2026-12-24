@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from papaia_kit.audit import validate_event
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,7 +85,13 @@ async def _clear(work: Work, sub: str) -> retention.Counts:
     db, audit = work
     by = retention.Deletion("papaia-ctl", "clear_history", "operator_request", "c-1")
     return await retention.delete_idle(
-        db.sessionmaker, sub=sub, before=utcnow(), by=by, erasure=None, audit=audit
+        db.sessionmaker,
+        sub=sub,
+        before=utcnow(),
+        analyses=False,
+        by=by,
+        erasure=None,
+        audit=audit,
     )
 
 
@@ -131,6 +138,8 @@ async def test_a_period_deletes_what_was_idle_longer_with_all_that_belongs_to_it
     assert await amount(db, MailConversation) == 0
 
     rows = outbox(settings)
+    for row in rows:
+        validate_event(row)
     assert {(r["operation"], r["effect"], r["result"]) for r in rows} == {
         ("retention_delete", "delete", "allowed")
     }
@@ -159,7 +168,7 @@ async def test_an_answer_being_written_is_not_cut_off(work: Work) -> None:
         await add_conversation(session, ANNA, idle=31)
 
     before = utcnow()
-    preview = await retention.preview(db.sessionmaker, sub=ANNA, before=before)
+    preview = await retention.preview(db.sessionmaker, sub=ANNA, before=before, analyses=False)
     assert (preview.conversations, preview.skipped) == (1, 1)
     counts = await _clear(work, ANNA)
     assert (counts.conversations, counts.skipped) == (1, 1)
@@ -276,10 +285,9 @@ def test_the_count_names_what_the_clearing_removes_from_that_account_alone(
     assert code == 0
     assert counted == {
         "conversations": 3,
-        "analyses": 1,
-        "messages": 8,
-        "files": 4,
-        "tool_calls": 4,
+        "messages": 6,
+        "files": 3,
+        "tool_calls": 3,
         "skipped": 0,
         "dry_run": True,
         "journaled": False,
@@ -289,17 +297,23 @@ def test_the_count_names_what_the_clearing_removes_from_that_account_alone(
     code, cleared = _command(settings, monkeypatch, capsys, "history-clear", PAPAIA_PERSON_SUB=ANNA)
     assert code == 0
     assert cleared == {**counted, "dry_run": False}
-    assert _amounts(settings, *tables) == [1, 2, 1, 1, 0]
+    # The analysis stays with its conversation, as do the settings, the sign-in and the mailbox.
+    assert _amounts(settings, *tables) == [2, 4, 2, 2, 1]
     assert _amounts(settings, *stays) == [1, 1, 1]
     rows = outbox(settings)
+    for row in rows:
+        validate_event(row)
     assert {(r["operation"], r["service_account"], r["object_ref"]["id"]) for r in rows} == {
         ("clear_history", "papaia-ctl", ANNA)
     }
 
-    async def left(db: AsyncSession) -> list[str]:
-        return list(await db.scalars(select(Conversation.id)))
+    async def left(db: AsyncSession) -> set[str]:
+        return set(await db.scalars(select(Conversation.id)))
 
-    assert _seed(settings, left) == [bens]
+    async def analysed(db: AsyncSession) -> set[str]:
+        return set(await db.scalars(select(Analysis.conversation_id)))
+
+    assert _seed(settings, left) == {bens} | _seed(settings, analysed)
 
 
 def test_a_date_keeps_what_was_used_since(

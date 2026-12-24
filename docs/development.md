@@ -466,10 +466,10 @@ The journal tests (`tests/work-bff/test_erasure_journal.py`) need Linux, since t
 - **The history of one account**: `history-count` and `history-clear` for the core
   (`papaia-ctl work clear-history`). `PAPAIA_PERSON_SUB` names the account;
   `PAPAIA_HISTORY_BEFORE` (`YYYY-MM-DD`) keeps what had activity from 00:00 UTC of that day on,
-  unset means all of it. Both print one line, `{"conversations": n, "analyses": n,
-  "messages": n, "files": n, "tool_calls": n, "skipped": n, "dry_run": true|false,
-  "journaled": true|false}`, counted by the same code; `conversations` does not include those of
-  analyses. An account without conversations gives zeros.
+  unset means all of it. Both print one line, `{"conversations": n, "messages": n, "files": n,
+  "tool_calls": n, "skipped": n, "dry_run": true|false, "journaled": true|false}`, counted by the
+  same code. An account without conversations gives zeros. They remove conversations, also those
+  beside mailboxes, and no analysis: analyses are a category of their own.
 
 Rules of both:
 
@@ -477,11 +477,12 @@ Rules of both:
   analysis also a change of its view, and the upload of a file that waits to be sent. Opening and
   reading is none.
 - **One period, no exemption.** Conversations, analyses and the conversations beside mailboxes
-  follow the same period, and a person cannot protect one: the organisation has to be able to keep
+  follow the same retention period, and a person cannot protect one: the organisation has to be able to keep
   the period it states. Renaming a conversation or writing in it counts as activity.
 - **What goes** is the conversation with its messages, files, tool calls and results, search
-  entries, class and waiting confirmations, and the analysis with it. Settings, notes, sign-ins,
-  mail accounts and audit rows stay.
+  entries, class and waiting confirmations; where the period takes the conversation of an
+  analysis, the analysis goes with it. Settings, notes, sign-ins, mail accounts and audit rows
+  stay.
 - **A running answer is kept.** A conversation with an answer being written is left out and
   reported as `skipped`; the next run takes it.
 - **Small steps.** At most six conversations of one person per transaction, with a pause at least

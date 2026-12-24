@@ -329,7 +329,7 @@ export const en: Record<MessageKey, string> = {
   "settings.chars": "{n} of {max} characters",
   "settings.save": "Save notes",
   "retention.period":
-    "Retention period in days: {days}. The workplace permanently deletes conversations and analyses, with their files, that have not changed for longer.",
+    "Retention period in days: {days}. The workplace permanently deletes conversations and analyses, also the conversations beside a mailbox, with their files, once they have not changed for longer.",
   "retention.deletes": "Deletion from",
   "settings.data": "My data",
   "settings.data.lead": "The workplace keeps your conversations and analyses for you. You can download or delete them at any time.",

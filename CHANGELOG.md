@@ -51,8 +51,8 @@ All notable changes to this project are documented in this file. The format foll
   their `erasure-replay` stops at them. Once one of them has written, replay the journal with
   this version before going back to an older one.
 - **Retention period.** It is off unless `WORK_RETENTION_DAYS` is set. Setting it deletes,
-  from a minute after the next start, every conversation without activity for longer, also
-  those that exist already.
+  from a minute after the next start, every conversation and analysis without activity for
+  longer, also those that exist already.
 - **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
   themselves need no migration and no new setting.
 - **Widgets.** They appear once a module declares them and the core copies them into
@@ -72,9 +72,10 @@ All notable changes to this project are documented in this file. The format foll
   entries, those of analyses (with the analysis) and mailboxes (the mailbox stays) included.
   The conversation list and the analyses state the period and mark what goes within a week. An
   answer that is being written is never cut off, and there is no exemption per conversation.
-  New commands `history-count` and `history-clear` do the same for one account, for
-  `papaia-ctl work clear-history`; settings, sign-ins and mail accounts stay. Each deletion is
-  in the erasure journal and the audit, without content. No migration of work-db.
+  New commands `history-count` and `history-clear` count and delete the conversations of one
+  account, all or those without activity since a date, for `papaia-ctl work clear-history`;
+  analyses, settings, sign-ins and mail accounts stay. Each deletion is in the erasure journal
+  and the audit, without content. No migration of work-db.
 - **Documents and pictures in a conversation** (#57): files are added to a message by button,
   drop and paste. The text extraction of the core reads PDF, Office and picture files, also
   scans; work-bff parses none of them, and text files work without the service. The model gets

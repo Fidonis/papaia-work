@@ -419,31 +419,33 @@ def test_clearing_a_history_is_journaled_and_applies_again_after_a_restore(
         PAPAIA_PERSON_SUB=ANNA,
         PAPAIA_HISTORY_BEFORE=days_ago(30).date().isoformat(),
     )
-    assert (result["conversations"], result["analyses"], result["journaled"]) == (6, 1, True)
+    # Six conversations; the analysis as old as they are stays.
+    assert (result["conversations"], result["journaled"]) == (6, True)
     lines = _lines(journal)
-    # Seven conversations of one person: two lines, neither with the subject or any content.
-    assert [len(_named([line])) for line in lines] == [6, 1]
+    # One line, without the subject or any content.
+    assert [len(_named([line])) for line in lines] == [6]
     assert {line["reason"] for line in lines} == {"operator_request"}
     assert {line["subject_ref"] for line in lines} == {_key(journal).subject_ref(ANNA)}
     assert ANNA not in json.dumps(lines)
     cleared = set(_named(lines))
-    assert len(cleared) == 7
+    assert len(cleared) == 6
     assert cleared < idle
     with _app(journal, fake_llm) as client:
         assert _conversations(client) == (idle - cleared) | kept
-        assert _applied(client) == 2
+        assert _count(client, Analysis) == 1
+        assert _applied(client) == 1
 
     # The backup comes back with everything; a clearing now would hide what has to be replayed.
     shutil.copyfile(backup, database)
     assert _command(journal, "history-clear", code=1, PAPAIA_PERSON_SUB=BEN) == []
-    assert len(_lines(journal)) == 2
+    assert len(_lines(journal)) == 1
     with _app(journal, fake_llm) as client:
         assert _conversations(client) == idle | kept
         status, body = _replay_lifecycle(client)
         assert status == 200, body
-        assert (body["applied"], body["ready"]) == (2, True)
+        assert (body["applied"], body["ready"]) == (1, True)
         assert _conversations(client) == (idle - cleared) | kept
-        assert _count(client, Analysis) == 0
+        assert _count(client, Analysis) == 1
 
 
 def test_the_retention_period_is_journaled_and_waits_for_the_replay(
@@ -469,6 +471,7 @@ def test_the_retention_period_is_journaled_and_waits_for_the_replay(
         assert _conversations(client) == {young}
     lines = _lines(journal)
     assert set(_named(lines)) == gone
+    assert sorted(len(_named([line])) for line in lines) == [1, 2, 6]
     assert {line["reason"] for line in lines} == {"retention"}
 
     # Behind the journal, the service deletes nothing and writes nothing.
