@@ -272,6 +272,7 @@ export function ConversationView({
               conversationId={conversationId}
               onDecide={decide}
               dataClass={conversation.data?.data_class}
+              readAloud={me.data?.voice?.read_aloud}
             />
           ))}
           {live?.uploading && busy ? (
@@ -357,6 +358,9 @@ export function ConversationView({
           seesPictures={!models.data || Boolean(model && models.data.vision?.includes(model))}
           onFiles={onFiles}
           restore={restore}
+          dictation={
+            me.data?.voice?.dictation ? { maxSeconds: me.data.voice.max_seconds, conversationId } : undefined
+          }
           toolbar={
             toolsOn ? (
               <ToolsMenu selection={toolSelection} model={conversation.data?.model ?? null} dataClass={dataClass} />

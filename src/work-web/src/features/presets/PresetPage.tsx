@@ -88,6 +88,7 @@ function PresetStart({ preset }: { preset: PresetDetail }) {
             seesPictures={!models.data || Boolean(chosen && models.data.vision?.includes(chosen))}
             onFiles={setAttached}
             restore={unsent}
+            dictation={me.data?.voice?.dictation ? { maxSeconds: me.data.voice.max_seconds } : undefined}
             partner={<ModelSelect value={model} onChange={setPicked} dataClass={dataClass} />}
           />
           <MemoryChoice on={memory} onChange={setMemory} disabled={creating} />

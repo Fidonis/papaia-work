@@ -1,6 +1,6 @@
-"""Models through LiteLLM's chat completions API, with the module's own key.
+"""Models through LiteLLM's chat completions and audio API, with the module's own key.
 
-Every chat request names its data class in the header `x-papaia-data-class`, exactly once
+Every model request names its data class in the header `x-papaia-data-class`, exactly once
 (`engine/classes.py`). The core's model gateway refuses a request above the class of its route
 before any model sees it; its code comes in the response header `x-papaia-error-code` and in
 the body (`error.provider_specific_fields.error.code`), and only that code tells the refusals
@@ -31,6 +31,8 @@ _CHAT_MODES = frozenset({"chat", "completion", "responses"})
 # internal codes of the same name.
 GATEWAY_CODES = frozenset({"class_exceeded", "invalid_data_class", "route_class_unknown"})
 _ERROR_HEADER = "x-papaia-error-code"
+# Seconds for one speech request: an engine without a GPU reads slower than a person listens.
+_SPEECH_TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 
 
 class LLMError(Exception):
@@ -162,6 +164,53 @@ class LLMClient:
             raise LLMError("model_error", "model list refused", exc.response.status_code) from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise LLMError("model_unreachable", str(exc)) from exc
+
+    # --- speech ---------------------------------------------------------------
+
+    async def transcribe(
+        self, *, model: str, audio: bytes, media_type: str, filename: str, data_class: str
+    ) -> str:
+        """The text of a recording. The language is left to the engine to recognise."""
+        response = await self._speech(
+            "/v1/audio/transcriptions",
+            data_class,
+            data={"model": model},
+            files={"file": (filename, audio, media_type)},
+        )
+        try:
+            text = response.json()["text"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise LLMError("model_error", "", response.status_code) from exc
+        if not isinstance(text, str):
+            raise LLMError("model_error", "", response.status_code)
+        return text
+
+    async def speak(self, *, model: str, text: str, voice: str, data_class: str) -> bytes:
+        """`text` read in `voice`, as MP3."""
+        response = await self._speech(
+            "/v1/audio/speech",
+            data_class,
+            json={"model": model, "input": text, "voice": voice, "response_format": "mp3"},
+        )
+        if not response.content:
+            raise LLMError("model_empty", "", response.status_code)
+        return response.content
+
+    async def _speech(self, path: str, data_class: str, **body: Any) -> httpx.Response:
+        """A speech request. Neither what is sent nor an error body is logged or kept in the
+        error: an engine may repeat what it was sent."""
+        headers = {HEADER: checked(data_class)}
+        try:
+            response = await self._http.post(path, headers=headers, timeout=_SPEECH_TIMEOUT, **body)
+        except httpx.TimeoutException as exc:
+            raise LLMError("model_timeout", type(exc).__name__) from exc
+        except httpx.HTTPError as exc:
+            raise LLMError("model_unreachable", type(exc).__name__) from exc
+        if response.status_code != 200:
+            code = _gateway_code(response.headers.get(_ERROR_HEADER), response.text)
+            logger.warning("speech call refused: %s %s", response.status_code, code or "")
+            raise LLMError(code or "model_error", "", response.status_code)
+        return response
 
     # --- chat -----------------------------------------------------------------
 

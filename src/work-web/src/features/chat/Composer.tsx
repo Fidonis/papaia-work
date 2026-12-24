@@ -22,6 +22,7 @@ import { Icon } from "../../frame/Icon";
 import { fitField } from "../../frame/side-panel";
 import { useI18n } from "../../i18n";
 import { ErrorText, failureOf } from "../../lib/errors";
+import { DictateButtons, DictationStatus, useDictation } from "../voice/Dictation";
 import { discardUpload, fileErrorKey, isPicture, shownName, toAttachment, type Attachment } from "./files";
 import type { Draft } from "./turns";
 
@@ -50,6 +51,8 @@ interface Props {
   onFiles?: (count: number) => void;
   /** A message that was not sent, taken back with its files. */
   restore?: Draft | null;
+  /** With it, the person can dictate; `conversationId` of the conversation, once there is one. */
+  dictation?: { maxSeconds: number; conversationId?: string };
 }
 
 export function Composer({
@@ -68,6 +71,7 @@ export function Composer({
   seesPictures = true,
   onFiles,
   restore,
+  dictation,
 }: Props) {
   const { t, locale } = useI18n();
   const [text, setText] = useState("");
@@ -78,6 +82,8 @@ export function Composer({
   const picker = useRef<HTMLInputElement>(null);
   const [presetSeen, setPresetSeen] = useState<number | undefined>(undefined);
   const area = useRef<HTMLTextAreaElement>(null);
+  // Where the caret goes after dictated text was inserted.
+  const caret = useRef<number | null>(null);
 
   // A new suggestion replaces the text (adjusting state during render, not in an effect).
   if (preset && preset.nonce !== presetSeen) {
@@ -103,7 +109,27 @@ export function Composer({
   // The kit fits the field on typing; text set from here (a suggestion, sending) needs a call.
   useEffect(() => {
     fitField(area.current);
+    if (caret.current !== null) {
+      area.current?.focus();
+      area.current?.setSelectionRange(caret.current, caret.current);
+      caret.current = null;
+    }
   }, [text]);
+
+  // Dictated text goes where the caret is; the person checks it and sends it.
+  const insert = (heard: string) => {
+    const start = area.current?.selectionStart;
+    const end = area.current?.selectionEnd;
+    setText((current) => {
+      const before = current.slice(0, start ?? current.length);
+      const after = current.slice(end ?? current.length);
+      const lead = before && !/\s$/.test(before) ? " " : "";
+      const tail = after && !/^\s/.test(after) ? " " : "";
+      caret.current = before.length + lead.length + heard.length;
+      return `${before}${lead}${heard}${tail}${after}`;
+    });
+  };
+  const voice = useDictation(dictation, insert);
 
   const blocked = files.some((a) => a.problem);
   const submit = (event?: FormEvent) => {
@@ -221,6 +247,7 @@ export function Composer({
           {!text.trim() ? <p className="file-hint">{t("files.ask")}</p> : null}
         </>
       ) : null}
+      {dictation ? <DictationStatus voice={voice} /> : null}
       <label className="pk-sr-only" htmlFor="composer-input">
         {t("chat.placeholder", { partner: partnerName })}
       </label>
@@ -237,7 +264,7 @@ export function Composer({
         aria-describedby="composer-input-hint"
       />
       <div className={classes.composerRow}>
-        {toolbar || limits ? (
+        {toolbar || limits || dictation ? (
           <div className={classes.composerTools}>
             {limits ? (
               <>
@@ -261,6 +288,7 @@ export function Composer({
                 />
               </>
             ) : null}
+            {dictation ? <DictateButtons voice={voice} /> : null}
             {toolbar}
           </div>
         ) : null}
