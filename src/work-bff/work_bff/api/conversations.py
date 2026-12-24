@@ -21,6 +21,8 @@ from work_bff.api.analyses import analysis_context
 from work_bff.api.mail import mail_context, mail_hint
 from work_bff.api.mcp import checked_selection
 from work_bff.api.mcp_schemas import ActionDecision
+from work_bff.api.preset_schemas import ConversationPresetOut
+from work_bff.api.presets import start_from
 from work_bff.api.schemas import (
     ConversationCreate,
     ConversationDetail,
@@ -46,6 +48,7 @@ from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import (
     Conversation,
+    ConversationPreset,
     MailConversation,
     MessageFile,
     MessageTool,
@@ -86,6 +89,8 @@ from work_bff.mcp import websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
+from work_bff.presets import offer
+from work_bff.presets.model import localized
 from work_bff.state import AppState, get_state
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
@@ -366,14 +371,34 @@ async def delete_all_conversations(principal: CurrentPrincipal, state: State) ->
 async def create_conversation(
     body: ConversationCreate, principal: CurrentPrincipal, state: State
 ) -> ConversationSummary:
+    start = None
+    if body.preset is not None:
+        start = await start_from(state, principal, body.preset, own_model=body.model is not None)
     model = await _resolve_model(state, body.model, None) if body.model else None
+    if start is not None and model is None:
+        model = start.model
     chosen = None
     if state.mcp is not None and body.servers is not None:
         # Chosen on the start page before the conversation existed; checked before it is stored.
         chosen = await checked_selection(state, principal, body.servers)
+    elif start is not None:
+        # The preset decides, also where it names no server: none is switched on then.
+        chosen = start.tools.selection
     conversation = Conversation(owner=principal.sub, title=body.title.strip(), model=model)
     async with state.db.sessionmaker() as db, db.begin():
         db.add(conversation)
+        if start is not None:
+            await db.flush()
+            db.add(
+                ConversationPreset(
+                    conversation_id=conversation.id,
+                    preset_id=start.preset_id,
+                    version_id=start.version_id,
+                    left_out=start.tools.left_out,
+                    left_out_other=start.tools.left_out_other,
+                    model_left_out=start.model_left_out,
+                )
+            )
     if state.mcp is not None:
         if chosen is not None:
             await state.mcp.set_selection(conversation.id, chosen)
@@ -421,10 +446,25 @@ async def get_conversation(
                     file_notes=[FileNote.model_validate(n) for n in m.file_notes or []],
                 )
             )
+        preset = await offer.kept(db, conversation_id)
     return ConversationDetail(
         **summary.model_dump(),
         messages=messages,
         data_class=await conversation_class(state, conversation_id),
+        preset=_preset_out(preset),
+    )
+
+
+def _preset_out(kept: offer.Kept | None) -> ConversationPresetOut | None:
+    if kept is None:
+        return None
+    return ConversationPresetOut(
+        id=kept.chosen.preset_id,
+        title=kept.content.title,
+        version=kept.label,
+        left_out=kept.chosen.left_out,
+        left_out_other=kept.chosen.left_out_other,
+        model_left_out=kept.chosen.model_left_out,
     )
 
 
@@ -638,6 +678,8 @@ async def _run(
         require_route_class(state, model, data_class)
         toolbox, servers = await _toolbox(state, principal, conversation_id, model, data_class)
         offering = toolbox is not None and len(toolbox) > 0
+        async with state.db.sessionmaker() as db:
+            preset = await offer.kept(db, conversation_id)
         system = partial(
             system_prompt,
             name=state.settings.partner_name,
@@ -649,6 +691,12 @@ async def _run(
             tools=offering,
             servers=servers,
             web_search=toolbox is not None and toolbox.web_search,
+            preset=None
+            if preset is None
+            else (
+                localized(preset.content.title, locale),
+                localized(preset.content.instructions, locale),
+            ),
         )
         prepare = partial(
             prepare_turn,

@@ -24,6 +24,7 @@ pages:
   - {module: work, path: "/c/{id}", target: conversation, title_key: page.conversation, primary_action_key: action.new_conversation, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: "/c/{id}/rename", title_key: page.conversation_rename, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: "/c/{id}/delete", title_key: page.conversation_delete, kinds: [zerstörend], needs_neighbours: false, person: anna}
+  - {module: work, path: "/presets/{id}", target: preset, title_key: page.preset, primary_action_key: action.new_conversation, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: /analyses, title_key: page.analyses, nav_group: nav.work, kinds: [tabelle], needs_neighbours: false, person: anna}
   - {module: work, path: "/analyses/{id}", target: analysis, title_key: page.analysis, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: "/analyses/{id}/rename", title_key: page.analysis_rename, nav_group: nav.work, kinds: [formular], needs_neighbours: false, person: anna}
@@ -37,6 +38,8 @@ pages:
   - {module: work, path: /profile, title_key: page.profile, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /admin/integrations, target: admin, title_key: page.integrations, nav_group: nav.admin, kinds: [tabelle], needs_neighbours: true, person: anna}
   - {module: work, path: "/admin/integrations/{id}", title_key: page.integration, kinds: [formular, zerstörend], needs_neighbours: true, person: anna}
+  - {module: work, path: /admin/presets, title_key: page.presets, kinds: [tabelle], needs_neighbours: false, person: anna}
+  - {module: work, path: "/admin/presets/{id}", title_key: page.preset_admin, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: /help, title_key: page.help, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /verbindung, title_key: page.connected, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /_kit/specimen, title_key: page.specimen, kinds: [zustand], needs_neighbours: false, person: anna}

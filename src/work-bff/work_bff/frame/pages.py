@@ -50,6 +50,7 @@ class Page:
 NEW = Action("action.new_conversation", "/")
 # "Anbindungen freischalten": the place the kit's administration map gives every module.
 INTEGRATIONS: Final = "/admin/integrations"
+PRESETS: Final = "/admin/presets"
 PAGES: tuple[Page, ...] = (
     Page("/", "page.start", nav="/"),
     Page("/c", "page.conversations", primary=NEW),
@@ -67,6 +68,7 @@ PAGES: tuple[Page, ...] = (
     ),
     Page("/c/{id}/rename", "page.conversation_rename", panel_param="id"),
     Page("/c/{id}/delete", "page.conversation_delete", panel_param="id", dialog=True),
+    Page("/presets/{id}", "page.preset", primary=NEW),
     Page("/analyses", "page.analyses", nav="/analyses"),
     Page(
         "/analyses/{id}",
@@ -93,6 +95,9 @@ PAGES: tuple[Page, ...] = (
     Page("/profile", "page.profile"),
     Page(INTEGRATIONS, "page.integrations", nav=INTEGRATIONS, admin=True),
     Page(f"{INTEGRATIONS}/{{id}}", "page.integration", nav=INTEGRATIONS, admin=True),
+    # Reached from the integrations: the kit's administration map has no row for them.
+    Page(PRESETS, "page.presets", admin=True),
+    Page(f"{PRESETS}/{{id}}", "page.preset_admin", admin=True),
     Page("/help", "page.help"),
     # Where the sign-in at a tool's provider returns, in a window of its own.
     Page("/verbindung", "page.connected"),
