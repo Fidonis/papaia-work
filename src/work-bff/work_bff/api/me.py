@@ -10,12 +10,12 @@ and `theme` only without `WORK_PREFS_URL`.
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 from work_bff import dashboard, preferences
@@ -36,7 +36,7 @@ from work_bff.engine.llm import LLMError
 from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import LanguageSetting, Theme
 from work_bff.frame.routes import add_ui_cookie, me_page
-from work_bff.me.data import export_document
+from work_bff.me.data import export_stream
 from work_bff.preferences import PersonalSettings, SettingsPatch
 from work_bff.state import AppState, get_state
 
@@ -277,15 +277,14 @@ async def reset_dashboard(principal: CurrentPrincipal, state: State) -> Dashboar
 
 
 @router.get("/export")
-async def export(principal: CurrentPrincipal, state: State) -> Response:
+async def export(principal: CurrentPrincipal, state: State) -> StreamingResponse:
     """Everything the workplace stores about the person, as one JSON file
-    (`papaia.work-export/1`, the same document papaia Me exports)."""
+    (`papaia.work-export/1`, the document papaia Me exports, here with every file)."""
     person = {"sub": principal.sub, "name": principal.name, "email": principal.email}
-    document = await export_document(state.db.sessionmaker, principal.sub, person=person)
-    body = json.dumps(document, ensure_ascii=False, indent=2)
+    body = await export_stream(state.db.sessionmaker, principal.sub, person=person)
     filename = f"papaia-work-export-{datetime.now(UTC).date().isoformat()}.json"
-    return Response(
-        content=body,
+    return StreamingResponse(
+        body,
         media_type="application/json",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',

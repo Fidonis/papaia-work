@@ -45,6 +45,8 @@ _REFUSALS = frozenset(
 _MEDIA_TYPE = re.compile(r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+")
 # What `message_files.media_type` holds.
 MEDIA_TYPE_MAX = 128
+# The most text the service answers with; a text file read here is cut at the same length.
+MAX_TEXT_CHARS = 2_000_000
 # PostgreSQL takes no NUL in text; the other control characters have no meaning for a model.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f]")
 _NOT_TEXT = re.compile(r"[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f]")
@@ -99,7 +101,8 @@ class Extractor:
         text = plain_text(data)
         if text is None:
             raise FileRefused("extraction_off" if self._http is None else "extraction_unavailable")
-        return Content("text/plain", _clean(text))
+        text = _clean(text)
+        return Content("text/plain", text[:MAX_TEXT_CHARS], truncated=len(text) > MAX_TEXT_CHARS)
 
     async def _extract(self, http: httpx.AsyncClient, data: bytes) -> Content | None:
         """None: the service is not there."""

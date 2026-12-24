@@ -424,7 +424,7 @@ async def prepare_turn(
             char_budget=char_budget,
             result_budget=result_budget,
             send_results=send_results,
-            files=await attachments.sent_files(db, ids),
+            files=await attachments.sent_files(db, ids, chars=file_terms.char_budget),
             terms=file_terms,
         )
         if earlier.files:
@@ -496,6 +496,9 @@ async def prepare_resume(
             status="streaming",
             model=action.model,
         )
+        # The step goes on with what the paused one had of the files.
+        paused = await db.get(Message, row.message_id)
+        assistant.file_notes = paused.file_notes if paused is not None else None
         db.add(assistant)
         conversation.updated_at = utcnow()
         # The server's class as declared now, not as when the write was proposed: it decides
@@ -536,6 +539,7 @@ async def prepare_resume(
             owner=owner,
             resume=resume,
             data_class=turn_class,
+            file_notes=assistant.file_notes or [],
         )
 
 

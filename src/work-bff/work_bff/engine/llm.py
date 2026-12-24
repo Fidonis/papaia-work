@@ -153,6 +153,8 @@ class LLMClient:
                 self._no_tools = no_tools
                 self._vision = seeing - blind
                 return ids
+            # Without the model information no model is known to see pictures.
+            self._vision = set()
             response = await self._http.get("/v1/models")
             response.raise_for_status()
             return _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))

@@ -3,7 +3,8 @@
 The text of a file is foreign content: it stands between the markers of `block`, with a random
 tag, a file name and the data class of files, in the message of the person that carries it.
 
-The texts of a request share one budget of characters. The newest message that carries files
+The texts of a request share one budget of characters, smaller for a model whose window the
+platform catalogue names and that it would not fit. The newest message that carries files
 takes first, its files in equal shares, so one long file does not crowd out the others; older
 files get what is left. A file that does not fit is cut, or left out with a note that says so,
 and the answer records it (`Message.file_notes`), which the conversation shows.
@@ -17,13 +18,12 @@ from __future__ import annotations
 
 import base64
 import secrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
 
 from work_bff.db import MessageFile
 
@@ -34,6 +34,9 @@ MAX_PICTURES = 8
 MAX_PICTURE_BYTES = 15 * 1024 * 1024
 # A shorter part of a longer text says nothing; the file is left out instead.
 MIN_PART = 200
+# The catalogue says 4,096 tokens also of a route that declares no window (`papaia_context` of
+# the core), so that number is not acted on.
+UNDECLARED_WINDOW = 4096
 PICTURE_REF = "work-file:"
 PICTURE_GONE = "(The picture is no longer available.)"
 
@@ -48,7 +51,9 @@ class Attached:
     size: int
     pages: int | None
     truncated: bool
+    # The start of the text, as far as a request can take it, and the length of all of it.
     text: str
+    total: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,25 +93,42 @@ def file_dict(row: MessageFile) -> dict[str, Any]:
     }
 
 
-async def sent_files(db: AsyncSession, message_ids: list[str]) -> dict[str, list[Attached]]:
-    """The files of these messages, by message, in their order."""
-    rows = await db.scalars(
-        select(MessageFile)
+def char_budget(limit: int, catalog: Any, model: str) -> int:
+    """`limit`, or less where the platform catalogue names a window of `model` that the files
+    would not fit: they get about half of it, at three characters per token."""
+    data = getattr(catalog, "data", None)
+    models = data.get("models") if isinstance(data, Mapping) else None
+    for entry in models if isinstance(models, Iterable) else []:
+        if not isinstance(entry, Mapping) or entry.get("alias") != model:
+            continue
+        window = entry.get("context")
+        if isinstance(window, int) and window > 0 and window != UNDECLARED_WINDOW:
+            return min(limit, window * 3 // 2)
+    return limit
+
+
+async def sent_files(
+    db: AsyncSession, message_ids: list[str], *, chars: int
+) -> dict[str, list[Attached]]:
+    """The files of these messages, by message, in their order. Of each text only the first
+    `chars` characters are read: no request takes more."""
+    rows = await db.execute(
+        select(MessageFile, func.substr(MessageFile.text, 1, chars))
         .where(MessageFile.message_id.in_(message_ids))
-        .options(undefer(MessageFile.text))
         .order_by(MessageFile.position)
     )
     files: dict[str, list[Attached]] = {}
-    for row in rows:
+    for row, start in rows:
         files.setdefault(str(row.message_id), []).append(
             Attached(
-                row.id,
-                row.name,
-                row.media_type,
-                row.size,
-                row.pages,
-                row.truncated,
-                row.text,
+                id=row.id,
+                name=row.name,
+                media_type=row.media_type,
+                size=row.size,
+                pages=row.pages,
+                truncated=row.truncated,
+                text=start,
+                total=row.text_chars,
             )
         )
     return files
@@ -133,9 +155,9 @@ def plan(groups: list[list[Attached]], terms: Terms) -> dict[str, Part]:
             else:
                 texts.append(file)
         # Equal shares, the shortest first: what one does not need, the longer ones get.
-        for index, file in enumerate(sorted(texts, key=lambda f: len(f.text))):
-            share = min(len(file.text), budget // (len(texts) - index))
-            if share < min(len(file.text), MIN_PART):
+        for index, file in enumerate(sorted(texts, key=lambda f: f.total)):
+            share = min(file.total, budget // (len(texts) - index))
+            if share < min(file.total, MIN_PART):
                 share = 0
             budget -= share
             parts[file.id] = Part(sent=share)
@@ -147,7 +169,7 @@ def note(file: Attached, part: Part, terms: Terms) -> dict[str, Any] | None:
     base = {"id": file.id, "name": file.name}
     if part.picture:
         return None
-    total = len(file.text)
+    total = file.total
     if file.media_type in PICTURES:
         reason = "no_vision" if not terms.vision else "limit"
         state = "picture_text" if part.sent else "picture_none"
@@ -196,7 +218,7 @@ def _markers(file: Attached, data_class: str) -> tuple[str, str]:
 
 def _body(file: Attached, part: Part) -> str:
     """The text of a file as far as it goes, after what the model has to know about it."""
-    total = len(file.text)
+    total = file.total
     notes: list[str] = []
     if file.media_type in PICTURES:
         notes.append(

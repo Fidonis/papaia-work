@@ -143,7 +143,7 @@ The module API for papaia Me (personal-area contract, version 2) is on with
 | `GET /api/me/settings/mail_accounts/items?limit=&page_token=&q=` | a page of the person's mailboxes |
 | `POST /api/me/settings/mail_accounts/items/{id}/delete` | delete one mailbox (`If-Match` with its ETag, `Idempotency-Key`); returns a receipt |
 | `GET /api/me/data/summary` | the categories with their counts |
-| `GET /api/me/data/export` | all data as `papaia.work-export/1` (a recent sign-in) |
+| `GET /api/me/data/export` | all data as `papaia.work-export/1` (a recent sign-in), within 16 MiB ([Files of a conversation](#files-of-a-conversation)) |
 | `POST /api/me/data/{conversations,analyses,mail-accounts}/erase` | delete a category (a recent sign-in, `Idempotency-Key`); returns a receipt |
 
 Changing requests of the API need the header `X-CSRF-Token`; the forms of the kit's frame carry
@@ -172,8 +172,11 @@ their ids. A file that is refused sends nothing: the text and the files stay in 
 
 **Upload.** The body is the file as it is, its name in the header `X-File-Name` (UTF-8,
 percent-encoded), not in the address, which access logs keep. What can be refused at once is answered as an error:
-a conversation that is not the person's (404), a file over `WORK_FILE_MAX_BYTES` or empty, and a
-person whose files would pass `WORK_FILES_PERSON_MAX_BYTES`. Else the answer is a stream, since
+a conversation that is not the person's (404), a file over `WORK_FILE_MAX_BYTES` or empty, a
+person whose files would pass `WORK_FILES_PERSON_MAX_BYTES`, and a person who already has two
+uploads in work (`busy`), since each holds its file in memory while it waits for the extraction
+that everybody shares. work-web passes an upload on as it arrives, so its temporary directory
+need not hold it. Else the answer is a stream, since
 reading a scan takes minutes, longer than a proxy waits for a silent answer: comment lines while
 the file is read, then `file.stored` (`{"id", "name", "media_type", "size", "pages", "chars",
 "truncated"}`) or `file.refused` with the error envelope. The envelope of a refused file carries
@@ -188,6 +191,7 @@ to the text extraction of the core (`WORK_EXTRACT_URL`, `papaia-extract`), which
 type from the content and answers with the text (OCR for scans and pictures). The type is never
 taken from the name. Without the service (not configured, not reachable, or 503) only text files
 are read, by decoding them; a PDF, an RTF file or anything with control characters is not text.
+Such a file is kept up to 2,000,000 characters, as much as the service answers with.
 The interface says what is missing.
 
 **What the model gets.** The text of each file stands in the message of the person that carries
@@ -198,6 +202,12 @@ The files of a conversation share `WORK_FILE_CONTEXT_CHARS` characters in every 
 newest message's files first, in equal shares, then older ones. A file that does not fit is cut
 or left out, and the answer keeps a note (`file_notes`: `part`, `none`, `cut`, `empty`,
 `picture_text`, `picture_none`) that the conversation shows.
+
+A model with a small window gets less: where the platform catalogue names the `context` of the
+model, the files get at most half of it, at three characters per token (8,192 tokens: 12,288
+characters). The catalogue knows the window of the `papaia-` names, from `model_info.papaia_context`
+or the local model the core ships behind them; 4,096 is also its value for "not declared" and is
+not acted on. For every other name `WORK_FILE_CONTEXT_CHARS` alone applies.
 
 **Pictures.** A model sees a picture itself where LiteLLM's `/v1/model/info` says
 `supports_vision: true` for every deployment of its name; set `model_info.supports_vision: true`
@@ -216,6 +226,11 @@ Deleting the conversation, analysis or mailbox, an edit that removes the message
 a person and the replay of the erasure journal remove them; the person's export holds them
 (`files`, the content in base64), and the text export of a conversation names them. A file that
 was uploaded and never sent is removed after a day, at the next upload or start.
+
+The download in the workplace (Settings) holds every file. papaia Me takes at most 16 MiB of one
+module (`ME_EXPORT_MAX_BYTES` of the core, default) and `papaia-ctl person export` 100 MiB, and
+both leave out a larger answer as a whole. So in these two the content and the text that do not
+fit are null and the entry says `left_out`; name, type, size and date of every file stay.
 
 ### Search and list of conversations
 

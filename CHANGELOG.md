@@ -67,9 +67,11 @@ All notable changes to this project are documented in this file. The format foll
   drop and paste. The text extraction of the core reads PDF, Office and picture files, also
   scans; work-bff parses none of them, and text files work without the service. The model gets
   the text, or the picture itself where it sees pictures, as foreign content with file name and
-  data class, within `WORK_FILE_CONTEXT_CHARS`; the conversation says when a file was used only
-  in part. Files count as `WORK_FILE_DATA_CLASS`, are deleted with their conversation or
-  message, and are part of the person's export. New settings `WORK_EXTRACT_URL`,
+  data class, within `WORK_FILE_CONTEXT_CHARS`, less where the platform catalogue names a small
+  window of the model; the conversation says when a file was used only in part. Files count as
+  `WORK_FILE_DATA_CLASS`, are deleted with their conversation or message, and are part of the
+  person's export; the export through papaia Me (16 MiB) and `papaia-ctl` (100 MiB) lists
+  every file but leaves out content and text that do not fit. New settings `WORK_EXTRACT_URL`,
   `WORK_FILE_MAX_BYTES`, `WORK_FILES_PER_MESSAGE`, `WORK_FILES_PERSON_MAX_BYTES`,
   `WORK_FILE_CONTEXT_CHARS` and `WORK_FILE_PICTURE_MAX_BYTES`. New routes under
   `/api/v1/conversations/{id}/files`. The files and their text are not searched. Migration of

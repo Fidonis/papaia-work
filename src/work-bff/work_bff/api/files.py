@@ -5,21 +5,24 @@ comes percent-encoded in `X-File-Name`, not in the address, which access logs ke
 it can take minutes (OCR of a scan), longer than a proxy waits for a silent answer, so the
 upload answers with a stream: comments while the file is read, then `file.stored` with the file,
 or `file.refused` with the error envelope. What can be refused before (the conversation, the
-size, the room of the person) is answered as an error.
+size, the room of the person, too many uploads of one person at once) is answered as an error.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
-from typing import Annotated
+from collections import Counter
+from collections.abc import AsyncIterator, Callable
+from functools import partial
+from typing import Annotated, Any
 from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import undefer
+from starlette.types import Receive, Scope, Send
 
 from work_bff.api.schemas import FileOut
 from work_bff.auth.deps import CurrentPrincipal
@@ -40,6 +43,30 @@ State = Annotated[AppState, Depends(get_state)]
 
 # Seconds between two comments of the upload's stream while the file is read.
 KEEPALIVE = 15.0
+# Uploads one person may have in work at a time: each holds its file in memory while it waits for
+# the extraction, which everybody shares. The composer sends one file after the other.
+PER_PERSON = 2
+
+
+class _Upload(StreamingResponse):
+    """Gives the person's place back when the answer ends, however it ends: the generator's
+    own `finally` does not run where it was never started."""
+
+    def __init__(self, *args: Any, release: Callable[[], None], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._release = release
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._release()
+
+
+def _release(uploads: Counter[str], sub: str) -> None:
+    uploads[sub] -= 1
+    if uploads[sub] <= 0:
+        del uploads[sub]
 
 
 @router.post("", response_class=StreamingResponse)
@@ -58,18 +85,30 @@ async def upload(
         )
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
-    data = await _body(request, state.settings.file_max_bytes)
-    await store.sweep(state.db.sessionmaker)
-    async with state.db.sessionmaker() as db:
-        if await store.used(db, principal.sub) + len(data) > state.settings.files_person_max_bytes:
+    if state.uploads[principal.sub] >= PER_PERSON:
+        # Read and thrown away, so the answer arrives instead of a broken connection.
+        async for _ in request.stream():
+            pass
+        raise FileRefused("busy")
+    state.uploads[principal.sub] += 1
+    release = partial(_release, state.uploads, principal.sub)
+    try:
+        data = await _body(request, state.settings.file_max_bytes)
+        await store.sweep(state.db.sessionmaker)
+        async with state.db.sessionmaker() as db:
+            used = await store.used(db, principal.sub)
+        if used + len(data) > state.settings.files_person_max_bytes:
             raise FileRefused("storage_full")
-    name = store.clean_name(unquote(x_file_name))
-    stream = _read_and_keep(request, state, principal, conversation_id, name, data)
-    return StreamingResponse(
-        stream,
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-    )
+        name = store.clean_name(unquote(x_file_name))
+        return _Upload(
+            _read_and_keep(request, state, principal, conversation_id, name, data),
+            release=release,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+    except BaseException:
+        release()
+        raise
 
 
 async def _body(request: Request, limit: int) -> bytes:

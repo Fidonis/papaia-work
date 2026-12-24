@@ -545,11 +545,12 @@ async def delete_conversation(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _file_terms(state: AppState, *, vision: bool) -> attachments.Terms:
+def _file_terms(state: AppState, model: str, *, vision: bool) -> attachments.Terms:
     settings = state.settings
+    catalog = state.catalog.get() if state.catalog is not None else None
     return attachments.Terms(
         data_class=settings.file_class,
-        char_budget=settings.file_context_chars,
+        char_budget=attachments.char_budget(settings.file_context_chars, catalog, model),
         picture_max_bytes=settings.file_picture_max_bytes,
         vision=vision,
     )
@@ -661,7 +662,7 @@ async def _run(
             result_budget=state.settings.context_result_chars,
             send_results=await state.llm.supports_tools(model),
             data_class=data_class,
-            file_terms=_file_terms(state, vision=await state.llm.vision(model)),
+            file_terms=_file_terms(state, model, vision=await state.llm.vision(model)),
             files=files or [],
         )
         if edit is None or acting is None:

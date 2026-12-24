@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -68,6 +69,8 @@ class AppState:
     prefs: PlatformPreferences | None = None
     # One upload at a time takes its room in work-db (`files.store.add`).
     files_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Uploads each person has in work (`api/files.py`).
+    uploads: Counter[str] = field(default_factory=Counter)
 
 
 def get_state(request: Request) -> AppState:

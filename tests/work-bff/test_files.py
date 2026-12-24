@@ -8,11 +8,15 @@ import asyncio
 import base64
 import json
 import re
+import threading
+import time
 from collections.abc import Callable
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+import anyio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -20,14 +24,17 @@ from jsonschema import Draft202012Validator
 from sqlalchemy import func, select, update
 
 import test_mcp
-from conftest import FakeLiteLLM, assert_envelope, delta, read_events
+from conftest import FakeLiteLLM, assert_envelope, delta, kit_catalogue, read_events
 from mcpfakes import FakeMcpServer, tool_call
+from mefakes import DATA, bearer, me_settings, realm
+from work_bff import cli
 from work_bff.config import Settings
 from work_bff.db import Database, MessageFile, PendingAction, utcnow
 from work_bff.engine import attachments
 from work_bff.erasure import person
 from work_bff.files import store
-from work_bff.files.extract import plain_text
+from work_bff.files.extract import MAX_TEXT_CHARS, Content, plain_text
+from work_bff.me import data as me_data
 from work_bff.me.declaration import EXPORT_SCHEMA_FILE
 
 # The fixtures of the tool tests.
@@ -70,10 +77,14 @@ class FakeExtract:
         self.queue: list[httpx.Response] = []
         self.answer = extracted("Der Mietvertrag endet am 31. Mai 2027.")
         self.unreachable = False
+        # Closes the connection without an answer, as the service does when receiving is too slow.
+        self.drops = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.unreachable:
             raise httpx.ConnectError("no such host", request=request)
+        if self.drops:
+            raise httpx.RemoteProtocolError("Server disconnected", request=request)
         self.requests.append(request)
         return self.queue.pop(0) if self.queue else self.answer
 
@@ -321,7 +332,7 @@ def test_the_extraction_cutting_a_file_is_said(
 
 
 def _attached(file_id: str, chars: int, media_type: str = "text/plain") -> attachments.Attached:
-    return attachments.Attached(file_id, file_id, media_type, 10, None, False, "x" * chars)
+    return attachments.Attached(file_id, file_id, media_type, 10, None, False, "x" * chars, chars)
 
 
 def test_the_newest_files_come_first_and_share_the_budget() -> None:
@@ -496,6 +507,17 @@ def test_a_file_the_service_refuses_is_refused_with_its_reason(
         status,
         contract,
     )
+    assert kept(settings) == 0
+
+
+def test_a_connection_the_service_drops_is_a_failed_extraction(
+    files_client: Callable[..., TestClient], service: FakeExtract, settings: Settings
+) -> None:
+    client = files_client()
+    service.drops = True
+    # Also a text file: the service is there, so nothing is read here instead.
+    envelope = refusal_of(upload(client, conversation(client), "a.txt", b"Text"))
+    assert (envelope["status"], envelope["contract_code"]) == (502, "extraction_failed")
     assert kept(settings) == 0
 
 
@@ -768,3 +790,218 @@ def test_a_file_never_sent_is_swept(
     assert kept(settings) == 2
     [first, *_] = detail(client, cid)["messages"]
     assert [f["name"] for f in first["files"]] == ["gesendet.pdf"]
+
+
+# --- sizes: export, uploads of one person, space for files ---------------------------------------
+
+
+def test_the_export_stays_within_what_its_consumers_take(
+    make_client: Callable[..., TestClient],
+    service: FakeExtract,
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = sign_in(
+        make_client(
+            me_keys=realm().keys,
+            extract_url="http://extract.test",
+            extract_transport=httpx.MockTransport(service.handler),
+            **me_settings(tmp_path),
+        )
+    )
+    sub = client.get("/api/v1/me").json()["sub"]
+    cid = conversation(client)
+    service.answer = extracted("Langer Text mit Umlauten: äöü.")
+    # One file whose base64 alone is more than papaia Me takes of a module.
+    large = PDF + b"x" * (13 * 1024 * 1024)
+    send_file(client, cid, "gross.pdf", large)
+    stored(client, cid, "klein.pdf", PDF)
+    schema = Draft202012Validator(json.loads(EXPORT_SCHEMA_FILE.read_text("utf-8")))
+
+    response = client.get(f"{DATA}/export", headers=bearer(realm().token(sub=sub)))
+    assert response.status_code == 200, response.text
+    assert len(response.content) <= me_data.ME_EXPORT_MAX_BYTES
+    schema.validate(response.json())
+    big, small = response.json()["files"]
+    assert (big["name"], big["content"], big["left_out"]) == ("gross.pdf", None, "size_limit")
+    assert big["text"].startswith("Langer Text") and big["size"] == len(large)
+    assert base64.b64decode(small["content"]) == PDF and "left_out" not in small
+
+    # The workplace's own download leaves nothing out.
+    document = client.get("/api/v1/me/export").json()
+    schema.validate(document)
+    assert [base64.b64decode(f["content"]) for f in document["files"]] == [large, PDF]
+    assert not any("left_out" in f for f in document["files"])
+
+    # The command line keeps to its own limit.
+    monkeypatch.setenv("PAPAIA_PERSON_SUB", sub)
+    monkeypatch.setattr(cli, "CTL_EXPORT_MAX_BYTES", 1024 * 1024)
+    capsys.readouterr()
+    assert cli.run("person-export", settings) == 0
+    printed = capsys.readouterr().out
+    assert len(printed) <= 1024 * 1024
+    assert [f["content"] is None for f in json.loads(printed)["files"]] == [True, False]
+
+
+def test_one_person_has_only_so_many_uploads_in_work(
+    files_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = files_client()
+    cid = conversation(client)
+    state = client.app.state.work  # type: ignore[attr-defined]
+    held: list[bytes] = []
+    release = threading.Event()
+
+    async def read(data: bytes) -> Content:
+        held.append(data)
+        await anyio.to_thread.run_sync(release.wait, 20)
+        return Content("application/pdf", "x")
+
+    monkeypatch.setattr(state.extractor, "read", read)
+    waiting = [
+        threading.Thread(target=upload, args=(client, cid, f"{n}.pdf", PDF)) for n in range(2)
+    ]
+    try:
+        for thread in waiting:
+            thread.start()
+        deadline = time.monotonic() + 10
+        while len(held) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        refused_one = upload(client, cid, "c.pdf", PDF)
+        envelope = assert_envelope(refused_one, "PK-UPSTREAM-001", 503)
+        assert envelope["contract_code"] == "busy"
+        assert len(held) == 2
+    finally:
+        release.set()
+        for thread in waiting:
+            thread.join()
+
+    # A finished and a refused upload give the place back.
+    for _ in range(3):
+        assert upload(client, cid, "leer.pdf", b"").status_code == 422
+    stored(client, cid, "d.pdf", PDF)
+    assert not state.uploads
+
+
+@pytest.mark.parametrize(
+    ("window", "sent"),
+    [(8192, 12_288), (4096, 20_000), (200_000, 20_000)],
+    ids=["small window", "no window declared", "large window"],
+)
+def test_the_space_for_files_follows_the_window_of_the_model(
+    files_client: Callable[..., TestClient],
+    service: FakeExtract,
+    fake_llm: FakeLiteLLM,
+    tmp_path: Path,
+    window: int,
+    sent: int,
+) -> None:
+    catalogue = kit_catalogue()
+    catalogue["models"] = [
+        {
+            "alias": "papaia-chat",
+            "features": ["chat"],
+            "context": window,
+            "max_class": "professional_secret",
+        }
+    ]
+    services = tmp_path / "services.json"
+    services.write_text(json.dumps(catalogue), encoding="utf-8")
+    fake_llm.model_info.append({"model_name": "papaia-chat", "model_info": {"mode": "chat"}})
+    client = files_client(mcp_directory_file=str(services), file_context_chars=20_000)
+    cid = conversation(client, "papaia-chat")
+    service.answer = extracted("A" * 30_000)
+
+    events = send_file(client, cid, "lang.pdf", PDF)
+
+    [note] = dict(events)["turn.started"]["file_notes"]
+    assert (note["state"], note["sent"], note["total"]) == ("part", sent, 30_000)
+    assert question_of(fake_llm.requests[-1]).count("A") == sent
+
+
+def test_a_step_reads_only_the_start_of_a_long_text(
+    files_client: Callable[..., TestClient],
+    service: FakeExtract,
+    settings: Settings,
+    database_url: str,
+) -> None:
+    client = files_client(database_url=database_url)
+    cid = conversation(client)
+    service.answer = extracted("ä😀" * 2500)
+    send_file(client, cid, "lang.pdf", PDF)
+    message_id = detail(client, cid)["messages"][0]["id"]
+
+    async def read(chars: int) -> attachments.Attached:
+        db = Database(database_url)
+        try:
+            async with db.sessionmaker() as session:
+                found = await attachments.sent_files(session, [message_id], chars=chars)
+                [file] = found[message_id]
+                return file
+        finally:
+            await db.dispose()
+
+    # Characters, not bytes, on both databases.
+    file = asyncio.run(read(101))
+    assert (file.text, file.total) == ("ä😀" * 50 + "ä", 5000)
+    assert asyncio.run(read(0)).text == ""
+
+
+def test_a_long_text_file_is_cut_as_the_service_cuts(
+    files_client: Callable[..., TestClient],
+) -> None:
+    client = files_client(extract_url="")
+    row = stored(client, conversation(client), "lang.txt", b"a" * (MAX_TEXT_CHARS + 10))
+    assert (row["chars"], row["truncated"]) == (MAX_TEXT_CHARS, True)
+
+
+def test_the_answer_after_a_confirmed_write_keeps_the_notes(
+    mcp_client: Callable[..., TestClient],
+    qdrant: FakeMcpServer,
+    fake_llm: FakeLiteLLM,
+    service: FakeExtract,
+) -> None:
+    client = mcp_client(
+        file_data_class="confidential",
+        file_context_chars=1000,
+        extract_url="http://extract.test",
+        extract_transport=httpx.MockTransport(service.handler),
+    )
+    test_mcp.sign_in(client)
+    cid = test_mcp._conversation_with_qdrant(client)
+    service.answer = extracted("A" * 5000)
+    file = stored(client, cid, "lang.pdf", PDF)
+    fake_llm.queue = [[tool_call("qdrant__delete_collection", {"q": "alt"}, "c9"), "[DONE]"]]
+    card = dict(say(client, cid, "Aufräumen", [file["id"]]))["confirm.requested"]
+
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    response = client.post(
+        f"/api/v1/conversations/{cid}/actions/{card['action_id']}", json={"decision": "confirm"}
+    )
+
+    [note] = dict(read_events(response))["turn.started"]["file_notes"]
+    assert (note["state"], note["sent"]) == ("part", 1000)
+    answers = [m for m in detail(client, cid)["messages"] if m["role"] == "assistant"]
+    assert [len(m["file_notes"]) for m in answers] == [1, 1]
+
+
+def test_pictures_stop_when_the_model_information_is_gone(
+    files_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
+) -> None:
+    fake_llm.model_info[0]["model_info"]["supports_vision"] = True
+    client = files_client()
+    assert client.get("/api/v1/models").json()["vision"] == ["chat-large"]
+    llm = client.app.state.work.llm  # type: ignore[attr-defined]
+
+    def without_information(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "chat-large"}]})
+        return httpx.Response(500)
+
+    llm._http = httpx.AsyncClient(
+        base_url="http://litellm.test", transport=httpx.MockTransport(without_information)
+    )
+    llm._models_at = -10_000.0
+    assert client.get("/api/v1/models").json()["vision"] == []
