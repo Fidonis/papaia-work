@@ -262,6 +262,8 @@ export interface Conversation extends ConversationSummary {
   messages: Message[];
   /** The data class of the conversation's next model request; it never drops. */
   data_class?: string;
+  /** The preset the conversation was started with, as it was then. */
+  preset?: ConversationPreset | null;
 }
 
 export interface ConversationList {
@@ -742,4 +744,77 @@ export interface AccessRequest {
   reason: string;
   state: string;
   created_at: string;
+}
+
+/** A text of a preset per language; at least one of the two is set. */
+export type Localized = Partial<Record<"de" | "en", string>>;
+
+export interface PresetSummary {
+  id: string;
+  title: Localized;
+  description: Localized;
+}
+
+export interface PresetList {
+  items: PresetSummary[];
+}
+
+/** What a conversation started with a preset gets, and what is left out of it. */
+export interface PresetDetail extends PresetSummary {
+  examples: Partial<Record<"de" | "en", string[]>>;
+  /** False: an administrator sees it to test it, the person's choice does not hold it. */
+  offered: boolean;
+  tools: string[];
+  left_out: string[];
+  left_out_other: number;
+  model: string | null;
+  model_left_out: string | null;
+}
+
+export interface ConversationPreset {
+  id: string;
+  title: Localized;
+  version: string;
+  left_out: string[];
+  left_out_other: number;
+  model_left_out: string | null;
+}
+
+export interface PresetContent {
+  title: Localized;
+  description: Localized;
+  instructions: Localized;
+  /** References of tool servers, as `PresetOptions.tools` names them. */
+  tools: string[];
+  model: string | null;
+  examples: Partial<Record<"de" | "en", string[]>>;
+}
+
+export interface AdminPresetSummary {
+  id: string;
+  title: Localized;
+  source_type: "manual" | "addon" | "operator";
+  source_name: string;
+  state: "new" | "enabled" | "disabled";
+  removed: boolean;
+  changed: boolean;
+  update_available: boolean;
+  roles: string[];
+}
+
+export interface AdminPreset extends AdminPresetSummary {
+  content: PresetContent;
+  version: string;
+  source_version: string | null;
+  base_version: string | null;
+  /** The content of the source's new version; null without one. */
+  offer: PresetContent | null;
+  /** The content shown and that of the new version: a decision names what it was made on. */
+  revision: string;
+  offer_revision: string | null;
+}
+
+export interface PresetOptions {
+  tools: { ref: string; title: string; state: string }[];
+  models: string[];
 }

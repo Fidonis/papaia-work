@@ -605,6 +605,73 @@ class ErasureState(Base):
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+# --- presets (concept §7.6, migration 0005) ---------------------------------------------------
+
+
+class Preset(Base):
+    """Instructions, tools and a model under one name.
+
+    `id` is the declared id of an imported preset (`work_bff.presets`), a UUID for one created
+    here. The content is in `preset_versions`; this row holds what the administrator decided
+    (`state`, `roles`), which an update of the source never changes. `current_version_id` is
+    offered; `source_version_id` is what the source provides now, and `base_version_id` the
+    version of it the current one was taken from or kept against (both None for one created
+    here). A preset its source no longer provides keeps its row and is marked `removed_at`, so
+    that it comes back as it was.
+    """
+
+    __tablename__ = "presets"
+
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    # None: a preset of the organisation. A subject: one private to that person.
+    owner: Mapped[str | None] = mapped_column(String(255), index=True, default=None)
+    source_type: Mapped[str] = mapped_column(String(16))  # manual | addon | operator
+    source_name: Mapped[str] = mapped_column(String(120), default="")
+    state: Mapped[str] = mapped_column(String(16), default="new")  # new | enabled | disabled
+    # Roles the preset is offered to; empty: everybody who may use the workplace.
+    roles: Mapped[list[str]] = mapped_column(JSON, default=list)
+    current_version_id: Mapped[str] = mapped_column(String(36))
+    source_version_id: Mapped[str | None] = mapped_column(String(36), default=None)
+    base_version_id: Mapped[str | None] = mapped_column(String(36), default=None)
+    removed_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class PresetVersion(Base):
+    """One content of a preset, never changed: conversations keep the one they started with."""
+
+    __tablename__ = "preset_versions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    preset_id: Mapped[str] = mapped_column(ForeignKey("presets.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    # The source's own version, or the number for one written here.
+    label: Mapped[str] = mapped_column(String(40))
+    # `work_bff.presets.model.PresetContent`.
+    content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ConversationPreset(Base):
+    """The preset a conversation was started with, in the version of that moment."""
+
+    __tablename__ = "conversation_presets"
+
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    preset_id: Mapped[str] = mapped_column(String(120))
+    version_id: Mapped[str] = mapped_column(
+        ForeignKey("preset_versions.id", ondelete="CASCADE"), index=True
+    )
+    # What the conversation started without: titles of tool servers the person knows of, the
+    # number of the others, and the model that is not offered to them.
+    left_out: Mapped[list[str]] = mapped_column(JSON, default=list)
+    left_out_other: Mapped[int] = mapped_column(Integer, default=0)
+    model_left_out: Mapped[str | None] = mapped_column(String(200), default=None)
+
+
 class Database:
     def __init__(self, url: str) -> None:
         # An error of a statement would otherwise carry its bound values, the person's messages

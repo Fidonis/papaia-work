@@ -23,6 +23,9 @@ page.connections: Konten und Anmeldungen
 page.profile: Profil
 page.integrations: Anbindungen freischalten
 page.integration: Anbindung
+page.preset: Vorlage
+page.presets: Vorlagen
+page.preset_admin: Vorlage verwalten
 page.help: Hilfe
 page.connected: Verbindung
 page.specimen: Musterseite

@@ -28,6 +28,9 @@ from work_bff.api import (
     me,
     meta,
 )
+from work_bff.api import (
+    presets as presets_api,
+)
 from work_bff.audit import WorkAudit
 from work_bff.auth import routes as auth_routes
 from work_bff.auth.keeper import SessionKeeper
@@ -54,6 +57,7 @@ from work_bff.mcp.net import Resolver
 from work_bff.mcp.service import McpService
 from work_bff.me import api as me_api
 from work_bff.me.access import MeGate
+from work_bff.presets.source import PresetSource
 from work_bff.security import Crypto
 from work_bff.state import AppState
 from work_bff.widgets import WidgetService
@@ -221,6 +225,8 @@ def create_app(
             sessions.on_end(prefs.forget)
         else:
             logger.info("preferences in work-db: WORK_PREFS_URL is not set")
+        presets = PresetSource(settings.presets_file, db.sessionmaker)
+        await presets.refresh()
         app.state.work = AppState(
             settings=settings,
             db=db,
@@ -233,6 +239,7 @@ def create_app(
             halt=halt,
             web=web,
             extractor=extractor,
+            presets=presets,
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
@@ -283,6 +290,7 @@ def create_app(
     app.include_router(mail.router)
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
+    app.include_router(presets_api.router)
     me_api.install(app)
     app.include_router(frame.router)
     app.include_router(frame_routes.router)

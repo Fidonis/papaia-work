@@ -1,26 +1,8 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 
-import { api } from "../../api/client";
-import {
-  keys,
-  useCatalogWidgets,
-  useDashboard,
-  useMe,
-  useModels,
-  useSettings,
-  withConversation,
-} from "../../api/queries";
-import type {
-  CatalogWidgetInfo,
-  Conversation,
-  ConversationList,
-  ConversationSummary,
-  Widget,
-  WidgetType,
-} from "../../api/types";
-import { announced } from "../../frame/bridge";
+import { useCatalogWidgets, useDashboard, useMe, useModels, useSettings } from "../../api/queries";
+import type { CatalogWidgetInfo, Widget, WidgetType } from "../../api/types";
 import { Button, Notice } from "../../frame/controls";
 import { ConfirmDialog } from "../../frame/dialog";
 import { Moment } from "../../frame/formats";
@@ -28,12 +10,13 @@ import { Icon } from "../../frame/Icon";
 import { EmptyState, ErrorMessage } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
 import { highestClass } from "../../lib/dataClasses";
-import { failureOf, type Failure } from "../../lib/errors";
+import { failureOf } from "../../lib/errors";
 import { Composer } from "../chat/Composer";
 import { currentModel, type Attachment } from "../chat/files";
 import { ModelSelect } from "../chat/ModelSelect";
 import { ToolChips, ToolsMenu, useDraftTools } from "../tools/ToolsMenu";
-import { useTurns, type Draft } from "../chat/turns";
+import { useStartConversation } from "../chat/useStartConversation";
+import { PresetChoice } from "../presets/PresetChoice";
 import { DashboardGrid } from "./DashboardGrid";
 import { MAX_WIDGETS, compact } from "./grid";
 import { createWidget } from "./kinds";
@@ -51,17 +34,12 @@ function greetingKey(hour: number): MessageKey {
 const SUGGESTIONS: MessageKey[] = ["start.suggest.1", "start.suggest.2", "start.suggest.3"];
 
 export function StartPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const me = useMe();
   const settings = useSettings();
-  const turns = useTurns();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { start, creating, error, unsent } = useStartConversation();
   const [model, setModel] = useState<string | null>(settings.default_model);
   const [preset, setPreset] = useState<{ text: string; nonce: number }>();
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<Failure | null>(null);
-  const [unsent, setUnsent] = useState<Draft | null>(null);
   const hero = useRef<HTMLDivElement>(null);
   const [today] = useState(() => new Date());
   // Servers chosen before the conversation exists; sent along when it is created.
@@ -77,33 +55,11 @@ export function StartPage() {
   const partner = me.data?.partner_name ?? "papaia";
   const firstName = (me.data?.name ?? "").split(" ")[0] ?? "";
 
-  const send = async (text: string, files?: Attachment[]) => {
-    setCreating(true);
-    setError(null);
-    try {
-      const body: Record<string, unknown> = model ? { model } : {};
-      // Without the list, work-bff starts the conversation with the defaults itself.
-      if (toolsOn && !tools.pending) body.servers = tools.items;
-      const created = await api<ConversationSummary>("/api/v1/conversations", {
-        method: "POST",
-        body,
-      });
-      queryClient.setQueryData<Conversation>(keys.conversation(created.id), {
-        ...created,
-        messages: [],
-      });
-      // The panel shows the new conversation at once; the list comes again from work-bff.
-      queryClient.setQueryData<ConversationList>(keys.conversations, (list) => withConversation(list, created, true));
-      void queryClient.invalidateQueries({ queryKey: keys.conversations });
-      void turns.start({ conversationId: created.id, content: text, files, model, locale });
-      void navigate(`/c/${created.id}`, { state: announced(t("panel.created")) });
-    } catch (err) {
-      setError(failureOf(err));
-      // Nothing was sent: the message and its files go back to the composer.
-      if (files?.length) setUnsent({ nonce: Date.now(), text, files });
-    } finally {
-      setCreating(false);
-    }
+  const send = (text: string, files?: Attachment[]) => {
+    const body: Record<string, unknown> = model ? { model } : {};
+    // Without the list, work-bff starts the conversation with the defaults itself.
+    if (toolsOn && !tools.pending) body.servers = tools.items;
+    void start(body, model, text, files);
   };
 
   const focusComposer = useCallback(() => {
@@ -126,7 +82,7 @@ export function StartPage() {
           <Composer
             partnerName={partner}
             busy={creating}
-            onSend={(text, files) => void send(text, files)}
+            onSend={send}
             onStop={() => undefined}
             autoFocus
             large
@@ -154,6 +110,7 @@ export function StartPage() {
               </Link>
             </div>
           </div>
+          <PresetChoice />
         </div>
         <StartProvider value={{ focusComposer }}>
           <Dashboard mail={Boolean(me.data?.mail.enabled)} />

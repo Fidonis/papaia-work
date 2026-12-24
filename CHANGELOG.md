@@ -51,6 +51,9 @@ All notable changes to this project are documented in this file. The format foll
   edited, replay the journal with this version before going back to an older one.
 - **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
   themselves need no migration and no new setting.
+- **Presets.** work-db gains three tables for presets. Presets of add-ons and the operator appear
+  once the core writes `platform/presets.json` (Fidonis/papaia#955); until then, and without the
+  file, only those written in the workplace exist. No setting is needed in the papaia stack.
 - **Widgets.** They appear once a module declares them and the core copies them into
   `platform/services.json` (Fidonis/papaia#938).
 - **Approvals.** Widgets are part of what an approval covers: a server whose entry gains or
@@ -63,6 +66,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Presets** (#76): instructions, tools and a model under one name. Administrators create,
+  change, try, enable and disable them and choose the roles that see them; presets of add-ons and
+  the operator are imported and offered once enabled, changes made here outlast updates, and an
+  enabled preset takes new content of its source only once an administrator has taken the new
+  version, which is shown with what differs. People start a conversation from the start page
+  or from the preset's own address `/presets/<id>`, which other modules link as
+  `work:preset:<id>`. The conversation keeps the version it was started with; a preset never
+  widens rights, and what is left out of it is said.
 - **Documents and pictures in a conversation** (#57): files are added to a message by button,
   drop and paste. The text extraction of the core reads PDF, Office and picture files, also
   scans; work-bff parses none of them, and text files work without the service. The model gets

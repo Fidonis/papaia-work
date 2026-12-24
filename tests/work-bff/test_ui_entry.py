@@ -76,7 +76,7 @@ def test_the_targets_are_the_pages_of_the_page_list() -> None:
     item = _item()
     listed = {row["target"]: row["path"] for row in _part()["pages"] if "target" in row}
     assert {name: target["pattern"] for name, target in item["targets"].items()} == listed
-    assert set(listed) == {"conversation", "analysis", "mail", "admin"}
+    assert set(listed) == {"conversation", "analysis", "preset", "mail", "admin"}
     # The administration overview is "Anbindungen freischalten", a page for administrators.
     assert item["admin_url"] == listed["admin"] == INTEGRATIONS_PATH == pages.INTEGRATIONS
     found = pages.match(INTEGRATIONS_PATH)
@@ -91,6 +91,12 @@ def test_the_targets_are_the_pages_of_the_page_list() -> None:
             "work:analysis:01JCZ8V4N5Q2W3E4R5T6Y7U8I9",
             "https://work.example.org/analyses/01JCZ8V4N5Q2W3E4R5T6Y7U8I9",
         ),
+        (
+            "work:preset:paperless-invoice-check",
+            "https://work.example.org/presets/paperless-invoice-check",
+        ),
+        # The kit takes no dot in a key.
+        ("work:preset:paperless.invoice-check", None),
         ("work:mail:-", "https://work.example.org/mail"),
         ("work:admin:-", "https://work.example.org/admin/integrations"),
         ("work:mail:x", None),

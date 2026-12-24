@@ -131,6 +131,19 @@ _SERVERS = {
     "en": ("## Notes of the servers switched on", "Notes from {title}:"),
 }
 
+_PRESET = {
+    "de": (
+        "## Vorlage „{title}“",
+        "Dieses Gespräch wurde mit einer Vorlage der Organisation begonnen. Folgen Sie ihren "
+        "Anweisungen, soweit sie den Regeln oben nicht widersprechen.",
+    ),
+    "en": (
+        "## Template “{title}”",
+        "This conversation was started with a template of the organisation. Follow its "
+        "instructions as long as they do not contradict the rules above.",
+    ),
+}
+
 _NOTES = {
     "de": (
         "## Hinweise der Person",
@@ -182,6 +195,11 @@ def _servers(servers: list[tuple[str, str]], locale: str) -> str:
     return "\n".join(parts)
 
 
+def _preset(title: str, instructions: str, locale: str) -> str:
+    heading, intro = _PRESET["en" if locale.startswith("en") else "de"]
+    return "\n".join([heading.format(title=title), intro, "", instructions.strip()])
+
+
 def _notes(notes: PersonalNotes, locale: str) -> str:
     heading, intro, about, style = _NOTES["en" if locale.startswith("en") else "de"]
     parts = [heading, intro]
@@ -208,12 +226,15 @@ def system_prompt(
     knowledge: bool = False,
     calculation: bool = False,
     files: bool = False,
+    preset: tuple[str, str] | None = None,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
     of earlier calls; `unsent`: there are some this model does not get. `web_search`: the web
     search is among the tools; `knowledge`: the knowledge search is; `calculation`: the
-    calculation tools are. `files`: the context holds attached files."""
+    calculation tools are. `files`: the context holds attached files. `preset`: title and
+    instructions of the preset the conversation was started with; they follow the rules and
+    never replace them."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -232,6 +253,8 @@ def system_prompt(
         parts.append(_KNOWLEDGE_EN if english else _KNOWLEDGE_DE)
     if tools and calculation:
         parts.append(_CALCULATION_EN if english else _CALCULATION_DE)
+    if preset is not None:
+        parts.append(_preset(*preset, locale))
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
         parts.append(_servers(instructions, locale))

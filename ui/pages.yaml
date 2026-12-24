@@ -11,7 +11,8 @@
 # Every page of the route table is listed with its kinds, the test person who sees it and whether
 # it needs another module (needs_neighbours); old paths that answer 308 are not pages. The pages
 # of the group "Verwaltung" (nav_group nav.admin) are those of the kit's administration map; the
-# page of one integration belongs to it without being a row of its own.
+# page of one integration belongs to it without being a row of its own. The test person `admin`
+# holds the administration role; the other persons do not.
 #
 # signed_off_by: the product owner of the workplace replaces this entry with name and date
 # when signing the list off; until then it names the open sign-off instead of a person.
@@ -37,6 +38,9 @@ pages:
   - {module: work, path: /profile, title_key: page.profile, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /admin/integrations, target: admin, title_key: page.integrations, nav_group: nav.admin, kinds: [tabelle], needs_neighbours: true, person: anna}
   - {module: work, path: "/admin/integrations/{id}", title_key: page.integration, kinds: [formular, zerstörend], needs_neighbours: true, person: anna}
+  - {module: work, path: /admin/presets, title_key: page.presets, kinds: [tabelle], needs_neighbours: false, person: admin}
+  - {module: work, path: "/admin/presets/{id}", title_key: page.preset_admin, kinds: [formular], needs_neighbours: false, person: admin}
+  - {module: work, path: "/presets/{id}", target: preset, title_key: page.preset, primary_action_key: action.new_conversation, kinds: [formular], needs_neighbours: false, person: anna}
   - {module: work, path: /help, title_key: page.help, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /verbindung, title_key: page.connected, kinds: [zustand], needs_neighbours: false, person: anna}
   - {module: work, path: /_kit/specimen, title_key: page.specimen, kinds: [zustand], needs_neighbours: false, person: anna}

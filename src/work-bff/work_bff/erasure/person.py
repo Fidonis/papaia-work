@@ -42,6 +42,7 @@ from work_bff.db import (
     Message,
     PendingAction,
     Preference,
+    Preset,
     WebSession,
     as_utc,
 )
@@ -168,6 +169,7 @@ OWN_SUBJECT_COLUMNS: tuple[Any, ...] = (
     McpCredential.sub,
     McpPersonDefault.sub,
     PendingAction.owner,
+    Preset.owner,
     WebSession.sub,
     MeRequest.sub,
     MeReceipt.sub,
@@ -353,6 +355,9 @@ async def erase_person(db: AsyncSession, sub: str) -> Erased:
     for category, model in tables:
         result = await db.execute(delete(model).where(model.sub == sub))
         erased.add(category, _rows(result))
+    # Presets private to the person (none can be created yet); their versions go with them.
+    result = await db.execute(delete(Preset).where(Preset.owner == sub))
+    erased.add("settings", _rows(result))
     for column in (McpServer.approved_by, McpTool.approved_by, McpAccessRequest.decided_by):
         await db.execute(update(column.class_).where(column == sub).values({column.key: None}))
     await db.execute(

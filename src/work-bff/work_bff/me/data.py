@@ -23,6 +23,7 @@ from work_bff.db import (
     Analysis,
     Conversation,
     ConversationClass,
+    ConversationPreset,
     ConversationServer,
     MailAccount,
     McpAccessGrant,
@@ -33,6 +34,7 @@ from work_bff.db import (
     Message,
     MessageFile,
     MessageTool,
+    PresetVersion,
     as_utc,
 )
 from work_bff.erasure.person import OWN_CONVERSATIONS, erase_category
@@ -193,6 +195,23 @@ async def _without_files(
             .where(Conversation.owner == sub)
         )
         classes = {conversation_id: data_class for conversation_id, data_class in held}
+        started = await db.execute(
+            select(ConversationPreset, PresetVersion)
+            .join(PresetVersion, PresetVersion.id == ConversationPreset.version_id)
+            .join(Conversation, Conversation.id == ConversationPreset.conversation_id)
+            .where(Conversation.owner == sub)
+        )
+        presets = {
+            chosen.conversation_id: {
+                "id": chosen.preset_id,
+                "title": version.content.get("title") or {},
+                "version": version.label,
+                "left_out": chosen.left_out,
+                "left_out_other": chosen.left_out_other,
+                "model_left_out": chosen.model_left_out,
+            }
+            for chosen, version in started
+        }
         analyses = list(
             await db.scalars(
                 select(Analysis)
@@ -227,6 +246,8 @@ async def _without_files(
                 "analysis_id": analysis_of.get(c.id),
                 # The highest data class its model requests carried; null before the first.
                 "data_class": classes.get(c.id),
+                # The preset it was started with, as it was then; null without one.
+                "preset": presets.get(c.id),
                 "created_at": as_utc(c.created_at).isoformat(),
                 "updated_at": as_utc(c.updated_at).isoformat(),
                 "messages": [

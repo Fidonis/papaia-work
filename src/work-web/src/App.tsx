@@ -4,6 +4,8 @@ import { useRoutes, type RouteObject } from "react-router";
 import { ApiError } from "./api/client";
 import { useFrame, useMe } from "./api/queries";
 import type { MePages } from "./api/types";
+import { PresetAdminPage } from "./features/admin/PresetAdminPage";
+import { PresetsAdminPage } from "./features/admin/PresetsAdminPage";
 import { ServerAdminPage } from "./features/admin/ServerAdminPage";
 import { ToolsAdminPage } from "./features/admin/ToolsAdminPage";
 import { AnalysesPage } from "./features/analysis/AnalysesPage";
@@ -14,6 +16,7 @@ import { ConversationsPage, DeletePage, RenamePage } from "./features/chat/Conve
 import { TurnProvider } from "./features/chat/turns";
 import { HelpPage } from "./features/help/HelpPage";
 import { MailPage } from "./features/mail/MailPage";
+import { PresetPage } from "./features/presets/PresetPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { ConnectionsPage } from "./features/settings/ConnectionsPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
@@ -70,6 +73,10 @@ export function appRoutes({
     // the old paths /verwaltung/werkzeuge… with 308.
     { path: "admin/integrations", element: allowed(admin, <ToolsAdminPage />) },
     { path: "admin/integrations/:id", element: allowed(admin, <ServerAdminPage />) },
+    // A preset's own address, which other modules link to.
+    { path: "presets/:id", element: <PresetPage /> },
+    { path: "admin/presets", element: allowed(admin, <PresetsAdminPage />) },
+    { path: "admin/presets/:id", element: allowed(admin, <PresetAdminPage />) },
     { path: "help", element: <HelpPage /> },
     { path: "verbindung", element: <ConnectedPage /> },
     // The kit's specimen page: work-bff writes it, the front end only some of its sections
