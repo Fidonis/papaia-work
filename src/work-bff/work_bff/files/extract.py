@@ -41,7 +41,10 @@ _REFUSALS = frozenset(
         "timeout",
     }
 )
-_MEDIA_TYPE = re.compile(r"[A-Za-z0-9!#$&^_.+-]{1,60}/[A-Za-z0-9!#$&^_.+-]{1,60}")
+# The types of Office documents are long: PowerPoint's has 73 characters.
+_MEDIA_TYPE = re.compile(r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+")
+# What `message_files.media_type` holds.
+MEDIA_TYPE_MAX = 128
 # PostgreSQL takes no NUL in text; the other control characters have no meaning for a model.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f]")
 _NOT_TEXT = re.compile(r"[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f]")
@@ -164,6 +167,7 @@ def _content(response: httpx.Response) -> Content:
         raise FileRefused("extraction_failed", f"unexpected answer: {exc}") from exc
     if not (
         isinstance(media_type, str)
+        and len(media_type) <= MEDIA_TYPE_MAX
         and _MEDIA_TYPE.fullmatch(media_type)
         and isinstance(text, str)
         and (pages is None or isinstance(pages, int))

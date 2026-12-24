@@ -315,7 +315,7 @@ async def prepare_turn(
     result_budget: int,
     send_results: bool,
     data_class: str,
-    file_terms: attachments.Terms,
+    file_terms: attachments.Terms = attachments.NO_FILES,
     files: Sequence[str] = (),
     edit: Edit | None = None,
     record_edit: Callable[[AsyncSession, int], Awaitable[None]] | None = None,

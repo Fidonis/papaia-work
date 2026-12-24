@@ -63,6 +63,10 @@ class Terms:
     vision: bool
 
 
+# For a history without files.
+NO_FILES = Terms("professional_secret", 0, 0, vision=False)
+
+
 @dataclass(frozen=True, slots=True)
 class Part:
     """What goes of one file: the picture itself, or the first `sent` characters of its text."""

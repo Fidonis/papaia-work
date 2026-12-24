@@ -83,12 +83,13 @@ def build(
     char_budget: int,
     result_budget: int,
     send_results: bool,
-    files: dict[str, list[attachments.Attached]],
-    terms: attachments.Terms,
+    files: dict[str, list[attachments.Attached]] | None = None,
+    terms: attachments.Terms = attachments.NO_FILES,
 ) -> History:
     """The newest messages that fit `char_budget`, the last one always, each answer with its
     calls. With `send_results` False (a model without tools) the calls are left out. `files`
     holds the files of the messages, held to `terms`."""
+    files = files or {}
     picked: list[tuple[str, str, list[MessageTool], str]] = []
     used = 0
     unsent = False

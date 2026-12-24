@@ -9,7 +9,7 @@ import { keys, withConversation } from "../../api/queries";
 import { readEvents } from "../../api/sse";
 import type { Conversation, ConversationList, FileNote, Message, ToolLine } from "../../api/types";
 import { NETWORK, failureOf, storedFailure, type Failure } from "../../lib/errors";
-import type { Attachment } from "./files";
+import { shownName, type Attachment } from "./files";
 
 export type LiveStatus = "streaming" | "stopped" | "failed" | "complete";
 
@@ -161,7 +161,7 @@ export class TurnStore {
               error: null,
               model: null,
               created_at: now,
-              files: files.map(({ file }) => ({ name: file.name, size: file.size })),
+              files: files.map(({ file }) => ({ name: shownName(file.name), size: file.size })),
             },
         ...NOTHING_YET,
       },
@@ -207,7 +207,7 @@ export class TurnStore {
     for (const [index, attachment] of files.entries()) {
       if (attachment.uploaded) continue;
       this.update(conversationId, {
-        uploading: { name: attachment.file.name, index: index + 1, count: files.length },
+        uploading: { name: shownName(attachment.file.name), index: index + 1, count: files.length },
       });
       try {
         const uploaded = await uploadConversationFile(conversationId, attachment.file, controller.signal);
@@ -221,7 +221,7 @@ export class TurnStore {
           status: stopped ? "stopped" : "failed",
           error: failure,
           uploading: null,
-          failedFile: stopped ? null : attachment.file.name,
+          failedFile: stopped ? null : shownName(attachment.file.name),
           notSent: true,
           restore: { nonce: ++drafts, text, files: done },
         });
