@@ -33,9 +33,10 @@ All notable changes to this project are documented in this file. The format foll
 - **Search migration.** The first start adds a column and two indexes for the search and rewrites
   the table of messages: about 75 seconds for 160,000 messages with 172 MB of text on a developer
   machine, and longer with more. The table with its indexes then takes about four times the size
-  of the text, so keep that much disk space free, and as much again while it runs. work-bff
-  answers nothing until it is done; its health check now allows 10 minutes for the start. The
-  database user creates the extension `pg_trgm`, which the user of the installation's work-db may.
+  of the text, up to eight times where it is mostly identifiers or hashes, so keep that much disk
+  space free, and as much again while it runs. work-bff answers nothing until it is done; its
+  health check now allows 10 minutes for the start. The database user creates the extension
+  `pg_trgm`, which the user of the installation's work-db may.
 - **Going back after an edit.** Editing a message writes a line into the erasure journal that
   0.5.0 and older do not know: their `erasure-replay` stops at it. Once a message has been
   edited, replay the journal with this version before going back to an older one.
@@ -104,7 +105,8 @@ All notable changes to this project are documented in this file. The format foll
 - **The list of all conversations** (#60) loads page by page while scrolling and is sorted by the
   server. `GET /api/v1/conversations` takes `page_token`, `sort` and `order` and answers
   `next_page_token`.
-- **Database errors in the log** name the statement without its values.
+- **Database errors in the log** name the statement without the values bound to it. PostgreSQL's
+  own message, which is logged with it, can still quote a value.
 
 ### Fixed
 

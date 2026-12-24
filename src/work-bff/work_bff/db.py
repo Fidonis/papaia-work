@@ -568,8 +568,8 @@ class ErasureState(Base):
 
 class Database:
     def __init__(self, url: str) -> None:
-        # An error of a statement would otherwise carry its values, the person's messages and
-        # search terms among them, into the log.
+        # An error of a statement would otherwise carry its bound values, the person's messages
+        # and search terms among them, into the log. PostgreSQL's own message is not covered.
         kwargs: dict[str, Any] = {"hide_parameters": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False}

@@ -172,7 +172,9 @@ and the content of files and mail are not searched.
 
 **Search terms.** They arrive in the body of a POST, never in an address, and reach the database
 as bound values only. work-bff writes no log line, audit row or metric with them; an error of the
-database is logged with its statement and without the values (`hide_parameters`). work-web logs
+database is logged with its statement and without the bound values (`hide_parameters`).
+PostgreSQL's own message, logged with it, can still quote a value; the search only reads and
+converts no term, so none of its errors quotes one. work-web logs
 request lines, not bodies. The front end keeps the query in the memory of the page only. A
 PostgreSQL server that is set to log statements or slow statements (`log_statement`,
 `log_min_duration_statement`) writes their bound values to its own log; the work-db of the core
