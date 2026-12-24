@@ -9,6 +9,8 @@ content:
   `cutoff` (`YYYYMMDDTHHMMSS.ffffffZ`, UTC), with the receipt of papaia Me if there is one;
 - `conversation:<id>`, `analysis:<id>`, `mail_account:<id>[:<receipt>]`,
   `tool_sign_in:<server id>`: one object of the person;
+- `message:<id>:<cutoff>`: the message and every later one of its conversation, removed when the
+  person edited it at `cutoff`; nothing once the message itself was edited at or after that;
 - `person:<correlation id>` (kind `erase_subject`): every row of the person.
 """
 
@@ -37,10 +39,13 @@ from work_bff.db import (
     McpTool,
     MeReceipt,
     MeRequest,
+    Message,
     PendingAction,
     Preference,
     WebSession,
+    as_utc,
 )
+from work_bff.engine.turns import derive_title
 from work_bff.erasure.applied import MODULE
 from work_bff.mail.service import remove_accounts
 
@@ -75,7 +80,7 @@ OWN_CONVERSATIONS = Conversation.id.not_in(select(Analysis.conversation_id))
 _CUTOFF_FORMAT = "%Y%m%dT%H%M%S.%fZ"
 _ID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _REF = re.compile(
-    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|person)"
+    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|person|message)"
     rf":(?P<id>{_ID})(?::(?P<cutoff>[0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z))?(?::(?P<receipt>{_ID}))?"
 )
 
@@ -102,8 +107,16 @@ def object_ref(kind: str, object_id: str, receipt_id: str | None = None) -> str:
     if receipt_id:
         ref = f"{ref}:{receipt_id}"
     parsed = _REF.fullmatch(ref)
-    if parsed is None or parsed["type"] in ("category", "person") or parsed["cutoff"]:
+    if parsed is None or parsed["type"] in ("category", "person", "message") or parsed["cutoff"]:
         raise ValueError(f"not an object reference: {kind}")
+    return ref
+
+
+def message_ref(message_id: str, moment: datetime) -> str:
+    """The removal from a message on, when the person edited it at `moment`."""
+    ref = f"message:{message_id}:{cutoff(moment)}"
+    if _REF.fullmatch(ref) is None:
+        raise ValueError("not a message id for an object reference")
     return ref
 
 
@@ -132,8 +145,10 @@ def parse_ref(text: str) -> Ref:
     before = _parse_cutoff(parsed["cutoff"]) if parsed["cutoff"] else None
     if kind == "category" and (before is None or parsed["id"] not in ERASABLE_CATEGORIES):
         raise ValueError("a category reference needs a known category and its cutoff")
-    if kind != "category" and before is not None:
-        raise ValueError("only a category reference carries a cutoff")
+    if kind == "message" and before is None:
+        raise ValueError("a message reference needs its cutoff")
+    if kind not in ("category", "message") and before is not None:
+        raise ValueError("only a category or message reference carries a cutoff")
     return Ref(kind, parsed["id"], before, parsed["receipt"])
 
 
@@ -265,9 +280,45 @@ async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
             delete(McpCredential).where(McpCredential.server_id == ref.id, McpCredential.sub == sub)
         )
         erased.add("tool_sign_ins", _rows(result))
+    elif ref.type == "message" and ref.before is not None:
+        await _remove_from(db, sub, ref.id, ref.before)
     else:
         raise ValueError(f"no single object: {ref.type}")
     return erased
+
+
+async def _remove_from(db: AsyncSession, sub: str, message_id: str, before: datetime) -> None:
+    """Remove the message and every later one of its conversation, as the edit at `before` did.
+
+    A message edited at or after `before` holds newer text and is kept, so an entry applied a
+    second time removes nothing. The conversation stays, with its class.
+    """
+    found = (
+        await db.execute(
+            select(Message, Conversation)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(Message.id == message_id, Conversation.owner == sub)
+        )
+    ).first()
+    if found is None:
+        return
+    message, conversation = found
+    if message.edited_at is not None and as_utc(message.edited_at) >= before:
+        return
+    # A title taken from the removed text goes with it.
+    earliest = await db.scalar(
+        select(Message.id)
+        .where(Message.conversation_id == conversation.id, Message.role == "user")
+        .order_by(Message.position)
+        .limit(1)
+    )
+    if earliest == message.id and conversation.title == derive_title(message.content):
+        conversation.title = ""
+    await db.execute(
+        delete(Message).where(
+            Message.conversation_id == conversation.id, Message.position >= message.position
+        )
+    )
 
 
 async def erase_person(db: AsyncSession, sub: str) -> Erased:

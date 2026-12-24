@@ -28,10 +28,20 @@ All notable changes to this project are documented in this file. The format foll
   A write that still waits for confirmation on such a server is not run.
 - **Stored tool results.** work-db now keeps the text of tool results with the conversation, so
   it and its backups hold data from the connected systems until the conversation is deleted or
-  the answer replaced. The storage declaration and the person's export name it.
+  the answer is removed (regenerate or an edit). The storage declaration and the person's export
+  name it.
+- **Going back after an edit.** Editing a message writes a line into the erasure journal that
+  0.5.0 and older do not know: their `erasure-replay` stops at it. Once a message has been
+  edited, replay the journal with this version before going back to an older one.
 
 ### Added
 
+- **Edit an own message** (#59): an own message can be changed and sent again. It keeps its place
+  with the new text; every later message is removed, from the context of the model and from the
+  exports, after a notice when more than one answer or a write that has run goes with it. A
+  waiting write expires, a write that has run stays done, and the class of the conversation does
+  not drop. The edit is audited and journaled as a deletion, and the person export names when a
+  message was edited (`edited_at`).
 - **Images scanned before the release** (#45): the workflow `Image scan` builds both images for
   both platforms and scans them on a pull request that changes them, and every night for the
   default branch and the newest release branch once it is on `main`.
@@ -61,6 +71,11 @@ All notable changes to this project are documented in this file. The format foll
   server and the reason instead of leaving it out silently.
 - **Errors reported by a tool** (#55) reach the model between the marks of foreign content, like
   a result.
+
+### Fixed
+
+- **A long answer keeps its conversation busy** (#59): a step that ran longer than the model
+  timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 
 ## [0.5.0] - 2026-12-23
 

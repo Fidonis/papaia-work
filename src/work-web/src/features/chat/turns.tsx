@@ -15,6 +15,8 @@ export type LiveStatus = "streaming" | "stopped" | "failed" | "complete";
 export interface LiveTurn {
   conversationId: string;
   regenerate: boolean;
+  /** The own message sent again with new text: it replaces itself and everything after it. */
+  editOf: string | null;
   content: string | null;
   model: string | null;
   userMessage: Message | null;
@@ -38,6 +40,9 @@ export interface StartTurn {
   locale: string;
   /** Further fields of the request, e.g. what the person has open beside the conversation. */
   extra?: Record<string, unknown>;
+  /** Sends `content` as the new text of an own message; `lastMessageId` is the newest
+   * message the person saw. */
+  edit?: { messageId: string; lastMessageId: string };
 }
 
 export interface Decide {
@@ -91,7 +96,7 @@ export class TurnStore {
     if (!this.isRunning(conversationId)) this.set(undefined, conversationId);
   }
 
-  async start({ conversationId, content, model, locale, extra }: StartTurn): Promise<void> {
+  async start({ conversationId, content, model, locale, extra, edit }: StartTurn): Promise<void> {
     if (this.isRunning(conversationId)) return;
     const regenerate = content === undefined;
     const now = new Date().toISOString();
@@ -99,12 +104,13 @@ export class TurnStore {
       {
         conversationId,
         regenerate,
+        editOf: edit?.messageId ?? null,
         content: content ?? null,
         model: model ?? null,
         userMessage: regenerate
           ? null
           : {
-              id: `pending-${now}`,
+              id: edit?.messageId ?? `pending-${now}`,
               role: "user",
               content: content ?? "",
               reasoning: null,
@@ -125,11 +131,11 @@ export class TurnStore {
       conversationId,
     );
 
-    const path = regenerate ? "regenerate" : "messages";
+    const path = edit ? `messages/${edit.messageId}/edit` : regenerate ? "regenerate" : "messages";
     const body = regenerate
       ? { ...extra, model: model ?? null, locale }
       : { ...extra, content, model: model ?? null, locale };
-    await this.stream(conversationId, path, body);
+    await this.stream(conversationId, path, edit ? { ...body, last_message_id: edit.lastMessageId } : body);
   }
 
   /** The person's decision on a write waiting in the conversation (concept W1 §7.4). */
@@ -139,6 +145,7 @@ export class TurnStore {
       {
         conversationId,
         regenerate: false,
+        editOf: null,
         content: null,
         model: null,
         userMessage: null,
@@ -300,7 +307,11 @@ export class TurnStore {
   private async settle(conversationId: string): Promise<void> {
     const turn = this.turns.get(conversationId);
     if (!turn) return;
-    if (!turn.stored && turn.status === "failed") return; // nothing stored: keep the note
+    if (!turn.stored && turn.status === "failed") {
+      // Nothing stored: keep the note. A refused edit may have met a newer conversation.
+      if (turn.editOf) await this.queryClient.invalidateQueries({ queryKey: keys.conversation(conversationId) });
+      return;
+    }
     if (turn.status === "stopped") {
       // The server stores the partial answer when it notices the closed connection.
       await new Promise((resolve) => setTimeout(resolve, 400));

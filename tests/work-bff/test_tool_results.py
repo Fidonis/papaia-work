@@ -18,6 +18,7 @@ import test_mcp
 from conftest import FakeLiteLLM, delta
 from erasurefakes import rows_naming
 from mcpfakes import FakeMcpServer, tool_call
+from test_edit_message import _edit
 from test_mcp import _conversation_with_qdrant, _new_conversation, _offered, _say, sign_in
 from work_bff.config import Settings
 from work_bff.db import Message, MessageTool
@@ -417,6 +418,38 @@ def test_regenerating_an_answer_removes_its_results(
     assert response.status_code == 200
     assert _holding(settings) == set()
     assert tool_messages(fake_llm.requests[-1]) == []
+
+
+def test_an_edit_removes_the_results_of_the_removed_answers(
+    mcp_client: Callable[..., TestClient],
+    qdrant: FakeMcpServer,
+    fake_llm: FakeLiteLLM,
+    settings: Settings,
+) -> None:
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    qdrant.result_text = "bleibt"
+    search(client, fake_llm, cid, "Erste Suche")
+    qdrant.result_text = MARK
+    search(client, fake_llm, cid, "Zweite Suche")
+    propose_delete(client, fake_llm, cid, "Lösche alt")
+    assert _holding(settings) == STORED
+
+    fake_llm.queue = [[delta("Ohne Suche."), "[DONE]"]]
+    assert _edit(client, cid, 1, "Doch anders").status_code == 200
+
+    assert _holding(settings) == set()
+    edited = fake_llm.requests[-1]
+    later = ask(client, fake_llm, cid, "Und?")
+    for request in (edited, later):
+        # The result of the answer before the edited message stays, the removed one is gone.
+        (kept,) = tool_messages(request)
+        assert "bleibt of search" in kept
+        assert MARK not in json.dumps(request["messages"])
+    document = client.get("/api/v1/me/export").json()
+    assert [c["result"] for c in document["tool_calls"]] == ["bleibt of search"]
+    assert MARK not in json.dumps(document)
 
 
 def test_the_export_holds_the_results(

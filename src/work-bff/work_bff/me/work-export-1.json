@@ -67,7 +67,12 @@
                 "reasoning": {"type": ["string", "null"]},
                 "status": {"enum": ["complete", "streaming", "stopped", "failed"]},
                 "model": {"type": ["string", "null"]},
-                "created_at": {"type": "string", "format": "date-time"}
+                "created_at": {"type": "string", "format": "date-time"},
+                "edited_at": {
+                  "description": "When the person last edited the message and sent it again; null: never.",
+                  "type": ["string", "null"],
+                  "format": "date-time"
+                }
               }
             }
           }

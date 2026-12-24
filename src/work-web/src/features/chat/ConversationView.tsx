@@ -5,6 +5,8 @@ import { useConversation, useMe, useSettings } from "../../api/queries";
 import { Button, IconButton, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
+import { editLosses, needsNotice, type EditLosses } from "./editLosses";
+import { EditDialog, EditMessage } from "./EditMessage";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
 import { ErrorText, NETWORK } from "../../lib/errors";
 import { MessageView, type ViewMessage } from "./MessageView";
@@ -15,6 +17,12 @@ import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 export function merge(stored: ViewMessage[], live: LiveTurn | undefined): ViewMessage[] {
   if (!live) return stored;
   let list = stored;
+  if (live.editOf) {
+    // A refused edit removed nothing.
+    if (!live.stored && live.status === "failed") return stored;
+    const at = list.findIndex((m) => m.id === live.editOf);
+    if (at >= 0) list = list.slice(0, at);
+  }
   if (live.regenerate) {
     while (list.length && list[list.length - 1]?.role === "assistant") list = list.slice(0, -1);
   }
@@ -95,6 +103,53 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
     pinned.current = true;
     void turns.start({ conversationId, model: conversation.data?.model, locale, extra });
   };
+  // The own message being edited, and the question before it is sent; both belong to the
+  // conversation they were opened in.
+  const [editing, setEditing] = useState<{ conversation: string; id: string; draft: string } | null>(null);
+  const [asking, setAsking] = useState<{
+    conversation: string;
+    id: string;
+    text: string;
+    lastMessageId: string;
+    losses: EditLosses;
+  } | null>(null);
+  const editor = editing?.conversation === conversationId ? editing : null;
+  const question = asking?.conversation === conversationId ? asking : null;
+  const composer = useRef<HTMLDivElement>(null);
+  const toComposer = useRef(false);
+  // Once the edit is sent its editor is gone: the focus goes on to the composer.
+  useEffect(() => {
+    if (!toComposer.current) return;
+    toComposer.current = false;
+    composer.current?.querySelector("textarea")?.focus();
+  });
+  const sendEdit = (messageId: string, text: string, lastMessageId: string) => {
+    pinned.current = true;
+    toComposer.current = true;
+    setEditing(null);
+    setAsking(null);
+    void turns.start({
+      conversationId,
+      content: text,
+      model: conversation.data?.model,
+      locale,
+      extra,
+      edit: { messageId, lastMessageId },
+    });
+  };
+  const askOrSendEdit = (messageId: string, text: string) => {
+    const stored = conversation.data?.messages ?? [];
+    // What the person sees now; work-bff refuses the edit if the conversation changed since.
+    const lastMessageId = stored.at(-1)?.id ?? messageId;
+    const losses = editLosses(stored, messageId);
+    if (needsNotice(losses)) {
+      setAsking({ conversation: conversationId, id: messageId, text, lastMessageId, losses });
+    } else {
+      sendEdit(messageId, text, lastMessageId);
+    }
+  };
+  // Only a stored message can be edited, not the one still on its way.
+  const own = new Set((conversation.data?.messages ?? []).filter((m) => m.role === "user").map((m) => m.id));
   const decide = (actionId: string, decision: "confirm" | "decline") => {
     pinned.current = true;
     void turns.decide({ conversationId, actionId, decision, locale });
@@ -144,6 +199,22 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
               busy={busy}
               showReasoning={settings.show_reasoning}
               onRegenerate={message === lastAssistant ? regenerate : undefined}
+              onEdit={
+                own.has(message.id)
+                  ? () => setEditing({ conversation: conversationId, id: message.id, draft: message.content })
+                  : undefined
+              }
+              editor={
+                editor?.id === message.id ? (
+                  <EditMessage
+                    initial={editor.draft}
+                    busy={busy}
+                    sendOnEnter={settings.send_on_enter}
+                    onSend={(text) => askOrSendEdit(message.id, text)}
+                    onCancel={() => setEditing(null)}
+                  />
+                ) : undefined
+              }
               onDecide={decide}
               dataClass={conversation.data?.data_class}
             />
@@ -160,7 +231,25 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
               tone="error"
               action={
                 <>
-                  {unstoredFailure.content ? (
+                  {unstoredFailure.editOf ? (
+                    // Back to the editor with the text, never a new message.
+                    own.has(unstoredFailure.editOf) ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEditing({
+                            conversation: conversationId,
+                            id: unstoredFailure.editOf ?? "",
+                            draft: unstoredFailure.content ?? "",
+                          });
+                          turns.dismiss(conversationId);
+                        }}
+                      >
+                        {t("app.retry")}
+                      </Button>
+                    ) : null
+                  ) : unstoredFailure.content ? (
                     <Button variant="ghost" size="sm" onClick={() => send(unstoredFailure.content ?? "")}>
                       {t("app.retry")}
                     </Button>
@@ -180,7 +269,15 @@ export function ConversationView({ conversationId, empty, suggestions, compact, 
           ) : null}
         </div>
       </div>
-      <div className={panel ? classes.sidePanelFoot : "composer-wrap"}>
+      {question ? (
+        <EditDialog
+          losses={question.losses}
+          busy={busy}
+          onCancel={() => setAsking(null)}
+          onConfirm={() => sendEdit(question.id, question.text, question.lastMessageId)}
+        />
+      ) : null}
+      <div className={panel ? classes.sidePanelFoot : "composer-wrap"} ref={composer}>
         <Composer
           key={conversationId}
           partnerName={partner}

@@ -90,6 +90,7 @@ uv run pytest                       # runs tests/work-bff
 | `DELETE /api/v1/conversations/{id}` | delete with all messages |
 | `POST /api/v1/conversations/{id}/messages` | send a message; the answer streams as `text/event-stream` |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
+| `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
 | `POST /api/v1/mail/accounts` | add an IMAP or POP3 account; signs in to its servers first |
 | `PUT /api/v1/mail/accounts/{id}` | change an account; empty passwords keep the stored ones |

@@ -95,6 +95,21 @@
   overflow-wrap: anywhere;
 }
 
+/* An own message: its actions below the bubble, or the editor in its place. */
+.msg.me {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+
+.msg.me .msg-edit {
+  width: min(100%, 38rem);
+}
+
+.msg-edit textarea {
+  width: 100%;
+}
+
 .who {
   display: flex;
   align-items: center;
