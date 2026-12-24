@@ -102,8 +102,9 @@ export function useConversationTools(conversationId: string, enabled = true, pic
     return { items: [...stored, ...picked.map((server_id) => ({ server_id, tools: null }))], picked };
   }, [selection.data, auto, picks]);
   const save = async (chosen: SelectionItem[], keepAuto = false) => {
-    // While servers are chosen automatically, what was chosen stays for its answer only.
-    const own = chosen.filter((i) => !picked.includes(i.server_id));
+    // While servers are chosen automatically, what was chosen stays for its answer only. A
+    // chosen one the person has narrowed to single tools is theirs.
+    const own = chosen.filter((i) => i.tools !== null || !picked.includes(i.server_id));
     const next = keepAuto ? own : chosen;
     const previous = selection.data;
     queryClient.setQueryData<Selection>(keys.selection(conversationId), { items: next, auto: keepAuto });
@@ -331,6 +332,9 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
     const body: Record<string, boolean | null> = {};
     for (const server of list.items) {
       const on = isOn(server.id) && !picked.includes(server.id);
+      // Without a switch (a sign-in is missing, the server does not answer) "off" is not
+      // the person's choice.
+      if (!on && server.state !== "connected") continue;
       const without = !on && !server.default_on && server.personal_default !== true;
       if (auto && server.auto_pick && without) continue;
       body[server.id] = on === server.default_on && server.personal_default !== on ? null : on;

@@ -287,6 +287,18 @@ describe("what was chosen is for its answer only", () => {
     expect(screen.queryByText("Die Auswahl konnte nicht gespeichert werden.")).not.toBeInTheDocument();
   });
 
+  it("does not save a server without a switch as off", async () => {
+    const waiting = server("s2", "Ablage", { default_on: true, mode: "oauth", state: "sign_in", tools: [] });
+    const servers = [CRM, waiting];
+    const sent = requests({
+      "/api/v1/me/settings": { auto_tools: true },
+      "/api/v1/mcp/servers": { items: servers, max_tools: 80, warn_tools: 40 },
+    });
+    await menu({ items: on("s1"), auto: true, save: async () => undefined }, servers);
+    await userEvent.click(await screen.findByRole("button", { name: "Als Standard für neue Gespräche speichern" }));
+    await waitFor(() => expect(sent("/api/v1/me/mcp-defaults")).toEqual([{ items: { s1: true } }]));
+  });
+
   it("leaves the person's default of the choice alone where no switch is shown", async () => {
     const fetched = vi
       .spyOn(globalThis, "fetch")

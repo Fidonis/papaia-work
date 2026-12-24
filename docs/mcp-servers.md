@@ -847,9 +847,9 @@ start without it.
 - **Saved defaults from before the upgrade.** "Als Standard für neue Gespräche speichern" used to
   store every server. A stored value from then that only repeats the administrator's default may
   never have been chosen: it stays stored, but neither keeps a server out of the choice nor counts
-  as "an". It counts again once the administrator's default says something else, and whatever the
-  person saves from now on is their choice. For the web search every stored value counts. A person
-  who had meant such an "aus" sets it again.
+  as "an". It counts again once the administrator's default says something else. For the web
+  search every stored value counts. A person who had meant such an "aus" sets it again under
+  *Konten und Anmeldungen*.
 - **For one answer.** A chosen server is not added to the conversation's selection. The answer
   names what was chosen, and the chips show it until the next one. A write waits for confirmation
   as always; the step after the decision keeps the servers of its answer.
