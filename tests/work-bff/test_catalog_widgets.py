@@ -692,6 +692,26 @@ def test_a_slow_server_ends_at_the_deadline(  # type: ignore[no-untyped-def]
     assert client.get(INBOX).json()["state"] == "ok"
 
 
+def test_the_deadline_covers_the_closing_of_the_session(  # type: ignore[no-untyped-def]
+    widget_client, router: Router
+) -> None:
+    hung = [False]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        # A server that stops answering mid-session also leaves the closing request open.
+        if hung[0] and (request.method == "DELETE" or b'"tools/call"' in request.content):
+            await asyncio.sleep(5)
+        return router.handler(request)
+
+    client = ready(widget_client, mcp_transport=httpx.MockTransport(handler), mcp_list_timeout=0.5)
+    assert client.get(INBOX).json()["state"] == "ok"
+    client.app.state.work.widgets.forget("dev-user")  # type: ignore[attr-defined]
+    hung[0] = True
+    started = time.monotonic()
+    assert client.get(INBOX).json()["state"] == "error"
+    assert time.monotonic() - started < 3
+
+
 def test_a_failing_call_is_the_error_state(  # type: ignore[no-untyped-def]
     widget_client, archive: FakeMcpServer
 ) -> None:

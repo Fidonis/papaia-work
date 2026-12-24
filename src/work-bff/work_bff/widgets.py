@@ -396,7 +396,8 @@ class WidgetService:
         level = logging.INFO
         try:
             # One deadline for everything, the wait for a free read included: the timeouts of
-            # the client bound single requests.
+            # the client bound single requests. It is anyio's on purpose, which cancels again at
+            # every await, so closing the session of a hung server cannot run past it either.
             with anyio.fail_after(self._mcp.settings.mcp_list_timeout):
                 async with reads:
                     # The tools as listed for the person: the same check a conversation gets.
