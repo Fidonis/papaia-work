@@ -21,6 +21,7 @@ import time
 import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -51,7 +52,7 @@ from work_bff.db import (
     as_utc,
     utcnow,
 )
-from work_bff.mcp import directory
+from work_bff.mcp import directory, websearch
 from work_bff.mcp.client import McpSession, probe
 from work_bff.mcp.credentials import CredentialStore, DbCredentialStore
 from work_bff.mcp.model import (
@@ -266,7 +267,15 @@ class McpService:
             return 0
         self._catalog_digest = catalog.digest if catalog is not None else None
         entries = directory.read_catalogue(catalog, client_id=self.settings.oidc_client_id)
-        changes = await directory.reconcile(self._sessionmaker, entries)
+        # The web search is on in new conversations once approved, unless an administrator
+        # says otherwise (`websearch.starts_on`), and never above its declared data class.
+        search = self.settings.web_search_server
+        changes = await directory.reconcile(
+            self._sessionmaker,
+            entries,
+            on_when_new=search,
+            class_limit=partial(websearch.class_limit, entry=search),
+        )
         if changes:
             self.changed()
         return changes
@@ -549,6 +558,8 @@ class McpService:
                 t.name: t
                 for t in await db.scalars(select(McpTool).where(McpTool.server_id == server.id))
             }
+            # Of the web search the model gets the search alone.
+            search = websearch.is_search(row, self.settings.web_search_server)
             for name, info in live.items():
                 tool = existing.get(name)
                 if tool is None:
@@ -570,6 +581,7 @@ class McpService:
                     tool.enabled
                     and tool.fingerprint == fp
                     and (declared is None or name in declared)
+                    and (not search or name == websearch.TOOL)
                 ):
                     offered.append(
                         Offered(
@@ -960,7 +972,9 @@ class McpService:
             for s in servers
             if self.offered(s)
             and self.allowed(s, principal.roles, granted)
-            and own.get(s.id, s.default_on)
+            and websearch.starts_on(
+                s, own, self.settings.web_search_server, self.settings.web_search_default
+            )
         ]
         # Only the servers it would start with are asked whether they refuse the person: one
         # that is off by default and does not answer must not hold up a new conversation.

@@ -152,6 +152,11 @@ class ModelList(BaseModel):
     mail_class: str = "professional_secret"
 
 
+class Source(BaseModel):
+    title: str
+    url: str
+
+
 class MessageToolOut(BaseModel):
     """A tool call of an answer; a write waiting for the person carries its `action_id`."""
 
@@ -170,6 +175,8 @@ class MessageToolOut(BaseModel):
     error_class: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
     action_id: str | None = None
+    # A web search: title and address of what it returned; null for every other call.
+    sources: list[Source] | None = None
 
 
 class MessageOut(BaseModel):

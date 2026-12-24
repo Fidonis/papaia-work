@@ -73,6 +73,8 @@ export function opensBelow(button: DOMRect, area: { top: number; bottom: number 
 export interface ToolSelection {
   items: SelectionItem[];
   save: (next: SelectionItem[]) => Promise<void>;
+  /** Nothing chosen and the servers not loaded yet: the items say nothing about the defaults. */
+  pending?: boolean;
 }
 
 export function useConversationTools(conversationId: string, enabled = true): ToolSelection {
@@ -109,6 +111,7 @@ export function useDraftTools(): ToolSelection {
     save: async (next) => {
       setChosen(next);
     },
+    pending: chosen === null && !servers.data,
   };
 }
 
@@ -138,8 +141,15 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
   const active = items
     .map((item) => servers.data?.items.find((s) => s.id === item.server_id))
     .filter((s): s is McpServer => Boolean(s));
-  if (!active.length) return null;
   const withheld = active.filter((server) => !routeTakes(server.max_class, held));
+  // The web search says why it is off also where the conversation did not start with it, as
+  // the one beside an uploaded table.
+  const search = servers.data?.items.find((s) => s.web_search);
+  const searchOff =
+    search &&
+    !routeTakes(search.max_class, held) &&
+    (active.includes(search) || (search.personal_default ?? search.default_on));
+  if (!active.length && !searchOff) return null;
   return (
     <>
       <ul className="tool-chips" aria-label={t("tools.active")}>
@@ -160,15 +170,22 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
           </li>
         ))}
       </ul>
-      {withheld.map((server) => (
-        <Notice key={server.id} tone="warning">
-          {t("tools.withheld", {
-            server: server.title,
-            held: title(held ?? ""),
-            max: title(server.max_class),
-          })}
+      {withheld
+        .filter((server) => !server.web_search)
+        .map((server) => (
+          <Notice key={server.id} tone="warning">
+            {t("tools.withheld", {
+              server: server.title,
+              held: title(held ?? ""),
+              max: title(server.max_class),
+            })}
+          </Notice>
+        ))}
+      {searchOff ? (
+        <Notice tone="warning">
+          {t("tools.withheldSearch", { held: title(held ?? ""), max: title(search.max_class) })}
         </Notice>
-      ))}
+      ) : null}
     </>
   );
 }
@@ -309,7 +326,9 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
                     meta={
                       usable && !takes
                         ? t("tools.state.withheld", { max: title(server.max_class) })
-                        : t(STATE_KEYS[server.state])
+                        : server.new_off
+                          ? `${t(STATE_KEYS[server.state])} · ${t("tools.newOff")}`
+                          : t(STATE_KEYS[server.state])
                     }
                     trail={
                       usable ? (

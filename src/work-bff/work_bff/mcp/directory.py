@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -96,6 +96,8 @@ class DirectoryEntry:
     max_class: str | None = None
     # Declared tools as (name, "read" | "write"), the proposal for the tool review.
     suggested_access: tuple[tuple[str, str], ...] = ()
+    # The declared highest data class of each tool as (name, class).
+    tool_classes: tuple[tuple[str, str], ...] = ()
     # not_approved | no_person | stopped; None: usable.
     blocked: str | None = None
 
@@ -107,6 +109,7 @@ class DirectoryEntry:
             "version": self.version,
             "content_hash": self.content_hash,
             "approval_hash": self.approval_hash,
+            "tool_classes": dict(self.tool_classes),
             "blocked": self.blocked,
         }
 
@@ -162,7 +165,12 @@ def _directory_entry(entry: Entry, client_id: str) -> DirectoryEntry | None:
     suggested = tuple(
         (str(op["name"]), "read" if op["effect"] in _READING else "write") for op in tools
     )
-    classes = [str(op["data_class_max"]) for op in tools if op["data_class_max"] in DATA_CLASSES]
+    tool_classes = tuple(
+        (str(op["name"]), str(op["data_class_max"]))
+        for op in tools
+        if op["data_class_max"] in DATA_CLASSES
+    )
+    classes = [data_class for _, data_class in tool_classes]
     return DirectoryEntry(
         source_key=source_key,
         origin=f"{source_key}@{entry.version}"[:_KEY_MAX],
@@ -178,6 +186,7 @@ def _directory_entry(entry: Entry, client_id: str) -> DirectoryEntry | None:
         approval_hash=approval_hash(data),
         max_class=max(classes, key=class_rank) if classes else None,
         suggested_access=suggested,
+        tool_classes=tool_classes,
         blocked=entry_blocked(entry, client_id),
     )
 
@@ -261,9 +270,15 @@ def _match(rows: list[McpServer], entries: list[DirectoryEntry]) -> dict[str, Mc
 
 
 async def reconcile(
-    sessionmaker: async_sessionmaker[AsyncSession], entries: list[DirectoryEntry]
+    sessionmaker: async_sessionmaker[AsyncSession],
+    entries: list[DirectoryEntry],
+    *,
+    on_when_new: str = "",
+    class_limit: Callable[[McpServer], str | None] | None = None,
 ) -> int:
-    """Brings `mcp_servers` in line with the catalogue; returns how many rows changed."""
+    """Brings `mcp_servers` in line with the catalogue; returns how many rows changed. The entry
+    with the id `on_when_new` is found with "on in new conversations" set. Where `class_limit`
+    names a class for a server, its maximum is held at or below it, also once approved."""
     now = utcnow()
     changes = 0
     async with sessionmaker() as db, db.begin():
@@ -286,9 +301,11 @@ async def reconcile(
                     mode_hint=CATALOGUE_MODE,
                     audience=entry.audience,
                     max_class=entry.max_class or "internal",
+                    default_on=bool(on_when_new) and entry.entry_id == on_when_new,
                     state="new",
                     config=_config(entry, {}),
                 )
+                row.max_class = _within(row, class_limit)
                 db.add(row)
                 await db.flush()
                 logger.info("MCP server found: %s (%s)", entry.title, entry.origin)
@@ -306,7 +323,14 @@ async def reconcile(
                 or row.audience != entry.audience
                 or (bound is not None and bound != entry.approval_hash)
             )
-            before = (row.state, row.origin, row.audience, row.mode, config.get("catalogue"))
+            before = (
+                row.state,
+                row.origin,
+                row.audience,
+                row.mode,
+                config.get("catalogue"),
+                row.max_class,
+            )
             row.origin = entry.origin
             row.source_key = entry.source_key
             row.audience = entry.audience
@@ -333,7 +357,15 @@ async def reconcile(
                 row.description = entry.description
                 if entry.max_class:
                     row.max_class = entry.max_class
-            after = (row.state, row.origin, row.audience, row.mode, entry.catalogue())
+            row.max_class = _within(row, class_limit)
+            after = (
+                row.state,
+                row.origin,
+                row.audience,
+                row.mode,
+                entry.catalogue(),
+                row.max_class,
+            )
             if changed or before != after:
                 row.updated_at = now
                 changes += 1
@@ -351,6 +383,14 @@ async def reconcile(
             .execution_options(synchronize_session=False)
         )
     return changes
+
+
+def _within(server: McpServer, class_limit: Callable[[McpServer], str | None] | None) -> str:
+    """The server's maximum class, lowered to its limit where it has one."""
+    limit = class_limit(server) if class_limit is not None else None
+    if limit is None or class_rank(server.max_class) <= class_rank(limit):
+        return server.max_class
+    return limit
 
 
 def _config(entry: DirectoryEntry, current: dict[str, Any]) -> dict[str, Any]:

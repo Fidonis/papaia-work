@@ -77,6 +77,7 @@ from work_bff.errors import Path, Source, WorkError
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
+from work_bff.mcp import websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -261,6 +262,9 @@ async def export_conversation(
         )
     if conversation is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    searches = await _searches(
+        state, [m.id for m in conversation.messages], state.settings.web_search_server
+    )
     current = await preferences.current(
         principal, accept_language=request.headers.get("accept-language")
     )
@@ -268,10 +272,20 @@ async def export_conversation(
     title = conversation.title.strip() or texts["conversation.untitled"]
     lines = [title, ""]
     for message in conversation.messages:
-        if not message.content.strip():
+        searched = searches.get(message.id, [])
+        if not message.content.strip() and not searched:
             continue
         who = texts["export.user"] if message.role == "user" else state.settings.partner_name
-        lines += [f"{who}:", message.content.strip(), ""]
+        lines.append(f"{who}:")
+        if message.content.strip():
+            lines.append(message.content.strip())
+        # What left the installation and what the answer rests on.
+        lines += [f"{texts['export.searched']} {query}" for query, _ in searched]
+        sources = {s["url"]: s["title"] for _, found in searched for s in found}
+        if sources:
+            lines.append(texts["export.sources"])
+            lines += [f"- {title}: {url}" for url, title in sources.items()]
+        lines.append("")
     # The name of the file: the title in UTF-8 (RFC 6266), a fixed ASCII name before it.
     name = quote(f"{title[:80]}.txt", safe="")
     disposition = f"attachment; filename=\"conversation.txt\"; filename*=UTF-8''{name}"
@@ -280,6 +294,29 @@ async def export_conversation(
         media_type="text/plain",
         headers={"Content-Disposition": disposition, "Cache-Control": "no-store"},
     )
+
+
+async def _searches(
+    state: AppState, message_ids: list[str], entry: str
+) -> dict[str, list[tuple[str, list[dict[str, str]]]]]:
+    """The web searches of these messages: by message the sent terms and the sources."""
+    if not entry or not message_ids:
+        return {}
+    async with state.db.sessionmaker() as db:
+        rows = list(
+            await db.scalars(
+                select(MessageTool)
+                .where(MessageTool.message_id.in_(message_ids))
+                .order_by(MessageTool.position)
+            )
+        )
+        found = await _sources(db, rows, entry)
+    searches: dict[str, list[tuple[str, list[dict[str, str]]]]] = {}
+    for row in rows:
+        query = " ".join(str((row.arguments or {}).get("query") or "").split())
+        if row.id in found and query:
+            searches.setdefault(row.message_id, []).append((query, found[row.id]))
+    return searches
 
 
 @router.delete("", response_model=DeletedCount)
@@ -346,7 +383,9 @@ async def get_conversation(
         if conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         summary = _summary(conversation)
-        tools = await _tool_lines(db, [m.id for m in conversation.messages])
+        tools = await _tool_lines(
+            db, [m.id for m in conversation.messages], state.settings.web_search_server
+        )
         messages = []
         for m in conversation.messages:
             error, error_class = message_error(m)
@@ -371,7 +410,25 @@ async def get_conversation(
     )
 
 
-async def _tool_lines(db: AsyncSession, message_ids: list[str]) -> dict[str, list[MessageToolOut]]:
+async def _sources(
+    db: AsyncSession, rows: list[MessageTool], entry: str
+) -> dict[str, list[dict[str, str]]]:
+    """The sources of the web searches among `rows`, by tool line. Their results alone are
+    read."""
+    found: dict[str, list[dict[str, str]]] = {
+        r.id: [] for r in rows if websearch.is_search_call(r.call_name, entry)
+    }
+    done = [r.id for r in rows if r.id in found and r.status == "done"]
+    if done:
+        query = select(MessageTool.id, MessageTool.result).where(MessageTool.id.in_(done))
+        for row_id, result in await db.execute(query):
+            found[row_id] = websearch.sources(result)
+    return found
+
+
+async def _tool_lines(
+    db: AsyncSession, message_ids: list[str], web_search: str
+) -> dict[str, list[MessageToolOut]]:
     if not message_ids:
         return {}
     rows = list(
@@ -387,10 +444,11 @@ async def _tool_lines(db: AsyncSession, message_ids: list[str]) -> dict[str, lis
             select(PendingAction).where(PendingAction.message_tool_id.in_([r.id for r in rows]))
         )
     }
+    sources = await _sources(db, rows, web_search)
     lines: dict[str, list[MessageToolOut]] = {}
     for row in rows:
         lines.setdefault(row.message_id, []).append(
-            MessageToolOut(**tool_dict(row, actions.get(row.id)))
+            MessageToolOut(**tool_dict(row, actions.get(row.id), sources.get(row.id)))
         )
     return lines
 
@@ -538,6 +596,7 @@ async def _run(
             extra=extra or "",
             tools=offering,
             servers=servers,
+            web_search=toolbox is not None and toolbox.web_search,
         )
         prepare = partial(
             prepare_turn,
@@ -558,6 +617,7 @@ async def _run(
             turn = await _prepare_edit(state, principal, conversation_id, edit, acting, prepare)
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
+        turn.web_search = state.settings.web_search_server
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise
@@ -636,6 +696,7 @@ async def _toolbox(
         offered,
         result_chars=state.settings.mcp_result_chars,
         writes=ToolAudit(state, principal),
+        web_search=state.settings.web_search_server,
     )
     return toolbox, servers
 
@@ -674,6 +735,7 @@ async def decide(
         # still name the tools where no server is left.
         turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None)
         turn.max_calls = state.settings.mcp_max_calls
+        turn.web_search = state.settings.web_search_server
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise

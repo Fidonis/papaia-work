@@ -44,6 +44,9 @@ class McpServerOut(BaseModel):
     default_on: bool
     # The person's own default: true, false, or null (as the administrator set it).
     personal_default: bool | None = None
+    # The web search of the core; `new_off`: the installation keeps it off in new conversations.
+    web_search: bool = False
+    new_off: bool = False
     key_scope: Literal["admin", "personal"] | None = None
     tools: list[McpToolBrief] = Field(default_factory=list)
 
@@ -159,11 +162,15 @@ class AdminServer(BaseModel):
     mode_hint: ModeName
     audience: str | None
     max_class: str
+    # The web search: no higher class can be set than the catalogue declares for it.
+    class_limit: str | None = None
     state: str
     health: str
     health_detail: str
     checked_at: datetime | None
     default_on: bool
+    # The web search, kept off in new conversations by the installation whatever is set here.
+    new_off: bool = False
     access: Literal["all", "roles", "request"]
     roles: list[str]
     instructions_mode: Literal["use", "ignore", "replace"]

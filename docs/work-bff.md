@@ -151,6 +151,12 @@ the same token in the field `pk_csrf` and need no role of the workplace. Events 
 waits for the person; carries `action_id`), `confirm.resolved` and `connection.required` (a
 server needs the person to sign in at its provider). Closing the connection stops the step; the partial answer is stored as `stopped`.
 
+A tool line (in a stored message, `tool.started` and `tool.finished`) of a web search carries
+`sources` (`[{"title", "url"}]`, also empty); it is `null` or absent for every other call. In the
+server list, `web_search` marks the core's search server and `new_off` says that
+`WORK_WEB_SEARCH_DEFAULT` keeps it off in new conversations
+([mcp-servers.md](mcp-servers.md) §10.7).
+
 Errors answer with the kit's envelope (`application/problem+json`, codes `PK-*` and `WORK-*`,
 see [development.md](development.md#errors)); what a mail server or the model service said is
 logged with the correlation id and not sent.

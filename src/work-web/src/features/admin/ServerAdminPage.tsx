@@ -62,6 +62,9 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
   // A catalogue entry is always reached by exchange with its own audience.
   const fromCatalogue = server.catalogue !== null;
   const scopes = value("scopes");
+  // The web search takes no class above what the catalogue declares for it.
+  const limit = server.class_limit;
+  const classes = limit ? DATA_CLASSES.slice(0, DATA_CLASSES.findIndex((name) => name === limit) + 1) : DATA_CLASSES;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -109,11 +112,17 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
         </Field>
         <Field
           label={t("admin.f.maxClass")}
-          hint={server.internal ? t("admin.maxClassHelp") : t("admin.maxClassHelpExternal")}
+          hint={
+            limit
+              ? t("admin.maxClassHelpLimit", { max: t(`dataClass.${limit}` as MessageKey) })
+              : server.internal
+                ? t("admin.maxClassHelp")
+                : t("admin.maxClassHelpExternal")
+          }
         >
           {(control) => (
             <select {...control} value={value("max_class")} onChange={(e) => set("max_class", e.target.value)}>
-              {DATA_CLASSES.map((name) => (
+              {classes.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
@@ -199,6 +208,7 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
           checked={Boolean(value("default_on"))}
           onChange={(e) => set("default_on", e.target.checked)}
         />
+        {server.new_off ? <p className="muted wide">{t("admin.newOff")}</p> : null}
         <Field label={t("admin.f.instructions")}>
           {(control) => (
             <select
@@ -553,6 +563,7 @@ export function ServerAdminPage() {
                 checked={defaultOn ?? data.default_on}
                 onChange={(e) => setDefaultOn(e.target.checked)}
               />
+              {data.new_off ? <p className="muted">{t("admin.newOff")}</p> : null}
             </>
           ) : null}
           {data.state === "approved" ? (

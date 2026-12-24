@@ -43,6 +43,7 @@ from work_bff.db import (
     utcnow,
 )
 from work_bff.guard import audited, require_effect
+from work_bff.mcp import websearch
 from work_bff.mcp.directory import (
     CATALOGUE_MODE,
     blocked,
@@ -51,7 +52,7 @@ from work_bff.mcp.directory import (
     proposed_access,
     slugify,
 )
-from work_bff.mcp.model import INTERNAL_ONLY, McpError, ToolInfo, text_hash
+from work_bff.mcp.model import INTERNAL_ONLY, McpError, ToolInfo, class_rank, text_hash
 from work_bff.mcp.net import is_internal_url
 from work_bff.state import AppState, get_state
 
@@ -159,11 +160,15 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
         mode_hint=server.mode_hint,  # type: ignore[arg-type]
         audience=server.audience,
         max_class=server.max_class,
+        class_limit=websearch.class_limit(server, state.settings.web_search_server),
         state=server.state,
         health=server.health,
         health_detail=server.health_detail,
         checked_at=as_utc(server.checked_at) if server.checked_at else None,
         default_on=server.default_on,
+        new_off=websearch.off_in_new(
+            server, state.settings.web_search_server, state.settings.web_search_default
+        ),
         access=server.access,  # type: ignore[arg-type]
         roles=list(server.roles or []),
         instructions_mode=server.instructions_mode,  # type: ignore[arg-type]
@@ -298,6 +303,9 @@ async def patch_server(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="audience_missing")
     if mode in ("oauth", "key") and mcp.credentials is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="credentials_off")
+    limit = websearch.class_limit(current, state.settings.web_search_server)
+    if limit and body.max_class and class_rank(body.max_class) > class_rank(limit):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="above_catalogue_class")
     async with state.db.sessionmaker() as db, db.begin():
         server = await db.get(McpServer, server_id)
         if server is None:

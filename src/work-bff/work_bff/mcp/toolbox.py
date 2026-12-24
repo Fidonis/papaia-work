@@ -12,6 +12,7 @@ from work_bff.correlation import current_correlation_id
 from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
+from work_bff.mcp import websearch
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
@@ -54,6 +55,7 @@ class McpToolBox:
         *,
         result_chars: int,
         writes: ToolAudit | None = None,
+        web_search: str = "",
     ) -> None:
         self._service = service
         self._principal = principal
@@ -62,6 +64,8 @@ class McpToolBox:
         self._writes = writes
         self._refs: dict[str, ToolRef] = {}
         self._specs: list[dict[str, Any]] = []
+        # The catalogue entry of the web search (`mcp/websearch.py`); empty: none.
+        self._search = web_search
         for tool in offered:
             name = model_name(tool.server_slug, tool.name)
             if name in self._refs:
@@ -91,6 +95,9 @@ class McpToolBox:
                     },
                 }
             )
+
+        # The web search is among the tools: the instructions then say how to use it.
+        self.web_search = any(websearch.is_search_call(name, web_search) for name in self._refs)
 
     @property
     def specs(self) -> list[dict[str, Any]]:
@@ -136,6 +143,7 @@ class McpToolBox:
                 sign_in=True,
             )
         except McpError as exc:
+            search = websearch.is_search(server, self._search)
             logger.info(
                 "tool %s/%s failed: %s %s correlation_id=%s",
                 server.slug,
@@ -144,10 +152,26 @@ class McpToolBox:
                 exc.detail,
                 current_correlation_id(),
             )
+            if search and exc.envelope in websearch.CODES:
+                # Refused arguments searched nothing and can be put right.
+                advice = (
+                    "Correct the arguments before you search again."
+                    if exc.envelope == "PK-INPUT-001"
+                    else "Do not search again in this answer; say that the search failed."
+                )
+                return ToolOutcome(
+                    f"The web search failed ({exc.envelope}) and returned nothing. {advice}",
+                    ref.max_class,
+                    exc.envelope,
+                    tool_text=False,
+                )
             return _failed(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
-        text = _storable(result.text(self._chars)) or "(no content)"
+        text = None
+        if not result.is_error and websearch.is_search_call(ref.model_name, self._search):
+            text = websearch.result_text(result.structured, self._chars)
+        text = _storable(text or result.text(self._chars)) or "(no content)"
         if result.is_error:
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)

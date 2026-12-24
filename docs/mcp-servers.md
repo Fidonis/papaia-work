@@ -720,6 +720,36 @@ start page the person has arranged is not changed, and "Widget hinzufügen" offe
 widget keeps only the entry and the widget id; while the person may not have it, it says "Nicht
 mehr verfügbar".
 
+### 10.7 Web search
+
+The web search of the core is a catalogue server like any other (`websearch.web`, identity mode
+`exchange`, data class up to `internal`); `WORK_WEB_SEARCH_SERVER` names its entry. What differs:
+
+- **Tools.** Of this server the model gets `web_search` alone. A search returns titles, addresses
+  and short texts; no tool fetches a page, because an address a model chose can carry data out.
+- **New conversations.** The server is found with "on in new conversations" set, so it is on once
+  an administrator approves it. `WORK_WEB_SEARCH_DEFAULT=off` (the core: security profile
+  `kritis`, or the operator's setting) beats the administrator's and the person's default; a
+  person can still switch the search on in a conversation.
+- **Data class.** The search terms come from the conversation and leave the installation, so the
+  class rule of §10.2 applies to them: a conversation above the server's class is not offered the
+  search, and the composer says why. The workplace cannot tell how confidential typed text is;
+  typed text counts as `WORK_TEXT_DATA_CLASS`, and the help of the workplace tells people so. The
+  maximum class of the search cannot be set above what its catalogue entry declares for
+  `web_search` (`internal`, or lower where the operator lowered it), because the terms go to
+  external search engines.
+- **Model.** While the search is offered, the instructions say to search only when a question
+  needs it, to keep confidential and personal details out of the terms, and to link each
+  statement to the address of the result it rests on.
+- **Sources.** work-bff reads them from the stored result of each search, never from the model's
+  text: `http(s)` addresses without credentials, each once. The answer lists them below the text
+  with title and address; a link in the text to one of them carries its number. The tool line
+  shows the terms that were sent.
+- **Foreign content.** Results reach the model framed as such (§10.3); a writing tool still waits
+  for the person.
+- **Export and erasure.** Terms and results are part of the stored tool calls: the person export
+  holds them, deletion removes them, and the text export of a conversation lists terms and sources.
+
 ## 11. External servers and OAuth
 
 ### 11.1 Adding a server

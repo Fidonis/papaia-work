@@ -180,6 +180,13 @@ export interface ToolLine {
   correlation_id?: string | null;
   arguments: Record<string, unknown>;
   action_id: string | null;
+  /** A web search: what it returned; null or absent for every other call. */
+  sources?: Source[] | null;
+}
+
+export interface Source {
+  title: string;
+  url: string;
 }
 
 export interface ConversationSummary {
@@ -543,6 +550,10 @@ export interface McpServer {
   default_on: boolean;
   /** The person's own default; null: as the administrator set it. */
   personal_default: boolean | null;
+  /** The web search of the core. */
+  web_search?: boolean;
+  /** The installation keeps it off in new conversations. */
+  new_off?: boolean;
   key_scope: "admin" | "personal" | null;
   tools: McpToolBrief[];
 }
@@ -625,6 +636,10 @@ export interface AdminServer {
   health_detail: string;
   checked_at: string | null;
   default_on: boolean;
+  /** Kept off in new conversations by the installation, whatever `default_on` says. */
+  new_off?: boolean;
+  /** The web search: no higher class can be set than the catalogue declares for it. */
+  class_limit?: string | null;
   access: "all" | "roles" | "request";
   roles: string[];
   instructions_mode: "use" | "ignore" | "replace";

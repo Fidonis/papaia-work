@@ -109,6 +109,8 @@ export function ToolLines({
     <ul className="tool-lines">
       {tools.map((line) => {
         const failed = failure(line);
+        // What left the installation, visible without opening the line.
+        const query = line.sources ? line.arguments.query : null;
         return line.status === "pending" && line.action_id && onDecide ? (
           <li key={line.id}>
             <ConfirmCard line={line} busy={busy} onDecide={onDecide} />
@@ -124,6 +126,7 @@ export function ToolLines({
                 <Badge>{line.data_class}</Badge>
                 {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
+                {typeof query === "string" ? <span className="tool-query">{t("toolLine.searched", { query })}</span> : null}
                 {failed ? <span className="tool-error-short">{failureParts(failed, locale, t)[0]}</span> : null}
                 <Icon name="chevron-down" size="sm" />
               </summary>

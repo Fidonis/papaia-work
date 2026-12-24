@@ -19,7 +19,10 @@ All notable changes to this project are documented in this file. The format foll
   the former `.env.example` sets it: remove the line to get the new defaults. A core before
   1.16.0 always passes `professional_secret`.
 - **Web search.** What a person types can reach a search query. Where web search is on, people
-  must not type content above `internal`, or `WORK_TEXT_DATA_CLASS` is raised.
+  must not type content above `internal`, or `WORK_TEXT_DATA_CLASS` is raised. A core from
+  1.16.0 on offers the search (profile `web-search`); it reaches the workplace once an operator
+  confirmed the pairing `papaia-work` to `mcp-websearch` and an administrator approved the server
+  `websearch.web`. In security profile `standard` it is then on in new conversations.
 - **Tool servers.** A server is offered by the class of the whole conversation, no longer by its
   tool results alone. A conversation continued under 0.2.0 to 0.5.0 with the default settings
   holds `professional_secret` and keeps it, so servers below that class are no longer offered
@@ -54,6 +57,17 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Web search with sources** (#58): the web search of the core is a tool server of the
+  workplace. Once approved it is on in new conversations, the model decides whether a question
+  needs a search, and each person switches it off per conversation. The answer lists the sources
+  with title and address, only what the search returned and only `http(s)`, and numbers the cited
+  statements; the tool line shows the search terms that left the installation. The search is not
+  offered to a conversation above the server's data class, which the conversation says and which
+  cannot be set above the class the catalogue declares for `web_search`. New
+  settings `WORK_WEB_SEARCH_SERVER` and `WORK_WEB_SEARCH_DEFAULT` (`on`/`off`; `off` keeps the
+  search off in every new conversation, as the core does in security profile `kritis`). The text
+  export lists the search terms and the sources; the person export and the deletion cover them
+  with the tool calls they belong to. No migration of work-db.
 - **Edit an own message** (#59): an own message can be changed and sent again. It keeps its place
   with the new text; every later message is removed, from the context of the model and from the
   exports, after a notice when more than one answer or a write that has run goes with it. A
@@ -116,6 +130,8 @@ All notable changes to this project are documented in this file. The format foll
   timeout plus one minute no longer lets a second message or a regenerated answer start beside it.
 - **Documentation**: the papaia core writes `azp` into catalogue entries from 1.15.0, and a
   changed `azp` does not send an approved server back to review.
+- A conversation started on the start page before the list of tool servers has loaded starts with
+  the default servers, no longer with none.
 
 ## [0.5.0] - 2026-12-23
 

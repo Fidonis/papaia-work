@@ -70,6 +70,25 @@ say where a detail comes from.
 - The workplace runs writing tools only after the person confirmed them. Propose a writing \
 action only when the person wants it, and say briefly what it will do first."""
 
+_SEARCH_DE = """- Websuche: Suchen Sie nur, wenn die Frage aktuelle oder von außen zu belegende \
+Angaben braucht; was Sie sicher wissen oder was im Gespräch steht, beantworten Sie ohne Suche. \
+Die Suchbegriffe verlassen die Installation: Setzen Sie nur ein, was die Suche braucht, nichts \
+Vertrauliches und keine persönlichen Angaben aus dem Gespräch, aus Werkzeugen oder aus den \
+Hinweisen der Person.
+- Belegen Sie jede Aussage aus der Suche unmittelbar dahinter mit einem Markdown-Link auf die \
+Adresse des Treffers, genau wie im Ergebnis, zum Beispiel [Quelle](https://…). Diese Links \
+anzugeben ist erlaubt und erwünscht. Verlinken Sie nur Adressen aus den Treffern und erfinden \
+Sie keine; belegen die Treffer eine Aussage nicht, sagen Sie das."""
+
+_SEARCH_EN = """- Web search: search only when the question needs current facts or facts that need \
+a source; answer what you know for certain, or what the conversation holds, without a search. \
+The search terms leave the installation: put in only what the search needs, nothing \
+confidential and no personal details from the conversation, from tools or from the person's notes.
+- Support every statement taken from the search right after it with a Markdown link to the \
+address of the result, exactly as in the result, for example [source](https://…). Giving these \
+links is allowed and wanted. Link only addresses of the results and never invent one; say so \
+when the results do not support a statement."""
+
 _SERVERS = {
     "de": ("## Hinweise der eingeschalteten Server", "Hinweise von {title}:"),
     "en": ("## Notes of the servers switched on", "Notes from {title}:"),
@@ -148,10 +167,12 @@ def system_prompt(
     servers: list[tuple[str, str]] | None = None,
     results: bool = False,
     unsent: bool = False,
+    web_search: bool = False,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
-    of earlier calls; `unsent`: there are some this model does not get."""
+    of earlier calls; `unsent`: there are some this model does not get. `web_search`: the web
+    search is among the tools."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -162,6 +183,8 @@ def system_prompt(
         parts.append(_RESULTS_EN if english else _RESULTS_DE)
     if unsent:
         parts.append(_UNSENT_EN if english else _UNSENT_DE)
+    if tools and web_search:
+        parts.append(_SEARCH_EN if english else _SEARCH_DE)
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
         parts.append(_servers(instructions, locale))

@@ -65,7 +65,8 @@ export function StartPage() {
     setError(null);
     try {
       const body: Record<string, unknown> = model ? { model } : {};
-      if (toolsOn) body.servers = tools.items;
+      // Without the list, work-bff starts the conversation with the defaults itself.
+      if (toolsOn && !tools.pending) body.servers = tools.items;
       const created = await api<ConversationSummary>("/api/v1/conversations", {
         method: "POST",
         body,

@@ -11,6 +11,7 @@ import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
 import { ErrorText, NETWORK } from "../../lib/errors";
 import { MessageView, type ViewMessage } from "./MessageView";
 import { ConversationModelSelect } from "./ModelSelect";
+import { sourcesBefore } from "./Sources";
 import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 
@@ -95,6 +96,7 @@ export function ConversationView({
     () => merge(conversation.data?.messages ?? [], live),
     [conversation.data, live],
   );
+  const earlierSources = useMemo(() => sourcesBefore(messages), [messages]);
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
 
   // Keep the newest text in view while it streams, unless the person scrolled up.
@@ -214,9 +216,10 @@ export function ConversationView({
               ) : null}
             </div>
           ) : null}
-          {messages.map((message) => (
+          {messages.map((message, index) => (
             <MessageView
               key={message.id}
+              earlierSources={earlierSources[index]}
               message={message}
               found={message.id === found}
               partnerName={partner}
