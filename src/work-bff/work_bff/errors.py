@@ -104,6 +104,7 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "voice_format", _A): _INPUT,
     (Source.HTTP, "recording_empty", _A): _INPUT,
     (Source.HTTP, "recording_too_large", _A): _INPUT,
+    (Source.HTTP, "speech_busy", _A): Target("PK-RATE-001"),
     (Source.HTTP, "file_sent", _A): _CONFLICT,
     (Source.TURN, "not_found", _A): _NOT_FOUND,
     (Source.TURN, "nothing_to_regenerate", _A): _CONFLICT,

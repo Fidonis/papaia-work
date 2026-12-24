@@ -8,6 +8,9 @@ logged. The browser names the message to be read, never the text.
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -31,6 +34,11 @@ State = Annotated[AppState, Depends(get_state)]
 # included (work-web takes at most 5 MB on this path).
 MAX_SECONDS = 120
 MAX_BYTES = 4 * 1024 * 1024
+# What one person may have in work at a time, since everybody shares the speech engine. More
+# than one each: a recording or a reading the person gave up goes on until the engine has
+# answered, and reading aloud asks for the next part while one plays.
+DICTATIONS_AT_ONCE = 2
+PARTS_AT_ONCE = 3
 # The containers browsers record in, to the file name the gateway gets.
 _FORMATS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "mp4"}
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
@@ -45,6 +53,22 @@ class SpeechRequest(BaseModel):
     part: int = Field(default=0, ge=0)
     # The language of the interface, which picks the voice.
     locale: Literal["de", "en"] = "de"
+
+
+def _busy() -> HTTPException:
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail="speech_busy")
+
+
+@contextmanager
+def _in_work(running: Counter[str], sub: str) -> Iterator[None]:
+    """Counts one request of the person until it ends, however it ends."""
+    running[sub] += 1
+    try:
+        yield
+    finally:
+        running[sub] -= 1
+        if running[sub] <= 0:
+            del running[sub]
 
 
 async def _recording(request: Request) -> bytes:
@@ -88,19 +112,25 @@ async def dictate(
         if found is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         data_class = await conversation_class(state, conversation_id)
-    audio = await _recording(request)
-    require_route_class(state, model, data_class)
-    require_model(state)
-    try:
-        text = await state.llm.transcribe(
-            model=model,
-            audio=audio,
-            media_type=media_type,
-            filename=f"recording.{_FORMATS[media_type]}",
-            data_class=data_class,
-        )
-    except LLMError as exc:
-        raise WorkError.of(Source.LLM, exc.code) from exc
+    if state.dictations[principal.sub] >= DICTATIONS_AT_ONCE:
+        # Read and thrown away, so the answer arrives instead of a broken connection.
+        async for _ in request.stream():
+            pass
+        raise _busy()
+    with _in_work(state.dictations, principal.sub):
+        audio = await _recording(request)
+        require_route_class(state, model, data_class)
+        require_model(state)
+        try:
+            text = await state.llm.transcribe(
+                model=model,
+                audio=audio,
+                media_type=media_type,
+                filename=f"recording.{_FORMATS[media_type]}",
+                data_class=data_class,
+            )
+        except LLMError as exc:
+            raise WorkError.of(Source.LLM, exc.code) from exc
     response.headers.update(_NO_STORE)
     return Dictation(text=text.strip())
 
@@ -144,13 +174,16 @@ async def read_aloud(
     data_class = await conversation_class(state, conversation_id)
     require_route_class(state, model, data_class)
     require_model(state)
-    try:
-        audio = await state.llm.speak(
-            model=model,
-            text=parts[body.part],
-            voice=state.settings.voice_for(body.locale),
-            data_class=data_class,
-        )
-    except LLMError as exc:
-        raise WorkError.of(Source.LLM, exc.code) from exc
+    if state.readings[principal.sub] >= PARTS_AT_ONCE:
+        raise _busy()
+    with _in_work(state.readings, principal.sub):
+        try:
+            audio = await state.llm.speak(
+                model=model,
+                text=parts[body.part],
+                voice=state.settings.voice_for(body.locale),
+                data_class=data_class,
+            )
+        except LLMError as exc:
+            raise WorkError.of(Source.LLM, exc.code) from exc
     return Response(audio, media_type="audio/mpeg", headers=headers)

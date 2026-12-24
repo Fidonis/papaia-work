@@ -60,6 +60,7 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (H, "voice_format", A, "PK-INPUT-001", 422),
     (H, "recording_empty", A, "PK-INPUT-001", 422),
     (H, "recording_too_large", A, "PK-INPUT-001", 422),
+    (H, "speech_busy", A, "PK-RATE-001", 429),
     (H, "file_sent", A, "PK-CONFLICT-001", 409),
     (H, "unknown_tool", A, "PK-INPUT-001", 422),
     (H, "preset_removed", A, "PK-CONFLICT-001", 409),

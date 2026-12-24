@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import DATA_CLASSES, FakeLiteLLM, assert_envelope, delta, read_events, refusal
+from work_bff.api import voice
 from work_bff.config import Settings
 
 STT = {"voice_stt_model": "voice-stt", "voice_tts_model": "voice-tts"}
@@ -331,12 +332,57 @@ def test_a_speech_request_needs_the_csrf_token_and_a_session(
     voice_client: Callable[..., TestClient], fake_llm: SpeakingLiteLLM
 ) -> None:
     client = voice_client()
+    cid, mid = answered(client, fake_llm, "Hallo.")
     del client.headers["X-CSRF-Token"]
 
     assert_envelope(dictate(client), "WORK-AUTH-001", 409)
+    assert_envelope(read_aloud(client, cid, mid), "WORK-AUTH-001", 409)
     client.cookies.clear()
     assert_envelope(dictate(client), "PK-AUTH-001", 401)
+    assert_envelope(read_aloud(client, cid, mid), "PK-AUTH-001", 401)
     assert fake_llm.speech_classes == []
+
+
+def test_a_person_has_only_so_much_speech_in_work_at_a_time(
+    voice_client: Callable[..., TestClient], fake_llm: SpeakingLiteLLM
+) -> None:
+    client = voice_client()
+    cid, mid = answered(client, fake_llm, "Hallo.")
+    state = client.app.state.work  # type: ignore[attr-defined]
+    person = client.get("/api/v1/me").json()["sub"]
+    state.dictations[person] = voice.DICTATIONS_AT_ONCE
+    state.readings[person] = voice.PARTS_AT_ONCE
+
+    assert_envelope(dictate(client), "PK-RATE-001", 429)
+    assert_envelope(read_aloud(client, cid, mid), "PK-RATE-001", 429)
+    assert fake_llm.speech_classes == []
+
+    # One place each is free again; what another person has in work does not count.
+    state.dictations[person] -= 1
+    state.readings[person] -= 1
+    state.dictations["someone-else"] = state.readings["someone-else"] = 100
+    assert dictate(client).status_code == 200
+    assert read_aloud(client, cid, mid).status_code == 200
+    assert state.dictations[person] == voice.DICTATIONS_AT_ONCE - 1
+    assert state.readings[person] == voice.PARTS_AT_ONCE - 1
+
+
+def test_a_request_gives_its_place_back_however_it_ends(
+    voice_client: Callable[..., TestClient], fake_llm: SpeakingLiteLLM
+) -> None:
+    client = voice_client()
+    cid, mid = answered(client, fake_llm, "Hallo.")
+    state = client.app.state.work  # type: ignore[attr-defined]
+
+    assert_envelope(dictate(client, audio=b""), "PK-INPUT-001", 422)
+    fake_llm.speech_status = 500
+    assert_envelope(dictate(client), "WORK-CHAT-003", 502)
+    assert_envelope(read_aloud(client, cid, mid), "WORK-CHAT-003", 502)
+    fake_llm.speech_status = 200
+    assert dictate(client).status_code == 200
+    assert read_aloud(client, cid, mid).status_code == 200
+
+    assert not state.dictations and not state.readings
 
 
 def test_a_halted_platform_sends_no_audio_on(

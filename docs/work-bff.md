@@ -274,6 +274,9 @@ and its own speech recognition is not used.
   file or a log, and `work-web` passes a recording on without writing it to disk (a proxy in
   front of the workplace may buffer a request while it passes it on). An error body of the
   speech service is not logged, since it can repeat what it was sent.
+- **At a time.** A person has at most 2 recordings and 3 parts of answers in work at once; one
+  more is refused (429, `PK-RATE-001`). The length of a recording is limited by its size on the
+  server, so a request made by hand can carry far more than 2 minutes at a low bit rate.
 - **Data class.** A recording has the class of typed text (`WORK_TEXT_DATA_CLASS`), in a
   conversation the class of the conversation. An answer read aloud has the class of its
   conversation. The gateway refuses a request above the class of its route (`PK-CLASS-001`).
