@@ -17,7 +17,8 @@ from sqlalchemy import text
 
 from conftest import assert_envelope, read_events
 from work_bff import search
-from work_bff.db import Analysis, Conversation, MailAccount, MailConversation, Message
+from work_bff.db import Analysis, Conversation, Database, MailAccount, MailConversation, Message
+from work_bff.migrations import MIGRATIONS, m0003_add_conversation_search
 from work_bff.state import AppState
 
 ME = "dev-user"
@@ -98,6 +99,16 @@ def _add(
     ]
     _store(client, conversation)
     return conversation
+
+
+def _wide_text() -> str:
+    """Nearly 100,000 characters of hyphenated words of a three-byte script that German and
+    English each stem their own way: their word forms together do not fit into one tsvector."""
+
+    def word(n: int) -> str:
+        return chr(0x4E00 + n // 1000) + chr(0x5000 + n % 1000) + "\u00fc"
+
+    return " ".join(f"{word(2 * n)}-{word(2 * n + 1)}" for n in range(12_400))
 
 
 def _find(client: TestClient, query: str, **body: Any) -> dict[str, Any]:
@@ -520,3 +531,28 @@ def test_the_list_keeps_the_ids_of_the_messages_it_searches(work: TestClient) ->
     hit = _find(work, "Kranich")["items"][0]
     messages = work.get(f"/api/v1/conversations/{cid}").json()["messages"]
     assert hit["message_id"] in [m["id"] for m in messages]
+
+
+def test_a_message_of_a_wide_script_is_stored_and_found(postgres: TestClient) -> None:
+    # Word forms that pass the limit of a tsvector would refuse the message itself.
+    text = _wide_text()
+    cid = _add(postgres, f"Stichwort {text}").id
+
+    assert _ids(_find(postgres, "Stichwort")) == [cid]
+    # A part of a word from its end, beyond what the word forms cover.
+    assert _ids(_find(postgres, text.rsplit(" ", 1)[1])) == [cid]
+
+
+async def test_the_search_migration_takes_a_message_of_a_wide_script(postgres_url: str) -> None:
+    db = Database(postgres_url)
+    try:
+        await db.migrate(MIGRATIONS[: MIGRATIONS.index(m0003_add_conversation_search.MIGRATION)])
+        async with db.sessionmaker() as session:
+            conversation = Conversation(owner=ME, title="")
+            conversation.messages = [Message(position=0, role="user", content=_wide_text())]
+            session.add(conversation)
+            await session.commit()
+
+        assert await db.migrate() == [m0003_add_conversation_search.MIGRATION.revision]
+    finally:
+        await db.dispose()

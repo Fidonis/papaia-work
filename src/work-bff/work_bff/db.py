@@ -96,17 +96,26 @@ class Message(Base):
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
 
-# The first characters of a message the word index covers: to_tsvector refuses a text whose
-# vector passes 1 MB, and a message of the person is at most 100,000 characters.
+# The word index covers the first 100,000 characters of a message (one of the person is at most
+# that long), and no more than 150,000 bytes of them: a tsvector holds 1 MB, and one that would
+# pass it refuses the message and stops the search migration. A hyphenated word counts as itself
+# and as its parts, in two languages: four times its bytes at most, and half as much again where
+# lower case is the longer form of a letter. Beyond 150,000 bytes, as in most scripts but the
+# Latin one, the first 150,000 / 4 characters are covered.
 SEARCH_TEXT_CHARS = 100_000
+SEARCH_TEXT_BYTES = 150_000
+_WORD_TEXT = (
+    f"left(content, CASE WHEN octet_length(left(content, {SEARCH_TEXT_CHARS})) > "
+    f"{SEARCH_TEXT_BYTES} THEN {SEARCH_TEXT_BYTES // 4} ELSE {SEARCH_TEXT_CHARS} END)"
+)
 # What the conversation search needs on PostgreSQL (`work_bff.search`), kept outside the model:
 # the ORM never reads or writes it, and SQLite has none of it. The search migration creates the
 # same; here it brings `create_all` to the same schema.
 _SEARCH_SCHEMA = (
     "CREATE EXTENSION IF NOT EXISTS pg_trgm",
     "ALTER TABLE messages ADD COLUMN search_vector tsvector GENERATED ALWAYS AS "
-    f"(strip(to_tsvector('german'::regconfig, left(content, {SEARCH_TEXT_CHARS})) || "
-    f"to_tsvector('english'::regconfig, left(content, {SEARCH_TEXT_CHARS})))) STORED",
+    f"(strip(to_tsvector('german'::regconfig, {_WORD_TEXT})) || "
+    f"strip(to_tsvector('english'::regconfig, {_WORD_TEXT}))) STORED",
     "CREATE INDEX ix_messages_search_vector ON messages USING gin (search_vector)",
     "CREATE INDEX ix_messages_content_trgm ON messages USING gin (content gin_trgm_ops)",
 )

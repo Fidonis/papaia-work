@@ -161,7 +161,8 @@ logged with the correlation id and not sent.
 conversation, in its title or in any of its messages, without regard to case. On PostgreSQL a
 term is found as a part of a word or of a number, and a word also in its German and English
 forms (`Haus` finds `Häuser`). SQLite (development) finds parts only. Forms are looked up in the
-first 100,000 characters of a message.
+first 100,000 characters of a message, or in its first 37,500 where those are more than 150,000
+bytes, as in most scripts other than the Latin one; parts of words are found in all of it.
 
 **What is not searched.** Only the person's own conversations are read. A deleted conversation
 and a removed message (regenerate, edit) are gone from the database and so from the results. The
