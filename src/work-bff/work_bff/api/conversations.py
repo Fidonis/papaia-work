@@ -617,6 +617,7 @@ async def _run(
             turn = await _prepare_edit(state, principal, conversation_id, edit, acting, prepare)
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
+        turn.token_budget = state.settings.turn_token_budget
         turn.web_search = state.settings.web_search_server
     except BaseException:
         state.turn_locks.release(conversation_id)
@@ -735,6 +736,7 @@ async def decide(
         # still name the tools where no server is left.
         turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None)
         turn.max_calls = state.settings.mcp_max_calls
+        turn.token_budget = state.settings.turn_token_budget
         turn.web_search = state.settings.web_search_server
     except BaseException:
         state.turn_locks.release(conversation_id)

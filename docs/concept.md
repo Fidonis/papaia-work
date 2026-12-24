@@ -377,8 +377,9 @@ Rules against injection:
 
 ### 7.5 Limits and budgets
 
-- Tool calls per step: default 8; per result at most 256 kB from the server (as in Studio and
-  Assist); 20 s per call; redirects are not followed.
+- Tool calls per step: default 8, also counted within one round of parallel calls; an optional
+  token budget per step after which the model answers without further tools; per result at most
+  256 kB from the server (as in Studio and Assist); 20 s per call; redirects are not followed.
 - Model budgets per person and per organisation through LiteLLM's attribution (the overview of M17
   shows them).
 - Daily tool calls per person, configurable.

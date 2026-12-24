@@ -105,6 +105,10 @@ class Settings(BaseSettings):
     # Above `mcp_result_chars`, so a result of the last answer still fits.
     context_result_chars: int = Field(default=120_000, ge=0)
     max_message_chars: int = 100_000
+    # Tokens (prompt and answer) all model calls of one answer may use before no further tool
+    # runs and the model writes its answer; 0: no limit. The call that passes the budget and the
+    # final answer still count on top, and a model service that reports no usage has no budget.
+    turn_token_budget: int = Field(default=0, ge=0)
 
     # --- Analysis -----------------------------------------------------------
     analysis_max_bytes: int = 10 * 1024 * 1024

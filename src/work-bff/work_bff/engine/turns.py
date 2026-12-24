@@ -28,6 +28,11 @@ the server, as declared then, takes the conversation's class.
 The text of a tool result is kept with its tool line, and later steps send it again with the call
 (`engine/history.py`). A writing call waits for the person's confirmation in every step, also one
 that follows on from an earlier result.
+
+A step is bounded: it runs at most `max_calls` tool calls, also when one answer of the model asks
+for more at once, and with a `token_budget` it starts no tool call after its model calls used that
+many tokens. A call that was not run is answered with a note, and the model then writes its answer
+without tools.
 """
 
 from __future__ import annotations
@@ -139,6 +144,8 @@ class PreparedTurn:
     # The tools of the servers switched on in the conversation; None without MCP.
     toolbox: ToolBox | None = None
     max_calls: int = 8
+    # Tokens of all model calls of the step after which no tool runs any more; 0: no limit.
+    token_budget: int = 0
     # The catalogue entry of the web search (`mcp/websearch.py`); empty: none.
     web_search: str = ""
     resume: Resume | None = None
@@ -489,15 +496,17 @@ async def stream_turn(
     locks: TurnLocks,
     check_model: Callable[[], None] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Streams one step. With tools, the model may call them up to `max_calls` times: reading
-    tools run at once as the person; a writing tool stops the step with a confirmation card
-    (W1 §7.4), and `prepare_resume` continues it after the person's decision.
+    """Streams one step. With tools, the model may call them up to `max_calls` times and within
+    the `token_budget`: reading tools run at once as the person; a writing tool stops the step
+    with a confirmation card (W1 §7.4), and `prepare_resume` continues it after the person's
+    decision.
 
     `check_model` runs before every model call and raises `PlatformHalted` to refuse it."""
     text_parts: list[str] = []
     current: list[str] = []
     reasoning: list[str] = []
-    usage: dict[str, int | None] = {}
+    # Tokens of all model calls of the step.
+    usage: dict[str, int] = {}
     persisted = False
     running: set[str] = set()
     positions = iter(range(1_000))
@@ -643,6 +652,7 @@ async def stream_turn(
         for step in range(turn.max_calls + 1):
             calls: dict[int, dict[str, Any]] = {}
             current = []
+            used = dict(usage)
             asked = request_class
             allowed = _taking(toolbox, specs, asked)
             offer = bool(allowed)
@@ -668,9 +678,11 @@ async def stream_turn(
                 ):
                     locks.renew(turn.conversation_id)
                     if chunk.prompt_tokens is not None:
-                        usage["prompt_tokens"] = chunk.prompt_tokens
+                        usage["prompt_tokens"] = used.get("prompt_tokens", 0) + chunk.prompt_tokens
                     if chunk.completion_tokens is not None:
-                        usage["completion_tokens"] = chunk.completion_tokens
+                        usage["completion_tokens"] = (
+                            used.get("completion_tokens", 0) + chunk.completion_tokens
+                        )
                     if chunk.reasoning:
                         reasoning.append(chunk.reasoning)
                         yield sse("reasoning.delta", {"delta": chunk.reasoning})
@@ -696,6 +708,9 @@ async def stream_turn(
             if not offer or calls_left <= 0 or not calls:
                 break
 
+            spent = 0 < turn.token_budget <= sum(usage.values())
+            if spent:
+                calls_left = 0
             used_tools = True
             calls_made = True
             tool_calls: list[dict[str, Any]] = [
@@ -711,8 +726,11 @@ async def stream_turn(
             )
             writes: list[tuple[ToolRef, str, dict[str, Any]]] = []
             for call in tool_calls:
-                calls_left -= 1
                 call_id = str(call["id"])
+                if calls_left <= 0:
+                    messages.append(_tool_note(call_id, _limit_note(spent=spent)))
+                    continue
+                calls_left -= 1
                 name = str(call["function"]["name"])
                 ref = toolbox.lookup(name) if toolbox is not None else None
                 if ref is None:
@@ -845,6 +863,14 @@ def _withheld_note(ref: ToolRef) -> str:
     return (
         f"{ref.server_title} is not offered: the conversation holds content above its data "
         "class. It was not run."
+    )
+
+
+def _limit_note(*, spent: bool) -> str:
+    limit = "the token budget" if spent else "the limit of tool calls"
+    return (
+        f"Not run: {limit} of this answer is reached. Call no more tools; answer with what you "
+        "have and say what is missing."
     )
 
 

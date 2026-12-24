@@ -97,6 +97,8 @@ All notable changes to this project are documented in this file. The format foll
   through a reading tool that is approved, enabled and unchanged; the texts are shown as plain
   text and links come from the catalogue's targets (#34). New routes: `GET /api/v1/me/widgets`
   and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
+- **Token budget per answer**: `WORK_TURN_TOKEN_BUDGET` (default `0`, no limit) stops further tool
+  calls once the model calls of an answer used that many tokens; the model then writes its answer.
 - **Search over the own conversations** (#60): the page of all conversations searches titles and
   messages, shows the matching place and opens the conversation there. On PostgreSQL it finds
   German and English word forms and parts of words and numbers. Only the person's own
@@ -124,6 +126,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **Limit of tool calls per answer**: one round of parallel tool calls could run more tools than
+  `WORK_MCP_MAX_CALLS` allows. The surplus calls are no longer run; the model is told and answers
+  with what it has.
+- **Tokens of an answer**: `turn.finished` and the stored message count the tokens of all model
+  calls of an answer, not of the last one only.
 - **Older conversations can be reached** (#60): the list of all conversations ended after the
   newest 100.
 - **A long answer keeps its conversation busy** (#59): a step that ran longer than the model
