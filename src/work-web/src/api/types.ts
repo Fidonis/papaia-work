@@ -29,6 +29,14 @@ export interface MePages {
   profile: string;
 }
 
+/** What the composer needs to know about files. */
+export interface FilesInfo {
+  max_bytes: number;
+  per_message: number;
+  /** The text extraction is set up; without it only text files are read. */
+  extraction: boolean;
+}
+
 export interface Me {
   sub: string;
   name: string;
@@ -44,6 +52,7 @@ export interface Me {
   /** The person may approve MCP servers (Verwaltung > Anbindungen freischalten). */
   admin?: boolean;
   mcp?: McpInfo | null;
+  files?: FilesInfo;
 }
 
 /** A header action of the kit's frame; `href` may hold `{name}` of a path parameter. */
@@ -134,9 +143,34 @@ export interface ModelList {
   /** The data class of what a person types, and of mail (WORK_TEXT_DATA_CLASS, WORK_MAIL_DATA_CLASS). */
   text_class?: string;
   mail_class?: string;
+  /** The class of a conversation with a file (WORK_FILE_DATA_CLASS). */
+  file_class?: string;
+  /** Models that see pictures; the others get the text read from a picture. */
+  vision?: string[];
 }
 
 export type MessageStatus = "complete" | "streaming" | "stopped" | "failed";
+
+/** A file of a conversation. */
+export interface FileInfo {
+  id: string;
+  name: string;
+  media_type: string;
+  size: number;
+  pages?: number | null;
+  chars: number;
+  truncated?: boolean;
+}
+
+/** A file the model call of an answer got only in part or not at all. */
+export interface FileNote {
+  id: string;
+  name: string;
+  state: "part" | "cut" | "none" | "empty" | "picture_text" | "picture_none";
+  sent?: number | null;
+  total?: number | null;
+  reason?: "no_vision" | "limit" | null;
+}
 
 export interface Message {
   id: string;
@@ -150,6 +184,10 @@ export interface Message {
   model: string | null;
   created_at: string;
   tools?: ToolLine[];
+  /** The files of a message of the person; while it is on its way without an id. */
+  files?: Array<Pick<FileInfo, "name"> & Partial<FileInfo>>;
+  /** Of an answer: what the model got only in part. */
+  file_notes?: FileNote[];
 }
 
 export type ToolStatus =

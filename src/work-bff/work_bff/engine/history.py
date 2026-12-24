@@ -12,6 +12,9 @@ must not repeat it.
 
 Some model services refuse a question right after a tool result, so an answer that ended after its
 calls, without a text, gets a note in place of the text.
+
+A message of the person goes with its files (`engine/attachments.py`), which have a budget of their
+own.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from work_bff.db import Message, MessageTool
+from work_bff.engine import attachments
 from work_bff.engine.tools import ToolRef, frame
 
 LEFT_OUT = (
@@ -48,6 +52,10 @@ class History:
     results: bool
     # There are earlier results the model does not get, as it takes no tools.
     unsent: bool
+    # The conversation holds sent files: the request takes their data class.
+    files: bool
+    # The files the model does not get as they are.
+    file_notes: list[dict[str, Any]]
 
 
 async def stored_calls(db: AsyncSession, message_ids: list[str]) -> dict[str, list[MessageTool]]:
@@ -75,10 +83,14 @@ def build(
     char_budget: int,
     result_budget: int,
     send_results: bool,
+    files: dict[str, list[attachments.Attached]] | None = None,
+    terms: attachments.Terms = attachments.NO_FILES,
 ) -> History:
     """The newest messages that fit `char_budget`, the last one always, each answer with its
-    calls. With `send_results` False (a model without tools) the calls are left out."""
-    picked: list[tuple[str, str, list[MessageTool]]] = []
+    calls. With `send_results` False (a model without tools) the calls are left out. `files`
+    holds the files of the messages, held to `terms`."""
+    files = files or {}
+    picked: list[tuple[str, str, list[MessageTool], str]] = []
     used = 0
     unsent = False
     for message in reversed(messages):
@@ -93,18 +105,27 @@ def build(
         used += len(text) + sum(len(_arguments(call)) for call in own)
         if picked and used > char_budget:
             break
-        picked.append((message.role, text, own))
+        picked.append((message.role, text, own, message.id))
     picked.reverse()
     # Some models refuse a conversation that starts with the assistant.
     while picked and picked[0][0] != "user":
         picked.pop(0)
 
-    replayed = [call for _, _, own in picked for call in own]
+    carried = [files[m] for role, _, _, m in reversed(picked) if role == "user" and m in files]
+    parts = attachments.plan(carried, terms)
+    notes = [
+        found
+        for group in files.values()
+        for file in group
+        if (found := attachments.note(file, parts.get(file.id, attachments.Part()), terms))
+    ]
+
+    replayed = [call for _, _, own, _ in picked for call in own]
     sent = _within(replayed, result_budget)
     # Nine letters and digits: some model services take no other ids for calls.
     ids = {call.id: f"prev{n:05d}" for n, call in enumerate(replayed, 1)}
     context: list[dict[str, Any]] = []
-    for role, text, own in picked:
+    for role, text, own, message_id in picked:
         if role == "user" and context and context[-1]["role"] == "tool":
             context.append({"role": "assistant", "content": NO_TEXT})
         if own:
@@ -130,9 +151,13 @@ def build(
                 }
                 for call in own
             ]
-        if text:
+        if role == "user" and message_id in files:
+            content = attachments.message_content(text, files[message_id], parts, terms)
+            context.append({"role": role, "content": content})
+        elif text:
             context.append({"role": role, "content": text})
-    return History(context, any(own for _, _, own in picked), unsent)
+    results = any(own for _, _, own, _ in picked)
+    return History(context, results, unsent, bool(files), notes)
 
 
 def named_in(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

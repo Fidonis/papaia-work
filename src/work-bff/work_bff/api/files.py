@@ -1,0 +1,194 @@
+"""Files of a conversation: upload one to send it with the next message, and open one again.
+
+The file is the request body as it is (no multipart), so its size can be capped early; its name
+comes percent-encoded in `X-File-Name`, not in the address, which access logs keep. Reading
+it can take minutes (OCR of a scan), longer than a proxy waits for a silent answer, so the
+upload answers with a stream: comments while the file is read, then `file.stored` with the file,
+or `file.refused` with the error envelope. What can be refused before (the conversation, the
+size, the room of the person, too many uploads of one person at once) is answered as an error.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import Counter
+from collections.abc import AsyncIterator, Callable
+from functools import partial
+from typing import Annotated, Any
+from urllib.parse import quote, unquote
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import undefer
+from starlette.types import Receive, Scope, Send
+
+from work_bff.api.schemas import FileOut
+from work_bff.auth.deps import CurrentPrincipal
+from work_bff.auth.sessions import Principal
+from work_bff.db import Conversation, MessageFile
+from work_bff.engine.attachments import file_dict
+from work_bff.engine.turns import sse
+from work_bff.error_handlers import file_refusal, refusal
+from work_bff.errors import Target
+from work_bff.files import store
+from work_bff.files.extract import FileRefused
+from work_bff.state import AppState, get_state
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/v1/conversations/{conversation_id}/files", tags=["files"])
+State = Annotated[AppState, Depends(get_state)]
+
+# Seconds between two comments of the upload's stream while the file is read.
+KEEPALIVE = 15.0
+# Uploads one person may have in work at a time: each holds its file in memory while it waits for
+# the extraction, which everybody shares. The composer sends one file after the other.
+PER_PERSON = 2
+
+
+class _Upload(StreamingResponse):
+    """Gives the person's place back when the answer ends, however it ends: the generator's
+    own `finally` does not run where it was never started."""
+
+    def __init__(self, *args: Any, release: Callable[[], None], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._release = release
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._release()
+
+
+def _release(uploads: Counter[str], sub: str) -> None:
+    uploads[sub] -= 1
+    if uploads[sub] <= 0:
+        del uploads[sub]
+
+
+@router.post("", response_class=StreamingResponse)
+async def upload(
+    conversation_id: str,
+    request: Request,
+    principal: CurrentPrincipal,
+    state: State,
+    x_file_name: Annotated[str, Header(min_length=1, max_length=4096)],
+) -> StreamingResponse:
+    async with state.db.sessionmaker() as db:
+        found = await db.scalar(
+            select(Conversation.id).where(
+                Conversation.id == conversation_id, Conversation.owner == principal.sub
+            )
+        )
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    if state.uploads[principal.sub] >= PER_PERSON:
+        # Read and thrown away, so the answer arrives instead of a broken connection.
+        async for _ in request.stream():
+            pass
+        raise FileRefused("busy")
+    state.uploads[principal.sub] += 1
+    release = partial(_release, state.uploads, principal.sub)
+    try:
+        data = await _body(request, state.settings.file_max_bytes)
+        await store.sweep(state.db.sessionmaker)
+        async with state.db.sessionmaker() as db:
+            used = await store.used(db, principal.sub)
+        if used + len(data) > state.settings.files_person_max_bytes:
+            raise FileRefused("storage_full")
+        name = store.clean_name(unquote(x_file_name))
+        return _Upload(
+            _read_and_keep(request, state, principal, conversation_id, name, data),
+            release=release,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+    except BaseException:
+        release()
+        raise
+
+
+async def _body(request: Request, limit: int) -> bytes:
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise FileRefused("file_too_large")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise FileRefused("file_too_large")
+    if not data:
+        raise FileRefused("file_empty")
+    return bytes(data)
+
+
+async def _read_and_keep(
+    request: Request,
+    state: AppState,
+    principal: Principal,
+    conversation_id: str,
+    name: str,
+    data: bytes,
+) -> AsyncIterator[bytes]:
+    reading = asyncio.create_task(state.extractor.read(data))
+    try:
+        while not reading.done():
+            yield b": reading\n\n"
+            await asyncio.wait({reading}, timeout=KEEPALIVE)
+        row = await store.add(
+            state.db.sessionmaker,
+            state.files_lock,
+            owner=principal.sub,
+            conversation_id=conversation_id,
+            name=name,
+            data=data,
+            content=reading.result(),
+            quota=state.settings.files_person_max_bytes,
+        )
+        yield sse("file.stored", FileOut.model_validate(file_dict(row)).model_dump())
+    except FileRefused as exc:
+        yield sse("file.refused", file_refusal(request, exc).to_dict())
+    except Exception as exc:
+        # The status is sent: the failure goes into the stream, as the envelope of a 500.
+        logger.exception("reading an uploaded file failed")
+        envelope = refusal(request, Target("PK-INTERNAL-001"), cause=type(exc).__name__)
+        yield sse("file.refused", envelope.to_dict())
+    finally:
+        # The person stopped the upload: the file is not read on.
+        reading.cancel()
+
+
+@router.get("/{file_id}")
+async def download(
+    conversation_id: str, file_id: str, principal: CurrentPrincipal, state: State
+) -> Response:
+    """The file as the person brought it, always as a download: it is foreign content and is
+    never shown as a page of the workplace."""
+    async with state.db.sessionmaker() as db:
+        row = await db.scalar(
+            select(MessageFile)
+            .join(Conversation, Conversation.id == MessageFile.conversation_id)
+            .where(
+                MessageFile.id == file_id,
+                MessageFile.conversation_id == conversation_id,
+                Conversation.owner == principal.sub,
+            )
+            .options(undefer(MessageFile.data))
+        )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    # The name in UTF-8 (RFC 6266), a fixed ASCII name before it.
+    disposition = f"attachment; filename=\"file\"; filename*=UTF-8''{quote(row.name, safe='')}"
+    return Response(
+        row.data,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": disposition,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )

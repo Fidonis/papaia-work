@@ -122,6 +122,11 @@ export function EditDialog({
       }
       onCancel={onCancel}
     >
+      {losses.files.length ? (
+        <p>
+          {t("chat.editDialogFiles")} <bdi>{losses.files.join(", ")}</bdi>
+        </p>
+      ) : null}
       <Writes title={t("chat.editDialogRan")} lines={losses.ran} />
       <Writes title={t("chat.editDialogMayHaveRun")} lines={losses.mayHaveRun} />
       <div className="pk-dialog-actions">

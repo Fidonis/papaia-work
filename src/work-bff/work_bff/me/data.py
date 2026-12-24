@@ -8,7 +8,9 @@ summary names counts only, never content. The export (`papaia.work-export/1`, sc
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import base64
+import json
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -29,6 +31,7 @@ from work_bff.db import (
     McpPersonDefault,
     McpServer,
     Message,
+    MessageFile,
     MessageTool,
     as_utc,
 )
@@ -39,8 +42,10 @@ SUMMARY_TEXTS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
     "conversations": {
         "title": {"de": "Gespräche", "en": "Conversations"},
         "purpose": {
-            "de": "Damit Sie frühere Gespräche wieder öffnen und fortsetzen können.",
-            "en": "So you can open and continue earlier conversations.",
+            "de": "Damit Sie frühere Gespräche mit den angehängten Dateien wieder öffnen und "
+            "fortsetzen können.",
+            "en": "So you can open and continue earlier conversations with the files attached "
+            "to them.",
         },
         "retention": {
             "de": "Bis Sie das Gespräch löschen.",
@@ -114,10 +119,65 @@ async def summary(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> d
     }
 
 
+# What the two consumers of the export take of the workplace: papaia Me of one module (its
+# ME_EXPORT_MAX_BYTES, default) and `papaia-ctl person export`. Both leave out a larger answer
+# as a whole, so what does not fit of the files is left out of it instead.
+ME_EXPORT_MAX_BYTES = 16 * 1024 * 1024
+CTL_EXPORT_MAX_BYTES = 100 * 1024 * 1024
+# For what surrounds the document on its way.
+_EXPORT_HEADROOM = 64 * 1024
+
+
 async def export_document(
-    sessionmaker: async_sessionmaker[AsyncSession], sub: str, *, person: Mapping[str, Any]
+    sessionmaker: async_sessionmaker[AsyncSession],
+    sub: str,
+    *,
+    person: Mapping[str, Any],
+    max_bytes: int | None = None,
 ) -> dict[str, Any]:
-    """Everything the workplace stores about the person (`papaia.work-export/1`)."""
+    """Everything the workplace stores about the person (`papaia.work-export/1`).
+
+    With `max_bytes` the document stays within it: every file is listed, but content and text
+    that do not fit are null and the entry says `left_out`."""
+    document, files = await _without_files(sessionmaker, sub, person)
+    entries = [entry for entry, _ in files]
+    document["files"] = entries
+    room = None
+    if max_bytes is not None:
+        # Measured with every file marked as left out, so the document cannot outgrow it.
+        for entry in entries:
+            entry["left_out"] = "size_limit"
+        room = max_bytes - _size(document) - _EXPORT_HEADROOM
+    for entry, text_chars in files:
+        room = await _fill(sessionmaker, entry, text_chars, room)
+    return document
+
+
+async def export_stream(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str, *, person: Mapping[str, Any]
+) -> AsyncIterator[bytes]:
+    """The complete export as JSON text, written one file at a time: all files of a person are
+    not held in memory together."""
+    document, files = await _without_files(sessionmaker, sub, person)
+    head = json.dumps(document, ensure_ascii=False, indent=2).removesuffix("\n}")
+
+    async def parts() -> AsyncIterator[bytes]:
+        yield f'{head},\n  "files": ['.encode()
+        for index, (entry, text_chars) in enumerate(files):
+            filled = dict(entry)
+            await _fill(sessionmaker, filled, text_chars, None)
+            separator = ",\n" if index else "\n"
+            yield (separator + json.dumps(filled, ensure_ascii=False)).encode()
+        yield b"\n  ]\n}"
+
+    return parts()
+
+
+async def _without_files(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str, person: Mapping[str, Any]
+) -> tuple[dict[str, Any], list[tuple[dict[str, Any], int]]]:
+    """The export without the files, and the entries of the files without content and text,
+    each with the length of its text."""
     async with sessionmaker() as db:
         conversations = list(
             await db.scalars(
@@ -150,7 +210,9 @@ async def export_document(
     settings = await preferences.load(sessionmaker, sub)
     start_page = await dashboard.load(sessionmaker, sub)
     analysis_of = {a.conversation_id: a.id for a in analyses}
-    return {
+    message_index = {m.id: n for c in conversations for n, m in enumerate(c.messages)}
+    files = await _files(sessionmaker, sub, message_index)
+    document: dict[str, Any] = {
         "format": EXPORT_FORMAT,
         "exported_at": datetime.now(UTC).isoformat(),
         "person": dict(person),
@@ -210,6 +272,72 @@ async def export_document(
         ],
         **tools,
     }
+    return document, files
+
+
+async def _files(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str, message_index: Mapping[str, int]
+) -> list[tuple[dict[str, Any], int]]:
+    """The entries of the files of the person's conversations, without content and text."""
+    async with sessionmaker() as db:
+        rows = await db.scalars(
+            select(MessageFile)
+            .join(Conversation, Conversation.id == MessageFile.conversation_id)
+            .where(Conversation.owner == sub)
+            .order_by(MessageFile.created_at, MessageFile.position)
+        )
+        return [
+            (
+                {
+                    "id": f.id,
+                    "conversation_id": f.conversation_id,
+                    "message": message_index.get(f.message_id or ""),
+                    "name": f.name,
+                    "media_type": f.media_type,
+                    "size": f.size,
+                    "pages": f.pages,
+                    "truncated": f.truncated,
+                    "text": None,
+                    "content": None,
+                    "created_at": as_utc(f.created_at).isoformat(),
+                },
+                f.text_chars,
+            )
+            for f in rows
+        ]
+
+
+def _size(value: object) -> int:
+    """An upper bound of `value` in JSON: escaped to ASCII, as the command line writes it,
+    which is never shorter than UTF-8."""
+    return len(json.dumps(value, separators=(",", ":")))
+
+
+async def _fill(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    entry: dict[str, Any],
+    text_chars: int,
+    room: int | None,
+) -> int | None:
+    """Puts content and text of a file into its entry, each if it fits into `room` bytes
+    (None: there is no limit); returns what is left of the room."""
+    async with sessionmaker() as db:
+        row = MessageFile.id == entry["id"]
+        # Checked before it is read: base64 takes 4 bytes for 3.
+        if room is None or 4 * ((entry["size"] + 2) // 3) <= room:
+            data = await db.scalar(select(MessageFile.data).where(row))
+            if data is not None:
+                entry["content"] = base64.b64encode(data).decode("ascii")
+                room = None if room is None else room - len(entry["content"])
+        # A character takes at least one byte.
+        if room is None or text_chars <= room:
+            text = await db.scalar(select(MessageFile.text).where(row))
+            if text is not None and (room is None or _size(text) <= room):
+                entry["text"] = text
+                room = None if room is None else room - _size(text)
+    if entry["content"] is not None and entry["text"] is not None:
+        entry.pop("left_out", None)
+    return room
 
 
 def _at(value: datetime | None) -> str | None:

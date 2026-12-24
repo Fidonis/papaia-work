@@ -20,6 +20,7 @@ from work_bff.api import (
     analyses,
     catalog_widgets,
     conversations,
+    files,
     frame,
     mail,
     mcp,
@@ -39,6 +40,8 @@ from work_bff.engine.llm import LLMClient
 from work_bff.engine.turns import TurnLocks, recover_interrupted
 from work_bff.erasure.gate import ErasureGateMiddleware
 from work_bff.error_handlers import install as install_error_handlers
+from work_bff.files import store as file_store
+from work_bff.files.extract import Extractor
 from work_bff.frame import documents
 from work_bff.frame import routes as frame_routes
 from work_bff.frame.assets import load_web_assets
@@ -69,6 +72,7 @@ def create_app(
     exchange_transport: httpx.BaseTransport | None = None,
     me_keys: KeyProvider | None = None,
     prefs_transport: JsonTransport | None = None,
+    extract_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     """The application. `me_keys` replaces the realm keys of papaia Me's tokens and
     `prefs_transport` the calls to the core service prefs (tests)."""
@@ -91,6 +95,11 @@ def create_app(
         recovered = await recover_interrupted(db.sessionmaker)
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
+        # Files uploaded and never sent.
+        await file_store.sweep(db.sessionmaker)
+        extractor = Extractor(settings.extract_url, transport=extract_transport)
+        if not extractor.configured:
+            logger.info("WORK_EXTRACT_URL is not set: conversations take text files only")
         crypto = Crypto(settings.secret_key)
         audit = WorkAudit(settings, db.engine)
         await audit.start()
@@ -223,6 +232,7 @@ def create_app(
             audit=audit,
             halt=halt,
             web=web,
+            extractor=extractor,
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
@@ -245,6 +255,7 @@ def create_app(
             await audit.aclose()
             await mcp_service.aclose()
             await llm.aclose()
+            await extractor.aclose()
             if mail_service is not None:
                 await mail_service.aclose()
             if oidc is not None:
@@ -267,6 +278,7 @@ def create_app(
     app.include_router(catalog_widgets.router)
     app.include_router(auth_routes.router)
     app.include_router(conversations.router)
+    app.include_router(files.router)
     app.include_router(analyses.router)
     app.include_router(mail.router)
     app.include_router(mcp.router)

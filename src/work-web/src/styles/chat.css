@@ -468,3 +468,62 @@
 .pk-side-panel-foot .disclaimer {
   text-align: start;
 }
+
+/* Files of a message: chips in the composer and above an own message, notes on an answer. */
+.file-chips,
+.file-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.file-chips > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.file-chips > li.refused {
+  border-color: var(--color-border-strong);
+}
+
+.file-problem {
+  flex-basis: 100%;
+}
+
+.file-chips.sent {
+  justify-content: flex-end;
+}
+
+.file-hint,
+.file-notes {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.file-notes > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+:where(#work-root) .pk-composer.dragging {
+  border-style: dashed;
+  border-color: var(--color-focus);
+}

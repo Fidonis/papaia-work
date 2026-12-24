@@ -22,6 +22,7 @@ from work_bff.engine.turns import tool_dict
 from work_bff.errors import TABLE, Path, Source, by_status, shown_code, translate
 
 H, T, D, L, M, P = Source.HTTP, Source.TURN, Source.DATASET, Source.LLM, Source.MAIL, Source.MCP
+F = Source.FILE
 A, SETUP, LIST, TOOL, CALLBACK = Path.ANY, Path.SETUP, Path.MODEL_LIST, Path.TOOL, Path.CALLBACK
 
 # Every internal code, where it arises, and the envelope code and status it becomes.
@@ -65,6 +66,24 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (D, "unreadable_file", A, "WORK-ANALYSIS-003", 422),
     (D, "file_empty", A, "WORK-ANALYSIS-003", 422),
     (D, "no_rows", A, "WORK-ANALYSIS-003", 422),
+    # Files of a conversation.
+    (F, "file_empty", A, "PK-INPUT-001", 422),
+    (F, "file_too_large", A, "PK-INPUT-001", 422),
+    (F, "too_many_files", A, "PK-INPUT-001", 422),
+    (F, "storage_full", A, "PK-INPUT-001", 422),
+    (F, "too_many_pages", A, "PK-INPUT-001", 422),
+    (F, "too_many_scanned_pages", A, "PK-INPUT-001", 422),
+    (F, "image_too_large", A, "PK-INPUT-001", 422),
+    (F, "content_too_large", A, "PK-INPUT-001", 422),
+    (F, "unsupported_type", A, "PK-INPUT-001", 422),
+    (F, "encrypted", A, "PK-INPUT-001", 422),
+    (F, "unreadable", A, "PK-INPUT-001", 422),
+    (F, "extraction_off", A, "PK-INPUT-001", 422),
+    (F, "file_missing", A, "PK-CONFLICT-001", 409),
+    (F, "extraction_unavailable", A, "PK-UPSTREAM-001", 503),
+    (F, "busy", A, "PK-UPSTREAM-001", 503),
+    (F, "timeout", A, "PK-UPSTREAM-001", 504),
+    (F, "extraction_failed", A, "PK-UPSTREAM-001", 502),
     # Mail.
     (H, "mail_disabled", A, "PK-ACCESS-001", 404),
     (M, "not_found", A, "PK-ACCESS-001", 404),
@@ -219,6 +238,7 @@ def _raised(pattern: str) -> set[str]:
         (D, [r'DatasetError\("([a-z_]+)"']),
         (L, [r'LLMError\("([a-z_]+)"', r'WorkError\.of\(Source\.LLM, "([a-z_]+)"']),
         (M, [r'MailError\("([a-z_]+)"']),
+        (F, [r'FileRefused\(\s*"([a-z_]+)"']),
         (P, [r'McpError\("([a-z_]+)"', r'_failed\(\s*f?"[^"]*",\s*[\w.]+,\s*"([a-z_]+)"']),
     ],
 )

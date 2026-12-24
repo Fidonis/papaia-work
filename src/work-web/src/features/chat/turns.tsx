@@ -4,11 +4,12 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
-import { errorFrom, headers, newCorrelationId, signIn } from "../../api/client";
+import { errorFrom, headers, newCorrelationId, signIn, uploadConversationFile } from "../../api/client";
 import { keys, withConversation } from "../../api/queries";
 import { readEvents } from "../../api/sse";
-import type { Conversation, ConversationList, Message, ToolLine } from "../../api/types";
+import type { Conversation, ConversationList, FileNote, Message, ToolLine } from "../../api/types";
 import { NETWORK, failureOf, storedFailure, type Failure } from "../../lib/errors";
+import { shownName, type Attachment } from "./files";
 
 export type LiveStatus = "streaming" | "stopped" | "failed" | "complete";
 
@@ -31,6 +32,23 @@ export interface LiveTurn {
   tools: ToolLine[];
   /** A server that needs the person to sign in at its provider (connection.required). */
   connection: { serverId: string; server: string } | null;
+  /** The file being uploaded before the message is sent. */
+  uploading: { name: string; index: number; count: number } | null;
+  /** A file the upload failed on. */
+  failedFile: string | null;
+  /** The message with its files was not sent; it is not shown in the conversation. */
+  notSent: boolean;
+  /** The text and files of a message that was not sent, for the composer to take back. */
+  restore: Draft | null;
+  /** The files the model got only in part (turn.started). */
+  fileNotes: FileNote[];
+}
+
+/** A message with files as the composer held it. */
+export interface Draft {
+  nonce: number;
+  text: string;
+  files: Attachment[];
 }
 
 export interface StartTurn {
@@ -40,6 +58,8 @@ export interface StartTurn {
   locale: string;
   /** Further fields of the request, e.g. what the person has open beside the conversation. */
   extra?: Record<string, unknown>;
+  /** Files of the message: uploaded first, then sent with it. */
+  files?: Attachment[];
   /** Sends `content` as the new text of an own message; `lastMessageId` is the newest
    * message the person saw. */
   edit?: { messageId: string; lastMessageId: string };
@@ -53,6 +73,24 @@ export interface Decide {
 }
 
 type Listener = () => void;
+
+let drafts = 0;
+
+const NOTHING_YET = {
+  assistantId: null,
+  text: "",
+  reasoning: "",
+  status: "streaming" as const,
+  error: null,
+  stored: false,
+  tools: [],
+  connection: null,
+  uploading: null,
+  failedFile: null,
+  notSent: false,
+  restore: null,
+  fileNotes: [],
+};
 
 export class TurnStore {
   private turns = new Map<string, LiveTurn>();
@@ -96,7 +134,12 @@ export class TurnStore {
     if (!this.isRunning(conversationId)) this.set(undefined, conversationId);
   }
 
-  async start({ conversationId, content, model, locale, extra, edit }: StartTurn): Promise<void> {
+  /** The composer has taken the draft back. */
+  restored(conversationId: string): void {
+    this.update(conversationId, { restore: null });
+  }
+
+  async start({ conversationId, content, model, locale, extra, edit, files = [] }: StartTurn): Promise<void> {
     if (this.isRunning(conversationId)) return;
     const regenerate = content === undefined;
     const now = new Date().toISOString();
@@ -118,24 +161,75 @@ export class TurnStore {
               error: null,
               model: null,
               created_at: now,
+              files: files.map(({ file }) => ({ name: shownName(file.name), size: file.size })),
             },
-        assistantId: null,
-        text: "",
-        reasoning: "",
-        status: "streaming",
-        error: null,
-        stored: false,
-        tools: [],
-        connection: null,
+        ...NOTHING_YET,
       },
       conversationId,
     );
 
+    const controller = new AbortController();
+    this.controllers.set(conversationId, controller);
+    let attachments = files;
+    if (files.length) {
+      const uploaded = await this.upload(conversationId, content ?? "", files, controller);
+      if (!uploaded) return;
+      attachments = uploaded;
+    }
     const path = edit ? `messages/${edit.messageId}/edit` : regenerate ? "regenerate" : "messages";
     const body = regenerate
       ? { ...extra, model: model ?? null, locale }
-      : { ...extra, content, model: model ?? null, locale };
-    await this.stream(conversationId, path, edit ? { ...body, last_message_id: edit.lastMessageId } : body);
+      : {
+          ...extra,
+          content,
+          model: model ?? null,
+          locale,
+          ...(attachments.length ? { files: attachments.map((a) => a.uploaded?.id) } : {}),
+        };
+    await this.stream(
+      conversationId,
+      path,
+      edit ? { ...body, last_message_id: edit.lastMessageId } : body,
+      controller,
+      attachments.length ? { text: content ?? "", files: attachments } : undefined,
+    );
+  }
+
+  /** Uploads the files one after the other. A file that fails or a stop sends nothing: the
+   * draft goes back to the composer and null is returned. */
+  private async upload(
+    conversationId: string,
+    text: string,
+    files: Attachment[],
+    controller: AbortController,
+  ): Promise<Attachment[] | null> {
+    const done = [...files];
+    for (const [index, attachment] of files.entries()) {
+      if (attachment.uploaded) continue;
+      this.update(conversationId, {
+        uploading: { name: shownName(attachment.file.name), index: index + 1, count: files.length },
+      });
+      try {
+        const uploaded = await uploadConversationFile(conversationId, attachment.file, controller.signal);
+        done[index] = { ...attachment, uploaded, failure: undefined };
+      } catch (error) {
+        const stopped = controller.signal.aborted;
+        const failure = stopped ? null : failureOf(error);
+        if (failure) done[index] = { ...attachment, failure };
+        this.controllers.delete(conversationId);
+        this.update(conversationId, {
+          status: stopped ? "stopped" : "failed",
+          error: failure,
+          uploading: null,
+          failedFile: stopped ? null : shownName(attachment.file.name),
+          notSent: true,
+          restore: { nonce: ++drafts, text, files: done },
+        });
+        return null;
+      }
+    }
+    this.update(conversationId, { uploading: null });
+    return done;
   }
 
   /** The person's decision on a write waiting in the conversation (concept W1 §7.4). */
@@ -149,23 +243,22 @@ export class TurnStore {
         content: null,
         model: null,
         userMessage: null,
-        assistantId: null,
-        text: "",
-        reasoning: "",
-        status: "streaming",
-        error: null,
-        stored: false,
-        tools: [],
-        connection: null,
+        ...NOTHING_YET,
       },
       conversationId,
     );
-    await this.stream(conversationId, `actions/${actionId}`, { decision, locale });
-  }
-
-  private async stream(conversationId: string, path: string, body: unknown): Promise<void> {
     const controller = new AbortController();
     this.controllers.set(conversationId, controller);
+    await this.stream(conversationId, `actions/${actionId}`, { decision, locale }, controller);
+  }
+
+  private async stream(
+    conversationId: string,
+    path: string,
+    body: unknown,
+    controller: AbortController,
+    draft?: Omit<Draft, "nonce">,
+  ): Promise<void> {
     let finished = false;
     const correlationId = newCorrelationId();
     try {
@@ -195,8 +288,19 @@ export class TurnStore {
       }
     } finally {
       this.controllers.delete(conversationId);
+      this.keepDraft(conversationId, draft);
       await this.settle(conversationId);
     }
+  }
+
+  /** A message with files that was refused: its text and files go back to the composer. */
+  private keepDraft(conversationId: string, draft: Omit<Draft, "nonce"> | undefined): void {
+    const turn = this.turns.get(conversationId);
+    if (!draft || !turn || turn.stored || turn.status !== "failed") return;
+    // A file that is gone is uploaded again.
+    const gone = turn.error?.envelope?.contractCode === "file_missing";
+    const files = gone ? draft.files.map((a) => ({ ...a, uploaded: undefined })) : draft.files;
+    this.update(conversationId, { notSent: true, restore: { nonce: ++drafts, text: draft.text, files } });
   }
 
   /** Applies one event; returns true when the step ended on the server. */
@@ -210,6 +314,7 @@ export class TurnStore {
           assistantId: String(data.assistant_message_id),
           userMessage: (data.user_message as Message | null) ?? turn.userMessage,
           model: (data.model as string) ?? turn.model,
+          fileNotes: (data.file_notes as FileNote[] | undefined) ?? [],
         });
         this.touchInCache(conversationId);
         return false;

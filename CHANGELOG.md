@@ -33,6 +33,12 @@ All notable changes to this project are documented in this file. The format foll
   it and its backups hold data from the connected systems until the conversation is deleted or
   the answer is removed (regenerate or an edit). The storage declaration and the person's export
   name it.
+- **Files in conversations.** work-db now keeps the files persons attach to messages, with the
+  text read from them, until the conversation or the message is deleted: at most
+  `WORK_FILES_PERSON_MAX_BYTES` (200 MiB) per person, which backups carry too. Documents and
+  pictures need the text extraction of the core 1.16.0 (profile `work`); without it, text files
+  only. A model sees pictures only where LiteLLM names it (`model_info.supports_vision: true`).
+  work-web now takes requests of up to 21 MiB under `/api/`.
 - **Search migration.** The first start adds a column and two indexes for the search and rewrites
   the table of messages: about 75 seconds for 160,000 messages with 172 MB of text on a developer
   machine, and longer with more. The table with its indexes then takes about four times the size
@@ -57,6 +63,19 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Documents and pictures in a conversation** (#57): files are added to a message by button,
+  drop and paste. The text extraction of the core reads PDF, Office and picture files, also
+  scans; work-bff parses none of them, and text files work without the service. The model gets
+  the text, or the picture itself where it sees pictures, as foreign content with file name and
+  data class, within `WORK_FILE_CONTEXT_CHARS`, less where the platform catalogue names a small
+  window of the model; the conversation says when a file was used only in part. Files count as
+  `WORK_FILE_DATA_CLASS`, are deleted with their conversation or message, and are part of the
+  person's export; the export through papaia Me (16 MiB) and `papaia-ctl` (100 MiB) lists
+  every file but leaves out content and text that do not fit. New settings `WORK_EXTRACT_URL`,
+  `WORK_FILE_MAX_BYTES`, `WORK_FILES_PER_MESSAGE`, `WORK_FILES_PERSON_MAX_BYTES`,
+  `WORK_FILE_CONTEXT_CHARS` and `WORK_FILE_PICTURE_MAX_BYTES`. New routes under
+  `/api/v1/conversations/{id}/files`. The files and their text are not searched. Migration of
+  work-db: a new table and an empty column.
 - **Web search with sources** (#58): the web search of the core is a tool server of the
   workplace. Once approved it is on in new conversations, the model decides whether a question
   needs a search, and each person switches it off per conversation. The answer lists the sources

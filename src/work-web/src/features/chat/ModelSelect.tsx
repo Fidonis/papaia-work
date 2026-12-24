@@ -49,7 +49,14 @@ export function ModelSelect({ value, onChange, disabled, dataClass }: Props) {
 }
 
 /** The model of an existing conversation; the choice is stored with the conversation. */
-export function ConversationModelSelect({ conversationId, disabled }: { conversationId: string; disabled?: boolean }) {
+interface ConversationProps {
+  conversationId: string;
+  disabled?: boolean;
+  /** With files attached to the message being written: the class the conversation gets. */
+  dataClass?: string | null;
+}
+
+export function ConversationModelSelect({ conversationId, disabled, dataClass }: ConversationProps) {
   const conversation = useConversation(conversationId);
   const queryClient = useQueryClient();
 
@@ -68,7 +75,7 @@ export function ConversationModelSelect({ conversationId, disabled }: { conversa
       value={conversation.data?.model ?? null}
       onChange={(model) => void change(model)}
       disabled={disabled}
-      dataClass={conversation.data?.data_class}
+      dataClass={dataClass ?? conversation.data?.data_class}
     />
   );
 }

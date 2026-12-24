@@ -7,6 +7,7 @@ import { useCallback } from "react";
 
 import { ApiError, localEnvelope } from "../api/client";
 import { useI18n, type Locale, type MessageKey } from "../i18n";
+import { fileErrorKey } from "../features/chat/files";
 import { isDataClass } from "./dataClasses";
 
 /**
@@ -71,6 +72,12 @@ export function failureParts(
 ): string[] {
   if (failure.code === NETWORK) return [t("error.network")];
   const text = displayTextOf(failure, locale);
+  // A refused file says why (the envelope's contract code); the kit's codes have no words for it.
+  const file = fileErrorKey(failure.envelope?.contractCode);
+  if (file) {
+    const reference = failure.correlationId ? text.parts.slice(-1) : [];
+    return [t(file), ...reference];
+  }
   const parts = failure.correlationId ? [...text.parts] : [text.part1, text.todo];
   const named = classLine(failure, t);
   if (named) parts.splice(1, 0, named);

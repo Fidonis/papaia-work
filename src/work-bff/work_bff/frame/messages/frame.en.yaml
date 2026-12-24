@@ -42,3 +42,4 @@ export.sources: "Sources:"
 export.page: page
 export.pages: pages
 export.personal: personal documents
+export.files: "Files:"

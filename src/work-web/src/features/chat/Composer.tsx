@@ -4,16 +4,31 @@
 // grow with its text; the keys stay here, since the person chooses between Enter and Ctrl+Enter.
 
 import { classes } from "@papaia/kit";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
-import { Button } from "../../frame/controls";
+import type { FilesInfo } from "../../api/types";
+import { Button, IconButton } from "../../frame/controls";
+import { numberText } from "../../frame/formats";
+import { Icon } from "../../frame/Icon";
 import { fitField } from "../../frame/side-panel";
 import { useI18n } from "../../i18n";
+import { ErrorText } from "../../lib/errors";
+import { fileErrorKey, isPicture, shownName, toAttachment, type Attachment } from "./files";
+import type { Draft } from "./turns";
 
 interface Props {
   partnerName: string;
   busy: boolean;
-  onSend: (text: string) => void;
+  onSend: (text: string, files?: Attachment[]) => void;
   onStop: () => void;
   autoFocus?: boolean;
   large?: boolean;
@@ -27,6 +42,14 @@ interface Props {
   above?: ReactNode;
   /** The choice of the conversation partner (the model), in the note below the row. */
   partner?: ReactNode;
+  /** With it, files can be attached: by button, drop and paste. */
+  files?: FilesInfo;
+  /** False: the chosen model does not see pictures. */
+  seesPictures?: boolean;
+  /** Told how many files are attached. */
+  onFiles?: (count: number) => void;
+  /** A message that was not sent, taken back with its files. */
+  restore?: Draft | null;
 }
 
 export function Composer({
@@ -41,9 +64,18 @@ export function Composer({
   toolbar,
   above,
   partner,
+  files: limits,
+  seesPictures = true,
+  onFiles,
+  restore,
 }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [tooMany, setTooMany] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [restoreSeen, setRestoreSeen] = useState<number | undefined>(undefined);
+  const picker = useRef<HTMLInputElement>(null);
   const [presetSeen, setPresetSeen] = useState<number | undefined>(undefined);
   const area = useRef<HTMLTextAreaElement>(null);
 
@@ -53,23 +85,69 @@ export function Composer({
     setText(preset.text);
   }
 
+  if (restore && restore.nonce !== restoreSeen) {
+    setRestoreSeen(restore.nonce);
+    // What the person typed since stays behind the text that comes back.
+    setText(text.trim() ? `${restore.text}\n${text}` : restore.text);
+    setFiles([...restore.files, ...files]);
+  }
+
   useEffect(() => {
     if (preset) area.current?.focus();
   }, [preset]);
+
+  useEffect(() => {
+    onFiles?.(files.length);
+  }, [files.length, onFiles]);
 
   // The kit fits the field on typing; text set from here (a suggestion, sending) needs a call.
   useEffect(() => {
     fitField(area.current);
   }, [text]);
 
+  const blocked = files.some((a) => a.problem);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (busy) return;
     const value = text.trim();
-    if (!value) return;
-    onSend(value);
+    if (!value || blocked) return;
+    if (files.length) onSend(value, files);
+    else onSend(value);
     setText("");
+    setFiles([]);
+    setTooMany(false);
   };
+
+  const add = (incoming: File[]) => {
+    if (!limits || !incoming.length) return;
+    const room = Math.max(limits.per_message - files.length, 0);
+    setTooMany(incoming.length > room);
+    setFiles([...files, ...incoming.slice(0, room).map((file) => toAttachment(file, limits))]);
+  };
+  const remove = (key: string) => {
+    setFiles(files.filter((a) => a.key !== key));
+    setTooMany(false);
+    area.current?.focus();
+  };
+  const carriesFiles = (event: DragEvent) => Boolean(limits) && event.dataTransfer.types.includes("Files");
+  const onDrop = (event: DragEvent) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    setDragging(false);
+    add(Array.from(event.dataTransfer.files));
+  };
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = Array.from(event.clipboardData.files);
+    // Copied text often comes with a picture of itself: then the text is meant.
+    if (!limits || !pasted.length || event.clipboardData.types.includes("text/plain")) return;
+    event.preventDefault();
+    add(pasted);
+  };
+
+  const sizeText = (bytes: number) =>
+    bytes < 1024 * 1024
+      ? `${numberText(locale, Math.ceil(bytes / 1024))} KB`
+      : `${numberText(locale, bytes / 1024 / 1024, 1)} MB`;
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -81,8 +159,62 @@ export function Composer({
   };
 
   return (
-    <form className={classes.composer} onSubmit={submit}>
+    <form
+      className={dragging ? `${classes.composer} dragging` : classes.composer}
+      onSubmit={submit}
+      onDragOver={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={onDrop}
+    >
       {above ? <div className={classes.composerAbove}>{above}</div> : null}
+      {limits ? (
+        <p className="pk-sr-only" role="status">
+          {files.length ? t("files.count", { count: String(files.length) }) : ""}
+        </p>
+      ) : null}
+      {files.length ? (
+        <ul className="file-chips" aria-label={t("files.attached")}>
+          {files.map((attachment) => {
+            const name = shownName(attachment.file.name);
+            const refused = fileErrorKey(attachment.problem ?? attachment.failure?.envelope?.contractCode);
+            return (
+              <li key={attachment.key} className={refused || attachment.failure ? "refused" : undefined}>
+                <Icon name="file-text" size="sm" />
+                <bdi>{name}</bdi>
+                <span className="muted">{sizeText(attachment.file.size)}</span>
+                <IconButton label={t("files.remove", { name })} icon="close" onClick={() => remove(attachment.key)} />
+                {attachment.problem ? (
+                  <span className="file-problem">{refused ? t(refused) : null}</span>
+                ) : attachment.failure ? (
+                  <span className="file-problem">
+                    <ErrorText failure={attachment.failure} />
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {tooMany && limits ? (
+        <p className="file-hint" role="alert">
+          {t("files.tooMany", { count: String(limits.per_message) })}
+        </p>
+      ) : null}
+      {files.length && limits ? (
+        <>
+          {!limits.extraction ? <p className="file-hint">{t("files.noExtraction")}</p> : null}
+          {limits.extraction && !seesPictures && files.some((a) => isPicture(a.file)) ? (
+            <p className="file-hint">{t("files.noVision")}</p>
+          ) : null}
+          {!text.trim() ? <p className="file-hint">{t("files.ask")}</p> : null}
+        </>
+      ) : null}
       <label className="pk-sr-only" htmlFor="composer-input">
         {t("chat.placeholder", { partner: partnerName })}
       </label>
@@ -94,17 +226,44 @@ export function Composer({
         placeholder={t("chat.placeholder", { partner: partnerName })}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         autoFocus={autoFocus}
         aria-describedby="composer-input-hint"
       />
       <div className={classes.composerRow}>
-        {toolbar ? <div className={classes.composerTools}>{toolbar}</div> : null}
+        {toolbar || limits ? (
+          <div className={classes.composerTools}>
+            {limits ? (
+              <>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  data-testid="composer-files"
+                  onChange={(event) => {
+                    add(Array.from(event.target.files ?? []));
+                    // The same file can be chosen again.
+                    event.target.value = "";
+                  }}
+                />
+                <IconButton
+                  label={t("files.attach")}
+                  icon="paperclip"
+                  title={limits.extraction ? t("files.attach") : t("files.noExtraction")}
+                  onClick={() => picker.current?.click()}
+                />
+              </>
+            ) : null}
+            {toolbar}
+          </div>
+        ) : null}
         {busy ? (
           <Button icon="square" data-pk-composer-stop="" onClick={onStop}>
             {t("chat.stop")}
           </Button>
         ) : (
-          <Button icon="send" variant="primary" type="submit" data-pk-composer-send="" disabled={!text.trim()}>
+          <Button icon="send" variant="primary" type="submit" data-pk-composer-send="" disabled={!text.trim() || blocked}>
             {t("chat.send")}
           </Button>
         )}

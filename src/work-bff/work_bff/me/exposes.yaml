@@ -96,12 +96,13 @@ exposes:
           title: {de: "Gespräche", en: "Conversations"}
           purpose:
             de: >-
-              Gespräche mit dem Modell: Nachrichten, Werkzeugaufrufe mit ihren Argumenten und
-              Ergebnissen und wartende Bestätigungen, damit die Person sie wieder öffnen und
-              fortsetzen kann.
+              Gespräche mit dem Modell: Nachrichten, angehängte Dateien mit ihrem Text,
+              Werkzeugaufrufe mit ihren Argumenten und Ergebnissen und wartende Bestätigungen,
+              damit die Person sie wieder öffnen und fortsetzen kann.
             en: >-
-              Conversations with the model: messages, tool calls with their arguments and
-              results, and pending confirmations, so the person can reopen and continue them.
+              Conversations with the model: messages, attached files with their text, tool calls
+              with their arguments and results, and pending confirmations, so the person can
+              reopen and continue them.
           legal_basis:
             de: >-
               Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die

@@ -420,7 +420,9 @@ async def data_export(request: HttpRequest, state: State) -> JSONResponse:
     require_fresh(acting)
     # The token carries no name or address; papaia Me shows those from the person's account.
     person = {"sub": acting.sub, "name": None, "email": None}
-    document = await data.export_document(state.db.sessionmaker, acting.sub, person=person)
+    document = await data.export_document(
+        state.db.sessionmaker, acting.sub, person=person, max_bytes=data.ME_EXPORT_MAX_BYTES
+    )
     return _answer(document)
 
 

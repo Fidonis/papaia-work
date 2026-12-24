@@ -33,6 +33,7 @@ class Source(StrEnum):
     LLM = "llm"  # LLMError: the model service
     MAIL = "mail"  # MailError: mail servers and the mail provider
     MCP = "mcp"  # McpError and the outcomes of a tool call
+    FILE = "file"  # FileRefused: a file of a conversation
 
 
 class Path(StrEnum):
@@ -70,6 +71,7 @@ _MAIL_UPSTREAM = Target("WORK-MAIL-101", 502)
 _MCP_SETUP = Target("WORK-MCP-003", 403)
 _MCP_UPSTREAM = Target("WORK-MCP-101", 502)
 _MCP_SIGN_IN_KIND = Target("WORK-MCP-005")
+_FILE_SERVICE = Target("PK-UPSTREAM-001", 503)
 
 # Mail connection failures: the server details just entered are wrong while an account is saved;
 # the server fails while the account is in use.
@@ -126,6 +128,32 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.DATASET, "unreadable_file", _A): Target("WORK-ANALYSIS-003"),
     (Source.DATASET, "file_empty", _A): Target("WORK-ANALYSIS-003"),
     (Source.DATASET, "no_rows", _A): Target("WORK-ANALYSIS-003"),
+    # --- files of a conversation ----------------------------------------------------------------
+    # The kit has no codes for them: the answer names the reason as `contract_code`, which for a
+    # refusal of the extraction service is the code of its contract.
+    **{
+        (Source.FILE, code, _A): _INPUT
+        for code in (
+            "file_empty",
+            "file_too_large",
+            "too_many_files",
+            "storage_full",
+            "too_many_pages",
+            "too_many_scanned_pages",
+            "image_too_large",
+            "content_too_large",
+            "unsupported_type",
+            "encrypted",
+            "unreadable",
+            "extraction_off",
+        )
+    },
+    # A file that is named to be sent is not there (any more).
+    (Source.FILE, "file_missing", _A): _CONFLICT,
+    (Source.FILE, "extraction_unavailable", _A): _FILE_SERVICE,
+    (Source.FILE, "busy", _A): _FILE_SERVICE,
+    (Source.FILE, "timeout", _A): Target("PK-UPSTREAM-001", 504),
+    (Source.FILE, "extraction_failed", _A): Target("PK-UPSTREAM-001", 502),
     # --- mail -----------------------------------------------------------------------------------
     (Source.HTTP, "mail_disabled", _A): _NOT_FOUND,
     (Source.MAIL, "not_found", _A): _NOT_FOUND,

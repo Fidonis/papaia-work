@@ -51,7 +51,7 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
     await database.dispose()
 
 
-def _system(*, results: bool, unsent: bool) -> str:
+def _system(*, results: bool, unsent: bool, files: bool) -> str:
     return "Sie sind papaia."
 
 

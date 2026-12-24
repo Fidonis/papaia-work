@@ -391,8 +391,10 @@ def test_nginx_keeps_work_bffs_metrics_off_the_edge() -> None:
 
 def test_the_api_keeps_its_stream_settings() -> None:
     body = _pick(_locations(_render()), "/api/v1/conversations/1/messages").body
-    for line in ("proxy_buffering off;", "proxy_read_timeout 900s;", "client_max_body_size 12m;"):
+    for line in ("proxy_buffering off;", "proxy_read_timeout 900s;", "client_max_body_size 21m;"):
         assert line in body
+    # An upload is passed on as it arrives: the container's /tmp does not hold the largest one.
+    assert "proxy_request_buffering off;" in body
 
 
 def test_the_headers_come_from_the_server_block_only() -> None:

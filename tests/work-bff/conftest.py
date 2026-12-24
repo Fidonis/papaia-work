@@ -217,6 +217,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
         exchange_transport: httpx.BaseTransport | None = None,
         me_keys: KeyProvider | None = None,
         prefs_transport: JsonTransport | None = None,
+        extract_transport: httpx.AsyncBaseTransport | None = None,
         raise_server_exceptions: bool = True,
         **overrides: Any,
     ) -> TestClient:
@@ -230,6 +231,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
             exchange_transport=exchange_transport,
             me_keys=me_keys,
             prefs_transport=prefs_transport,
+            extract_transport=extract_transport,
         )
         client = TestClient(app, raise_server_exceptions=raise_server_exceptions)
         client.__enter__()
@@ -258,7 +260,8 @@ def signed_in(client: TestClient) -> TestClient:
 def read_events(response: httpx.Response) -> list[tuple[str, dict[str, Any]]]:
     events: list[tuple[str, dict[str, Any]]] = []
     for block in response.text.split("\n\n"):
-        if not block.strip():
+        # A block that starts with a colon is a comment, the keep-alive of an upload.
+        if not block.strip() or block.startswith(":"):
             continue
         name = ""
         data = ""

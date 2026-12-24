@@ -54,7 +54,7 @@ function show(content: string, tools: ToolLine[], locale: "de" | "en" = "de") {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <I18nProvider locale={locale}>
-        <MessageView message={message} partnerName="papaia" isLast busy={false} />
+        <MessageView conversationId="c1" message={message} partnerName="papaia" isLast busy={false} />
       </I18nProvider>
     </QueryClientProvider>,
   );

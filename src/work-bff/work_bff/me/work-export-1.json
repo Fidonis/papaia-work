@@ -119,6 +119,29 @@
         }
       }
     },
+    "files": {
+      "description": "The files the person brought to conversations, with the text read from them; `content` is the file in base64. `message` is the index of the carrying message in its conversation, null while the file was not sent. Where the consumer of the export takes only so much (papaia Me, the command line), content and text that do not fit are null and `left_out` says so; the download in the workplace holds every file.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "conversation_id", "message", "name", "media_type", "size", "pages", "truncated", "text", "content", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "conversation_id": {"type": "string"},
+          "message": {"type": ["integer", "null"], "minimum": 0},
+          "name": {"type": "string"},
+          "media_type": {"type": "string"},
+          "size": {"type": "integer", "minimum": 0},
+          "pages": {"type": ["integer", "null"]},
+          "truncated": {"type": "boolean"},
+          "text": {"type": ["string", "null"]},
+          "content": {"type": ["string", "null"], "contentEncoding": "base64"},
+          "left_out": {"type": "string", "const": "size_limit"},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
     "tool_calls": {
       "description": "Tool calls of the person's conversations with their arguments and the text the tool returned.",
       "type": "array",

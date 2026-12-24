@@ -30,7 +30,7 @@ from work_bff.audit import WorkAudit
 from work_bff.config import Settings, get_settings
 from work_bff.db import Database
 from work_bff.erasure import person
-from work_bff.me.data import export_document
+from work_bff.me.data import CTL_EXPORT_MAX_BYTES, export_document
 
 logger = logging.getLogger("work_bff.cli")
 
@@ -128,7 +128,9 @@ async def person_export(settings: Settings) -> dict[str, Any]:
     async def run(db: Database, _audit: WorkAudit) -> dict[str, Any]:
         # Name and address live in the identity provider; the core adds them to its export.
         person_fields = {"sub": sub, "name": None, "email": None}
-        return await export_document(db.sessionmaker, sub, person=person_fields)
+        return await export_document(
+            db.sessionmaker, sub, person=person_fields, max_bytes=CTL_EXPORT_MAX_BYTES
+        )
 
     return await _with_db(settings, run)
 

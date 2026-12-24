@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from papaia_kit.correlation import CORRELATION_HEADER
-from papaia_kit.errors import CONTENT_TYPE, ErrorClass, build_envelope
+from papaia_kit.errors import CONTENT_TYPE, ErrorClass, ErrorEnvelope, build_envelope
 from papaia_kit.ui.prefs import language_from_accept
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -25,6 +25,7 @@ from work_bff.engine.llm import LLMError
 from work_bff.engine.turns import TurnError
 from work_bff.erasure import JournalWriteError
 from work_bff.errors import TABLE, Path, Source, Target, WorkError, by_status, translate
+from work_bff.files.extract import FileRefused
 from work_bff.mail.model import MailError
 from work_bff.mcp.model import McpError
 
@@ -36,17 +37,23 @@ def language(request: Request) -> str:
     return language_from_accept(request.headers.get("accept-language"))
 
 
-def problem(
+def refusal(
     request: Request,
     target: Target,
     *,
     cause: str = "",
     detail: str = "",
-    headers: Mapping[str, str] | None = None,
-) -> JSONResponse:
+    contract_code: str | None = None,
+) -> ErrorEnvelope:
+    """The envelope of an error, logged with the request's correlation id; also for an error
+    inside a stream, which has answered 200 already."""
     correlation_id = request_correlation_id(request)
     envelope = build_envelope(
-        target.code, correlation_id=correlation_id, lang=language(request), status=target.status
+        target.code,
+        correlation_id=correlation_id,
+        lang=language(request),
+        status=target.status,
+        contract_code=contract_code,
     )
     # A session that ended is routine; everything else is what support may be asked about.
     if envelope.error_class is ErrorClass.UNAUTHENTICATED:
@@ -66,6 +73,34 @@ def problem(
         correlation_id,
         f": {detail}" if detail else "",
     )
+    return envelope
+
+
+def file_refusal(request: Request, exc: FileRefused) -> ErrorEnvelope:
+    return refusal(
+        request,
+        translate(Source.FILE, exc.code),
+        cause=f"file:{exc.code}",
+        detail=exc.detail[:300],
+        contract_code=exc.code,
+    )
+
+
+def problem(
+    request: Request,
+    target: Target,
+    *,
+    cause: str = "",
+    detail: str = "",
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
+    return _response(request, refusal(request, target, cause=cause, detail=detail), headers)
+
+
+def _response(
+    request: Request, envelope: ErrorEnvelope, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
+    correlation_id = request_correlation_id(request)
     sent = {**(headers or {}), **envelope.http_headers(), CORRELATION_HEADER: correlation_id}
     return JSONResponse(
         envelope.to_dict(), status_code=envelope.status, headers=sent, media_type=CONTENT_TYPE
@@ -76,6 +111,10 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(WorkError)
     async def _work(request: Request, exc: WorkError) -> JSONResponse:
         return problem(request, exc.target, cause=exc.internal, detail=exc.detail)
+
+    @app.exception_handler(FileRefused)
+    async def _file(request: Request, exc: FileRefused) -> JSONResponse:
+        return _response(request, file_refusal(request, exc))
 
     @app.exception_handler(JournalWriteError)
     async def _journal(request: Request, exc: JournalWriteError) -> JSONResponse:

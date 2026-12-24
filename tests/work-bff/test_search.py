@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import insert, text
 
 from conftest import assert_envelope, read_events
 from work_bff import search
@@ -546,13 +546,17 @@ def test_a_message_of_a_wide_script_is_stored_and_found(postgres: TestClient) ->
 async def test_the_search_migration_takes_a_message_of_a_wide_script(postgres_url: str) -> None:
     db = Database(postgres_url)
     try:
-        await db.migrate(MIGRATIONS[: MIGRATIONS.index(m0003_add_conversation_search.MIGRATION)])
+        before = MIGRATIONS.index(m0003_add_conversation_search.MIGRATION)
+        await db.migrate(MIGRATIONS[:before])
         async with db.sessionmaker() as session:
             conversation = Conversation(owner=ME, title="")
-            conversation.messages = [Message(position=0, role="user", content=_wide_text())]
             session.add(conversation)
+            await session.flush()
+            # Into the table: the model has columns the database does not have at this revision.
+            row = {"conversation_id": conversation.id, "position": 0, "role": "user"}
+            await session.execute(insert(Message.__table__).values(content=_wide_text(), **row))
             await session.commit()
 
-        assert await db.migrate() == [m0003_add_conversation_search.MIGRATION.revision]
+        assert await db.migrate() == [m.revision for m in MIGRATIONS[before:]]
     finally:
         await db.dispose()

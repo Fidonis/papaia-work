@@ -14,6 +14,9 @@ import {
   type ErrorEnvelope,
 } from "@papaia/kit";
 
+import { readEvents } from "./sse";
+import type { FileInfo } from "./types";
+
 export const CORRELATION_HEADER = "X-Papaia-Correlation-Id";
 
 let csrfToken = "";
@@ -140,6 +143,43 @@ export async function api<T>(
   if (!response.ok) throw await errorFrom(response, correlationId);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+/**
+ * Uploads a file of a conversation. Reading it takes time (OCR), so work-bff answers with a
+ * stream: comments while it reads, then `file.stored` or `file.refused` with the envelope.
+ */
+export async function uploadConversationFile(
+  conversationId: string,
+  file: File,
+  signal: AbortSignal,
+): Promise<FileInfo> {
+  const correlationId = newCorrelationId();
+  // The name travels in a header, since access logs keep addresses; a lone surrogate, which
+  // cannot be encoded, becomes U+FFFD.
+  const name = new TextDecoder().decode(new TextEncoder().encode(file.name || "upload"));
+  const response = await fetch(`/api/v1/conversations/${conversationId}/files`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      ...headers("POST", false, correlationId),
+      "Content-Type": "application/octet-stream",
+      "X-File-Name": encodeURIComponent(name),
+      Accept: "text/event-stream",
+    },
+    body: file,
+    signal,
+  });
+  if (response.status === 401) signIn();
+  if (!response.ok || !response.body) throw await errorFrom(response, correlationId);
+  for await (const { event, data } of readEvents(response.body)) {
+    if (event === "file.stored") return data as FileInfo;
+    if (event === "file.refused") {
+      const envelope = parseEnvelope(data);
+      throw new ApiError(envelope.status || 422, envelope);
+    }
+  }
+  throw new Error("the upload ended without an answer");
 }
 
 /** Sends a file as the request body as it is; work-bff caps the size while reading. */

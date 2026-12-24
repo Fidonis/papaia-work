@@ -79,6 +79,8 @@ class LLMClient:
         self._models_at = 0.0
         # Models LiteLLM marks as not supporting tools; unknown models may use them.
         self._no_tools: set[str] = set()
+        # Models LiteLLM marks as seeing pictures; unknown models get none.
+        self._vision: set[str] = set()
         self._lock = asyncio.Lock()
 
     async def aclose(self) -> None:
@@ -114,6 +116,14 @@ class LLMClient:
         models = await self.models()
         return [m for m in models if m in self._no_tools]
 
+    async def vision(self, model: str) -> bool:
+        await self.models()
+        return model in self._vision
+
+    async def seeing(self) -> list[str]:
+        models = await self.models()
+        return [m for m in models if m in self._vision]
+
     async def default_model(self) -> str | None:
         models = await self.models()
         if self._default and self._default in models:
@@ -127,16 +137,24 @@ class LLMClient:
             if response.status_code == 200:
                 ids: list[str] = []
                 no_tools: set[str] = set()
+                # A request may go to any deployment of an alias: all of them must see.
+                seeing: set[str] = set()
+                blind: set[str] = set()
                 for entry in response.json().get("data", []):
                     name = entry.get("model_name")
                     info = entry.get("model_info") or {}
                     mode = info.get("mode")
+                    if name and (mode is None or mode in _CHAT_MODES):
+                        (seeing if info.get("supports_vision") is True else blind).add(str(name))
                     if name and (mode is None or mode in _CHAT_MODES) and name not in ids:
                         ids.append(str(name))
                         if info.get("supports_function_calling") is False:
                             no_tools.add(str(name))
                 self._no_tools = no_tools
+                self._vision = seeing - blind
                 return ids
+            # Without the model information no model is known to see pictures.
+            self._vision = set()
             response = await self._http.get("/v1/models")
             response.raise_for_status()
             return _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))
