@@ -662,3 +662,31 @@ def test_the_administration_works_while_the_model_gateway_is_down(
     assert response.status_code == 200, response.text
     assert response.json()["models"] == []
     assert {o["ref"] for o in response.json()["tools"]} == {"qdrant", "outside"}
+
+
+@pytest.mark.parametrize("switched_off", [False, True])
+def test_a_preset_leaves_the_calculation_tools_to_the_persons_default(
+    mcp_client: Callable[..., TestClient],
+    presets_file: Path,
+    fake_llm: FakeLiteLLM,
+    switched_off: bool,
+) -> None:
+    client = mcp_client(presets_file=str(presets_file), calculation_tools="on")
+    sign_in(client)
+    approve(client, "qdrant", ["search", "delete_collection"])
+    if switched_off:
+        body = {"items": {"builtin-calculation": False}}
+        assert client.put("/api/v1/me/mcp-defaults", json=body).status_code == 200
+    created = client.post("/api/v1/admin/presets", json={"content": content(), "roles": []})
+    assert created.status_code == 201, created.text
+    enable(client, created.json()["id"])
+
+    ask(client, start(client, created.json()["id"])["id"])
+
+    names = [t["function"]["name"] for t in fake_llm.requests[-1]["tools"]]
+    assert "qdrant__search" in names
+    assert ("calc__calculate" in names) is not switched_off
+    if not switched_off:
+        # The rules of the workplace come first, the preset follows them.
+        rules = instructions(fake_llm)
+        assert rules.index("Rechnen: Berechnen Sie") < rules.index("Antworte nur aus den")
