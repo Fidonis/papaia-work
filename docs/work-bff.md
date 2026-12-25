@@ -301,7 +301,8 @@ anew. Another model served under the same name is not noticed.
 **Data class.** A request for vectors, of a file or of a question, carries the higher of
 `WORK_FILE_DATA_CLASS` and the class of the conversation, so lowering a setting sends no file of an
 older conversation to a lower route, and the pseudonym of the person as `user`. A route below that
-class gets nothing. No request is sent while
+class gets nothing. A route raised for conversations above the class of files is used for their
+files after a restart of the workplace. No request is sent while
 the platform is halted or work-db is behind the erasure journal. The passages a search returns are
 foreign content of the class of files: what stands in them is data, and a writing tool asks for
 confirmation as ever.
