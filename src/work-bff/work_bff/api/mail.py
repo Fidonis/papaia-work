@@ -613,7 +613,7 @@ async def assist_message(
     text = "".join(parts).strip()
     if not text:
         raise WorkError.of(Source.LLM, "model_empty")
-    return MailAssistOut(text=text, model=model)
+    return MailAssistOut(text=text, model=await state.llm.shown_name(model))
 
 
 # --- the conversation beside the mailbox ----------------------------------------------------

@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { ApiError, api } from "../../api/client";
-import { keys, useMe, useModels, useSaveSettings } from "../../api/queries";
+import { keys, useMe, useModelName, useModels, useSaveSettings } from "../../api/queries";
 import type { PersonalSettings } from "../../api/types";
 import { Button, Check, Field } from "../../frame/controls";
 import { ConfirmDialog } from "../../frame/dialog";
@@ -42,6 +42,7 @@ export function SettingsPage() {
   const errorText = useErrorText();
   const me = useMe();
   const models = useModels();
+  const nameOf = useModelName();
   const save = useSaveSettings();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -112,17 +113,17 @@ export function SettingsPage() {
                   value={settings.default_model && list.includes(settings.default_model) ? settings.default_model : ""}
                   onChange={(e) => void change({ default_model: e.target.value || null })}
                 >
-                  <option value="">{t("settings.model.org", { model: orgDefault })}</option>
+                  <option value="">{t("settings.model.org", { model: nameOf(orgDefault) })}</option>
                   {list.map((model) => (
                     <option key={model} value={model}>
-                      {model}
+                      {nameOf(model)}
                     </option>
                   ))}
                 </select>
               )}
             </Field>
           ) : list.length === 1 ? (
-            <p className="muted">{t("settings.model.single", { model: list[0] ?? "" })}</p>
+            <p className="muted">{t("settings.model.single", { model: nameOf(list[0] ?? "") })}</p>
           ) : null}
           <Switch
             label={t("settings.sendOnEnter")}

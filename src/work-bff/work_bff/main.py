@@ -127,6 +127,7 @@ def create_app(
             not_chat=("papaia-embed", settings.embedding_model),
             cache_seconds=settings.models_cache_seconds,
             transport=llm_transport,
+            names_file=settings.model_names_file,
         )
         oidc = None
         if settings.auth_mode == "oidc":

@@ -151,6 +151,8 @@ export interface Profile {
 export interface ModelList {
   models: string[];
   default: string | null;
+  /** The name of the model behind an alias, where it is known: what persons read. */
+  names?: Record<string, string>;
   /** Models that cannot use tools. */
   no_tools?: string[];
   /** The class of each model's route where the platform catalogue names it (papaia ADR 0031). */

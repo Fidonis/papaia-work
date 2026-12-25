@@ -138,6 +138,12 @@ export function useModels() {
   });
 }
 
+/** The name persons read for a model id: the model behind an alias, else the id itself. */
+export function useModelName(): (model: string) => string {
+  const names = useModels().data?.names;
+  return (model) => (names && Object.hasOwn(names, model) ? (names[model] ?? model) : model);
+}
+
 export function useConversations() {
   return useQuery({
     queryKey: keys.conversations,

@@ -6,7 +6,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api, ApiError } from "../../api/client";
-import { keys, useAdminPreset, useMe, usePresetOptions } from "../../api/queries";
+import { keys, useAdminPreset, useMe, useModelName, usePresetOptions } from "../../api/queries";
 import type { AdminPreset, Localized, PresetContent, PresetOptions } from "../../api/types";
 import { Button, Check, Field, Notice } from "../../frame/controls";
 import { useFrameTitle } from "../../frame/FrameBridge";
@@ -105,6 +105,7 @@ export function PresetAdminPage() {
 
 function Editor({ preset, options }: { preset: AdminPreset | null; options: PresetOptions }) {
   const { t } = useI18n();
+  const nameOf = useModelName();
   const source = useSourceText();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -273,7 +274,7 @@ function Editor({ preset, options }: { preset: AdminPreset | null; options: Pres
                   <option value="">{t("presets.f.modelNone")}</option>
                   {models.map((model) => (
                     <option key={model} value={model}>
-                      {model}
+                      {nameOf(model)}
                     </option>
                   ))}
                 </select>
@@ -311,6 +312,7 @@ function NewVersion({
   decide: (take: boolean) => void;
 }) {
   const { t } = useI18n();
+  const nameOf = useModelName();
   const language = (l: Language) => t(`presets.lang.${l}` as MessageKey);
   const titles = new Map(options.tools.map((tool) => [tool.ref, tool.title]));
   const shown = (content: PresetContent): [string, string][] => [
@@ -321,7 +323,7 @@ function NewVersion({
       ]),
     ),
     [t("presets.f.tools"), content.tools.map((ref) => titles.get(ref) ?? ref).join(", ")],
-    [t("presets.f.model"), content.model ?? t("presets.f.modelNone")],
+    [t("presets.f.model"), content.model ? nameOf(content.model) : t("presets.f.modelNone")],
     ...LANGUAGES.map((l): [string, string] => [
       t("presets.f.examples", { language: language(l) }),
       (content.examples[l] ?? []).join("\n"),

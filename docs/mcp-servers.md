@@ -601,8 +601,8 @@ What the person sees per server in the menu:
 - **Starting a connection.** Switching on a server that needs a sign-in starts it (§11.3); the
   switch turns on when the sign-in succeeds.
 - **Models without tools.** For a model that does not support tools, the menu is disabled with a
-  note. LiteLLM's model information carries `supports_function_calling`, and `engine/llm.py`
-  already reads `/v1/model/info`.
+  note. LiteLLM's model information carries `supports_function_calling`, which `engine/llm.py`
+  reads from `/v1/model/info` where the key may; the key of the papaia stack may not.
 
 ### 10.2 Rules
 

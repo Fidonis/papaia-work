@@ -168,6 +168,8 @@ class PreparedTurn:
     usage: dict[str, int] = field(default_factory=dict)
     # The part of the system message that is a preset of the person's own, "" without one.
     own_section: str = ""
+    # The name of the model persons read, stored with the answer; "" is `model` itself.
+    shown_model: str = ""
     started_at: float = field(default_factory=time.monotonic)
 
 
@@ -357,6 +359,7 @@ async def prepare_turn(
     record_edit: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
     tool_picks: Sequence[dict[str, Any]] = (),
     own_section: str = "",
+    shown_model: str = "",
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
 
@@ -365,6 +368,9 @@ async def prepare_turn(
 
     `files` names uploaded files the new message carries; `file_terms` holds what files are held
     to. `tool_picks` are the tool servers chosen for the question, kept with the answer.
+
+    The conversation keeps `model`, which requests name. The answer keeps `shown_model`, the name
+    of the model behind it, so it stays right when the alias leads to another model later.
 
     `system` writes the instructions, given what the context holds of earlier tool calls
     (`results`, `unsent`) and of files (`files`; `engine/history.py`). `data_class` is the class
@@ -448,7 +454,7 @@ async def prepare_turn(
             role="assistant",
             content="",
             status="streaming",
-            model=model,
+            model=(shown_model or model)[:200],
             tool_picks=list(tool_picks) or None,
         )
         db.add(assistant)
@@ -495,6 +501,7 @@ async def prepare_turn(
             file_notes=earlier.file_notes,
             tool_picks=list(tool_picks),
             own_section=own_section,
+            shown_model=shown_model,
         )
 
 
@@ -542,6 +549,8 @@ async def prepare_resume(
         )
         # The step goes on with what the paused one had of the files.
         paused = await db.get(Message, row.message_id)
+        if paused is not None and paused.model:
+            assistant.model = paused.model
         assistant.file_notes = paused.file_notes if paused is not None else None
         # And with the servers chosen for its question: the choice is not made again.
         assistant.tool_picks = paused.tool_picks if paused is not None else None
@@ -591,6 +600,7 @@ async def prepare_resume(
             file_notes=assistant.file_notes or [],
             tool_picks=assistant.tool_picks or [],
             own_section=own_section,
+            shown_model=assistant.model or "",
         )
 
 
@@ -722,7 +732,7 @@ async def stream_turn(
                 "conversation_id": turn.conversation_id,
                 "assistant_message_id": turn.assistant_id,
                 "user_message": turn.user_message,
-                "model": turn.model,
+                "model": turn.shown_model or turn.model,
                 "data_class": request_class,
                 "file_notes": turn.file_notes,
                 "tool_picks": turn.tool_picks,

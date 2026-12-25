@@ -143,6 +143,8 @@ class FakeLiteLLM:
             {"model_name": "chat-small", "model_info": {"mode": "chat"}},
             {"model_name": "embed", "model_info": {"mode": "embedding"}},
         ]
+        # Whether the key may read `/v1/model/info`. A module key of the core may not.
+        self.info_allowed = True
         self.answer: list[dict[str, Any] | str] = [
             delta("Hallo"),
             delta(", wie kann ich helfen?"),
@@ -188,7 +190,13 @@ class FakeLiteLLM:
         return httpx.Response(200, json={"data": data})
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(
+                200, json={"data": [{"id": entry["model_name"]} for entry in self.model_info]}
+            )
         if request.url.path == "/v1/model/info":
+            if not self.info_allowed:
+                return httpx.Response(403, json={"detail": "not allowed to call this route"})
             return httpx.Response(200, json={"data": self.model_info})
         if request.url.path == "/v1/embeddings":
             return self.embeddings(request)

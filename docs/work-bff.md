@@ -180,6 +180,17 @@ from when they are deleted unless there is activity
 ([development.md](development.md#retention-period-and-clearing-a-history)). The conversation list
 and the analyses state the period and mark what goes within a week.
 
+### Names of models
+
+A request names an alias of the gateway (`papaia-chat`), which stays when the operator changes
+the model. Persons read the name of the model behind it: in the model choice, in the settings, in
+presets and at each answer. The module key of the workplace may not ask the gateway for it
+(`/v1/model/info` answers 403), so the core renders the names to `WORK_MODEL_NAMES_FILE`
+(`engine/names.py`), and `/api/v1/models` returns them as `names`. Without the file, or where an
+alias leads to several models, persons read the alias. Where two offered names lead to the same
+model, the alias follows in brackets. An answer stores the name as it was; answers from before
+0.6.0 keep the alias.
+
 ### Files of a conversation
 
 A message can carry files: documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, HTML),
@@ -237,9 +248,10 @@ characters). The catalogue knows the window of the `papaia-` names, from `model_
 or the local model the core ships behind them; 4,096 is also its value for "not declared" and is
 not acted on. For every other name `WORK_FILE_CONTEXT_CHARS` alone applies.
 
-**Pictures.** A model sees a picture itself where LiteLLM's `/v1/model/info` says
-`supports_vision: true` for every deployment of its name; set `model_info.supports_vision: true`
-in the LiteLLM configuration where LiteLLM does not know the model. It gets PNG, JPEG and GIF up
+**Pictures.** A model sees a picture itself where every deployment of its name declares
+`model_info.supports_vision: true` in the LiteLLM configuration; the core passes that on in its
+file of [model names](#names-of-models). Beside a LiteLLM whose key may read `/v1/model/info`,
+what that says counts as well. It gets PNG, JPEG and GIF up
 to `WORK_FILE_PICTURE_MAX_BYTES` each, at most 8 and 15 MiB of them in one request, the newest
 first. Every other model, format or picture gets the text read from the picture, and the answer
 says so. The stored context of a waiting write holds a reference to a picture, not its bytes.
@@ -295,7 +307,7 @@ until it is done it is searched by words. Switching the search off stops it for 
 Without the model, with a route below the class of the file, or after a request that keeps
 failing, a file is searched by words only. A model that comes back, and a restart, try those files
 again; where it did not answer, they are also tried again an hour later. Vectors belong to the model the alias leads to
-(`litellm_params.model` of `/v1/model/info`): when the gateway names another one, they are made
+(the core's file of [model names](#names-of-models)): when it names another one, they are made
 anew. Another model served under the same name is not noticed.
 
 **Data class.** A request for vectors, of a file or of a question, carries the higher of

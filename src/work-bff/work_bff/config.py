@@ -193,6 +193,9 @@ class Settings(BaseSettings):
     # The presets of add-ons and the operator, rendered by the core beside that catalogue
     # (`presets.json`). Empty or a missing file: no presets of the installation.
     presets_file: str = ""
+    # The models behind the aliases of the gateway, rendered by the core beside that catalogue
+    # (`model-names.json`). Empty or a missing file: persons read the aliases.
+    model_names_file: str = ""
     # Whether people may write presets of their own, private to them, and use them. Off (or
     # false): the existing ones are kept and can only be listed, deleted and exported.
     own_presets: bool = True

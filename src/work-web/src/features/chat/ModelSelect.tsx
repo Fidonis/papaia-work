@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 
 import { api } from "../../api/client";
-import { keys, useConversation, useModels } from "../../api/queries";
+import { keys, useConversation, useModelName, useModels } from "../../api/queries";
 import type { Conversation, ConversationSummary } from "../../api/types";
 import { useI18n } from "../../i18n";
 import { routeTakes } from "../../lib/dataClasses";
@@ -23,6 +23,7 @@ interface Props {
 export function ModelSelect({ value, onChange, disabled, dataClass }: Props) {
   const { t } = useI18n();
   const models = useModels();
+  const nameOf = useModelName();
   const id = useId();
   const list = models.data?.models ?? [];
   if (list.length < 2) return null;
@@ -39,7 +40,7 @@ export function ModelSelect({ value, onChange, disabled, dataClass }: Props) {
           const takes = routeTakes(routes[model], held);
           return (
             <option key={model} value={model} disabled={!takes && model !== current}>
-              {takes ? model : t("chat.modelNotForClass", { model })}
+              {takes ? nameOf(model) : t("chat.modelNotForClass", { model: nameOf(model) })}
             </option>
           );
         })}

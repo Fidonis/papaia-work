@@ -42,6 +42,7 @@ def test_models_without_embeddings(signed_in: TestClient) -> None:
     assert body == {
         "models": ["chat-large", "chat-small"],
         "default": "chat-large",
+        "names": {},
         "no_tools": [],
         "route_classes": {},
         "text_class": "internal",
@@ -57,6 +58,7 @@ def test_models_allowlist_and_default(make_client) -> None:  # type: ignore[no-u
     assert client.get("/api/v1/models").json() == {
         "models": ["chat-small"],
         "default": "chat-small",
+        "names": {},
         "no_tools": [],
         "route_classes": {},
         "text_class": "internal",

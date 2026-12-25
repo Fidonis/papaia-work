@@ -113,11 +113,12 @@ async def _model_options(state: AppState, stored: str | None) -> list[dict[str, 
         async with asyncio.timeout(MODELS_TIMEOUT):
             offered = await state.llm.models()
             default = await state.llm.default_model()
+            names = await state.llm.shown()
     except (LLMError, TimeoutError):
         # Without the model service: the default and the person's own choice stay possible. A write
         # takes no other model then, as nothing says that the person may use it.
-        offered, default = ([stored] if stored else []), None
-    named = plain(default, 40) if default else None
+        offered, default, names = ([stored] if stored else []), None, {}
+    named = plain(names.get(default, default), 40) if default else None
     options: list[dict[str, Any]] = [
         {
             "value": ORG_DEFAULT,
@@ -132,7 +133,7 @@ async def _model_options(state: AppState, stored: str | None) -> list[dict[str, 
     for model in offered:
         # Option values are lower case; models with other ids are not offered here.
         if model != ORG_DEFAULT and _OPTION_VALUE.fullmatch(model) and len(options) < MAX_OPTIONS:
-            options.append({"value": model, "title": _title(model, "Modell")})
+            options.append({"value": model, "title": _title(names.get(model, model), "Modell")})
     return options
 
 

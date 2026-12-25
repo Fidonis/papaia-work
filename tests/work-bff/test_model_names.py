@@ -1,0 +1,172 @@
+"""The names persons read for the aliases of the gateway (`work_bff/engine/names.py`)."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import FakeLiteLLM, read_events
+from work_bff.engine import names
+from work_bff.engine.llm import LLMClient
+from work_bff.engine.names import Behind
+
+
+def names_file(tmp_path: Path, **models: Any) -> Path:
+    path = tmp_path / "model-names.json"
+    entries = {
+        alias.replace("_", "-"): value
+        if isinstance(value, dict)
+        else {"models": value, "vision": False}
+        for alias, value in models.items()
+    }
+    path.write_text(json.dumps({"format": names.FORMAT, "models": entries}), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def stack(
+    make_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
+) -> Callable[..., TestClient]:
+    """The workplace beside a gateway of the core: its key lists aliases, and the information
+    route is closed to it."""
+
+    def factory(path: Path, *aliases: str, **settings: Any) -> TestClient:
+        fake_llm.info_allowed = False
+        fake_llm.model_info = [{"model_name": alias} for alias in aliases or ("papaia-chat",)]
+        client = make_client(model_names_file=str(path), models_cache_seconds=0, **settings)
+        client.get("/auth/login")
+        client.headers["X-CSRF-Token"] = client.get("/api/v1/me").json()["csrf_token"]
+        return client
+
+    return factory
+
+
+def test_an_answer_keeps_the_name_of_its_model(
+    stack: Callable[..., TestClient], fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    client = stack(names_file(tmp_path, papaia_chat=["model-one"]))
+    listed = client.get("/api/v1/models").json()
+    assert (listed["models"], listed["names"]) == (["papaia-chat"], {"papaia-chat": "model-one"})
+
+    cid = client.post("/api/v1/conversations", json={}).json()["id"]
+    url = f"/api/v1/conversations/{cid}/messages"
+    events = read_events(client.post(url, json={"content": "Hallo", "locale": "de"}))
+    assert next(data for name, data in events if name == "turn.started")["model"] == "model-one"
+
+    names_file(tmp_path, papaia_chat=["model-two"])
+    client.post(url, json={"content": "Und jetzt?", "locale": "de"})
+
+    stored = client.get(f"/api/v1/conversations/{cid}").json()
+    answers = [m["model"] for m in stored["messages"] if m["role"] == "assistant"]
+    assert answers == ["model-one", "model-two"]
+    # Requests and the conversation go on naming the alias.
+    assert stored["model"] == "papaia-chat"
+    assert [request["model"] for request in fake_llm.requests] == ["papaia-chat"] * 2
+
+
+def test_without_the_file_people_read_the_alias(
+    stack: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    client = stack(tmp_path / "missing.json")
+    assert client.get("/api/v1/models").json()["names"] == {}
+    cid = client.post("/api/v1/conversations", json={}).json()["id"]
+    client.post(f"/api/v1/conversations/{cid}/messages", json={"content": "Hallo", "locale": "de"})
+    stored = client.get(f"/api/v1/conversations/{cid}").json()
+    assert stored["messages"][-1]["model"] == "papaia-chat"
+
+
+def test_the_file_says_which_model_sees_pictures(
+    stack: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    path = names_file(
+        tmp_path, papaia_chat=["blind"], papaia_big={"models": ["seeing"], "vision": True}
+    )
+    body = stack(path, "papaia-chat", "papaia-big").get("/api/v1/models").json()
+    assert body["vision"] == ["papaia-big"]
+
+
+async def test_the_file_names_the_model_behind_an_embedding_alias(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/model/info":
+            return httpx.Response(403)
+        return httpx.Response(200, json={"data": [{"id": "papaia-chat"}, {"id": "papaia-embed"}]})
+
+    path = names_file(tmp_path, papaia_embed=["vectors-one"])
+    llm = LLMClient(
+        base_url="http://x",
+        api_key="k",
+        timeout=5,
+        allowlist=[],
+        default_model="",
+        cache_seconds=0,
+        transport=httpx.MockTransport(handler),
+        not_chat=("papaia-embed",),
+        names_file=str(path),
+    )
+    assert await llm.model_behind("papaia-embed") == "vectors-one"
+    names_file(tmp_path, papaia_embed=["vectors-two"])
+    assert await llm.model_behind("papaia-embed") == "vectors-two"
+    # Not offered for conversations, so not named there either.
+    assert await llm.shown() == {}
+    await llm.aclose()
+
+
+def test_a_gateway_that_tells_needs_no_file(
+    make_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
+) -> None:
+    fake_llm.model_info = [
+        {"model_name": "papaia-chat", "litellm_params": {"model": "provider/org/large"}}
+    ]
+    client = make_client()
+    client.get("/auth/login")
+    assert client.get("/api/v1/models").json()["names"] == {"papaia-chat": "org/large"}
+
+
+@pytest.mark.parametrize(
+    ("offered", "behind", "expected"),
+    [
+        (["papaia-chat"], {"papaia-chat": ("one",)}, {"papaia-chat": "one"}),
+        # Several models: which one answers is not known in advance.
+        (["papaia-chat"], {"papaia-chat": ("one", "two")}, {}),
+        # A model's own name stays, whatever its route calls.
+        (["own-name"], {"own-name": ("one",)}, {}),
+        # One model under two names, or under an alias and its own name.
+        (
+            ["papaia-chat", "papaia-fast"],
+            {"papaia-chat": ("one",), "papaia-fast": ("one",)},
+            {"papaia-chat": "one (papaia-chat)", "papaia-fast": "one (papaia-fast)"},
+        ),
+        (["papaia-chat", "one"], {"papaia-chat": ("one",)}, {"papaia-chat": "one (papaia-chat)"}),
+    ],
+)
+def test_shown_names(
+    offered: list[str], behind: dict[str, tuple[str, ...]], expected: dict[str, str]
+) -> None:
+    assert names.shown(offered, behind) == expected
+
+
+@pytest.mark.parametrize(
+    "text", ["{", "[]", '{"format": "other/1", "models": {}}', '{"format": "papaia.model-names/1"}']
+)
+def test_a_file_that_cannot_be_read_counts_as_missing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, text: str
+) -> None:
+    path = tmp_path / "model-names.json"
+    path.write_text(text, encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        assert names.read(str(path)) == {}
+    assert "model names" in caplog.text
+
+
+def test_entries_without_a_model_are_left_out(tmp_path: Path) -> None:
+    path = names_file(
+        tmp_path, papaia_chat=["one"], papaia_a=[], papaia_b=[1], papaia_c=["a\nb"], papaia_d={}
+    )
+    assert names.read(str(path)) == {"papaia-chat": Behind(("one",))}

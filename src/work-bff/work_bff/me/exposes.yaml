@@ -27,10 +27,6 @@ exposes:
           features: [chat, tools, stream]
           min_context: 16384
           max_class: professional_secret
-        - alias: papaia-structured
-          features: [chat, json_schema]
-          min_context: 16384
-          max_class: professional_secret
         # The search by meaning in attached files (work_bff/files). Without the route the
         # files are searched by words only, so the core asks for it only where it has one.
         - alias: papaia-embed

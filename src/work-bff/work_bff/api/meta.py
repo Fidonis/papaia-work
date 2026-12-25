@@ -51,6 +51,7 @@ async def models(_: CurrentPrincipal, state: State) -> ModelList:
     try:
         offered = await state.llm.models()
         default = await state.llm.default_model()
+        names = await state.llm.shown()
         no_tools = await state.llm.no_tools()
         vision = await state.llm.seeing()
     except LLMError as exc:
@@ -59,6 +60,7 @@ async def models(_: CurrentPrincipal, state: State) -> ModelList:
     return ModelList(
         models=offered,
         default=default,
+        names=names,
         no_tools=no_tools,
         route_classes={m: routes[m] for m in offered if m in routes},
         text_class=state.settings.text_class,

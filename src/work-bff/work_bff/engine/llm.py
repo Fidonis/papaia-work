@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 
 from work_bff.correlation import add_correlation_header
+from work_bff.engine import names
 from work_bff.engine.classes import HEADER, checked
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ class LLMClient:
         cache_seconds: int,
         transport: httpx.AsyncBaseTransport | None = None,
         not_chat: tuple[str, ...] = (),
+        names_file: str = "",
     ) -> None:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.AsyncClient(
@@ -90,6 +92,9 @@ class LLMClient:
         self._not_chat = frozenset(not_chat)
         # The models the deployments of each alias name, as far as the gateway says.
         self._behind: dict[str, str] = {}
+        # The file of the core that names them (`engine/names.py`), and alias to shown name.
+        self._names_file = names_file
+        self._shown: dict[str, str] = {}
         self._lock = asyncio.Lock()
 
     async def aclose(self) -> None:
@@ -113,9 +118,32 @@ class LLMClient:
                 models = [m for m in self._allowlist if m in allowed]
             else:
                 models = available
+            self._name(models)
             self._models = models
             self._models_at = time.monotonic()
             return models
+
+    def _name(self, offered: list[str]) -> None:
+        """Take over what the core's file says of the aliases. Where it names one, that counts;
+        else what the gateway said, whose names carry a provider prefix (`provider/name`)."""
+        known = names.read(self._names_file)
+        leading = {
+            alias: tuple(sorted({m.split("/", 1)[-1] for m in found.split(",")}))
+            for alias, found in self._behind.items()
+        }
+        leading |= {alias: entry.models for alias, entry in known.items()}
+        self._behind |= {alias: ",".join(entry.models) for alias, entry in known.items()}
+        self._vision |= {alias for alias, entry in known.items() if entry.vision}
+        self._shown = names.shown(offered, leading)
+
+    async def shown(self) -> dict[str, str]:
+        """Alias to the name of the model behind it, where that is known."""
+        await self.models()
+        return self._shown
+
+    async def shown_name(self, model: str) -> str:
+        """The name persons read for a model: the one behind an alias, else its own."""
+        return (await self.shown()).get(model, model)
 
     async def supports_tools(self, model: str) -> bool:
         await self.models()

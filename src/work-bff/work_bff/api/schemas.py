@@ -173,6 +173,8 @@ class CatalogWidgetData(BaseModel):
 class ModelList(BaseModel):
     models: list[str]
     default: str | None
+    # Alias to the name of the model behind it, where that is known: what persons read.
+    names: dict[str, str] = Field(default_factory=dict)
     # Models that cannot use tools: the tools menu is off for them.
     no_tools: list[str] = Field(default_factory=list)
     # The class of each model's route where the platform catalogue names it (alias to class);

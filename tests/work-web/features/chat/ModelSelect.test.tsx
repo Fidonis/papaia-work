@@ -51,6 +51,13 @@ describe("ModelSelect and data classes", () => {
     expect(option(/^papaia-chat/)).toHaveTextContent("nicht für diese Daten freigegeben");
   });
 
+  it("shows the name of the model behind an alias, also where it cannot be chosen", () => {
+    setup({}, { ...MODELS, names: { "papaia-chat": "model-one" } });
+    expect(option(/^model-one/)).toHaveTextContent("model-one (nicht für diese Daten freigegeben)");
+    expect(option(/^model-one/)).toHaveValue("papaia-chat");
+    expect(option(/^papaia-structured/)).toBeEnabled();
+  });
+
   it("offers every model where the catalogue names no route class", () => {
     setup({ dataClass: "professional_secret" }, { ...MODELS, route_classes: {} });
     expect(option(/^papaia-chat/)).toBeEnabled();

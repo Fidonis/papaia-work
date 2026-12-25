@@ -95,6 +95,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **The name of the model instead of the alias.** The model choice, the settings, presets and each
+  answer name the model behind `papaia-chat`, for example `qwen2.5-7b-instruct-q4`. The name comes
+  from a file the core writes from 1.16.0 on (`WORK_MODEL_NAMES_FILE`); without it people read the
+  alias as before. An answer keeps the name of its model when the operator changes the model.
 - **Route class for tool servers** (#79): a tool call to a server of the platform catalogue names
   the class of the chosen model's route in `X-Papaia-Route-Class`, never above the server's
   maximum class. The search server (qdrant-mcp-rbac 0.7.0) then serves collections above
@@ -242,6 +246,10 @@ All notable changes to this project are documented in this file. The format foll
 - **Tool servers by the class of the conversation** (#56): a server whose class is below it is not
   offered, also within a step once a tool result raises the class. The conversation names the
   server and the reason instead of leaving it out silently.
+- **One model is offered once.** The workplace no longer declares `papaia-structured`, which leads
+  to the same model as `papaia-chat` unless the operator changed it. Conversations and settings
+  that name it go on with the default model. To offer it, name it in `WORK_EXTRA_MODELS` of the
+  core.
 - **Links to resources** in a tool result (`resource_link`) reach the model with their URI, no
   longer by name only.
 - **Errors reported by a tool** (#55) reach the model between the marks of foreign content, like
@@ -254,6 +262,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **Models that see pictures, and another embedding model behind `papaia-embed`**, are recognised
+  in the papaia stack. Both were read from the gateway's `/v1/model/info`, which refuses the key of
+  the workplace; they come from the core's file of model names now.
 - **Limit of tool calls per answer**: one round of parallel tool calls could run more tools than
   `WORK_MCP_MAX_CALLS` allows. The surplus calls are no longer run; the model is told and answers
   with what it has.

@@ -863,6 +863,7 @@ async def _run(
             conversation_id=conversation_id,
             owner=principal.sub,
             model=model,
+            shown_model=await state.llm.shown_name(model),
             content=content,
             system=system,
             char_budget=state.settings.context_char_budget,

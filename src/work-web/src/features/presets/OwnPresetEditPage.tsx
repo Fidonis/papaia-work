@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, ApiError } from "../../api/client";
-import { keys, useOwnPreset, useOwnPresetDraft, useOwnPresetOptions, useOwnPresets } from "../../api/queries";
+import { keys, useModelName, useOwnPreset, useOwnPresetDraft, useOwnPresetOptions, useOwnPresets } from "../../api/queries";
 import type { OwnPreset, OwnPresetDraft, OwnPresetOptions, OwnPresetText } from "../../api/types";
 import { announced } from "../../frame/bridge";
 import { Button, Check, Field, Notice } from "../../frame/controls";
@@ -97,6 +97,7 @@ function Editor({ start, options }: { start: Start; options: OwnPresetOptions })
   const { t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const nameOf = useModelName();
   const { preset, draft, content } = start;
   // The revision the form was filled from, not a newer one a reload brings: a change made
   // elsewhere in the meantime answers as a conflict instead of being overwritten.
@@ -236,8 +237,8 @@ function Editor({ start, options }: { start: Start; options: OwnPresetOptions })
                   {models.map((name) => (
                     <option key={name} value={name}>
                       {preset && !preset.model_available && name === preset.model
-                        ? t("presets.own.modelUnavailable", { model: name })
-                        : name}
+                        ? t("presets.own.modelUnavailable", { model: nameOf(name) })
+                        : nameOf(name)}
                     </option>
                   ))}
                 </select>
