@@ -106,13 +106,14 @@ exposes:
           purpose:
             de: >-
               Gespräche mit dem Modell: Nachrichten, angehängte Dateien mit Text und Suchindex,
-              Werkzeugaufrufe mit ihren Argumenten und Ergebnissen, wartende Bestätigungen und die
-              Vorlage, mit der ein Gespräch begonnen wurde, damit die Person sie wieder öffnen
-              und fortsetzen kann.
+              Werkzeugaufrufe mit ihren Argumenten und Ergebnissen, wartende Bestätigungen, die
+              Vorlage beim Beginn und die Wahl zum Gedächtnis, damit die Person sie wieder
+              öffnen und fortsetzen kann.
             en: >-
               Conversations with the model: messages, attached files with text and search index, tool calls
-              with their arguments and results, pending confirmations and the template a
-              conversation was started with, so the person can reopen and continue them.
+              with their arguments and results, pending confirmations, the starting
+              template and the choice for the memory, so the person can reopen and continue
+              them.
           legal_basis:
             de: >-
               Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die
