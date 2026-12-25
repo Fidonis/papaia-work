@@ -641,9 +641,14 @@ def test_receipts_of_a_restored_database_wait_for_the_replay(
     with _app(journal, fake_llm) as client:
         assert client.get("/healthz").status_code == 503
         assert _lines(journal) == lines
-        assert rows_naming(database, receipts[0])
+        # The stored answers of papaia Me name the receipts too.
+        assert rows_naming(database, receipts[0], skip=("me_requests",))
         assert _replay_lifecycle(client)[0] == 200
         assert client.get("/healthz").json() == {"status": "ok"}
+
+    with _app(journal, fake_llm):
+        assert rows_naming(database, "rcpt-", skip=("me_requests",)) == []
+        assert len(_lines(journal)) == len(lines) + len(receipts)
 
 
 def test_receipts_kept_in_work_db_move_into_the_journal(
