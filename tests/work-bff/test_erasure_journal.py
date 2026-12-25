@@ -44,7 +44,16 @@ from retentionfakes import add_analysis, add_conversation, days_ago
 from tlsfakes import FakeCA
 from work_bff import cli, retention
 from work_bff.config import Settings
-from work_bff.db import Analysis, Conversation, Database, MailAccount, WebSession, utcnow
+from work_bff.db import (
+    Analysis,
+    Conversation,
+    Database,
+    MailAccount,
+    Preset,
+    PresetVersion,
+    WebSession,
+    utcnow,
+)
 from work_bff.main import create_app
 from work_bff.state import AppState
 
@@ -275,6 +284,37 @@ def test_without_the_journals_local_copy_nothing_is_deleted(
 
 
 # --- restore and replay --------------------------------------------------------------------------
+
+
+def test_a_deleted_own_preset_stays_deleted_after_a_restore(
+    journal: Settings, fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    database = _database(journal)
+    backup = tmp_path / "backup.db"
+    body = {"title": "Angebot", "instructions": "Schreibe im Auftrag von Nordwind."}
+    with _app(journal, fake_llm) as client:
+        _signed_in(client)
+        preset_id = client.post("/api/v1/own-presets", json=body).json()["id"]
+        kept_id = client.post("/api/v1/own-presets", json=body).json()["id"]
+    shutil.copyfile(database, backup)
+    with _app(journal, fake_llm) as client:
+        _signed_in(client)
+        assert client.delete(f"/api/v1/own-presets/{preset_id}").status_code == 204
+        (line,) = _lines(journal)
+        assert (line["kind"], line["object_ref"]) == ("erase", f"preset:{preset_id}")
+        assert "Nordwind" not in json.dumps(line)
+    # The backup comes back with the deleted preset.
+    shutil.copyfile(backup, database)
+
+    with _app(journal, fake_llm) as client:
+        assert _count(client, Preset) == 2
+        status, body_ = _replay_lifecycle(client)
+        assert status == 200, body_
+        assert (body_["applied"], body_["ready"]) == (1, True)
+        _signed_in(client)
+        items = client.get("/api/v1/own-presets").json()["items"]
+        assert [p["id"] for p in items] == [kept_id]
+        assert _count(client, PresetVersion) == 1
 
 
 def _replay_lifecycle(client: TestClient) -> tuple[int, dict[str, Any]]:
@@ -561,6 +601,54 @@ def test_post_restore_ends_the_sessions_of_the_backup(journal: Settings) -> None
 
 
 # --- receipts of 0.1.0 ---------------------------------------------------------------------------
+
+
+def test_the_erasure_of_a_person_waits_for_the_replay(
+    journal: Settings, fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    database = _database(journal)
+    backup = tmp_path / "backup.db"
+    with _app(journal, fake_llm) as client:
+        account_id = _fill(client)
+    shutil.copyfile(database, backup)
+    with _app(journal, fake_llm) as client:
+        _erase_through_me(client, account_id)
+    shutil.copyfile(backup, database)
+    lines = _lines(journal)
+
+    assert _command(journal, "person-erase", code=1, PAPAIA_PERSON_SUB=ANNA) == []
+    assert _lines(journal) == lines
+
+    _command(journal, "erasure-replay", PAPAIA_ERASURE_TRIGGER="restore")
+    _command(journal, "person-erase", PAPAIA_PERSON_SUB=ANNA)
+    assert len(_lines(journal)) == len(lines) + 1
+
+
+def test_receipts_of_a_restored_database_wait_for_the_replay(
+    journal: Settings, fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    without = journal.model_copy(update={"erasure_key_file": ""})
+    database = _database(journal)
+    backup = tmp_path / "backup.db"
+    with _app(without, fake_llm) as client:
+        receipts = _erase_through_me(client, _fill(client))
+    shutil.copyfile(database, backup)
+    with _app(journal, fake_llm):
+        pass  # The receipts move into the journal.
+    lines = _lines(journal)
+    shutil.copyfile(backup, database)
+
+    with _app(journal, fake_llm) as client:
+        assert client.get("/healthz").status_code == 503
+        assert _lines(journal) == lines
+        # The stored answers of papaia Me name the receipts too.
+        assert rows_naming(database, receipts[0], skip=("me_requests",))
+        assert _replay_lifecycle(client)[0] == 200
+        assert client.get("/healthz").json() == {"status": "ok"}
+
+    with _app(journal, fake_llm):
+        assert rows_naming(database, "rcpt-", skip=("me_requests",)) == []
+        assert len(_lines(journal)) == len(lines) + len(receipts)
 
 
 def test_receipts_kept_in_work_db_move_into_the_journal(

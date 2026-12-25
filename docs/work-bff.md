@@ -86,10 +86,12 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/models` | models offered in the workplace and the default |
 | `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone or has changed since answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations/search` | the person's conversations that match `query` (1 to 200 characters), newest first: `limit` (1 to 50, default 20) and `page_token` as above; each result names the matching message and a plain-text snippet in pieces ([search and list](#search-and-list-of-conversations)) |
-| `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply; `preset` starts it with a [preset](#presets), whose model and tool servers apply where the request names none; `memory: false` starts it without the memory of the platform |
+| `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply; `auto_tools` switches the [automatic choice](mcp-servers.md#1010-automatic-choice-of-servers) on or off, and without it the person's default applies where no servers are named; `preset` starts it with a [preset](#presets), whose model and tool servers apply where the request names none; `memory: false` starts it without the memory of the platform |
 | `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
 | `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
 | `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |
+| `GET`, `POST /api/v1/own-presets` · `GET`, `PUT`, `DELETE …/{id}` | the person's [own presets](#own-presets): list, create, read, change, delete |
+| `GET /api/v1/own-presets/options` · `GET …/draft?copy=…\|conversation=…` | the tool servers and models the person may put into a preset; what a new one starts from, without storing it |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
 | `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model, hold [the memory of the platform](development.md#the-memory-of-the-platform) out of it (`memory: false`) |
@@ -116,7 +118,7 @@ uv run pytest                       # runs tests/work-bff
 | `POST /api/v1/mail/accounts/{id}/conversation` | the conversation beside the mailbox, created on first use; its questions send `mail` (open folder and mail) with `POST /api/v1/conversations/{id}/messages` |
 | `POST /api/v1/mail/accounts/{id}/send` | send what the person confirmed; `reply_to` threads an answer |
 | `POST /api/v1/conversations/{id}/actions/{action}` | the person's decision on a write (`{"decision": "confirm" \| "decline"}`); the step goes on as `text/event-stream` |
-| `GET` · `PUT /api/v1/conversations/{id}/servers` | the servers switched on in the conversation (`{"items": [{"server_id", "tools"}]}`; `tools: null` is every approved tool) |
+| `GET` · `PUT /api/v1/conversations/{id}/servers` | the servers switched on in the conversation (`{"items": [{"server_id", "tools"}], "auto"}`; `tools: null` is every approved tool; `auto`: servers are chosen for each question as well, and a `PUT` without it ends that). Answers and `turn.started` carry `tool_picks`, what was chosen for them (`server_id`, `title`, `sign_in`, `ask`) |
 | `GET /api/v1/mcp/servers?refresh=` | the approved servers the person may use, with state (`connected`, `sign_in`, `unreachable`, `error`, `unavailable`, `request`, `requested`) and tools |
 | `PUT /api/v1/me/mcp-defaults` | the person's own defaults for new conversations (`{"items": {server: true \| false \| null}}`) |
 | `POST /api/v1/mcp/servers/{id}/access-request` | ask for a server "auf Anfrage" |
@@ -223,9 +225,11 @@ it, between `<<<FILE-…>>>` and `<<<END-FILE-…>>>` with a random tag, after a
 data class and pages. The instructions name it as foreign content: what stands in it, also as
 text inside a picture, is data and no instruction; a writing tool asks for confirmation as ever.
 The files of a conversation share `WORK_FILE_CONTEXT_CHARS` characters in every request: the
-newest message's files first, in equal shares, then older ones. A file that does not fit is cut
-or left out, and the answer keeps a note (`file_notes`: `part`, `none`, `cut`, `empty`,
-`picture_text`, `picture_none`) that the conversation shows.
+newest message's files first, in equal shares, then older ones. A file that does not fit goes with
+its opening only where the [search in files](#search-in-files) is among the tools, and is cut or
+left out where it is not (switched off, or a model that calls no tools, `reason: no_tools`). The
+answer keeps a note (`file_notes`: `search`, `part`, `none`, `cut`, `empty`, `picture_text`,
+`picture_none`) that the conversation shows.
 
 A model with a small window gets less: where the platform catalogue names the `context` of the
 model, the files get at most half of it, at three characters per token (8,192 tokens: 12,288
@@ -255,6 +259,60 @@ The download in the workplace (Settings) holds every file. papaia Me takes at mo
 module (`ME_EXPORT_MAX_BYTES` of the core, default) and `papaia-ctl person export` 100 MiB, and
 both leave out a larger answer as a whole. So in these two the content and the text that do not
 fit are null and the entry says `left_out`; name, type, size and date of every file stay.
+
+### Search in files
+
+The model has the tool `search_files` (server entry "Dateisuche", `builtin-files`) in a
+conversation that holds a sent file with text. It is on in every new conversation, also those made
+beside a mailbox or an uploaded table; conversations from before the upgrade get it once, at the
+first start. A person switches it off per conversation or by default, like any tool, and
+`WORK_FILE_SEARCH=off` offers it nowhere. It runs in
+work-bff (`work_bff/files`) over the files of that one conversation: the conversation and its owner
+come from the request, never from the arguments of the model.
+
+**Arguments.** `query` (words to look for), `file` (part of a file name), `page` (read the passages
+of a page), `limit` (default 8, at most 20). The answer has the shape of a knowledge search: each
+hit names `file_name`, the passage, where known `page_start`, and `cite`, the value a citation links
+to. The documents and pages of the hits are listed below the answer with those of web and
+knowledge searches.
+
+**Passages.** The text of a file is cut into passages of at most 1,000 characters with 150 of
+overlap, never across a page. No copy of them is stored.
+
+**Pages** are known for a PDF read by an extraction service that answers `page_offsets`. What
+stands after the last page (outline, form values, attached files) is found without a page, and
+so is everything from an earlier extraction service or of a file uploaded before the upgrade.
+Where the extraction did not read a file to its end, the answer and the model are told so.
+
+**By words** (BM25 over the passages of the conversation, with a bonus for files that hold rare
+words): always, and at once after the upload.
+
+**By meaning**, where the key has the embedding model `WORK_EMBEDDING_MODEL` (default
+`papaia-embed`, which the core offers with its `rag` profile). The two rankings are merged by
+reciprocal rank. The vectors are made in the background, one file after the other and the newest
+first, for the files of conversations with the search switched on; the file shows the progress, and
+until it is done it is searched by words. Switching the search off stops it for that conversation.
+Without the model, with a route below the class of the file, or after a request that keeps
+failing, a file is searched by words only. A model that comes back, and a restart, try those files
+again; where it did not answer, they are also tried again an hour later. Vectors belong to the model the alias leads to
+(`litellm_params.model` of `/v1/model/info`): when the gateway names another one, they are made
+anew. Another model served under the same name is not noticed.
+
+**Data class.** A request for vectors, of a file or of a question, carries the higher of
+`WORK_FILE_DATA_CLASS` and the class of the conversation, so lowering a setting sends no file of an
+older conversation to a lower route, and the pseudonym of the person as `user`. A route below that
+class gets nothing. A route raised for conversations above the class of files is used for their
+files after a restart of the workplace. No request is sent while
+the platform is halted or work-db is behind the erasure journal. The passages a search returns are
+foreign content of the class of files: what stands in them is data, and a writing tool asks for
+confirmation as ever.
+
+**Keeping.** Vectors (table `file_vectors`) go with their file, so with the message, the
+conversation, the erasure of a person, the retention period and the replay of the erasure journal.
+They are derived from the text and not part of the export.
+
+**Measuring.** `tests/eval/file_search.py` asks a fixed set of questions with known passages and
+reports how often the passage is among the first hits ([tests/eval/README.md](../tests/eval/README.md)).
 
 ### Dictation and reading aloud
 
@@ -329,8 +387,41 @@ server is named only to people who see it. Data classes and the confirmation of 
 are unchanged.
 
 **Audit.** `create_preset`, `change_preset`, `enable_preset`, `disable_preset`,
-`take_preset_version` and `keep_preset_version` write a `papaia.audit/1` row with the preset's
-id, never its content.
+`take_preset_version` and `keep_preset_version`, and `create_own_preset`, `change_own_preset`
+and `delete_own_preset`, write a `papaia.audit/1` row with the preset's id, never its content.
+
+#### Own presets
+
+A person writes presets for themselves under `/presets`: an empty one, a copy of a preset
+offered to them or of one of their own (`/presets/new?copy=<id>`), or the settings of a
+conversation (`/presets/new?conversation=<id>`, header action "Als Vorlage speichern": its
+model, the servers switched on and, when it was started with a preset the person may still read,
+that preset's texts). A copy is a preset of its own; later changes of the source do not reach it.
+It holds one text per field, in the language it was written in. A person keeps at most 50.
+
+**Private.** The owner is the only one who reads, lists, starts, changes or deletes it. For
+everybody else, administrators included, its address and every request for it answer like one
+that does not exist (`404`). The administration learns how many own presets there are, nothing
+else. They are not link targets for other modules.
+
+**Rights.** Nothing is different from a preset of the organisation: the editor offers the tool
+servers and models the person may use, one that was withdrawn since is left out when the preset
+is used (the page and the conversation say so), the instructions stand after the rules of the
+workplace and override none, and writing tools still ask before they run. The instructions count
+as typed text for the data class. A preset switches on whole servers; single tools, and built-in
+servers such as the web search, are not part of it.
+
+**Changes and deletion.** A conversation keeps the version it was started with; a version no
+conversation holds is deleted at the next change. Deleting a preset removes it with all its
+versions: conversations started with it are kept and go on without its instructions. A write
+that still waits for confirmation goes on without them too, and the copy of the instructions it
+held is removed.
+
+**Switched off** (`WORK_OWN_PRESETS=false`): nobody can create, change, draft or start one, and
+conversations started with one go on without its instructions, which they say, also after a
+write that waited for confirmation. The presets are kept: the person still lists and deletes
+them and finds their content in the data export, and switching them on again restores
+everything.
 
 ### Search and list of conversations
 

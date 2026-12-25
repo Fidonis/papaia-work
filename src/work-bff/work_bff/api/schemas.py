@@ -238,6 +238,18 @@ class MessageToolOut(BaseModel):
     calculation: dict[str, Any] | None = None
 
 
+class FileSearchOut(BaseModel):
+    """How far a file can be searched.
+
+    state: pending (searched by words; the vectors for the search by meaning are being made,
+    `done` of `total` passages) | ready (by words and meaning) | words (by words only).
+    """
+
+    state: str
+    done: int = 0
+    total: int = 0
+
+
 class FileOut(BaseModel):
     """A file of a conversation; its content is read at `.../files/{id}`."""
 
@@ -250,6 +262,8 @@ class FileOut(BaseModel):
     chars: int
     # The text does not hold all of the file.
     truncated: bool = False
+    # None: no text to search.
+    search: FileSearchOut | None = None
 
 
 class FileNote(BaseModel):
@@ -257,7 +271,8 @@ class FileNote(BaseModel):
 
     state: part (the first `sent` of `total` characters) | cut (the extraction did not read all
     of it) | none (left out) | empty (no text) | picture_text | picture_none (the picture itself
-    was not sent).
+    was not sent) | search (too long to go whole; the model can search it, `meaning` saying how:
+    ready | pending | words).
     """
 
     id: str
@@ -266,7 +281,21 @@ class FileNote(BaseModel):
     sent: int | None = None
     total: int | None = None
     # picture_*: no_vision (the model sees no pictures) | limit (too large or too many).
+    # part, none: no_tools (the model cannot search the file).
+    # search: cut (the extraction did not read all of the file, so its end is not found).
     reason: str | None = None
+    meaning: str | None = None
+
+
+class ToolPick(BaseModel):
+    """A tool server chosen for the question of an answer."""
+
+    server_id: str
+    title: str
+    # The person has to sign in at its provider first.
+    sign_in: bool = False
+    # And is asked to with this answer: once in a conversation.
+    ask: bool = False
 
 
 class MessageOut(BaseModel):
@@ -285,6 +314,8 @@ class MessageOut(BaseModel):
     files: list[FileOut] = Field(default_factory=list)
     # Of an answer: what the model got only in part.
     file_notes: list[FileNote] = Field(default_factory=list)
+    # Of an answer: the tool servers chosen for its question.
+    tool_picks: list[ToolPick] = Field(default_factory=list)
 
 
 class FrameAction(BaseModel):
@@ -403,6 +434,9 @@ class ConversationCreate(BaseModel):
     # The preset to start with (its id): it gives the instructions, and the model and servers
     # that `model` and `servers` do not name.
     preset: str | None = Field(default=None, max_length=120)
+    # Whether tool servers are chosen for each question; null: the person's default, and off
+    # where `servers` are named. Off with a preset.
+    auto_tools: bool | None = None
     # false: without the memory of the platform.
     memory: bool = True
 

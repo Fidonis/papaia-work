@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from functools import partial
 from typing import Annotated, Any, Literal
@@ -12,7 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from papaia_kit.authz import Effect
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 from sqlalchemy.sql.elements import ColumnElement
@@ -43,6 +43,7 @@ from work_bff.api.schemas import (
     SearchHit,
     SearchResults,
     SnippetPart,
+    ToolPick,
 )
 from work_bff.audit import operation_event
 from work_bff.auth.deps import CurrentPrincipal
@@ -51,30 +52,26 @@ from work_bff.config import Settings
 from work_bff.db import (
     Conversation,
     ConversationPreset,
-    MailConversation,
     McpServer,
     MessageFile,
     MessageTool,
     PendingAction,
+    Preset,
     as_utc,
     listed_filter,
     utcnow,
 )
 from work_bff.engine import attachments
-from work_bff.engine.classes import (
-    highest,
-    holds_content_without_class,
-    holds_files,
-    stored_class,
-)
+from work_bff.engine.classes import of_conversation, route_classes
 from work_bff.engine.llm import LLMError
-from work_bff.engine.prompts import system_prompt
+from work_bff.engine.prompts import preset_section, system_prompt
 from work_bff.engine.turns import (
     Edit,
     PreparedTurn,
     TurnError,
     check_edit,
     message_error,
+    own_questions,
     prepare_resume,
     prepare_turn,
     stream_turn,
@@ -85,10 +82,11 @@ from work_bff.erasure.applied import store_applied
 from work_bff.erasure.person import OWN_CONVERSATIONS, category_ref, message_ref, object_ref
 from work_bff.errors import Path, Source, WorkError
 from work_bff.files.extract import FileRefused
+from work_bff.files.index import FileSearch
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
-from work_bff.mcp import builtin, knowledge, websearch
+from work_bff.mcp import builtin, choice, knowledge, websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -159,25 +157,8 @@ async def conversation_class(
     it offers. What a person types, its files, the mail for the conversation beside a mailbox,
     and the class it already holds (`engine/classes.py`). `with_files`: the request brings
     files the conversation does not hold yet."""
-    settings = state.settings
     async with state.db.sessionmaker() as db:
-        beside_mailbox = await db.scalar(
-            select(MailConversation.conversation_id).where(
-                MailConversation.conversation_id == conversation_id
-            )
-        )
-        files = with_files or await holds_files(db, conversation_id)
-        former = await holds_content_without_class(db, conversation_id)
-        held = await stored_class(db, conversation_id)
-    return highest(
-        [
-            settings.text_class,
-            settings.file_class if files else None,
-            settings.mail_data_class if beside_mailbox is not None else None,
-            settings.former_input_class if former else None,
-            held,
-        ]
-    )
+        return await of_conversation(db, conversation_id, state.settings, with_files=with_files)
 
 
 @router.get("", response_model=ConversationList)
@@ -421,16 +402,35 @@ async def create_conversation(
     elif start is not None:
         # The preset decides, also where it names no server: none is switched on then.
         chosen = start.tools.selection
+    # A preset's tool selection and servers the person chose take precedence over the choice.
+    auto = body.auto_tools
+    if auto is None and body.servers is None:
+        auto = (await preferences.load(state.db.sessionmaker, principal.sub)).auto_tools
     conversation = Conversation(
         owner=principal.sub,
         title=body.title.strip(),
         model=model,
+        tools_auto=bool(auto)
+        and start is None
+        and state.mcp is not None
+        and state.settings.tool_choice == "on",
+        tools_own=body.servers is not None or start is not None,
         without_memory=not body.memory,
     )
     async with state.db.sessionmaker() as db, db.begin():
         db.add(conversation)
         if start is not None:
             await db.flush()
+            if start.own:
+                # Its owner may have changed or deleted it since it was read; the lock makes
+                # that wait until the conversation holds its version.
+                current = await db.scalar(
+                    select(Preset.current_version_id)
+                    .where(Preset.id == start.preset_id)
+                    .with_for_update()
+                )
+                if current != start.version_id:
+                    raise HTTPException(status.HTTP_409_CONFLICT, detail="preset_changed")
             db.add(
                 ConversationPreset(
                     conversation_id=conversation.id,
@@ -486,6 +486,7 @@ async def get_conversation(
                         for f in files.get(m.id, [])
                     ],
                     file_notes=[FileNote.model_validate(n) for n in m.file_notes or []],
+                    tool_picks=[ToolPick.model_validate(p) for p in m.tool_picks or []],
                 )
             )
         preset = await offer.kept(db, conversation_id)
@@ -493,12 +494,12 @@ async def get_conversation(
         **summary.model_dump(),
         messages=messages,
         data_class=await conversation_class(state, conversation_id),
-        preset=_preset_out(preset),
+        preset=_preset_out(preset, own_presets=state.settings.own_presets),
         memory=not conversation.without_memory,
     )
 
 
-def _preset_out(kept: offer.Kept | None) -> ConversationPresetOut | None:
+def _preset_out(kept: offer.Kept | None, *, own_presets: bool) -> ConversationPresetOut | None:
     if kept is None:
         return None
     return ConversationPresetOut(
@@ -508,6 +509,8 @@ def _preset_out(kept: offer.Kept | None) -> ConversationPresetOut | None:
         left_out=kept.chosen.left_out,
         left_out_other=kept.chosen.left_out_other,
         model_left_out=kept.chosen.model_left_out,
+        own=kept.own,
+        off=kept.own and not own_presets,
     )
 
 
@@ -537,9 +540,10 @@ async def _files(db: AsyncSession, message_ids: list[str]) -> dict[str, list[Mes
 async def _sources(
     db: AsyncSession, rows: list[MessageTool], settings: Settings
 ) -> dict[str, list[dict[str, Any]]]:
-    """The sources of the web and knowledge searches among `rows`, by tool line. Their results
-    alone are read."""
+    """The sources of the web, knowledge and file searches among `rows`, by tool line. Their
+    results alone are read."""
     documents = await _knowledge_lines(db, rows, settings.knowledge_server)
+    documents |= {r.id for r in rows if r.server_id == builtin.FILES_ID}
     found: dict[str, list[dict[str, Any]]] = {
         r.id: []
         for r in rows
@@ -556,7 +560,7 @@ async def _sources(
 
 async def _calculations(db: AsyncSession, rows: list[MessageTool]) -> dict[str, dict[str, Any]]:
     """The answers of the calculation tools among `rows`, by tool line."""
-    lines = [r.id for r in rows if builtin.is_builtin(r.server_id)]
+    lines = [r.id for r in rows if r.server_id == builtin.SERVER_ID]
     found: dict[str, dict[str, Any]] = {}
     if lines:
         query = select(MessageTool.id, MessageTool.result).where(MessageTool.id.in_(lines))
@@ -660,7 +664,9 @@ async def delete_conversation(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _file_terms(state: AppState, model: str, *, vision: bool) -> attachments.Terms:
+def _file_terms(
+    state: AppState, model: str, *, vision: bool, search: bool, no_tools: bool
+) -> attachments.Terms:
     settings = state.settings
     catalog = state.catalog.get() if state.catalog is not None else None
     return attachments.Terms(
@@ -668,6 +674,8 @@ def _file_terms(state: AppState, model: str, *, vision: bool) -> attachments.Ter
         char_budget=attachments.char_budget(settings.file_context_chars, catalog, model),
         picture_max_bytes=settings.file_picture_max_bytes,
         vision=vision,
+        search=search,
+        no_tools=no_tools,
     )
 
 
@@ -680,7 +688,11 @@ def _check_content(state: AppState, content: str) -> None:
 
 @router.post("/{conversation_id}/messages")
 async def post_message(
-    conversation_id: str, body: MessageSend, principal: CurrentPrincipal, state: State
+    conversation_id: str,
+    body: MessageSend,
+    request: Request,
+    principal: CurrentPrincipal,
+    state: State,
 ) -> StreamingResponse:
     _check_content(state, body.content)
     if len(body.files) > state.settings.files_per_message:
@@ -694,6 +706,7 @@ async def post_message(
         body.content,
         body.mail,
         files=body.files,
+        gone=request.is_disconnected,
     )
 
 
@@ -702,6 +715,7 @@ async def edit_message(
     conversation_id: str,
     message_id: str,
     body: MessageEdit,
+    request: Request,
     principal: CurrentPrincipal,
     state: State,
 ) -> StreamingResponse:
@@ -709,15 +723,36 @@ async def edit_message(
     _check_content(state, body.content)
     edit = Edit(message_id=message_id, last_message_id=body.last_message_id, at=utcnow())
     return await _run(
-        state, principal, conversation_id, body.model, body.locale, body.content, body.mail, edit
+        state,
+        principal,
+        conversation_id,
+        body.model,
+        body.locale,
+        body.content,
+        body.mail,
+        edit,
+        gone=request.is_disconnected,
     )
 
 
 @router.post("/{conversation_id}/regenerate")
 async def regenerate(
-    conversation_id: str, body: Regenerate, principal: CurrentPrincipal, state: State
+    conversation_id: str,
+    body: Regenerate,
+    request: Request,
+    principal: CurrentPrincipal,
+    state: State,
 ) -> StreamingResponse:
-    return await _run(state, principal, conversation_id, body.model, body.locale, None, body.mail)
+    return await _run(
+        state,
+        principal,
+        conversation_id,
+        body.model,
+        body.locale,
+        None,
+        body.mail,
+        gone=request.is_disconnected,
+    )
 
 
 async def _run(
@@ -730,6 +765,8 @@ async def _run(
     mail: MailView | None = None,
     edit: Edit | None = None,
     files: list[str] | None = None,
+    *,
+    gone: Callable[[], Awaitable[bool]],
 ) -> StreamingResponse:
     conversation = await _owned(state, principal, conversation_id)
     acting: Acting | None = None
@@ -751,10 +788,57 @@ async def _run(
             extra = await mail_hint(state, principal.sub, locale)
         data_class = await conversation_class(state, conversation_id, with_files=bool(files))
         require_route_class(state, model, data_class)
-        toolbox, servers = await _toolbox(state, principal, conversation_id, model, data_class)
+        picks: list[dict[str, Any]] = []
+        # Tokens of the choice: they count as the answer's.
+        spent: dict[str, int] = {}
+        if (
+            conversation.tools_auto
+            and state.settings.tool_choice == "on"
+            and state.mcp is not None
+            and await state.llm.supports_tools(model)
+        ):
+            questions, asked = await own_questions(
+                state.db.sessionmaker, conversation_id, content, edit
+            )
+            choosing = choice.choose(
+                state.mcp,
+                state.llm,
+                principal,
+                selection=await state.mcp.selection(conversation_id),
+                own_selection=conversation.tools_own,
+                questions=questions,
+                asked=asked,
+                model=model,
+                data_class=data_class,
+                locale=locale,
+                user=state.crypto.pseudonym(principal.sub),
+                usage=spent,
+            )
+            picks = await choice.unless_gone(gone, choosing)
+        toolbox, servers = await _toolbox(
+            state, principal, conversation_id, model, data_class, picks, files=files or []
+        )
         offering = toolbox is not None and len(toolbox) > 0
+        searching = toolbox is not None and toolbox.file_search
+        send_results = await state.llm.supports_tools(model)
+        no_tools = (
+            not send_results
+            and state.settings.file_search == "on"
+            and state.mcp is not None
+            and builtin.FILES_ID in await state.mcp.selection(conversation_id)
+        )
         async with state.db.sessionmaker() as db:
             preset = await offer.kept(db, conversation_id)
+        # Switched off, a person's own instructions are not sent; their preset is kept.
+        if preset is not None and preset.own and not state.settings.own_presets:
+            preset = None
+        texts = None
+        if preset is not None:
+            texts = (
+                localized(preset.content.title, locale),
+                localized(preset.content.instructions, locale),
+            )
+        own = preset is not None and preset.own
         system = partial(
             system_prompt,
             name=state.settings.partner_name,
@@ -768,12 +852,9 @@ async def _run(
             web_search=toolbox is not None and toolbox.web_search,
             knowledge=toolbox is not None and toolbox.knowledge,
             calculation=toolbox is not None and toolbox.calculation,
-            preset=None
-            if preset is None
-            else (
-                localized(preset.content.title, locale),
-                localized(preset.content.instructions, locale),
-            ),
+            file_search=searching,
+            preset=texts,
+            own_preset=own,
         )
         prepare = partial(
             prepare_turn,
@@ -785,10 +866,18 @@ async def _run(
             system=system,
             char_budget=state.settings.context_char_budget,
             result_budget=state.settings.context_result_chars,
-            send_results=await state.llm.supports_tools(model),
+            send_results=send_results,
             data_class=data_class,
-            file_terms=_file_terms(state, model, vision=await state.llm.vision(model)),
+            file_terms=_file_terms(
+                state,
+                model,
+                vision=await state.llm.vision(model),
+                search=searching,
+                no_tools=no_tools,
+            ),
             files=files or [],
+            tool_picks=picks,
+            own_section=preset_section(*texts, locale, own=True) if own and texts else "",
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -797,6 +886,7 @@ async def _run(
         turn.toolbox = toolbox if offering else None
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
+        turn.usage = spent
     except BaseException:
         state.turn_locks.release(conversation_id)
         raise
@@ -856,20 +946,44 @@ def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> Stream
 
 
 async def _toolbox(
-    state: AppState, principal: Principal, conversation_id: str, model: str, data_class: str | None
+    state: AppState,
+    principal: Principal,
+    conversation_id: str,
+    model: str,
+    data_class: str | None,
+    picks: list[dict[str, Any]],
+    *,
+    files: Sequence[str] = (),
 ) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
     """The tools of the servers switched on in the conversation (concept W2 §10.3) that take
     content of the conversation's `data_class` (None: of all of them; the engine applies the
-    class at every model call), and the approved instructions of those servers."""
+    class at every model call), and the approved instructions of those servers. `picks` are the
+    servers chosen for this question, offered beside those switched on."""
     mcp = state.mcp
     if mcp is None:
         return None, []
     selection = await mcp.selection(conversation_id)
+    picked = {p["server_id"] for p in picks}
+    # What the person switched on for single tools stays as they did.
+    selection = {**dict.fromkeys(picked), **selection}
     offered: list[Offered] = []
     servers: list[tuple[str, str]] = []
     if selection and await state.llm.supports_tools(model):
         people = await mcp.person_servers(principal)
+        if picked:
+            # Under the tool limit the chosen servers come before the rest, behind what the
+            # person wants on in any case. The choice made sure they fit.
+            own = await mcp.defaults(principal)
+            people.sort(
+                key=lambda p: (
+                    0 if choice.kept_on(p.server, own) else 1 if p.server.id in picked else 2
+                )
+            )
         offered, used = offered_tools(people, selection, conversation_class=data_class)
+        if not await _searchable(state, conversation_id, files):
+            offered = [t for t in offered if t.server_id != builtin.FILES_ID]
+        # The file search before the others, so the limit of tools does not take it away.
+        offered.sort(key=lambda t: t.server_id != builtin.FILES_ID)
         offered = offered[: state.settings.mcp_max_tools]
         servers = [(p.server.title, p.instructions) for p in used]
     toolbox = McpToolBox(
@@ -879,9 +993,36 @@ async def _toolbox(
         result_chars=state.settings.mcp_result_chars,
         writes=ToolAudit(state, principal),
         web_search=state.settings.web_search_server,
+        # Read again for each call: the class of a route may change with the catalogue.
+        route_class=lambda: route_classes(
+            state.catalog.get() if state.catalog is not None else None
+        ).get(model),
         knowledge_search=state.settings.knowledge_server,
+        files=FileSearch(
+            state.db.sessionmaker,
+            state.embeddings,
+            conversation_id=conversation_id,
+            owner=principal.sub,
+            user=state.crypto.pseudonym(principal.sub),
+        ),
     )
     return toolbox, servers
+
+
+async def _searchable(state: AppState, conversation_id: str, new: Sequence[str]) -> bool:
+    """Whether the conversation holds a file with text to search: a sent one, or one of those
+    the message carries."""
+    async with state.db.sessionmaker() as db:
+        found = await db.scalar(
+            select(MessageFile.id)
+            .where(
+                MessageFile.conversation_id == conversation_id,
+                MessageFile.text_chars > 0,
+                or_(MessageFile.message_id.is_not(None), MessageFile.id.in_(new)),
+            )
+            .limit(1)
+        )
+    return found is not None
 
 
 @router.post("/{conversation_id}/actions/{action_id}")
@@ -899,7 +1040,7 @@ async def decide(
     as the tool line's error. No check of the route's class either: the step keeps the model of
     the paused one, so a refusal would leave the decision without a way on; a call above the
     route is refused by the gateway after the decided write, as `turn.failed`."""
-    await _owned(state, principal, conversation_id)
+    conversation = await _owned(state, principal, conversation_id)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
@@ -911,12 +1052,16 @@ async def decide(
             action_id=action_id,
             confirmed=body.decision == "confirm",
             data_class=data_class,
+            own_presets=state.settings.own_presets,
         )
         # The confirmed write runs even if its server is no longer switched on, but not on a
         # server below the conversation's class (`stream_turn`). No class filter here: the
         # engine applies it at each model call, and the step, which holds tool calls, can
         # still name the tools where no server is left.
-        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None)
+        # The servers chosen for the question go on with it, unless the person has made their
+        # own selection since: then that one counts alone.
+        picks = turn.tool_picks if conversation.tools_auto else []
+        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None, picks)
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
     except BaseException:

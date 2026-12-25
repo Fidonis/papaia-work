@@ -17,5 +17,5 @@ def _apply(conn: Connection) -> None:
 
 
 MIGRATION = Migration(
-    "0006_add_conversation_without_memory", "add conversations.without_memory", _apply
+    "0008_add_conversation_without_memory", "add conversations.without_memory", _apply
 )

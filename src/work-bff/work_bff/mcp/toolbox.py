@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -15,16 +16,23 @@ from work_bff.correlation import current_correlation_id
 from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
+from work_bff.files import search as file_search
 from work_bff.mcp import builtin, knowledge, websearch
+from work_bff.mcp.directory import catalogue_of
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
 if TYPE_CHECKING:
+    from work_bff.files.index import FileSearch
     from work_bff.mcp.audit import ToolAudit
 
 logger = logging.getLogger(__name__)
 
 _NAME = re.compile(r"[^A-Za-z0-9_-]")
+# How a server of the platform refuses content above the route class: the kit's error class as
+# the first word of the tool's error, or the envelope code of a protocol error.
+_CLASS_REFUSED = re.compile(r"^(?:Error [^:]{1,200}: )?class_exceeded\b")
+_CLASS_CODE = "PK-CLASS-001"
 # The kit's codes a server of the installation may name when it refuses a call with an HTTP
 # status. Not PK-AUTH-001, which the workplace reads as the end of its own session.
 _REFUSALS = frozenset(
@@ -70,6 +78,18 @@ def _failed(text: str, data_class: str, code: str, *, sign_in: bool = False) -> 
     return ToolOutcome(text, data_class, shown, sign_in=sign_in, tool_text=code == "tool_error")
 
 
+def _class_refused(ref: ToolRef) -> ToolOutcome:
+    """The server refused content above the route class. The note is the workplace's own: the
+    refusal returned no content, so it raises no class."""
+    return _failed(
+        "The server refused the call: the requested data is above the data class the chosen "
+        "model or this server is cleared for. Nothing was returned. Do not repeat the call; tell "
+        "the person that this data needs a model and a connection cleared for it.",
+        ref.max_class,
+        "class_exceeded",
+    )
+
+
 class McpToolBox:
     def __init__(
         self,
@@ -80,13 +100,19 @@ class McpToolBox:
         result_chars: int,
         writes: ToolAudit | None = None,
         web_search: str = "",
+        route_class: Callable[[], str | None] | None = None,
         knowledge_search: str = "",
+        files: FileSearch | None = None,
     ) -> None:
         self._service = service
+        # The files of the conversation, for `search_files`.
+        self._files = files
         self._principal = principal
         self._chars = result_chars
         # The halt check and the caller row of confirmed writing tools (papaia-kit).
         self._writes = writes
+        # The class of the step's model route, looked up for each call; None: not known.
+        self._route_class = route_class
         self._refs: dict[str, ToolRef] = {}
         self._specs: list[dict[str, Any]] = []
         # The catalogue entry of the web search (`mcp/websearch.py`); empty: none.
@@ -108,7 +134,9 @@ class McpToolBox:
                 access=tool.access,
                 external=tool.external,
                 max_class=tool.max_class,
-                lists_sources=name in self._knowledge or websearch.is_search_call(name, web_search),
+                lists_sources=name in self._knowledge
+                or tool.server_id == builtin.FILES_ID
+                or websearch.is_search_call(name, web_search),
             )
             description = tool.description or tool.title or tool.name
             if tool.access == "write":
@@ -129,7 +157,8 @@ class McpToolBox:
         # The web search is among the tools: the instructions then say how to use it.
         self.web_search = any(websearch.is_search_call(name, web_search) for name in self._refs)
         self.knowledge = bool(self._knowledge)
-        self.calculation = any(builtin.is_builtin(r.server_id) for r in self._refs.values())
+        self.calculation = any(r.server_id == builtin.SERVER_ID for r in self._refs.values())
+        self.file_search = any(r.server_id == builtin.FILES_ID for r in self._refs.values())
 
     @property
     def specs(self) -> list[dict[str, Any]]:
@@ -150,7 +179,8 @@ class McpToolBox:
         outcome = await self._run(ref, arguments, may_repeat=may_repeat)
         if not ref.lists_sources:
             return outcome
-        read = knowledge.sources if ref.model_name in self._knowledge else websearch.sources
+        documents = ref.model_name in self._knowledge or ref.server_id == builtin.FILES_ID
+        read = knowledge.sources if documents else websearch.sources
         found = [] if outcome.error else read(outcome.text)
         return replace(outcome, shown={"sources": found})
 
@@ -164,6 +194,16 @@ class McpToolBox:
             )
         return await self._call(server, ref, arguments, may_repeat=may_repeat)
 
+    def _cleared(self, server: McpServer, ref: ToolRef) -> str | None:
+        """The class named to the server: the class of the model's route, but never above the
+        server's maximum class, neither as it is now nor as it was when the tool was offered
+        (`ref`). An administrator may have changed it since, and a result without a class counts
+        as `ref`'s, so nothing above either may come back."""
+        route = self._route_class() if self._route_class is not None else None
+        if route is None or route not in DATA_CLASSES:
+            return None
+        return min(route, server.max_class, ref.max_class, key=class_rank)
+
     async def _call(
         self,
         server: McpServer | None,
@@ -174,11 +214,18 @@ class McpToolBox:
     ) -> ToolOutcome:
         if server is None or not McpService.offered(server):
             return _failed("The server is no longer available.", ref.max_class, "unavailable")
+        if server.id == builtin.FILES_ID:
+            return await self._searched(ref, arguments)
         if builtin.is_builtin(server.id):
             return self._calculated(ref, arguments)
         try:
             result = await self._service.call(
-                self._principal, server, ref.tool, arguments, may_repeat=may_repeat
+                self._principal,
+                server,
+                ref.tool,
+                arguments,
+                may_repeat=may_repeat,
+                route_class=self._cleared(server, ref),
             )
         except SignInRequired:
             return _failed(
@@ -210,6 +257,8 @@ class McpToolBox:
                     exc.envelope,
                     tool_text=False,
                 )
+            if exc.envelope == _CLASS_CODE and catalogue_of(server) is not None:
+                return _class_refused(ref)
             code = refusal_code(exc, internal=server.internal)
             if code:
                 note = f"The tool server refused the call ({code})."
@@ -226,8 +275,25 @@ class McpToolBox:
             text = websearch.result_text(result.structured, self._chars)
         text = _storable(text or result.text(self._chars)) or "(no content)"
         if result.is_error:
+            if _CLASS_REFUSED.match(text) and catalogue_of(server) is not None:
+                return _class_refused(ref)
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
+
+    async def _searched(self, ref: ToolRef, arguments: dict[str, Any]) -> ToolOutcome:
+        """The search in the conversation's files, run here; its hits are foreign content of
+        the class of files."""
+        if self._files is None:
+            return _failed("There are no files to search.", ref.max_class, "unavailable")
+        try:
+            payload = await self._files.find(arguments)
+        except file_search.BadQuestion as exc:
+            return ToolOutcome(str(exc), ref.max_class, "PK-INPUT-001", tool_text=False)
+        # Without the arguments of the model: a hit of a file has no collection to name.
+        text = knowledge.result_text(payload, ref.tool, {}, self._chars)
+        if text is None:
+            return _failed("The hits are too long to be passed on.", ref.max_class, "unavailable")
+        return ToolOutcome(_storable(text), self._files.data_class)
 
     def _calculated(self, ref: ToolRef, arguments: dict[str, Any]) -> ToolOutcome:
         """A calculation tool, run here; the browser gets the answer with the line."""

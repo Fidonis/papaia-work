@@ -28,6 +28,7 @@ from sqlalchemy import (
     event,
     false,
     select,
+    true,
 )
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -65,6 +66,11 @@ class Conversation(Base):
     model: Mapped[str | None] = mapped_column(String(200), default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    # Tool servers are chosen for each question as well (`mcp/choice.py`; migration 0006).
+    tools_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The person has made their own selection here: the choice no longer adds the web search.
+    # Conversations from before the column count as such.
+    tools_own: Mapped[bool] = mapped_column(Boolean, default=False, server_default=true())
     # The person holds the memory of the platform out of it (`engine/memory.py`).
     without_memory: Mapped[bool] = mapped_column(server_default=false())
 
@@ -99,6 +105,11 @@ class Message(Base):
     # Of an answer: the files of the conversation the model got only in part or not at all
     # (`engine/attachments.py`; migration 0004). None: it got every file as it is.
     file_notes: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON(none_as_null=True), default=None
+    )
+
+    # Of an answer: the tool servers chosen for its question (`mcp/choice.py`; migration 0006).
+    tool_picks: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON(none_as_null=True), default=None
     )
 
@@ -168,6 +179,32 @@ class MessageFile(Base):
     # Loaded only where they are sent to the model or exported.
     text: Mapped[str] = mapped_column(Text, default="", deferred=True)
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    # Where each page of a PDF starts in `text` and, last, where the last one ends, in
+    # characters (migration 0007); None: the pages are not known.
+    page_offsets: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # The search by meaning (`work_bff.files.index`): None: the vectors are still to be made |
+    # ready: every passage has one | words: none can be made, the file is searched by words.
+    search_state: Mapped[str | None] = mapped_column(String(16), default=None)
+    # Passages with a vector, of `search_total`.
+    search_done: Mapped[int | None] = mapped_column(Integer, default=None)
+    search_total: Mapped[int | None] = mapped_column(Integer, default=None)
+    # The cutting and the embedding model the vectors belong to.
+    search_model: Mapped[str | None] = mapped_column(String(200), default=None)
+
+
+class FileVectors(Base):
+    """The vectors of consecutive passages of a file (`work_bff.files.search`; migration 0007):
+    `count` of them from passage `first`, as float32. Derived from the file's text, so it goes
+    with its file, and nothing of it is exported."""
+
+    __tablename__ = "file_vectors"
+
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("message_files.id", ondelete="CASCADE"), primary_key=True
+    )
+    first: Mapped[int] = mapped_column(Integer, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class ConversationClass(Base):
@@ -328,6 +365,8 @@ class McpServer(Base):
     health_detail: Mapped[str] = mapped_column(String(200), default="")
     checked_at: Mapped[datetime | None] = mapped_column(default=None)
     default_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    # False: an administrator keeps the server out of the automatic choice (migration 0006).
+    auto_pick: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # all | roles | request
     access: Mapped[str] = mapped_column(String(16), default="all")
     roles: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -464,6 +503,9 @@ class McpPersonDefault(Base):
         ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
     )
     on: Mapped[bool] = mapped_column(Boolean)
+    # False: saved before migration 0006, when a value may only have repeated the
+    # administrator's default (`McpService.defaults` says which of those count).
+    explicit: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false())
 
 
 class MessageTool(Base):

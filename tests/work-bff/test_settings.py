@@ -15,6 +15,7 @@ def test_defaults_come_with_me(signed_in: TestClient) -> None:
         "default_model": None,
         "send_on_enter": True,
         "show_reasoning": False,
+        "auto_tools": True,
         "notes_enabled": True,
         "about_me": "",
         "answer_style": "",

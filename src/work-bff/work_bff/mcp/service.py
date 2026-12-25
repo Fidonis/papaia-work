@@ -57,6 +57,7 @@ from work_bff.mcp import builtin, directory, websearch
 from work_bff.mcp.client import McpSession, probe
 from work_bff.mcp.credentials import CredentialStore, DbCredentialStore
 from work_bff.mcp.model import (
+    DATA_CLASSES,
     INTERNAL_ONLY,
     McpAuthRequired,
     McpError,
@@ -79,6 +80,8 @@ logger = logging.getLogger(__name__)
 
 PROBE_EVERY = 300.0
 LOOP_EVERY = 60.0
+# The class of the model route a tool's result goes to; a server serves nothing above it.
+ROUTE_CLASS_HEADER = "X-Papaia-Route-Class"
 _REFRESH_BEFORE = 60.0
 # Refusals of the token exchange with an internal code of their own; any other is
 # `exchange_failed`. `identity_revoked`: the identity provider no longer accepts the session's
@@ -159,7 +162,8 @@ def _approved_instructions(server: McpServer) -> str:
     return ""
 
 
-def _calculation_tools(server: McpServer) -> list[Offered]:
+def _builtin_tools(server: McpServer) -> list[Offered]:
+    tools = [builtin.SEARCH_FILES] if server.id == builtin.FILES_ID else CALCULATION_TOOLS.values()
     return [
         Offered(
             server_id=server.id,
@@ -173,7 +177,7 @@ def _calculation_tools(server: McpServer) -> list[Offered]:
             input_schema=tool.input_schema,
             access="read",
         )
-        for tool in CALCULATION_TOOLS.values()
+        for tool in tools
     ]
 
 
@@ -280,7 +284,11 @@ class McpService:
         The kit's reader keeps the last valid catalogue while the file is invalid. Without any
         valid version since the start (an invalid file, not a missing one) the directory stays
         as it is instead of losing every server of the catalogue."""
-        if await builtin.ensure(self._sessionmaker, on=self.settings.calculation_tools == "on"):
+        if await builtin.ensure(
+            self._sessionmaker,
+            calculation=self.settings.calculation_tools == "on",
+            files=self.settings.file_search == "on",
+        ):
             self.changed()
         reader = self._catalog
         catalog = await anyio.to_thread.run_sync(reader.refresh) if reader is not None else None
@@ -460,6 +468,41 @@ class McpService:
         results.sort(key=lambda p: order.get(p.server.id, 0))
         return results
 
+    async def choosable(self, principal: Principal) -> list[tuple[McpServer, list[str]]]:
+        """The approved servers the person may use, each with the names of its tools that may
+        be offered, without asking any server: what the automatic choice reads (`choice.py`)."""
+        async with self._sessionmaker() as db:
+            servers = [
+                s
+                for s in await db.scalars(
+                    select(McpServer).where(McpServer.state == "approved").order_by(McpServer.title)
+                )
+                if self.offered(s)
+            ]
+            approved = list(
+                await db.scalars(select(McpTool).where(McpTool.enabled).order_by(McpTool.name))
+            )
+        granted, _ = await self.granted(principal.sub)
+        found: list[tuple[McpServer, list[str]]] = []
+        for server in servers:
+            if not self.allowed(server, principal.roles, granted):
+                continue
+            if builtin.is_builtin(server.id):
+                found.append((server, [t.name for t in _builtin_tools(server)]))
+                continue
+            declared = directory.declared(server)
+            search = websearch.is_search(server, self.settings.web_search_server)
+            names = [
+                t.name
+                for t in approved
+                if t.server_id == server.id
+                and t.fingerprint == t.seen_fingerprint
+                and (declared is None or t.name in declared)
+                and (not search or t.name == websearch.TOOL)
+            ]
+            found.append((server, names))
+        return found
+
     async def person_server(self, principal: Principal, server: McpServer) -> PersonServer:
         """One server as the person has it (`person_servers`), without asking the others. The
         caller has checked that it is offered and allowed to the person."""
@@ -505,7 +548,7 @@ class McpService:
         self, principal: Principal, server: McpServer
     ) -> tuple[str, str, list[Offered], str]:
         if builtin.is_builtin(server.id):
-            return "connected", "", _calculation_tools(server), ""
+            return "connected", "", _builtin_tools(server), ""
         try:
             tools, instructions = await self._list_as(principal, server)
         except SignInRequired:
@@ -923,14 +966,24 @@ class McpService:
         arguments: dict[str, Any],
         *,
         may_repeat: bool,
+        route_class: str | None = None,
     ) -> ToolResult:
         """Runs one tool as the person. A reading call is repeated once after a refused
         token; a writing call never is (§9.2). Servers of the installation also get the
-        request's correlation id in `_meta` (papaia-kit)."""
+        request's correlation id in `_meta` (papaia-kit).
+
+        `route_class` is the class of the model route the result goes to. Only a server of the
+        platform catalogue gets it (`ROUTE_CLASS_HEADER`); without one, or with a value off the
+        scale, no header is sent and the server applies its own default."""
         correlation_id = current_correlation_id()
         meta = mcp_meta(correlation_id) if server.internal and correlation_id else None
+        named = route_class if route_class in DATA_CLASSES else None
+        if directory.catalogue_of(server) is None:
+            named = None
         for attempt in (1, 2):
             headers = await self.identity(server, principal)
+            if named is not None:
+                headers = {**headers, ROUTE_CLASS_HEADER: named}
             session = McpSession(
                 self._http(server),
                 server.url,
@@ -983,11 +1036,23 @@ class McpService:
                 )
 
     async def defaults(self, principal: Principal) -> dict[str, bool]:
+        """The person's own choices for new conversations. A value saved before migration 0006
+        that only repeats the administrator's default may never have been chosen ("Save as my
+        default" stored every server): it stays stored and counts once it differs. For the web
+        search of the core every stored value counts."""
         async with self._sessionmaker() as db:
-            rows = await db.scalars(
-                select(McpPersonDefault).where(McpPersonDefault.sub == principal.sub)
+            rows = await db.execute(
+                select(McpPersonDefault, McpServer)
+                .join(McpServer, McpServer.id == McpPersonDefault.server_id)
+                .where(McpPersonDefault.sub == principal.sub)
             )
-            return {r.server_id: r.on for r in rows}
+            return {
+                own.server_id: own.on
+                for own, server in rows.tuples()
+                if own.explicit
+                or own.on != server.default_on
+                or websearch.is_search(server, self.settings.web_search_server)
+            }
 
     async def apply_defaults(self, conversation_id: str, principal: Principal) -> None:
         """A new conversation starts with the administrator's defaults, changed by the

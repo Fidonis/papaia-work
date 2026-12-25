@@ -47,6 +47,8 @@ class McpServerOut(BaseModel):
     # The web search of the core; `new_off`: the installation keeps it off in new conversations.
     web_search: bool = False
     new_off: bool = False
+    # May be chosen for a question (neither built in nor excluded by an administrator).
+    auto_pick: bool = False
     key_scope: Literal["admin", "personal"] | None = None
     tools: list[McpToolBrief] = Field(default_factory=list)
 
@@ -65,6 +67,9 @@ class SelectionItem(BaseModel):
 
 class Selection(BaseModel):
     items: list[SelectionItem] = Field(default_factory=list, max_length=100)
+    # Servers are chosen for each question as well. A selection saved without it ends that:
+    # the person's own choice takes precedence.
+    auto: bool = False
 
 
 class Defaults(BaseModel):
@@ -169,6 +174,8 @@ class AdminServer(BaseModel):
     health_detail: str
     checked_at: datetime | None
     default_on: bool
+    # False: never chosen automatically for a question.
+    auto_pick: bool = True
     # The web search, kept off in new conversations by the installation whatever is set here.
     new_off: bool = False
     access: Literal["all", "roles", "request"]
@@ -221,6 +228,7 @@ class ServerPatch(BaseModel):
     access: Literal["all", "roles", "request"] | None = None
     roles: list[str] | None = Field(default=None, max_length=50)
     default_on: bool | None = None
+    auto_pick: bool | None = None
     instructions_mode: Literal["use", "ignore", "replace"] | None = None
     instructions_text: str | None = Field(default=None, max_length=10_000)
     identity_headers: bool | None = None

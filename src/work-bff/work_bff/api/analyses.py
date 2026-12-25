@@ -52,6 +52,7 @@ from work_bff.erasure.applied import store_applied
 from work_bff.erasure.person import category_ref, object_ref
 from work_bff.frame.preferences import Preferences
 from work_bff.guard import require_effect
+from work_bff.mcp import builtin
 from work_bff.retention import delete_after
 from work_bff.state import AppState, get_state
 
@@ -186,6 +187,7 @@ async def upload(
         db.add(conversation)
         await db.flush()
         db.add(analysis)
+        await builtin.start_file_search(db, conversation.id, principal.sub)
     return await _detail(analysis)
 
 

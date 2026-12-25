@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -31,6 +32,9 @@ from work_bff.api import (
     voice,
 )
 from work_bff.api import (
+    own_presets as own_presets_api,
+)
+from work_bff.api import (
     presets as presets_api,
 )
 from work_bff.audit import WorkAudit
@@ -48,6 +52,7 @@ from work_bff.erasure.gate import ErasureGateMiddleware
 from work_bff.error_handlers import install as install_error_handlers
 from work_bff.files import store as file_store
 from work_bff.files.extract import Extractor
+from work_bff.files.index import Embeddings, Indexer
 from work_bff.frame import documents
 from work_bff.frame import routes as frame_routes
 from work_bff.frame.assets import load_web_assets
@@ -118,6 +123,8 @@ def create_app(
             timeout=settings.llm_timeout,
             allowlist=settings.model_allowlist,
             default_model=settings.default_model,
+            # An embedding model is never a model to talk to.
+            not_chat=("papaia-embed", settings.embedding_model),
             cache_seconds=settings.models_cache_seconds,
             transport=llm_transport,
         )
@@ -230,6 +237,19 @@ def create_app(
             logger.info("preferences in work-db: WORK_PREFS_URL is not set")
         presets = PresetSource(settings.presets_file, db.sessionmaker)
         await presets.refresh()
+        embeddings = Embeddings(llm, settings=settings, catalog=catalog, halt=halt)
+        indexer = Indexer(
+            db.sessionmaker,
+            embeddings,
+            pseudonym=crypto.pseudonym,
+            # Not while halted or behind the erasure journal: nothing is written then.
+            may_write=lambda: (
+                settings.file_search == "on"
+                and not halt.halted()
+                and (erasure is None or erasure.gate.background_allowed())
+            ),
+        )
+        indexing = asyncio.create_task(indexer.watch())
         sweeper = None
         stop_sweep = asyncio.Event()
         if settings.retention_days:
@@ -265,6 +285,8 @@ def create_app(
             web=web,
             extractor=extractor,
             presets=presets,
+            embeddings=embeddings,
+            indexer=indexer,
             keeper=keeper,
             mail=mail_service,
             mcp=mcp_service,
@@ -279,6 +301,11 @@ def create_app(
             yield
         finally:
             # The running step ends first: it writes to the journal, work-db and the outbox.
+            # The indexer is cancelled rather than waited for: a request to the model may
+            # hang, and what it stored batch by batch is gone on from.
+            indexing.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await indexing
             stop_sweep.set()
             if sweeper is not None:
                 await sweeper
@@ -322,6 +349,7 @@ def create_app(
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
     app.include_router(presets_api.router)
+    app.include_router(own_presets_api.router)
     me_api.install(app)
     app.include_router(frame.router)
     app.include_router(frame_routes.router)

@@ -14,6 +14,7 @@ from work_bff.db import (
     Analysis,
     Conversation,
     ConversationClass,
+    ConversationPreset,
     ConversationServer,
     DashboardLayout,
     MailAccount,
@@ -31,6 +32,8 @@ from work_bff.db import (
     MessageTool,
     PendingAction,
     Preference,
+    Preset,
+    PresetVersion,
     WebSession,
     new_id,
     utcnow,
@@ -90,6 +93,26 @@ async def add_person(db: AsyncSession, sub: str, server_id: str, *, decided_by: 
         )
     )
     db.add(ConversationServer(conversation_id=conversation.id, server_id=server_id))
+    # A preset of their own, and the conversation that was started with it.
+    preset_id, version_id = new_id(), new_id()
+    db.add(
+        Preset(
+            id=preset_id,
+            owner=sub,
+            source_type="manual",
+            state="enabled",
+            current_version_id=version_id,
+        )
+    )
+    await db.flush()
+    text = {"title": {"de": "Angebot"}, "instructions": {"de": f"Schreibe als {sub}."}}
+    db.add(PresetVersion(id=version_id, preset_id=preset_id, number=1, label="1", content=text))
+    await db.flush()
+    db.add(
+        ConversationPreset(
+            conversation_id=conversation.id, preset_id=preset_id, version_id=version_id
+        )
+    )
     analysis_chat = Conversation(owner=sub, title="Tabelle")
     db.add(analysis_chat)
     await db.flush()

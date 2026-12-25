@@ -152,6 +152,7 @@ async def _read_and_keep(
             content=reading.result(),
             quota=state.settings.files_person_max_bytes,
         )
+        state.indexer.wake()
         yield sse("file.stored", FileOut.model_validate(file_dict(row)).model_dump())
     except FileRefused as exc:
         yield sse("file.refused", file_refusal(request, exc).to_dict())

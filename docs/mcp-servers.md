@@ -254,7 +254,7 @@ The numbering continues W1.
 | D18 | Each server has one **identity mode**: `forward`, `exchange`, `oauth`, `key` or `none` (§9.1). `forward` and `exchange` are allowed only for internal hosts whose authorization server is the installation's issuer. | The person's papaia token never leaves the installation or reaches a server that expects another issuer's tokens (§12, T14). |
 | D19 | **`forward` is the starting mode** for the servers of the installation. It passes on the person's papaia-work access token, as LibreChat does. `exchange` (RFC 8693, one audience, W1 D9) is the target and is switched on per server once the realm offers it. This amends D9 for the transition. **Superseded for catalogue entries:** every entry of the platform services catalogue carries an `audience` and is reached by `exchange` with it (§7.1); `forward` stays for servers an administrator adds. | It works with every server today: they check issuer and audience, not the client. It keeps the rights path people know from LibreChat, which R2 asks for, and needs no change in the servers before anything works. |
 | D20 | **"Active and connected" has three levels.** The installation level runs at the start of papaia-work: the directory is reconciled and each approved server is probed. The person level runs at sign-in: a warm-up in the background lists the tools as the person. The conversation level is the person's selection. Nothing calls a server with a person's token before that person signs in. | R2 without LibreChat's `startup: false` workaround: no connection is attempted without a token, so no OAuth fallback is triggered. Under MCP 2026-07-28 there is no session to keep open; "connected" means a valid token, a known tool list and a working last call. |
-| D21 | **Servers are chosen per conversation** in the composer, as in LibreChat: a "Werkzeuge" menu with a switch per server and chips above the input. New conversations start with the administrator's defaults, overridden by the person's own defaults; presets bring their own selection. | R3. Fewer tools in the request give better answers and lower cost. People can see what the model may use. |
+| D21 | **Servers are chosen per conversation** in the composer, as in LibreChat: a "Werkzeuge" menu with a switch per server and chips above the input. New conversations start with the administrator's defaults, overridden by the person's own defaults; presets bring their own selection. Unless the person switches it off, the workplace adds the servers each question needs (§10.10). | R3. Fewer tools in the request give better answers and lower cost. People can see what the model may use. |
 | D22 | **External servers** are added and approved by an administrator. papaia-work is one OAuth client per installation and authorization server. It registers in the order of the specification: pre-registered, CIMD, then DCR as the fallback. It uses PKCE S256, `resource` and the `iss` check. Each person agrees once at the provider. | R4, R5 and MCP 2026-07-28. Atlassian supports CIMD and DCR; GitHub and Microsoft need a pre-registered client. |
 | D23 | A person's **provider tokens and personal keys** are stored in `work-db`, encrypted with a key of their own, until the connection registry can hold them. The seam is a `CredentialStore` protocol, as `MailService` is for mail accounts. | The same path as the mail accounts (W1 §6.2, D11). |
 | D24 | **External servers have a maximum data class**, `internal` unless the administrator decides otherwise. They are offered only in conversations whose class does not exceed it. Their results are foreign content. Their write tools start switched off and are approved one by one. | Data leaves the installation (W1 §11.3). The provider's terms and the data-protection agreement decide what may go there, not the model. |
@@ -610,6 +610,8 @@ What the person sees per server in the menu:
   in new conversations", changed by the person's own defaults (*Konten und Anmeldungen ›
   Werkzeuge und Anmeldungen*, or papaia Me's group *Gespräche*), or with the selection of the preset it starts
   from (W1 §7.6).
+- **Automatic choice.** On top of the selection, a new conversation chooses the servers each
+  question needs (§10.10).
 - **Storage.** The selection is stored per conversation and applies to every following turn. A
   regenerated answer uses the selection at that moment.
 - **Too many tools.** Above 40 active tools (configurable), the menu warns that answers may get
@@ -623,7 +625,7 @@ What the person sees per server in the menu:
   A write that waits for confirmation on such a server is not run.
 - **Where the menu is.** Wherever the person talks to the partner (decided 2026-11-22):
   - in the composer of the start page, before the conversation exists; the selection starts with
-    the defaults and is sent along when the conversation is created;
+    the defaults, and is sent along when the conversation is created if the person changed it;
   - on the chat page;
   - in the conversation beside an analysis or the mailbox. These conversations start without
     servers; the person switches them on.
@@ -637,6 +639,27 @@ What the person sees per server in the menu:
   the server is on in the conversation.
 - **Results.** They are foreign content with source and data class (W1 §7.3). One collapsible line
   per call in the conversation shows the server, the tool and the data class (W1 §10.1).
+- **Route class.** Each tool call of a conversation to a server of the platform services
+  catalogue carries `X-Papaia-Route-Class`: the class of the route of the model that receives the
+  result, from the `models` block of the catalogue, but never above the server's maximum class
+  (§8.2). A server that keeps data of several classes, such as the Qdrant search server, serves
+  nothing above it. The value is looked up for every call and never taken from the browser, the
+  model or the arguments.
+  - A server keeps the maximum data class it was approved with, also when the catalogue names a
+    higher one later. An administrator raises it (§8.2) before a call names more, for example
+    `personal` so that the search server serves a person's own documents.
+  - A result without `papaia/data_class` still counts as the server's maximum class, also when
+    the call named a lower one: a server may ignore the header. The search server
+    (qdrant-mcp-rbac 0.7.0) names no class, so the model can go on with its results only on a
+    route cleared for the server's maximum class.
+  - No header is sent when the catalogue does not name the model's route, when no model receives
+    the answer (listing the tools, widgets of the start page), and to servers an administrator
+    added. The server then applies its own default, `internal` for the search server.
+  - A refusal (`class_exceeded`) shows as `PK-CLASS-001` at the tool line: "Das gewählte Modell
+    oder diese Anbindung ist für diese Daten nicht freigegeben." It returned no content, so it
+    raises no class.
+  - The class of a route counts the fallbacks the core's gateway configuration names. Fallbacks
+    set in LiteLLM's Admin UI are not in it: the workplace cannot see them.
 - **Later turns.** The earlier calls go to the model again with their results, marked as in the
   turn that made them, within a budget of their own (`WORK_CONTEXT_RESULT_CHARS`); the oldest
   results are left out first and the model is told
@@ -650,14 +673,16 @@ eine Anmeldung bei Atlassian nötig. Ihre Anfrage wurde nicht ausgeführt.", wit
 "Verbinden" and "Ohne diesen Server fortfahren".
 - The card comes from the event `connection.required` (§13.3).
 - After the sign-in, "Erneut senden" repeats the person's last message. Nothing is repeated
-  automatically.
+  automatically, except where the card asks for a server chosen automatically (§10.10): no call
+  has run there, so the answer is generated again.
 
 ### 10.5 Personal settings
 
 *Konten und Anmeldungen › Werkzeuge und Anmeldungen* (the defaults also in papaia Me's group
 *Gespräche*):
 
-- **Standard in neuen Gesprächen:** per server, "wie vorgegeben", "an" or "aus".
+- **Standard in neuen Gesprächen:** per server, "wie vorgegeben", "an" or "aus", and whether
+  new conversations choose servers automatically (§10.10).
 - **Anmeldungen:** each external server the person connected, with the account or site, "verbunden
   seit", "zuletzt genutzt" and "Trennen". Disconnecting revokes the token at the provider where it
   offers revocation, and deletes it.
@@ -814,6 +839,69 @@ default and counted against the limits like the tools of a server. What differs:
   and arguments of a function are then separated by `;` only;
 - a percentage that is added or subtracted (`100 + 19%`); `100 * 119%` is clear;
 - units that share a name, such as gallon, ton, Pfund, hp or KB, with the choices.
+
+### 10.10 Automatic choice of servers
+
+With "Automatisch wählen" on, each question gets the servers it needs beside those switched on in
+the conversation, at most three (`work_bff/mcp/choice.py`). New conversations start with it unless
+the person switched it off as their default. Conversations from before the upgrade, those beside
+an analysis or a mailbox, and those started from a preset or with servers named in the request
+start without it.
+
+- **How.** Before the answer, a request of its own goes to the conversation's model, without tools.
+  It names each candidate with its approved title, description and tool names, and the person's
+  current question with up to two before it. The reply is a list of server ids; names that are no
+  candidate are ignored. The request carries the data class of the answer in the same header, so
+  the gateway applies the same route rules, and the same pseudonymous `user`. Like the other model
+  requests of the workplace it leaves no audit row. After 15 seconds for the whole choice, on a
+  refusal or on an unreadable reply, the answer comes with what is switched on.
+- **Nothing foreign.** No answer, file, mail or tool result is part of the request, so no text in
+  them can make the workplace pick a server. Descriptions are the ones an administrator approved.
+- **Candidates.** Only servers the person could switch on: approved, offered to their roles,
+  cleared for the class of the conversation, with approved tools that fit beside what stays on
+  within `WORK_MCP_MAX_TOOLS`. Never a server an administrator excluded ("Darf automatisch gewählt
+  werden"), or one the person set to "aus" as their default. The choice never switches the web
+  search on: a search sends what is searched for out of the installation, so a conversation has it
+  only where `WORK_WEB_SEARCH_DEFAULT`, the administrator's default for the server and the person
+  switch it on. The calculation tools keep their own switch, and a server set to "an" is on anyway.
+  Without a candidate, or with a model without tools, nothing is asked.
+- **Saved defaults from before the upgrade.** "Als Standard für neue Gespräche speichern" used to
+  store every server. A stored value from then that only repeats the administrator's default may
+  never have been chosen: it stays stored, but neither keeps a server out of the choice nor counts
+  as "an". It counts again once the administrator's default says something else. For the web
+  search every stored value counts. A person who had meant such an "aus" sets it again under
+  *Konten und Anmeldungen*.
+- **For one answer.** A chosen server is not added to the conversation's selection. The answer
+  names what was chosen, and the chips show it until the next one. A write waits for confirmation
+  as always; the step after the decision keeps the servers of its answer.
+- **Tool limit.** A selection the person made in the conversation comes first: a chosen server
+  takes only the room it leaves. Where the defaults alone switch on more than the model gets, the
+  calculation tools and the servers set to "an" come first, then the chosen ones.
+- **The person's choice.** Switching a server on or off in a conversation ends the automatic choice
+  there, with what was chosen last as part of the selection; the menu switches it on again. The
+  calculation tools do not end it.
+- **Sign-in.** A chosen server without the person's sign-in shows the card of §10.4, once per
+  conversation. After the sign-in the answer is generated again, unless it proposed or ran a write.
+- **Cost.** One more request to the model for each question of a conversation with candidates. Its
+  size grows with the approved servers and their tool names, not with the conversation. Its tokens
+  count as the answer's, also towards `WORK_TURN_TOKEN_BUDGET`; a request given up after the time
+  limit reports none.
+- **For the installation.** `WORK_TOOL_CHOICE=off` switches the choice off for everybody: nothing
+  is asked, and no switch is shown. What people and conversations had set stays and applies again
+  with `on` (default).
+
+**Measurement.** `scripts/tool-choice/` holds a fixed set of 40 questions against 14 synthetic
+servers with 100 tools (German and English, 31 that need a server, 9 that need none) and the script
+that measures a method on it. The request of the choice for this set has about 3600 characters.
+
+| Method | Needed servers all found | Exactly these | No tool: none chosen | Time | Tokens |
+|---|---|---|---|---|---|
+| word search over titles, descriptions and tool names (yardstick, not shipped) | 23 of 31 | 19 of 31 | 7 of 9 | under 0.01 s | none |
+| choice by a model | open | open | open | open | open |
+
+The choice by a model has not been measured: it needs a model behind a gateway
+(`measure.py --url … --model …`). The word search misses questions that share no word with a
+description ("Läuft der Mailserver wieder?") and English questions against German descriptions.
 
 ## 11. External servers and OAuth
 
@@ -1036,6 +1124,7 @@ The stream of W1 §6.4 gets the tool events filled in, plus one new event:
 | `WORK_MCP_ALLOW_EXTERNAL` | allows external servers at all (default off) |
 | `WORK_MCP_CREDENTIALS_KEY` | encrypts provider tokens, personal keys and client secrets; comma-separated for rotation; without it, `oauth` and `key` are not available |
 | `WORK_MCP_MAX_TOOLS` | hard limit of active tools in a conversation (default 80) |
+| `WORK_TOOL_CHOICE` | automatic choice of servers for each question: `on` (default) or `off` (§10.10) |
 | `WORK_MCP_IDLE_SECONDS` | tool lists and exchanged tokens are dropped after this time without use (default 900) |
 
 Outgoing connections to external servers honour the standard proxy variables, as `httpx` does.

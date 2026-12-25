@@ -60,6 +60,8 @@ class FakeMcpServer:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         # `_meta` of each tools/call request, in order.
         self.metas: list[Any] = []
+        # The headers of each request with its method, in order.
+        self.headers: list[tuple[str, httpx.Headers]] = []
         # Runs at every tools/call, before the answer.
         self.on_call: Callable[[], None] | None = None
         self.authorizations: list[str | None] = []
@@ -107,6 +109,7 @@ class FakeMcpServer:
             return httpx.Response(403)
         body = json.loads(request.content)
         method = body.get("method")
+        self.headers.append((str(method), request.headers))
         if method == "initialize":
             return self._answer(
                 {
@@ -148,6 +151,13 @@ class FakeMcpServer:
                 result = self.respond(params["name"], authorization)
             return self._answer({"jsonrpc": "2.0", "id": body["id"], "result": result})
         return httpx.Response(400)
+
+
+def route_classes_of(server: FakeMcpServer, method: str = "tools/call") -> list[str | None]:
+    """The route class each request of `method` named; None: no header."""
+    return [
+        headers.get("x-papaia-route-class") for name, headers in server.headers if name == method
+    ]
 
 
 class FakeAuthServer:

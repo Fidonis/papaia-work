@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from work_bff import migrations
-from work_bff.db import Base, Database, Message
+from work_bff.db import Base, Conversation, Database, McpPersonDefault, McpServer, Message
 from work_bff.migrations import (
     MIGRATIONS,
     VERSION_TABLE,
@@ -508,6 +508,93 @@ def test_the_start_stops_on_a_failing_migration(
     monkeypatch.setattr(migrations, "MIGRATIONS", (*MIGRATIONS, FAILING))
     with pytest.raises(MigrationError, match="9001_breaks"):
         make_client()
+
+
+async def test_the_tool_choice_step_keeps_saved_defaults_and_marks_what_is_a_choice(
+    database_url: str,
+) -> None:
+    step = next(i for i, m in enumerate(MIGRATIONS) if m.revision == "0006_add_tool_choice")
+    db = Database(database_url)
+    try:
+        await db.migrate(MIGRATIONS[:step])
+        t = baseline.metadata.tables
+        servers = {
+            "on": (True, {}),
+            "off": (False, {}),
+            "search": (False, {"catalogue": {"entry": "websearch.web"}}),
+        }
+        # Of every server one person saved what the administrator's default says, one the other.
+        saved = {
+            (sub, key): (sub == "same") == on
+            for sub in ("same", "other")
+            for key, (on, _) in servers.items()
+        }
+        async with db.engine.begin() as conn:
+            for key, (default_on, config) in servers.items():
+                await conn.execute(
+                    insert(t["mcp_servers"]),
+                    {
+                        "id": key,
+                        "slug": key,
+                        "origin": "manual",
+                        "title": key,
+                        "description": "",
+                        "url": "https://mcp.example.org/mcp",
+                        "internal": True,
+                        "mode": "forward",
+                        "mode_hint": "forward",
+                        "max_class": "internal",
+                        "state": "approved",
+                        "health": "unknown",
+                        "health_detail": "",
+                        "default_on": default_on,
+                        "access": "all",
+                        "roles": [],
+                        "instructions_mode": "use",
+                        "instructions_text": "",
+                        "config": config,
+                        "identity_headers": False,
+                        "key_header": "",
+                        "key_scheme": "bearer",
+                        "key_scope": "admin",
+                        "created_at": MOMENT,
+                        "updated_at": MOMENT,
+                    },
+                )
+            for (sub, key), on in saved.items():
+                await conn.execute(
+                    insert(t["mcp_person_defaults"]), {"sub": sub, "server_id": key, "on": on}
+                )
+            await conn.execute(
+                insert(t["conversations"]),
+                {
+                    "id": "c",
+                    "owner": "same",
+                    "title": "",
+                    "created_at": MOMENT,
+                    "updated_at": MOMENT,
+                },
+            )
+
+        await db.migrate()
+
+        async with db.sessionmaker() as session:
+            kept = {
+                (d.sub, d.server_id): (d.on, d.explicit)
+                for d in await session.scalars(select(McpPersonDefault))
+            }
+            conversation = await session.get(Conversation, "c")
+            server = await session.get(McpServer, "on")
+        # Nothing is removed. Only what differs from the default is a choice for certain.
+        assert {k: on for k, (on, _) in kept.items()} == saved
+        assert {k for k, (_, explicit) in kept.items() if explicit} == {
+            k for k in saved if k[0] == "other"
+        }
+        assert conversation is not None
+        assert (conversation.tools_auto, conversation.tools_own) == (False, True)
+        assert server is not None and server.auto_pick is True
+    finally:
+        await db.dispose()
 
 
 def test_the_chain_is_numbered_without_a_gap_and_complete() -> None:

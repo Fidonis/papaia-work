@@ -329,7 +329,8 @@ def test_a_long_file_is_used_in_part_and_the_conversation_says_so(
     assert "ENDE" not in content
     [note] = dict(events)["turn.started"]["file_notes"]
     assert (note["state"], note["sent"], note["total"]) == ("part", 1000, 5000)
-    assert detail(client, cid)["messages"][1]["file_notes"] == [{**note, "reason": None}]
+    stored_note = {**note, "reason": None, "meaning": None}
+    assert detail(client, cid)["messages"][1]["file_notes"] == [stored_note]
 
 
 def test_the_extraction_cutting_a_file_is_said(

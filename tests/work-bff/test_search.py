@@ -24,8 +24,6 @@ from work_bff.db import (
     MailAccount,
     MailConversation,
     Message,
-    new_id,
-    utcnow,
 )
 from work_bff.migrations import MIGRATIONS, m0003_add_conversation_search
 from work_bff.state import AppState
@@ -575,13 +573,15 @@ async def test_the_search_migration_takes_a_message_of_a_wide_script(postgres_ur
         before = MIGRATIONS.index(m0003_add_conversation_search.MIGRATION)
         await db.migrate(MIGRATIONS[:before])
         async with db.sessionmaker() as session:
-            # Into the tables: the models have columns the database does not have at this revision.
-            cid, now = new_id(), utcnow()
-            conversation = {"id": cid, "owner": ME, "title": "", "created_at": now}
+            # Into the tables by name: the models have columns the database does not have yet.
             await session.execute(
-                insert(Conversation.__table__).values(updated_at=now, **conversation)
+                text(
+                    "INSERT INTO conversations (id, owner, title, created_at, updated_at)"
+                    " VALUES ('wide', :owner, '', now(), now())"
+                ),
+                {"owner": ME},
             )
-            row = {"conversation_id": cid, "position": 0, "role": "user"}
+            row = {"conversation_id": "wide", "position": 0, "role": "user"}
             await session.execute(insert(Message.__table__).values(content=_wide_text(), **row))
             await session.commit()
 

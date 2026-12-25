@@ -65,6 +65,7 @@ class LLMClient:
         default_model: str,
         cache_seconds: int,
         transport: httpx.AsyncBaseTransport | None = None,
+        not_chat: tuple[str, ...] = (),
     ) -> None:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.AsyncClient(
@@ -83,6 +84,12 @@ class LLMClient:
         self._no_tools: set[str] = set()
         # Models LiteLLM marks as seeing pictures; unknown models get none.
         self._vision: set[str] = set()
+        # Every model the key lists, embedding models too.
+        self._listed: set[str] = set()
+        # Listed, but never offered for conversations: a route need not say what it is.
+        self._not_chat = frozenset(not_chat)
+        # The models the deployments of each alias name, as far as the gateway says.
+        self._behind: dict[str, str] = {}
         self._lock = asyncio.Lock()
 
     async def aclose(self) -> None:
@@ -100,7 +107,7 @@ class LLMClient:
                 and time.monotonic() - self._models_at < self._cache_seconds
             ):
                 return self._models
-            available = await self._fetch_models()
+            available = [m for m in await self._fetch_models() if m not in self._not_chat]
             if self._allowlist:
                 allowed = set(available)
                 models = [m for m in self._allowlist if m in allowed]
@@ -125,6 +132,16 @@ class LLMClient:
     async def seeing(self) -> list[str]:
         models = await self.models()
         return [m for m in models if m in self._vision]
+
+    async def has_model(self, alias: str) -> bool:
+        """Whether the key lists `alias`, whatever its mode."""
+        await self.models()
+        return alias in self._listed
+
+    async def model_behind(self, alias: str) -> str:
+        """The model or models `alias` leads to, empty where the gateway never said."""
+        await self.models()
+        return self._behind.get(alias, "")
 
     async def default_model(self) -> str | None:
         models = await self.models()
@@ -154,16 +171,58 @@ class LLMClient:
                             no_tools.add(str(name))
                 self._no_tools = no_tools
                 self._vision = seeing - blind
+                self._listed = {
+                    str(entry["model_name"])
+                    for entry in response.json().get("data", [])
+                    if entry.get("model_name")
+                }
+                behind: dict[str, set[str]] = {}
+                for entry in response.json().get("data", []):
+                    model = (entry.get("litellm_params") or {}).get("model")
+                    if entry.get("model_name") and model:
+                        behind.setdefault(str(entry["model_name"]), set()).add(str(model))
+                self._behind = {name: ",".join(sorted(found)) for name, found in behind.items()}
                 return ids
             # Without the model information no model is known to see pictures.
             self._vision = set()
             response = await self._http.get("/v1/models")
             response.raise_for_status()
-            return _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))
+            listed = _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))
+            self._listed = set(listed)
+            return listed
         except httpx.HTTPStatusError as exc:
             raise LLMError("model_error", "model list refused", exc.response.status_code) from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise LLMError("model_unreachable", str(exc)) from exc
+
+    # --- embeddings -----------------------------------------------------------
+
+    async def embed(
+        self, *, model: str, texts: list[str], user: str, data_class: str
+    ) -> list[list[float]]:
+        """One vector per text, in their order. `data_class` as in `stream_chat`."""
+        try:
+            response = await self._http.post(
+                "/v1/embeddings",
+                json={"model": model, "input": texts, "user": user},
+                headers={HEADER: checked(data_class)},
+            )
+        except httpx.TimeoutException as exc:
+            raise LLMError("model_timeout", str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise LLMError("model_unreachable", str(exc)) from exc
+        if response.status_code != 200:
+            body = response.text[:2000]
+            code = _gateway_code(response.headers.get(_ERROR_HEADER), body)
+            raise LLMError(code or "model_error", _error_message(body), response.status_code)
+        try:
+            data = sorted(response.json()["data"], key=lambda item: item.get("index", 0))
+            vectors = [[float(x) for x in item["embedding"]] for item in data]
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise LLMError("model_error", "unreadable embeddings") from exc
+        if len(vectors) != len(texts) or len({len(v) for v in vectors}) != 1 or not vectors[0]:
+            raise LLMError("model_error", "unexpected number or size of embeddings")
+        return vectors
 
     # --- speech ---------------------------------------------------------------
 

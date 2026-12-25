@@ -1,13 +1,14 @@
 import { classes } from "@papaia/kit";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { useConversation, useMe, useModels, useSettings } from "../../api/queries";
+import { useConversation, useMcpServers, useMe, useModels, useSettings } from "../../api/queries";
 import { PresetNote } from "../presets/PresetNote";
 import { Button, IconButton, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { editLosses, needsNotice, type EditLosses } from "./editLosses";
 import { EditDialog, EditMessage } from "./EditMessage";
+import { FILES_ID } from "../tools/builtin";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
 import { highestClass } from "../../lib/dataClasses";
 import { ErrorText, NETWORK } from "../../lib/errors";
@@ -16,6 +17,7 @@ import { ConversationMemory } from "./MemoryChoice";
 import { MessageView, type ViewMessage } from "./MessageView";
 import { ConversationModelSelect } from "./ModelSelect";
 import { sourcesBefore } from "./Sources";
+import { useIndexingRefresh } from "./useIndexingRefresh";
 import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
 
@@ -52,6 +54,7 @@ export function merge(stored: ViewMessage[], live: LiveTurn | undefined): ViewMe
         model: live.model,
         tools: live.tools,
         file_notes: live.fileNotes,
+        tool_picks: live.toolPicks,
       },
     ];
   }
@@ -209,7 +212,30 @@ export function ConversationView({
   const connection =
     live?.connection && live.connection.serverId !== dismissed ? live.connection : undefined;
   const toolsOn = Boolean(tools && me.data?.mcp);
-  const toolSelection = useConversationTools(conversationId, toolsOn);
+  const toolSelection = useConversationTools(conversationId, toolsOn, lastAssistant?.tool_picks);
+  const searching = toolSelection.items.some((item) => item.server_id === FILES_ID);
+  useIndexingRefresh(conversationId, searching && !busy, conversation.data?.messages);
+  // The server chosen for the last answer that asks for a sign-in; asked once, so only that
+  // answer carries `ask`. The card stays after the answer, unlike the one of a refused call.
+  const servers = useMcpServers(toolsOn);
+  const wanted = lastAssistant?.tool_picks?.find((p) => p.ask && p.server_id !== dismissed);
+  const signIn =
+    !busy && servers.data?.items.some((s) => s.id === wanted?.server_id && s.state === "sign_in")
+      ? wanted
+      : undefined;
+  // After the sign-in the answer is made again, with the server. Not where it proposed or ran a
+  // write: that would be lost. The sign-in runs in another window and may take long: nothing is
+  // made again once another answer is the last one or the person went on without the server.
+  const latest = useRef({ answer: lastAssistant?.id, dismissed });
+  useEffect(() => {
+    latest.current = { answer: lastAssistant?.id, dismissed };
+  });
+  const goOn = lastAssistant?.tools?.some((line) => line.access === "write")
+    ? undefined
+    : () => {
+        const now = latest.current;
+        if (now.answer === lastAssistant?.id && now.dismissed !== wanted?.server_id) regenerate();
+      };
 
   // A note for a step that failed before the server stored anything (e.g. no model reachable).
   const unstoredFailure = live && !live.stored && live.status === "failed" ? live : undefined;
@@ -272,6 +298,7 @@ export function ConversationView({
               conversationId={conversationId}
               onDecide={decide}
               dataClass={conversation.data?.data_class}
+              searching={searching}
               readAloud={me.data?.voice?.read_aloud}
             />
           ))}
@@ -289,6 +316,15 @@ export function ConversationView({
               serverId={connection.serverId}
               server={connection.server}
               onDismiss={() => setDismissed(connection.serverId)}
+            />
+          ) : null}
+          {signIn && signIn.server_id !== connection?.serverId ? (
+            <ConnectionCard
+              key={signIn.server_id}
+              serverId={signIn.server_id}
+              server={signIn.title}
+              onDismiss={() => setDismissed(signIn.server_id)}
+              onConnected={goOn}
             />
           ) : null}
           {unstoredFailure ? (

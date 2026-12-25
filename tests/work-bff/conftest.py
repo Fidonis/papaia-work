@@ -125,6 +125,10 @@ def refusal(code: str, status: int) -> httpx.Response:
     return httpx.Response(status, json=body, headers={"x-papaia-error-code": code})
 
 
+# How the request of the automatic choice of tool servers opens, in German and English.
+CHOICE_OPENINGS = ("Wählen Sie aus, welche Werkzeug-Server", "Choose which tool servers")
+
+
 class FakeLiteLLM:
     """Stands in for LiteLLM's chat completions API behind the core's model gateway.
 
@@ -154,11 +158,44 @@ class FakeLiteLLM:
         self.routes: dict[str, str] = {}
         # The class each chat request named, in order (refused ones included).
         self.classes: list[str] = []
+        # The embedding requests: their body and the class they named. `vector` makes the vector
+        # of a text; `embed_statuses` are answered first, in order.
+        self.embedded: list[tuple[dict[str, Any], str]] = []
+        self.vector: Callable[[str], list[float]] = lambda text: [1.0, 0.0]
+        self.embed_statuses: list[int] = []
+        # The automatic choice of tool servers asks in a request of its own, kept apart from
+        # the answers': its requests, the classes they named, the reply and the status.
+        self.choices: list[dict[str, Any]] = []
+        self.choice_classes: list[str] = []
+        self.choice = "[]"
+        self.choice_status = 200
+        # The tokens the model reports for the choice; None: none.
+        self.choice_usage: dict[str, int] | None = None
+
+    def embeddings(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        named = request.headers.get_list("x-papaia-data-class")
+        if len(named) != 1 or named[0] not in DATA_CLASSES:
+            return refusal("invalid_data_class", 400)
+        self.embedded.append((body, named[0]))
+        route = self.routes.get(body.get("model", ""))
+        if route is not None and DATA_CLASSES.index(named[0]) > DATA_CLASSES.index(route):
+            return refusal("class_exceeded", 403)
+        if self.embed_statuses:
+            status = self.embed_statuses.pop(0)
+            return httpx.Response(status, json={"error": {"message": "upstream broke"}})
+        data = [{"index": i, "embedding": self.vector(t)} for i, t in enumerate(body["input"])]
+        return httpx.Response(200, json={"data": data})
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/model/info":
             return httpx.Response(200, json={"data": self.model_info})
+        if request.url.path == "/v1/embeddings":
+            return self.embeddings(request)
         if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content)
+            if str(body["messages"][0]["content"]).startswith(CHOICE_OPENINGS):
+                return self._choose(body, request)
             self.requests.append(json.loads(request.content))
             self.headers.append(request.headers)
             named = request.headers.get_list("x-papaia-data-class")
@@ -177,6 +214,18 @@ class FakeLiteLLM:
                 headers={"content-type": "text/event-stream"},
             )
         return httpx.Response(404)
+
+    def _choose(self, body: dict[str, Any], request: httpx.Request) -> httpx.Response:
+        self.choices.append(body)
+        self.choice_classes.append(request.headers["x-papaia-data-class"])
+        if self.choice_status != 200:
+            return httpx.Response(self.choice_status, json={"error": {"message": "broke"}})
+        usage = [] if self.choice_usage is None else [{"choices": [], "usage": self.choice_usage}]
+        return httpx.Response(
+            200,
+            content=sse_body(delta(self.choice), *usage, "[DONE]"),
+            headers={"content-type": "text/event-stream"},
+        )
 
 
 @pytest.fixture
@@ -200,6 +249,8 @@ def settings(tmp_path: Path) -> Settings:
         # On by default in the product: the tests of the tool servers and of the model requests
         # look at those alone, and `test_calculation_tools.py` switches the tools on.
         calculation_tools="off",
+        # Likewise the search in attached files (`test_file_search.py`).
+        file_search="off",
         # The dev person is an administrator only where a test asks for it.
         dev_user_roles="",
     )

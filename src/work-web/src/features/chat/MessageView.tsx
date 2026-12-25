@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { FileNote, Message, MessageStatus, Source, ToolLine } from "../../api/types";
+import type { FileNote, Message, MessageStatus, Source, ToolLine, ToolPick } from "../../api/types";
 import { IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
@@ -26,6 +26,7 @@ export interface ViewMessage {
   tools?: ToolLine[];
   files?: Message["files"];
   file_notes?: FileNote[];
+  tool_picks?: ToolPick[];
 }
 
 interface Props {
@@ -50,6 +51,8 @@ interface Props {
   dataClass?: string | null;
   /** What earlier answers searched, for an answer that cites it again. */
   earlierSources?: Source[];
+  /** The file search is on in the conversation. */
+  searching?: boolean;
   /** Offers to read an answer aloud (the core's profile voice). */
   readAloud?: boolean;
 }
@@ -70,6 +73,7 @@ export function MessageView({
   onDecide,
   dataClass,
   earlierSources = NO_SOURCES,
+  searching,
   readAloud = false,
 }: Props) {
   const { t } = useI18n();
@@ -100,7 +104,9 @@ export function MessageView({
       <div className={found ? "msg me found" : "msg me"} {...place}>
         {said}
         <span className="pk-sr-only">{t("chat.you")}:</span>
-        {message.files?.length ? <MessageFiles files={message.files} conversationId={conversationId} /> : null}
+        {message.files?.length ? (
+          <MessageFiles files={message.files} conversationId={conversationId} searching={searching} />
+        ) : null}
         {editor ?? (
           <>
             <div className="bubble">{message.content}</div>
@@ -142,6 +148,15 @@ export function MessageView({
           </details>
         ) : null}
         {message.file_notes?.length ? <FileNotes notes={message.file_notes} /> : null}
+        {message.tool_picks?.length ? (
+          <p className="note">
+            {t("chat.picked", {
+              servers: message.tool_picks
+                .map((pick) => (pick.sign_in ? t("chat.picked.signIn", { server: pick.title }) : pick.title))
+                .join(", "),
+            })}
+          </p>
+        ) : null}
         {waiting && !message.reasoning ? (
           <p className="thinking">
             <span className="dots" aria-hidden>

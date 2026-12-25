@@ -9,6 +9,8 @@ export interface PersonalSettings {
   default_model: string | null;
   send_on_enter: boolean;
   show_reasoning: boolean;
+  /** New conversations choose tool servers for each question. */
+  auto_tools: boolean;
   notes_enabled: boolean;
   about_me: string;
   answer_style: string;
@@ -173,16 +175,28 @@ export interface FileInfo {
   pages?: number | null;
   chars: number;
   truncated?: boolean;
+  /** How far the file can be searched; null for one without text. */
+  search?: FileSearch | null;
+}
+
+/** pending: by words, the vectors for the search by meaning are being made; ready: by words and
+ * meaning; words: by words only. */
+export interface FileSearch {
+  state: "pending" | "ready" | "words";
+  done: number;
+  total: number;
 }
 
 /** A file the model call of an answer got only in part or not at all. */
 export interface FileNote {
   id: string;
   name: string;
-  state: "part" | "cut" | "none" | "empty" | "picture_text" | "picture_none";
+  state: "part" | "cut" | "none" | "empty" | "picture_text" | "picture_none" | "search";
   sent?: number | null;
   total?: number | null;
-  reason?: "no_vision" | "limit" | null;
+  reason?: "no_vision" | "limit" | "no_tools" | "cut" | null;
+  /** Of `search`: how the model can search the file. */
+  meaning?: FileSearch["state"] | null;
 }
 
 export interface Message {
@@ -201,6 +215,18 @@ export interface Message {
   files?: Array<Pick<FileInfo, "name"> & Partial<FileInfo>>;
   /** Of an answer: what the model got only in part. */
   file_notes?: FileNote[];
+  /** Of an answer: the tool servers chosen for its question. */
+  tool_picks?: ToolPick[];
+}
+
+/** A tool server chosen automatically for a question. */
+export interface ToolPick {
+  server_id: string;
+  title: string;
+  /** The person has to sign in at its provider first. */
+  sign_in: boolean;
+  /** And is asked to with this answer: once in a conversation. */
+  ask: boolean;
 }
 
 export type ToolStatus =
@@ -636,6 +662,8 @@ export interface McpServer {
   web_search?: boolean;
   /** The installation keeps it off in new conversations. */
   new_off?: boolean;
+  /** May be chosen automatically for a question. */
+  auto_pick?: boolean;
   key_scope: "admin" | "personal" | null;
   tools: McpToolBrief[];
 }
@@ -654,6 +682,8 @@ export interface SelectionItem {
 
 export interface Selection {
   items: SelectionItem[];
+  /** Servers are chosen for each question as well. */
+  auto?: boolean;
 }
 
 export interface McpConnection {
@@ -701,6 +731,8 @@ export interface AdminOAuth {
 }
 
 export interface AdminServer {
+  /** False: never chosen automatically for a question. */
+  auto_pick?: boolean;
   id: string;
   slug: string;
   origin: string;
@@ -772,10 +804,16 @@ export interface PresetSummary {
   id: string;
   title: Localized;
   description: Localized;
+  /** The person's own, not one of the organisation. */
+  own: boolean;
 }
 
 export interface PresetList {
   items: PresetSummary[];
+  /** False: own presets are switched off for the installation. */
+  own_enabled: boolean;
+  /** How many the person holds, also while they are switched off. */
+  own_count: number;
 }
 
 /** What a conversation started with a preset gets, and what is left out of it. */
@@ -797,6 +835,9 @@ export interface ConversationPreset {
   left_out: string[];
   left_out_other: number;
   model_left_out: string | null;
+  own: boolean;
+  /** Own presets are switched off: the conversation goes on without its instructions. */
+  off: boolean;
 }
 
 export interface PresetContent {
@@ -836,4 +877,52 @@ export interface AdminPreset extends AdminPresetSummary {
 export interface PresetOptions {
   tools: { ref: string; title: string; state: string }[];
   models: string[];
+}
+
+export interface AdminPresetList {
+  items: AdminPresetSummary[];
+  /** Presets persons keep for themselves: their number and nothing else. */
+  own_count: number;
+  own_enabled: boolean;
+}
+
+/** A preset as its person writes it: one text per field, in the language they work in. */
+export interface OwnPresetText {
+  language: "de" | "en";
+  title: string;
+  description: string;
+  instructions: string;
+  tools: string[];
+  model: string | null;
+  examples: string[];
+}
+
+export interface OwnPreset extends Omit<OwnPresetText, "tools"> {
+  id: string;
+  /** `title` is null for a server the person may not use at the moment. */
+  tools: { ref: string; title: string | null }[];
+  model_available: boolean;
+  revision: string;
+}
+
+export interface OwnPresetList {
+  enabled: boolean;
+  /** The most presets one person can keep. */
+  limit: number;
+  items: { id: string; title: string; description: string }[];
+}
+
+/** What the person may put into a preset. */
+export interface OwnPresetOptions {
+  tools: { ref: string; title: string }[];
+  models: string[];
+}
+
+/** What a new preset starts from; nothing is stored until it is saved. */
+export interface OwnPresetDraft {
+  content: OwnPresetText;
+  left_out: string[];
+  left_out_other: number;
+  model_left_out: string | null;
+  whole_servers: boolean;
 }

@@ -1,0 +1,111 @@
+{
+  "documents": [
+    {
+      "name": "mietvertrag-buero.pdf",
+      "pages": [
+        "Mietgegenstand. Vermietet werden die Büroräume im zweiten Obergeschoss des Hauses Hafenstraße 12 mit einer Fläche von 240 Quadratmetern sowie zwei Stellplätze im Hof.",
+        "Laufzeit. Das Mietverhältnis beginnt am 1. April 2027 und wird auf die Dauer von fünf Jahren fest geschlossen. Der Mieter kann die Verlängerung um weitere fünf Jahre verlangen.",
+        "Miete. Die monatliche Grundmiete beträgt 3.850 Euro zuzüglich Umsatzsteuer. Sie ist bis zum dritten Werktag eines Monats im Voraus zu zahlen.",
+        "Betriebskosten. Auf die Betriebskosten leistet der Mieter eine monatliche Vorauszahlung von 620 Euro. Abgerechnet wird jährlich bis zum 30. Juni des Folgejahres.",
+        "Kaution. Der Mieter leistet eine Sicherheit in Höhe von drei Grundmieten, wahlweise als Bankbürgschaft oder auf ein verpfändetes Konto.",
+        "Kündigung. Eine ordentliche Kündigung ist mit einer Frist von zwölf Monaten zum Ende der festen Laufzeit möglich und bedarf der Schriftform.",
+        "Instandhaltung. Schönheitsreparaturen innerhalb der Mieträume trägt der Mieter, die Erhaltung von Dach und Fach obliegt dem Vermieter.",
+        "Untervermietung. Die Überlassung der Räume an Dritte ist nur mit vorheriger schriftlicher Zustimmung des Vermieters zulässig; sie darf nur aus wichtigem Grund versagt werden.",
+        "Wertsicherung. Ändert sich der Verbraucherpreisindex um mehr als fünf Prozent, ändert sich die Grundmiete im selben Verhältnis.",
+        "Konkurrenzschutz. Der Vermieter vermietet während der Laufzeit keine weiteren Flächen im Haus an ein Unternehmen desselben Geschäftszweigs."
+      ]
+    },
+    {
+      "name": "wartungsvertrag-aufzug.pdf",
+      "pages": [
+        "Leistungen. Der Auftragnehmer wartet die Personenaufzugsanlage einmal je Quartal und führt darüber ein Wartungsbuch.",
+        "Notruf. Sind Personen im Fahrkorb eingeschlossen, trifft ein Techniker innerhalb von 30 Minuten ein, rund um die Uhr und an Feiertagen.",
+        "Vergütung. Für die vereinbarten Leistungen zahlt der Auftraggeber eine Pauschale von 1.240 Euro je Jahr, fällig im Januar.",
+        "Material. Kleinteile und Verschleißteile bis zu einem Wert von 150 Euro je Einsatz sind in der Pauschale enthalten.",
+        "Haftung. Die Haftung für leicht fahrlässig verursachte Sachschäden ist auf 500.000 Euro je Schadensfall begrenzt.",
+        "Vertragsdauer. Der Vertrag läuft zwei Jahre und verlängert sich um jeweils ein Jahr, wenn er nicht drei Monate vor Ablauf gekündigt wird."
+      ]
+    },
+    {
+      "name": "reiserichtlinie.pdf",
+      "pages": [
+        "Bahn. Dienstreisen werden in der zweiten Wagenklasse gebucht. Ab einer Fahrzeit von vier Stunden ist die erste Klasse erlaubt.",
+        "Flug. Flüge sind nur zulässig, wenn die Reise mit der Bahn länger als acht Stunden dauern würde.",
+        "Übernachtung. Hotelkosten werden bis zu 130 Euro je Nacht ohne Frühstück erstattet; darüber hinaus nur mit Begründung.",
+        "Privatfahrzeug. Für Fahrten mit dem eigenen Personenwagen werden 0,30 Euro je gefahrenem Kilometer vergütet.",
+        "Abrechnung. Die Belege sind innerhalb von vier Wochen nach Ende der Reise mit dem Abrechnungsbogen einzureichen.",
+        "Vorschuss. Bei Reisen mit voraussichtlichen Auslagen über 500 Euro kann ein Vorschuss beantragt werden."
+      ]
+    },
+    {
+      "name": "datenschutzkonzept.pdf",
+      "pages": [
+        "Verantwortlichkeit. Datenschutzbeauftragte des Unternehmens ist Frau Dr. Weber; sie berichtet unmittelbar an die Geschäftsführung.",
+        "Löschfristen. Unterlagen von Bewerberinnen und Bewerbern werden sechs Monate nach der Absage vernichtet.",
+        "Datensicherung. Sicherungskopien werden 30 Tage aufbewahrt und danach überschrieben.",
+        "Meldepflicht. Eine Verletzung des Schutzes personenbezogener Daten ist der Aufsichtsbehörde binnen 72 Stunden zu melden.",
+        "Zugang. Kennwörter haben mindestens 14 Zeichen; für den Zugriff von außen ist ein zweiter Faktor vorgeschrieben.",
+        "Dienstleister. Mit jedem Auftragsverarbeiter wird vor Beginn ein Vertrag nach Artikel 28 geschlossen und jährlich überprüft."
+      ]
+    },
+    {
+      "name": "protokoll-eigentuemerversammlung.pdf",
+      "pages": [
+        "Anwesenheit. Vertreten sind 782 von 1000 Miteigentumsanteilen; die Versammlung ist beschlussfähig.",
+        "Dach. Die Versammlung beschließt die Sanierung des Dachs mit einem Auftragswert von 86.000 Euro, Ausführung ab Mai.",
+        "Finanzierung. Zur Deckung wird eine Sonderumlage nach Miteigentumsanteilen erhoben, fällig zum 1. März.",
+        "Verwaltung. Die Bestellung der Hausverwaltung wird bis zum 31. Dezember 2029 verlängert.",
+        "Solaranlage. Die Entscheidung über eine Photovoltaikanlage wird vertagt, bis zwei weitere Angebote vorliegen.",
+        "Außenanlagen. Die Pflege des Gartens übernimmt ab Frühjahr die Firma Grünwerk."
+      ]
+    }
+  ],
+  "long_document": {
+    "name": "gebaeudegutachten.pdf",
+    "pages": 300,
+    "filler": [
+      "Die Begehung erfolgte bei trockener Witterung. Der Zustand entspricht dem Alter des Gebäudes.",
+      "Die Angaben beruhen auf Augenschein. Eine Bauteilöffnung wurde nicht vorgenommen.",
+      "Zur laufenden Unterhaltung werden regelmäßige Kontrollen der Anschlüsse und Fugen empfohlen.",
+      "Die vorgelegten Pläne stimmen in den wesentlichen Maßen mit dem Bestand überein.",
+      "Kosten sind als Schätzung ohne Ausschreibung zu verstehen und enthalten die Umsatzsteuer."
+    ],
+    "facts": {
+      "17": "Keller. An der nördlichen Außenwand des Kellers wurde aufsteigende Feuchtigkeit mit Salzausblühungen festgestellt.",
+      "88": "Heizung. Der Gaskessel stammt aus dem Jahr 1998 und sollte innerhalb der nächsten zwei Jahre ersetzt werden.",
+      "143": "Fenster. Die Fenster der Südseite sind zweifach verglast; an drei Flügeln ist die Scheibe blind.",
+      "212": "Dachstuhl. Im Gebälk über dem Treppenhaus zeigt sich ein Befall durch den Hausbockkäfer.",
+      "277": "Brandschutz. Die Türen zum Treppenraum erfüllen die Anforderung rauchdicht und selbstschließend nicht."
+    }
+  },
+  "questions": [
+    {"kind": "words", "question": "Wie hoch ist die monatliche Grundmiete?", "file": "mietvertrag-buero.pdf", "expect": "3.850"},
+    {"kind": "words", "question": "Welche Frist gilt für die ordentliche Kündigung?", "file": "mietvertrag-buero.pdf", "expect": "zwölf Monaten"},
+    {"kind": "words", "question": "Vorauszahlung auf die Betriebskosten", "file": "mietvertrag-buero.pdf", "expect": "620"},
+    {"kind": "words", "question": "Wartungspauschale je Jahr Aufzug", "file": "wartungsvertrag-aufzug.pdf", "expect": "1.240"},
+    {"kind": "words", "question": "Wie ist die Haftung für Sachschäden begrenzt?", "file": "wartungsvertrag-aufzug.pdf", "expect": "500.000"},
+    {"kind": "words", "question": "Hotelkosten je Nacht", "file": "reiserichtlinie.pdf", "expect": "130 Euro"},
+    {"kind": "words", "question": "Wann sind die Belege einzureichen?", "file": "reiserichtlinie.pdf", "expect": "vier Wochen"},
+    {"kind": "words", "question": "Wer ist Datenschutzbeauftragte?", "file": "datenschutzkonzept.pdf", "expect": "Weber"},
+    {"kind": "words", "question": "Wie lange werden Sicherungskopien aufbewahrt?", "file": "datenschutzkonzept.pdf", "expect": "30 Tage"},
+    {"kind": "words", "question": "Was kostet die Sanierung des Dachs?", "file": "protokoll-eigentuemerversammlung.pdf", "expect": "86.000"},
+    {"kind": "words", "question": "Bestellung der Hausverwaltung verlängert bis wann", "file": "protokoll-eigentuemerversammlung.pdf", "expect": "2029"},
+    {"kind": "words", "question": "Feuchtigkeit an der Außenwand im Keller", "file": "gebaeudegutachten.pdf", "expect": "Salzausblühungen"},
+    {"kind": "words", "question": "Aus welchem Jahr stammt der Gaskessel?", "file": "gebaeudegutachten.pdf", "expect": "1998"},
+    {"kind": "words", "question": "Befall im Dachstuhl", "file": "gebaeudegutachten.pdf", "expect": "Hausbockkäfer"},
+    {"kind": "other words", "question": "Wie viel Geld muss ich als Sicherheit hinterlegen?", "file": "mietvertrag-buero.pdf", "expect": "drei Grundmieten"},
+    {"kind": "other words", "question": "Darf eine andere Firma bei uns mit einziehen?", "file": "mietvertrag-buero.pdf", "expect": "Überlassung der Räume"},
+    {"kind": "other words", "question": "Steigt der Preis automatisch mit der Inflation?", "file": "mietvertrag-buero.pdf", "expect": "Verbraucherpreisindex"},
+    {"kind": "other words", "question": "Wie schnell kommt jemand, wenn wer im Lift feststeckt?", "file": "wartungsvertrag-aufzug.pdf", "expect": "30 Minuten"},
+    {"kind": "other words", "question": "Muss ich neue Dichtungen extra bezahlen?", "file": "wartungsvertrag-aufzug.pdf", "expect": "Verschleißteile"},
+    {"kind": "other words", "question": "Wann darf ich fliegen statt den Zug zu nehmen?", "file": "reiserichtlinie.pdf", "expect": "acht Stunden"},
+    {"kind": "other words", "question": "Was bekomme ich, wenn ich mit meinem Auto fahre?", "file": "reiserichtlinie.pdf", "expect": "0,30"},
+    {"kind": "other words", "question": "Wie lange bleiben Lebensläufe abgelehnter Kandidaten gespeichert?", "file": "datenschutzkonzept.pdf", "expect": "sechs Monate"},
+    {"kind": "other words", "question": "Innerhalb welcher Zeit muss ein Datenleck angezeigt werden?", "file": "datenschutzkonzept.pdf", "expect": "72 Stunden"},
+    {"kind": "other words", "question": "Wird das Haus Strom aus Sonnenenergie erzeugen?", "file": "protokoll-eigentuemerversammlung.pdf", "expect": "Photovoltaik"},
+    {"kind": "other words", "question": "Wer kümmert sich künftig um Rasen und Hecken?", "file": "protokoll-eigentuemerversammlung.pdf", "expect": "Grünwerk"},
+    {"kind": "other words", "question": "Sind Schädlinge im Holz?", "file": "gebaeudegutachten.pdf", "expect": "Hausbockkäfer"},
+    {"kind": "other words", "question": "Muss die Anlage für warme Räume bald erneuert werden?", "file": "gebaeudegutachten.pdf", "expect": "Gaskessel"},
+    {"kind": "other words", "question": "Kann bei einem Feuer Qualm ins Stiegenhaus dringen?", "file": "gebaeudegutachten.pdf", "expect": "rauchdicht"}
+  ]
+}

@@ -29,6 +29,19 @@ All notable changes to this project are documented in this file. The format foll
   there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
   and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
   A write that still waits for confirmation on such a server is not run.
+- **Automatic choice of tool servers.** It is on in new conversations: each question there costs
+  one more request to the conversation's model, with the question and the titles, descriptions and
+  tool names of the approved servers, and a server can be used without the person switching it on. The web
+  search is never switched on this way.
+  Its writes are confirmed as before. `WORK_TOOL_CHOICE=off` switches it off for the whole
+  installation. Exclude a single server under *Verwaltung › Werkzeuge* ("Darf automatisch gewählt
+  werden"); people switch the choice off per conversation or as their default.
+- **Saved tool defaults.** A server a person set to "off" is never chosen for them. "Als Standard
+  für neue Gespräche speichern" used to store "on" or "off" for every server, so a value saved
+  before the upgrade that equals the administrator's default is not taken as such a choice. It
+  stays stored (nothing is removed), and it counts again once the administrator's default changes.
+  Whoever had meant an "off" on a server that is off by default sets it again under *Konten und
+  Anmeldungen*. Every stored value for the web search counts as before.
 - **Stored tool results.** work-db now keeps the text of tool results with the conversation, so
   it and its backups hold data from the connected systems until the conversation is deleted or
   the answer is removed (regenerate or an edit). The storage declaration and the person's export
@@ -46,18 +59,30 @@ All notable changes to this project are documented in this file. The format foll
   space free, and as much again while it runs. work-bff answers nothing until it is done; its
   health check now allows 10 minutes for the start. The database user creates the extension
   `pg_trgm`, which the user of the installation's work-db may.
-- **Going back after an edit or a deletion by age.** Editing a message, the retention period
-  and `history-clear` write lines into the erasure journal that 0.5.0 and older do not know:
-  their `erasure-replay` stops at them. Once one of them has written, replay the journal with
-  this version before going back to an older one.
+- **Going back after an edit or a deletion.** Editing a message, deleting an own preset, the
+  retention period and `history-clear` write lines into the erasure journal that 0.5.0 and older
+  do not know: their `erasure-replay` stops at them. Once one of them has written, replay the
+  journal with this version before going back to an older one.
 - **Retention period.** It is off unless `WORK_RETENTION_DAYS` is set. Setting it deletes,
   from a minute after the next start, every conversation and analysis without activity for
   longer, also those that exist already.
 - **Backup.** Make a backup: work-db is migrated at start (work-db migrations below). The widgets
   themselves need no migration and no new setting.
+- **Search in files.** The first start adds a table and columns to work-db and switches the file
+  search on in the conversations that exist: a long file in them is then searched instead of cut
+  off. The search by meaning needs the core's `rag` profile and a route of `papaia-embed` that
+  takes the class of files; else files are searched by words and nothing is sent. **Where it
+  does, the text of the stored files is sent to that route after the start**, also text that no
+  model has seen so far: beyond the old limit, of files uploaded and not sent, and of
+  conversations nobody opens again. Raising the class of the route later, or adding `rag`, does
+  the same. `WORK_FILE_SEARCH=off`, set before the upgrade, offers the search nowhere and sends
+  nothing. Files uploaded before the upgrade have no page numbers.
 - **Presets.** work-db gains three tables for presets. Presets of add-ons and the operator appear
   once the core writes `platform/presets.json` (Fidonis/papaia#955); until then, and without the
   file, only those written in the workplace exist. No setting is needed in the papaia stack.
+- **Own presets.** People may write presets of their own, which nobody else can open. They are on
+  by default; `WORK_OWN_PRESETS=false` switches them off. The core does not pass the variable
+  through yet.
 - **Widgets.** They appear once a module declares them and the core copies them into
   `platform/services.json` (Fidonis/papaia#938).
 - **Approvals.** Widgets are part of what an approval covers: a server whose entry gains or
@@ -70,6 +95,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Route class for tool servers** (#79): a tool call to a server of the platform catalogue names
+  the class of the chosen model's route in `X-Papaia-Route-Class`, never above the server's
+  maximum class. The search server (qdrant-mcp-rbac 0.7.0) then serves collections above
+  `internal` and a person's own documents to a model cleared for them, and refuses them to any
+  other; the tool line says so. No header goes to servers an administrator added, or when the
+  catalogue does not name the model's route. A server approved with a lower maximum class keeps
+  it until an administrator raises it. The search server does not yet name the class of its
+  results, so each counts as the server's maximum class (`personal` for the search of the core),
+  and only a model cleared for that class can go on with it.
+- **Search in files** (#74): long and many attached files are searched instead of cut off. The
+  model finds the passages with `search_files` and names file and page, listed with the sources of
+  the answer. Files are searched by words, and by meaning where the key has the embedding model
+  `papaia-embed` (`WORK_EMBEDDING_MODEL`); the vectors are made in the background with visible
+  progress and are deleted with their file. A person switches the search off per conversation or
+  by default. Page numbers need the text extraction of the core 1.16.0.
 - **Dictate and read aloud** (#78): a button at the input records speech and puts the text
   into the field, for the person to check and send; a button at an answer reads it aloud, with
   pause and stop, leaving out code, tables and addresses. Audio goes through work-bff to the
@@ -77,6 +117,20 @@ All notable changes to this project are documented in this file. The format foll
   class of typed text in its conversation, an answer read aloud the class of the conversation.
   Both buttons appear where the core's profile `voice` is on (a core from 1.16.0 on,
   Fidonis/papaia#956); `work-web` now allows the microphone for its own pages.
+- **Own presets** (#82): a person writes presets for themselves, from nothing, as a copy of an
+  offered one or from the settings of a conversation, and changes, copies and deletes them under
+  `/presets`. Nobody else can see or open them; the administration sees their number only. They
+  widen no rights: what the person may no longer use is left out and said, and writes are still
+  confirmed. Deleting one is written into the erasure journal; the export holds them and the
+  erasure of a person removes them. `WORK_OWN_PRESETS=false` switches them off and keeps the
+  existing ones.
+- **Automatic choice of tool servers** (#77): in a new conversation each question gets the
+  matching servers, at most three, chosen by the conversation's model from the approved titles,
+  descriptions and tool names of the servers the person may use, and from their own questions only.
+  The answer names them, the menu switches the choice off, and a needed sign-in is asked for once.
+  A fixed set of questions and its measuring script are in `scripts/tool-choice/`; the choice by a
+  model is not measured yet ([mcp-servers.md](docs/mcp-servers.md#1010-automatic-choice-of-servers)).
+  Migration of work-db: five columns.
 - **Memory across conversations** (#75): with the core's profile `memory`, the model knows what the
   memory of the platform holds about the person, their teams and the company. The workplace keeps
   no memory of its own: people see and change their entries in papaia Me, which the conversation
@@ -219,6 +273,9 @@ All notable changes to this project are documented in this file. The format foll
   longer as a general tool server error.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
+- **Erasure journal**: `papaia-work-bff person-erase` and the move of the receipts of 0.1.0 wait
+  until work-db is level with the journal, as the other deletions do. `person-erase` then exits
+  with 1 and says that the journal has to be replayed first.
 
 ## [0.5.0] - 2026-12-23
 

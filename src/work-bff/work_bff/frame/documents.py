@@ -295,9 +295,9 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
         assets: dict[str, Any] = {"theme_sync": True}
         code = status.HTTP_404_NOT_FOUND
     else:
-        page_fields = page_input(found, lang) | return_fields(
-            catalog, request.query_params.get("from"), lang
-        )
+        page_fields = page_input(
+            found, lang, own_presets=state.settings.own_presets
+        ) | return_fields(catalog, request.query_params.get("from"), lang)
         # A page without its own row (a conversation, the profile) marks no row.
         nav_current = found.page.nav or path
         panel_current = found.panel_current

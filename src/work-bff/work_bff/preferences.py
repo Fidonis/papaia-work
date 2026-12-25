@@ -32,6 +32,8 @@ class PersonalSettings(BaseModel):
     # False: Ctrl+Enter sends, Enter adds a line.
     send_on_enter: bool = True
     show_reasoning: bool = False
+    # New conversations choose tool servers for each question (`mcp/choice.py`).
+    auto_tools: bool = True
     notes_enabled: bool = True
     about_me: str = Field(default="", max_length=NOTE_MAX)
     answer_style: str = Field(default="", max_length=NOTE_MAX)
@@ -51,6 +53,7 @@ class SettingsPatch(BaseModel):
     default_model: str | None = Field(default=None, max_length=200)
     send_on_enter: bool | None = None
     show_reasoning: bool | None = None
+    auto_tools: bool | None = None
     notes_enabled: bool | None = None
     about_me: str | None = Field(default=None, max_length=NOTE_MAX)
     answer_style: str | None = Field(default=None, max_length=NOTE_MAX)

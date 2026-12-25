@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from work_bff.api.mcp_schemas import (
     AccessRequestIn,
@@ -102,6 +102,9 @@ async def list_servers(
             personal_default=None if p.server.id in off else own.get(p.server.id),
             web_search=websearch.is_search(p.server, entry),
             new_off=p.server.id in off,
+            auto_pick=state.settings.tool_choice == "on"
+            and p.server.auto_pick
+            and not builtin.is_builtin(p.server.id),
             key_scope=(p.server.config or {}).get("key_scope", "admin")
             if p.server.mode == "key"
             else None,
@@ -150,15 +153,18 @@ async def request_access(
 # --- selection per conversation ---------------------------------------------------------------
 
 
-async def _own_conversation(state: AppState, principal: Principal, conversation_id: str) -> None:
+async def _own_conversation(
+    state: AppState, principal: Principal, conversation_id: str
+) -> Conversation:
     async with state.db.sessionmaker() as db:
         found = await db.scalar(
-            select(Conversation.id).where(
+            select(Conversation).where(
                 Conversation.id == conversation_id, Conversation.owner == principal.sub
             )
         )
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    return found
 
 
 @router.get("/api/v1/conversations/{conversation_id}/servers", response_model=Selection)
@@ -166,9 +172,12 @@ async def get_selection(
     conversation_id: str, principal: CurrentPrincipal, state: State
 ) -> Selection:
     mcp = service(state)
-    await _own_conversation(state, principal, conversation_id)
+    conversation = await _own_conversation(state, principal, conversation_id)
     chosen = await mcp.selection(conversation_id)
-    return Selection(items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()])
+    return Selection(
+        items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()],
+        auto=conversation.tools_auto and state.settings.tool_choice == "on",
+    )
 
 
 async def checked_selection(
@@ -204,7 +213,24 @@ async def put_selection(
     await _own_conversation(state, principal, conversation_id)
     chosen = await checked_selection(state, principal, body.items)
     await mcp.set_selection(conversation_id, chosen)
-    return Selection(items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()])
+    auto = body.auto and state.settings.tool_choice == "on"
+    async with state.db.sessionmaker() as db, db.begin():
+        # Without touching `updated_at`: switching tools is no activity of the conversation.
+        await db.execute(
+            update(Conversation)
+            .where(Conversation.id == conversation_id)
+            .values(
+                tools_auto=auto,
+                # Without the choice it is the person's own selection, for good.
+                tools_own=Conversation.tools_own if body.auto else True,
+                updated_at=Conversation.updated_at,
+            )
+        )
+    # The file search may have been switched on: its vectors are made then.
+    state.indexer.wake()
+    return Selection(
+        items=[SelectionItem(server_id=k, tools=v) for k, v in chosen.items()], auto=auto
+    )
 
 
 # --- the person's own defaults ----------------------------------------------------------------

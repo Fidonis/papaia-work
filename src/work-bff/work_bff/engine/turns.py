@@ -59,6 +59,7 @@ from sqlalchemy.orm import undefer
 from work_bff.correlation import current_correlation_id
 from work_bff.db import (
     Conversation,
+    ConversationPreset,
     McpServer,
     Message,
     MessageFile,
@@ -70,6 +71,7 @@ from work_bff.engine import attachments, history
 from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.memory import marked
+from work_bff.engine.prompts import held_context, hold_context
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
@@ -160,6 +162,12 @@ class PreparedTurn:
     without_memory: bool = False
     # The files the model does not get as they are, kept with the answer.
     file_notes: list[dict[str, Any]] = field(default_factory=list)
+    # The tool servers chosen for the question (`mcp/choice.py`), kept with the answer.
+    tool_picks: list[dict[str, Any]] = field(default_factory=list)
+    # Tokens used before the answer's first model call: by the choice of tool servers.
+    usage: dict[str, int] = field(default_factory=dict)
+    # The part of the system message that is a preset of the person's own, "" without one.
+    own_section: str = ""
     started_at: float = field(default_factory=time.monotonic)
 
 
@@ -179,6 +187,7 @@ def message_dict(message: Message, files: Sequence[MessageFile] = ()) -> dict[st
     return {
         "files": [attachments.file_dict(f) for f in files],
         "file_notes": message.file_notes or [],
+        "tool_picks": message.tool_picks or [],
         "id": message.id,
         "role": message.role,
         "content": message.content,
@@ -287,6 +296,26 @@ async def _messages(db: AsyncSession, conversation_id: str) -> list[Message]:
     return list(await db.scalars(query.order_by(Message.position)))
 
 
+async def own_questions(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    conversation_id: str,
+    content: str | None,
+    edit: Edit | None = None,
+) -> tuple[list[str], set[str]]:
+    """What the choice of tool servers reads of a conversation before the next step: the
+    person's own messages, the current one last (`content`; None to regenerate), and the ids of
+    the servers whose sign-in an answer has asked for. No other content."""
+    async with sessionmaker() as db:
+        messages = await _messages(db, conversation_id)
+    asked = {p["server_id"] for m in messages for p in m.tool_picks or [] if p.get("sign_in")}
+    if edit is not None:
+        messages = messages[: messages.index(_edit_target(messages, edit))]
+    questions = [m.content for m in messages if m.role == "user"]
+    if content is not None:
+        questions.append(content)
+    return questions, asked
+
+
 async def _attach(
     db: AsyncSession, conversation_id: str, message_id: str, file_ids: Sequence[str]
 ) -> list[MessageFile]:
@@ -326,6 +355,8 @@ async def prepare_turn(
     files: Sequence[str] = (),
     edit: Edit | None = None,
     record_edit: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
+    tool_picks: Sequence[dict[str, Any]] = (),
+    own_section: str = "",
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
 
@@ -333,7 +364,7 @@ async def prepare_turn(
     `record_edit` gets the number removed and writes in the same transaction.
 
     `files` names uploaded files the new message carries; `file_terms` holds what files are held
-    to.
+    to. `tool_picks` are the tool servers chosen for the question, kept with the answer.
 
     `system` writes the instructions, given what the context holds of earlier tool calls
     (`results`, `unsent`) and of files (`files`; `engine/history.py`). `data_class` is the class
@@ -418,6 +449,7 @@ async def prepare_turn(
             content="",
             status="streaming",
             model=model,
+            tool_picks=list(tool_picks) or None,
         )
         db.add(assistant)
         conversation.model = model
@@ -461,6 +493,8 @@ async def prepare_turn(
             without_memory=conversation.without_memory,
             data_class=turn_class,
             file_notes=earlier.file_notes,
+            tool_picks=list(tool_picks),
+            own_section=own_section,
         )
 
 
@@ -472,10 +506,12 @@ async def prepare_resume(
     action_id: str,
     confirmed: bool,
     data_class: str,
+    own_presets: bool,
 ) -> PreparedTurn:
     """The step after the person's decision on a write: a new answer that runs (or skips) the
     write and lets the model go on from where it stopped. The stored context holds the results
-    of the paused step, whose classes the conversation already keeps."""
+    of the paused step, whose classes the conversation already keeps. The instructions of a
+    preset of the person's own go on only while it exists and `own_presets` are switched on."""
     async with sessionmaker() as db, db.begin():
         action = await db.scalar(
             select(PendingAction).where(
@@ -507,6 +543,8 @@ async def prepare_resume(
         # The step goes on with what the paused one had of the files.
         paused = await db.get(Message, row.message_id)
         assistant.file_notes = paused.file_notes if paused is not None else None
+        # And with the servers chosen for its question: the choice is not made again.
+        assistant.tool_picks = paused.tool_picks if paused is not None else None
         db.add(assistant)
         conversation.updated_at = utcnow()
         # The server's class as declared now, not as when the write was proposed: it decides
@@ -529,7 +567,9 @@ async def prepare_resume(
             arguments=dict(action.arguments or {}),
             confirmed=confirmed,
         )
-        context = list(action.context or [])
+        # Deleting a preset takes the conversation's link to it along.
+        applies = own_presets and await db.get(ConversationPreset, conversation_id) is not None
+        context, own_section = held_context(action.context or [], keep=applies)
         model = action.model
         turn_class = await keep_class(
             db, conversation_id, highest([data_class, await stored_class(db, conversation_id)])
@@ -549,6 +589,8 @@ async def prepare_resume(
             resume=resume,
             data_class=turn_class,
             file_notes=assistant.file_notes or [],
+            tool_picks=assistant.tool_picks or [],
+            own_section=own_section,
         )
 
 
@@ -574,7 +616,7 @@ async def stream_turn(
     current: list[str] = []
     reasoning: list[str] = []
     # Tokens of all model calls of the step.
-    usage: dict[str, int] = {}
+    usage: dict[str, int] = dict(turn.usage)
     persisted = False
     running: set[str] = set()
     positions = iter(range(1_000))
@@ -683,6 +725,7 @@ async def stream_turn(
                 "model": turn.model,
                 "data_class": request_class,
                 "file_notes": turn.file_notes,
+                "tool_picks": turn.tool_picks,
             },
         )
         if turn.new_title:
@@ -871,9 +914,16 @@ async def stream_turn(
                     call_id=call_id,
                     arguments=arguments,
                     model=turn.model,
-                    context=messages,
                 )
                 async with sessionmaker() as db, db.begin():
+                    held = hold_context(messages, turn.own_section)
+                    # Deleted while the model answered: its instructions are not kept.
+                    if (
+                        turn.own_section
+                        and await db.get(ConversationPreset, turn.conversation_id) is None
+                    ):
+                        held = held_context(held, keep=False)[0]
+                    action.context = held
                     db.add(action)
                 yield sse("confirm.requested", tool_dict(row, action.id))
                 paused = True

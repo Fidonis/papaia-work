@@ -29,6 +29,7 @@ from work_bff.mail.model import Capabilities, Mailbox, MailError
 from work_bff.mail.net import NetPolicy
 from work_bff.mail.pop3 import Pop3Mailbox
 from work_bff.mail.settings import AccountSecrets, AccountSettings, Kind
+from work_bff.mcp.builtin import start_file_search
 from work_bff.security import SecretBox
 
 logger = logging.getLogger(__name__)
@@ -324,6 +325,7 @@ class MailService:
                             owner=account.owner,
                         )
                     )
+                    await start_file_search(db, conversation.id, account.owner)
                 return conversation.id
             except IntegrityError:
                 continue  # created by a parallel request: read it again

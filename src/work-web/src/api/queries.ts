@@ -6,7 +6,7 @@ import { api, setCsrfToken } from "./client";
 import type {
   AccessRequest,
   AdminPreset,
-  AdminPresetSummary,
+  AdminPresetList,
   AdminServer,
   AdminServerList,
   Analysis,
@@ -27,6 +27,10 @@ import type {
   McpServerList,
   Me,
   ModelList,
+  OwnPreset,
+  OwnPresetDraft,
+  OwnPresetList,
+  OwnPresetOptions,
   PersonalSettings,
   PresetDetail,
   PresetList,
@@ -56,6 +60,10 @@ export const keys = {
   adminPresets: ["admin-presets"] as const,
   adminPreset: (id: string) => ["admin-presets", id] as const,
   presetOptions: ["admin-preset-options"] as const,
+  ownPresets: ["own-presets"] as const,
+  ownPreset: (id: string) => ["own-presets", "preset", id] as const,
+  ownPresetOptions: ["own-presets", "options"] as const,
+  ownPresetDraft: (source: string) => ["own-presets", "draft", source] as const,
   analysis: (id: string) => ["analysis", id] as const,
   analysisRows: (id: string) => ["analysis-rows", id] as const,
   analysisContext: (id: string) => ["analysis-context", id] as const,
@@ -83,6 +91,7 @@ export const DEFAULT_SETTINGS: PersonalSettings = {
   default_model: null,
   send_on_enter: true,
   show_reasoning: false,
+  auto_tools: true,
   notes_enabled: true,
   about_me: "",
   answer_style: "",
@@ -420,7 +429,42 @@ export function useAccessRequests() {
 export function usePresets() {
   return useQuery({
     queryKey: keys.presets,
-    queryFn: async () => (await api<PresetList>("/api/v1/presets")).items,
+    queryFn: () => api<PresetList>("/api/v1/presets"),
+  });
+}
+
+/** The person's own presets; also while they are switched off. */
+export function useOwnPresets() {
+  return useQuery({
+    queryKey: keys.ownPresets,
+    queryFn: () => api<OwnPresetList>("/api/v1/own-presets"),
+  });
+}
+
+export function useOwnPreset(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.ownPreset(id ?? ""),
+    queryFn: () => api<OwnPreset>(`/api/v1/own-presets/${encodeURIComponent(id ?? "")}`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useOwnPresetOptions(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.ownPresetOptions,
+    queryFn: () => api<OwnPresetOptions>("/api/v1/own-presets/options"),
+    enabled,
+  });
+}
+
+/** What a new preset starts from (`copy=<id>` or `conversation=<id>`, with the language). */
+export function useOwnPresetDraft(source: string | undefined) {
+  return useQuery({
+    queryKey: keys.ownPresetDraft(source ?? ""),
+    queryFn: () => api<OwnPresetDraft>(`/api/v1/own-presets/draft?${source ?? ""}`),
+    enabled: Boolean(source),
+    // The settings it is made of may have changed since the last visit.
+    gcTime: 0,
   });
 }
 
@@ -434,7 +478,7 @@ export function usePreset(id: string) {
 export function useAdminPresets(enabled: boolean) {
   return useQuery({
     queryKey: keys.adminPresets,
-    queryFn: async () => (await api<{ items: AdminPresetSummary[] }>("/api/v1/admin/presets")).items,
+    queryFn: () => api<AdminPresetList>("/api/v1/admin/presets"),
     enabled,
   });
 }

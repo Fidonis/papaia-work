@@ -517,6 +517,17 @@ def test_tools_of_new_conversations(me_client: TestClient) -> None:
         "invalid",
     )
     assert answer["errors"] == [{"pointer": "/default_tools/1", "code": "duplicate"}]
+    # A choice that says what the administrator's default says stays through a save here: a
+    # server set to off is never chosen automatically. So does the choice to switch it on.
+    own = {by_title["Notizen"]: True, by_title["Ablage b"]: False}
+    me_client.put("/api/v1/me/mcp-defaults", json={"items": own})
+    me_client.patch("/api/v1/me/settings", json={"auto_tools": False})
+    view = _read(me_client)["groups"]["conversation"]
+    changed = view["values"] | {"send_on_enter": False}
+    response = _put(me_client, "conversation", changed, etag=view["etag"], key=new_key())
+    assert response.status_code == 200, response.text
+    assert me_client.put("/api/v1/me/mcp-defaults", json={"items": {}}).json()["items"] == own
+    assert me_client.get("/api/v1/me/settings").json()["auto_tools"] is False
 
 
 # --- undo ----------------------------------------------------------------------------------------

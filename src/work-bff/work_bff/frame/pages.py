@@ -27,6 +27,7 @@ class Action:
     href: str  # may hold `{name}` of a path parameter
     post: bool = False
     destructive: bool = False
+    own_presets: bool = False  # only while people may write presets of their own
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,10 @@ class Page:
         """False for a page of the administration without the role, or of mail without it."""
         return (admin or not self.admin) and (mail or not self.mail)
 
+    def actions(self, *, own_presets: bool) -> tuple[Action, ...]:
+        """The entries of "Weitere Aktionen" the installation has."""
+        return tuple(a for a in self.more if own_presets or not a.own_presets)
+
 
 NEW = Action("action.new_conversation", "/")
 # "Anbindungen freischalten": the place the kit's administration map gives every module.
@@ -60,6 +65,7 @@ PAGES: tuple[Page, ...] = (
         primary=NEW,
         more=(
             Action("action.rename", "/c/{id}/rename"),
+            Action("action.save_preset", "/presets/new?conversation={id}", own_presets=True),
             # A download, not a page: the browser stays on the conversation.
             Action("action.export_text", "/api/v1/conversations/{id}/export"),
             Action("action.delete", "/c/{id}/delete", destructive=True),
@@ -68,7 +74,12 @@ PAGES: tuple[Page, ...] = (
     ),
     Page("/c/{id}/rename", "page.conversation_rename", panel_param="id"),
     Page("/c/{id}/delete", "page.conversation_delete", panel_param="id", dialog=True),
+    # The person's own presets; "new" stands before the preset's own address, which would
+    # take it for an id.
+    Page("/presets", "page.own_presets"),
+    Page("/presets/new", "page.own_preset_new"),
     Page("/presets/{id}", "page.preset", primary=NEW),
+    Page("/presets/{id}/edit", "page.own_preset_edit"),
     Page("/analyses", "page.analyses", nav="/analyses"),
     Page(
         "/analyses/{id}",

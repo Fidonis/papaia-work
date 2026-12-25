@@ -59,8 +59,12 @@ export function StartPage() {
 
   const send = (text: string, files?: Attachment[]) => {
     const body: Record<string, unknown> = model ? { model } : {};
-    // Without the list, work-bff starts the conversation with the defaults itself.
-    if (toolsOn && !tools.pending) body.servers = tools.items;
+    // Named servers count as the person's own choice. Untouched, work-bff starts with their
+    // defaults itself.
+    if (toolsOn && tools.changed) {
+      body.servers = tools.items;
+      body.auto_tools = tools.auto;
+    }
     if (!memory) body.memory = false;
     void start(body, model, text, files);
   };

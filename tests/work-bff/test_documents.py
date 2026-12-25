@@ -478,8 +478,13 @@ def test_a_conversation_page_has_its_header_actions(signed_in: TestClient) -> No
     primary = [a for a in tags.of("a") if a.get("data-pk-variant") == "primary"]
     assert [a["href"] for a in primary] == ["/"]
     items = [a["href"] for a in tags.with_class("pk-menu-item")]
-    expected = [f"/c/{cid}/rename", f"/api/v1/conversations/{cid}/export", f"/c/{cid}/delete"]
-    assert items[-3:] == expected  # after the menus of the panel rows
+    expected = [
+        f"/c/{cid}/rename",
+        f"/presets/new?conversation={cid}",
+        f"/api/v1/conversations/{cid}/export",
+        f"/c/{cid}/delete",
+    ]
+    assert items[-4:] == expected  # after the menus of the panel rows
     # The start page has neither.
     start = _parse(signed_in.get("/").text)
     assert [a for a in start.of("a") if a.get("data-pk-variant") == "primary"] == []
@@ -983,6 +988,12 @@ def test_the_front_end_gets_the_route_table_of_the_frame(
         },
         "more_actions": [
             {"label": "Umbenennen", "href": "/c/{id}/rename", "post": False, "destructive": False},
+            {
+                "label": "Als Vorlage speichern",
+                "href": "/presets/new?conversation={id}",
+                "post": False,
+                "destructive": False,
+            },
             {
                 "label": "Als Text exportieren",
                 "href": "/api/v1/conversations/{id}/export",

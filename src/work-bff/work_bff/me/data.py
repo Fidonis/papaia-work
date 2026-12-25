@@ -34,6 +34,7 @@ from work_bff.db import (
     Message,
     MessageFile,
     MessageTool,
+    Preset,
     PresetVersion,
     as_utc,
 )
@@ -44,10 +45,10 @@ SUMMARY_TEXTS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
     "conversations": {
         "title": {"de": "Gespräche", "en": "Conversations"},
         "purpose": {
-            "de": "Damit Sie frühere Gespräche mit den angehängten Dateien wieder öffnen und "
-            "fortsetzen können.",
+            "de": "Damit Sie frühere Gespräche mit den angehängten Dateien wieder öffnen, "
+            "fortsetzen und die Dateien durchsuchen lassen können.",
             "en": "So you can open and continue earlier conversations with the files attached "
-            "to them.",
+            "to them, and have the files searched.",
         },
         "retention": {
             "de": "Bis Sie das Gespräch löschen.",
@@ -226,6 +227,7 @@ async def _without_files(
             )
         )
     tools = await _tools(sessionmaker, sub)
+    own_presets = await _own_presets(sessionmaker, sub)
     settings = await preferences.load(sessionmaker, sub)
     start_page = await dashboard.load(sessionmaker, sub)
     analysis_of = {a.conversation_id: a.id for a in analyses}
@@ -248,6 +250,8 @@ async def _without_files(
                 "data_class": classes.get(c.id),
                 # The preset it was started with, as it was then; null without one.
                 "preset": presets.get(c.id),
+                # Tool servers are chosen for each of its questions.
+                "auto_tools": c.tools_auto,
                 # false: held without the memory of the platform.
                 "memory": not c.without_memory,
                 "created_at": as_utc(c.created_at).isoformat(),
@@ -261,6 +265,7 @@ async def _without_files(
                         "model": m.model,
                         "created_at": as_utc(m.created_at).isoformat(),
                         "edited_at": _at(m.edited_at),
+                        "tool_picks": [p["title"] for p in m.tool_picks or []],
                     }
                     for m in c.messages
                 ],
@@ -294,8 +299,53 @@ async def _without_files(
             for m in mail_accounts
         ],
         **tools,
+        "presets": own_presets,
     }
     return document, files
+
+
+async def _own_presets(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str
+) -> list[dict[str, Any]]:
+    """The presets private to the person with every version held: the current one and those a
+    conversation was started with."""
+    async with sessionmaker() as db:
+        presets = list(
+            await db.scalars(
+                select(Preset).where(Preset.owner == sub).order_by(Preset.created_at, Preset.id)
+            )
+        )
+        versions = list(
+            await db.scalars(
+                select(PresetVersion)
+                .join(Preset, Preset.id == PresetVersion.preset_id)
+                .where(Preset.owner == sub)
+                .order_by(PresetVersion.number)
+            )
+        )
+    return [
+        {
+            "id": preset.id,
+            "created_at": as_utc(preset.created_at).isoformat(),
+            "updated_at": as_utc(preset.updated_at).isoformat(),
+            "versions": [
+                {
+                    "version": v.label,
+                    "current": v.id == preset.current_version_id,
+                    "title": v.content.get("title") or {},
+                    "description": v.content.get("description") or {},
+                    "instructions": v.content.get("instructions") or {},
+                    "tools": v.content.get("tools") or [],
+                    "model": v.content.get("model"),
+                    "examples": v.content.get("examples") or {},
+                    "created_at": as_utc(v.created_at).isoformat(),
+                }
+                for v in versions
+                if v.preset_id == preset.id
+            ],
+        }
+        for preset in presets
+    ]
 
 
 async def _files(

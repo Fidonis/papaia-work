@@ -29,13 +29,24 @@ gateway would.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from work_bff.db import Analysis, ConversationClass, Message, MessageFile, MessageTool, utcnow
+from work_bff.db import (
+    Analysis,
+    ConversationClass,
+    MailConversation,
+    Message,
+    MessageFile,
+    MessageTool,
+    utcnow,
+)
 from work_bff.mcp.model import DATA_CLASSES, class_rank
+
+if TYPE_CHECKING:
+    from work_bff.config import Settings
 
 HEADER = "x-papaia-data-class"
 HIGHEST = DATA_CLASSES[-1]
@@ -115,6 +126,31 @@ async def stored_class(db: AsyncSession, conversation_id: str) -> str | None:
     )
     values = [floor.data_class if floor is not None else None, *tools]
     return highest(values) if any(v is not None for v in values) else None
+
+
+async def of_conversation(
+    db: AsyncSession, conversation_id: str, settings: Settings, *, with_files: bool = False
+) -> str:
+    """The class of a conversation as it is now: what a person types, its files, the mail for
+    the conversation beside a mailbox, and the class it already holds. `with_files`: the
+    request brings files the conversation does not hold yet."""
+    beside_mailbox = await db.scalar(
+        select(MailConversation.conversation_id).where(
+            MailConversation.conversation_id == conversation_id
+        )
+    )
+    files = with_files or await holds_files(db, conversation_id)
+    former = await holds_content_without_class(db, conversation_id)
+    held = await stored_class(db, conversation_id)
+    return highest(
+        [
+            settings.text_class,
+            settings.file_class if files else None,
+            settings.mail_data_class if beside_mailbox is not None else None,
+            settings.former_input_class if former else None,
+            held,
+        ]
+    )
 
 
 async def keep_class(db: AsyncSession, conversation_id: str, data_class: str) -> str:

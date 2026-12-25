@@ -148,6 +148,9 @@ class Settings(BaseSettings):
     file_context_chars: int = Field(default=100_000, ge=1_000)
     # Largest picture given to a model that accepts pictures; a larger one goes as its text.
     file_picture_max_bytes: int = Field(default=5 * 1024 * 1024, ge=0)
+    # The embedding model for the search by meaning in the files of a conversation, the core's
+    # alias `papaia-embed`. Empty, or a model the key does not list: search by words only.
+    embedding_model: str = "papaia-embed"
 
     # --- Mail ---------------------------------------------------------------
     # The person's mail accounts are configured in the workplace for now; they move to papaia Me
@@ -190,6 +193,9 @@ class Settings(BaseSettings):
     # The presets of add-ons and the operator, rendered by the core beside that catalogue
     # (`presets.json`). Empty or a missing file: no presets of the installation.
     presets_file: str = ""
+    # Whether people may write presets of their own, private to them, and use them. Off (or
+    # false): the existing ones are kept and can only be listed, deleted and exported.
+    own_presets: bool = True
     # Hosts where the person's papaia token (forward, exchange) and identity headers may go,
     # comma-separated; ".example.org" also allows every host below it. Container names without
     # a dot are always internal.
@@ -262,6 +268,12 @@ class Settings(BaseSettings):
     # The calculation tools of the workplace (`mcp/builtin.py`): `on` (also where it is empty),
     # new conversations start with them; `off`: they are offered nowhere.
     calculation_tools: str = "on"
+    # The search in attached files (`files/`, the tool `search_files`). On, it is in every new
+    # conversation unless a person switches it off; off, offered nowhere, and a long file is cut.
+    file_search: str = "on"
+    # The automatic choice of tool servers (`mcp/choice.py`), one model request more for each
+    # question: `on` (also where it is empty); `off`: nothing is chosen and no switch is shown.
+    tool_choice: str = "on"
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -296,6 +308,11 @@ class Settings(BaseSettings):
     # (`papaia-work-bff erasure-replay`, `post-restore`).
     lifecycle_port: int = Field(default=0, ge=0, le=65535)
     lifecycle_client_ca_file: str = ""
+
+    @field_validator("own_presets", mode="before")
+    @classmethod
+    def _empty_keeps_own_presets(cls, value: object) -> object:
+        return True if value == "" else value
 
     @field_validator("retention_days", mode="before")
     @classmethod
@@ -334,11 +351,18 @@ class Settings(BaseSettings):
             raise ValueError("WORK_WEB_SEARCH_DEFAULT is on or off")
         return value
 
-    @field_validator("calculation_tools")
+    @field_validator("calculation_tools", "tool_choice")
     @classmethod
-    def _check_calculation_tools(cls, value: str) -> str:
+    def _check_on_or_off(cls, value: str, info: ValidationInfo) -> str:
         if value not in ("", "on", "off"):
-            raise ValueError("WORK_CALCULATION_TOOLS is on or off")
+            raise ValueError(f"WORK_{(info.field_name or '').upper()} is on or off")
+        return value or "on"
+
+    @field_validator("file_search")
+    @classmethod
+    def _check_file_search(cls, value: str) -> str:
+        if value not in ("", "on", "off"):
+            raise ValueError("WORK_FILE_SEARCH is on or off")
         return value or "on"
 
     @field_validator("text_data_class", "file_data_class", "input_data_class", "mail_data_class")

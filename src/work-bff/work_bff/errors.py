@@ -191,6 +191,8 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "preset_removed", _A): _CONFLICT,
     (Source.HTTP, "no_new_version", _A): _CONFLICT,
     (Source.HTTP, "preset_changed", _A): _CONFLICT,
+    (Source.HTTP, "preset_limit", _A): _CONFLICT,
+    (Source.HTTP, "own_presets_off", _A): _FORBIDDEN,
     # --- integrations, for people ---------------------------------------------------------------
     (Source.HTTP, "mcp_off", _A): _NOT_FOUND,
     (Source.HTTP, "server_not_allowed", _A): _NOT_FOUND,
@@ -256,6 +258,8 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.MCP, "rpc_error", Path.TOOL): Target("WORK-MCP-004"),
     (Source.MCP, "result_too_large", _A): Target("WORK-MCP-004"),
     (Source.MCP, "tool_error", _A): Target("WORK-MCP-004"),
+    # A server of the platform refused content above the class of the model's route.
+    (Source.MCP, "class_exceeded", _A): Target("PK-CLASS-001", 403),
     (Source.MCP, "unavailable", _A): _NOT_FOUND,
     (Source.MCP, "protocol_unsupported", _A): Target("WORK-MCP-103"),
     (Source.MCP, "no_sign_in", _A): _MCP_SIGN_IN_KIND,
