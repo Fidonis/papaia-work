@@ -22,7 +22,7 @@ function stream(event: string, data: unknown): Response {
   });
 }
 
-const button = () => screen.queryByRole("button", { name: "vertrag.pdf in Meine Dokumente ablegen" });
+const button = () => screen.queryByRole("button", { name: "In Meine Dokumente ablegen: vertrag.pdf" });
 
 describe("keeping a file", () => {
   const fetched = vi.fn<typeof fetch>();
@@ -40,7 +40,7 @@ describe("keeping a file", () => {
     expect(fetched.mock.calls[0]![0]).toBe(KEEP);
 
     fetched.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    await userEvent.click(screen.getByRole("button", { name: "vertrag.pdf wieder aus Meine Dokumente entfernen" }));
+    await userEvent.click(screen.getByRole("button", { name: "Wieder entfernen: vertrag.pdf" }));
     expect(await screen.findByRole("button", { name: /ablegen/ })).toBeInTheDocument();
     expect(fetched.mock.calls[1]![1]!.method).toBe("DELETE");
     expect(screen.queryByText(/Nur Sie können/)).not.toBeInTheDocument();
