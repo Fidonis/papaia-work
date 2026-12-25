@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 
@@ -20,6 +20,7 @@ const DETAIL: PresetDetail = {
   id: "paperless.invoice-check",
   title: { de: "Rechnungen prüfen", en: "Check invoices" },
   description: { de: "Prüft Rechnungen" },
+  own: false,
   examples: { de: ["Ist die letzte Rechnung richtig?"] },
   offered: true,
   tools: ["Vektorsuche"],
@@ -148,9 +149,40 @@ describe("the page of a preset", () => {
 describe("the presets of a new conversation", () => {
   it("are links to their own pages", () => {
     setup("/", "/", <PresetChoice />, [
-      [keys.presets, [{ id: DETAIL.id, title: DETAIL.title, description: DETAIL.description }]],
+      [
+        keys.presets,
+        {
+          items: [
+            { id: DETAIL.id, title: DETAIL.title, description: DETAIL.description, own: false },
+            { id: "mine-1", title: { de: "Mein Bericht" }, description: {}, own: true },
+          ],
+          own_enabled: true,
+          own_count: 1,
+        },
+      ],
     ]);
-    expect(screen.getByRole("link", { name: "Rechnungen prüfen" })).toHaveAttribute("href", `/presets/${DETAIL.id}`);
+    // The organisation's and the person's own, each in a group of its own.
+    const organisation = screen.getByRole("navigation", { name: "Mit Vorlage beginnen" });
+    expect(within(organisation).getByRole("link", { name: "Rechnungen prüfen" })).toHaveAttribute(
+      "href",
+      `/presets/${DETAIL.id}`,
+    );
+    expect(within(organisation).queryByRole("link", { name: "Mein Bericht" })).not.toBeInTheDocument();
+    const own = screen.getByRole("navigation", { name: "Eigene Vorlagen" });
+    expect(within(own).getByRole("link", { name: "Mein Bericht" })).toHaveAttribute("href", "/presets/mine-1");
+    expect(within(own).getByRole("link", { name: "Meine Vorlagen" })).toHaveAttribute("href", "/presets");
+  });
+
+  it("keep the way to the own list while they are switched off, and offer none without any", () => {
+    const off = (own_count: number): [readonly unknown[], unknown][] => [
+      [keys.presets, { items: [], own_enabled: false, own_count }],
+      [keys.me, { csrf_token: "token-1", admin: false, name: "Dev" }],
+    ];
+    setup("/", "/", <PresetChoice />, off(2));
+    expect(screen.getByRole("link", { name: "Meine Vorlagen" })).toBeInTheDocument();
+    cleanup();
+    setup("/", "/", <PresetChoice />, off(0));
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
   it("are named at the top of the conversation", () => {
@@ -158,7 +190,16 @@ describe("the presets of a new conversation", () => {
       "/",
       "/",
       <PresetNote
-        preset={{ id: DETAIL.id, title: DETAIL.title, version: "1", left_out: [], left_out_other: 0, model_left_out: "x" }}
+        preset={{
+          id: DETAIL.id,
+          title: DETAIL.title,
+          version: "1",
+          left_out: [],
+          left_out_other: 0,
+          model_left_out: "x",
+          own: false,
+          off: false,
+        }}
       />,
     );
     expect(screen.getByText("Vorlage: Rechnungen prüfen")).toBeInTheDocument();

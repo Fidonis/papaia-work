@@ -90,6 +90,8 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
 | `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
 | `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |
+| `GET`, `POST /api/v1/own-presets` · `GET`, `PUT`, `DELETE …/{id}` | the person's [own presets](#own-presets): list, create, read, change, delete |
+| `GET /api/v1/own-presets/options` · `GET …/draft?copy=…\|conversation=…` | the tool servers and models the person may put into a preset; what a new one starts from, without storing it |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |
 | `GET /api/v1/conversations/{id}/export` | the conversation as plain text (`text/plain`, a download named after its title): the title, then each message with who wrote it (header action "Als Text exportieren") |
 | `PATCH /api/v1/conversations/{id}` | rename, change the model |
@@ -382,8 +384,41 @@ server is named only to people who see it. Data classes and the confirmation of 
 are unchanged.
 
 **Audit.** `create_preset`, `change_preset`, `enable_preset`, `disable_preset`,
-`take_preset_version` and `keep_preset_version` write a `papaia.audit/1` row with the preset's
-id, never its content.
+`take_preset_version` and `keep_preset_version`, and `create_own_preset`, `change_own_preset`
+and `delete_own_preset`, write a `papaia.audit/1` row with the preset's id, never its content.
+
+#### Own presets
+
+A person writes presets for themselves under `/presets`: an empty one, a copy of a preset
+offered to them or of one of their own (`/presets/new?copy=<id>`), or the settings of a
+conversation (`/presets/new?conversation=<id>`, header action "Als Vorlage speichern": its
+model, the servers switched on and, when it was started with a preset the person may still read,
+that preset's texts). A copy is a preset of its own; later changes of the source do not reach it.
+It holds one text per field, in the language it was written in. A person keeps at most 50.
+
+**Private.** The owner is the only one who reads, lists, starts, changes or deletes it. For
+everybody else, administrators included, its address and every request for it answer like one
+that does not exist (`404`). The administration learns how many own presets there are, nothing
+else. They are not link targets for other modules.
+
+**Rights.** Nothing is different from a preset of the organisation: the editor offers the tool
+servers and models the person may use, one that was withdrawn since is left out when the preset
+is used (the page and the conversation say so), the instructions stand after the rules of the
+workplace and override none, and writing tools still ask before they run. The instructions count
+as typed text for the data class. A preset switches on whole servers; single tools, and built-in
+servers such as the web search, are not part of it.
+
+**Changes and deletion.** A conversation keeps the version it was started with; a version no
+conversation holds is deleted at the next change. Deleting a preset removes it with all its
+versions: conversations started with it are kept and go on without its instructions. A write
+that still waits for confirmation goes on without them too, and the copy of the instructions it
+held is removed.
+
+**Switched off** (`WORK_OWN_PRESETS=false`): nobody can create, change, draft or start one, and
+conversations started with one go on without its instructions, which they say, also after a
+write that waited for confirmation. The presets are kept: the person still lists and deletes
+them and finds their content in the data export, and switching them on again restores
+everything.
 
 ### Search and list of conversations
 

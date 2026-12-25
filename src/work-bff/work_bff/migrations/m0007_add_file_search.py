@@ -52,4 +52,4 @@ def _apply(conn: Connection) -> None:
     vectors.create(conn)
 
 
-MIGRATION = Migration("0006_add_file_search", "add file_vectors and the search columns", _apply)
+MIGRATION = Migration("0007_add_file_search", "add file_vectors and the search columns", _apply)

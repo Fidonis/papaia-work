@@ -8,7 +8,7 @@ content:
 - `category:<category>:<cutoff>[:<receipt>]`: the person's rows of a category created up to
   `cutoff` (`YYYYMMDDTHHMMSS.ffffffZ`, UTC), with the receipt of papaia Me if there is one;
 - `conversation:<id>`, `analysis:<id>`, `mail_account:<id>[:<receipt>]`,
-  `tool_sign_in:<server id>`: one object of the person;
+  `tool_sign_in:<server id>`, `preset:<id>` (one of their own): one object of the person;
 - `message:<id>:<cutoff>`: the message and every later one of its conversation, removed when the
   person edited it at `cutoff`; nothing once the message itself was edited at or after that;
 - `conversations:<id>.<id>…`: up to `GROUP_SIZE` conversations of the person, deleted together
@@ -32,6 +32,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from work_bff.db import (
     Analysis,
     Conversation,
+    ConversationPreset,
     DashboardLayout,
     MailAccount,
     MailConversation,
@@ -50,6 +51,7 @@ from work_bff.db import (
     WebSession,
     as_utc,
 )
+from work_bff.engine.prompts import held_context
 from work_bff.engine.turns import derive_title
 from work_bff.erasure.applied import MODULE
 from work_bff.mail.service import remove_accounts
@@ -65,6 +67,7 @@ CATEGORIES = (
     "tool_sign_ins",
     "tool_choices",
     "tool_access",
+    "presets",
     "settings",
     "sessions",
     "audit_outbox",
@@ -88,7 +91,7 @@ GROUP_SIZE = 6
 _CUTOFF_FORMAT = "%Y%m%dT%H%M%S.%fZ"
 _ID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _REF = re.compile(
-    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|person|message)"
+    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|preset|person|message)"
     rf":(?P<id>{_ID})(?::(?P<cutoff>[0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z))?(?::(?P<receipt>{_ID}))?"
 )
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -112,7 +115,8 @@ def category_ref(category: str, moment: datetime, receipt_id: str | None = None)
 
 
 def object_ref(kind: str, object_id: str, receipt_id: str | None = None) -> str:
-    """`conversation`, `analysis`, `mail_account` or `tool_sign_in` with the object's id."""
+    """`conversation`, `analysis`, `mail_account`, `tool_sign_in` or `preset` with the object's
+    id."""
     ref = f"{kind}:{object_id}"
     if receipt_id:
         ref = f"{ref}:{receipt_id}"
@@ -279,6 +283,25 @@ async def erase_category(
     return erased
 
 
+async def erase_preset(db: AsyncSession, preset_id: str, sub: str) -> int:
+    """One preset of the person's own; returns the number removed. Its versions go with it, and
+    with them the instructions of the conversations started with it (foreign keys). A write that
+    still waits for a decision keeps the instructions of its step: they are taken out."""
+    started = (
+        select(ConversationPreset.conversation_id)
+        .join(Preset, Preset.id == ConversationPreset.preset_id)
+        .where(Preset.id == preset_id, Preset.owner == sub)
+    )
+    # Held, so that a decision taken at the same time waits.
+    for action in await db.scalars(
+        select(PendingAction).where(PendingAction.conversation_id.in_(started)).with_for_update()
+    ):
+        action.context = held_context(action.context or [], keep=False)[0]
+    await db.flush()
+    result = await db.execute(delete(Preset).where(Preset.id == preset_id, Preset.owner == sub))
+    return _rows(result)
+
+
 async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
     """Delete the one object `ref` names, if it is still there and the person's."""
     erased = Erased()
@@ -309,6 +332,8 @@ async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
             delete(McpCredential).where(McpCredential.server_id == ref.id, McpCredential.sub == sub)
         )
         erased.add("tool_sign_ins", _rows(result))
+    elif ref.type == "preset":
+        erased.add("presets", await erase_preset(db, ref.id, sub))
     elif ref.type == "message" and ref.before is not None:
         await _remove_from(db, sub, ref.id, ref.before)
     else:
@@ -382,9 +407,9 @@ async def erase_person(db: AsyncSession, sub: str) -> Erased:
     for category, model in tables:
         result = await db.execute(delete(model).where(model.sub == sub))
         erased.add(category, _rows(result))
-    # Presets private to the person (none can be created yet); their versions go with them.
+    # Presets private to the person; their versions go with them.
     result = await db.execute(delete(Preset).where(Preset.owner == sub))
-    erased.add("settings", _rows(result))
+    erased.add("presets", _rows(result))
     for column in (McpServer.approved_by, McpTool.approved_by, McpAccessRequest.decided_by):
         await db.execute(update(column.class_).where(column == sub).values({column.key: None}))
     await db.execute(

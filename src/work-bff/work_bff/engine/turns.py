@@ -59,6 +59,7 @@ from sqlalchemy.orm import undefer
 from work_bff.correlation import current_correlation_id
 from work_bff.db import (
     Conversation,
+    ConversationPreset,
     McpServer,
     Message,
     MessageFile,
@@ -69,6 +70,7 @@ from work_bff.db import (
 from work_bff.engine import attachments, history
 from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
+from work_bff.engine.prompts import held_context, hold_context
 from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
@@ -157,6 +159,8 @@ class PreparedTurn:
     data_class: str = HIGHEST
     # The files the model does not get as they are, kept with the answer.
     file_notes: list[dict[str, Any]] = field(default_factory=list)
+    # The part of the system message that is a preset of the person's own, "" without one.
+    own_section: str = ""
     started_at: float = field(default_factory=time.monotonic)
 
 
@@ -323,6 +327,7 @@ async def prepare_turn(
     files: Sequence[str] = (),
     edit: Edit | None = None,
     record_edit: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
+    own_section: str = "",
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
 
@@ -457,6 +462,7 @@ async def prepare_turn(
             owner=owner,
             data_class=turn_class,
             file_notes=earlier.file_notes,
+            own_section=own_section,
         )
 
 
@@ -468,10 +474,12 @@ async def prepare_resume(
     action_id: str,
     confirmed: bool,
     data_class: str,
+    own_presets: bool,
 ) -> PreparedTurn:
     """The step after the person's decision on a write: a new answer that runs (or skips) the
     write and lets the model go on from where it stopped. The stored context holds the results
-    of the paused step, whose classes the conversation already keeps."""
+    of the paused step, whose classes the conversation already keeps. The instructions of a
+    preset of the person's own go on only while it exists and `own_presets` are switched on."""
     async with sessionmaker() as db, db.begin():
         action = await db.scalar(
             select(PendingAction).where(
@@ -525,7 +533,9 @@ async def prepare_resume(
             arguments=dict(action.arguments or {}),
             confirmed=confirmed,
         )
-        context = list(action.context or [])
+        # Deleting a preset takes the conversation's link to it along.
+        applies = own_presets and await db.get(ConversationPreset, conversation_id) is not None
+        context, own_section = held_context(action.context or [], keep=applies)
         model = action.model
         turn_class = await keep_class(
             db, conversation_id, highest([data_class, await stored_class(db, conversation_id)])
@@ -544,6 +554,7 @@ async def prepare_resume(
             resume=resume,
             data_class=turn_class,
             file_notes=assistant.file_notes or [],
+            own_section=own_section,
         )
 
 
@@ -860,9 +871,16 @@ async def stream_turn(
                     call_id=call_id,
                     arguments=arguments,
                     model=turn.model,
-                    context=messages,
                 )
                 async with sessionmaker() as db, db.begin():
+                    held = hold_context(messages, turn.own_section)
+                    # Deleted while the model answered: its instructions are not kept.
+                    if (
+                        turn.own_section
+                        and await db.get(ConversationPreset, turn.conversation_id) is None
+                    ):
+                        held = held_context(held, keep=False)[0]
+                    action.context = held
                     db.add(action)
                 yield sse("confirm.requested", tool_dict(row, action.id))
                 paused = True

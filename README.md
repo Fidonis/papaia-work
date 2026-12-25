@@ -170,6 +170,12 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   lists what the search returned, with title and address, and numbers the cited statements; the
   tool line shows the search terms that were sent.
 
+**Presets**
+
+- instructions, tools and a model under one name: those of the organisation, of add-ons and of
+  the operator, released by an administrator, and presets a person writes for themselves, which
+  nobody else can open.
+
 **Personal settings** (stored per person, on all devices)
 
 - default model, Enter or Ctrl+Enter to send, reasoning expanded (language and appearance are
@@ -184,7 +190,7 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   (`WORK_ME_ALLOWLIST_FILE`, see [development.md](docs/development.md#personal-settings-in-papaia-me)),
   and the workplace's *Einstellungen* and *Profil* lead to papaia Me's pages.
 
-Not yet included: view modules and MCP Apps for tool results, search in attached files, memory, presets, further view
+Not yet included: view modules and MCP Apps for tool results, search in attached files, memory, further view
 modules, the suite's services and the tasks on the start page, the suite switcher; in mail: forwarding,
 moving and deleting messages, attachments in outgoing mail, calendars and Microsoft 365 work
 accounts beyond the tenant setting. See the rollout in concept §14.

@@ -92,6 +92,7 @@ services:
       WORK_ADMIN_ROLE: ${WORK_ADMIN_ROLE:-work-admin}
       WORK_MCP_DIRECTORY_FILE: ${WORK_MCP_DIRECTORY_FILE:-/etc/papaia-work/platform/services.json}
       WORK_PRESETS_FILE: ${WORK_PRESETS_FILE:-/etc/papaia-work/platform/presets.json}
+      WORK_OWN_PRESETS: ${WORK_OWN_PRESETS:-true}
       WORK_MCP_INTERNAL_HOSTS: ${WORK_MCP_INTERNAL_HOSTS:-}
       WORK_MCP_ALLOW_EXTERNAL: ${WORK_MCP_ALLOW_EXTERNAL:-false}
       WORK_MCP_CREDENTIALS_KEY: ${WORK_MCP_CREDENTIALS_KEY:-}

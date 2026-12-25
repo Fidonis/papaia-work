@@ -42,11 +42,17 @@ export function PresetsAdminPage() {
 
   if (!me.data?.admin) return <NoAccessPage />;
 
-  const items = presets.data ?? [];
+  const items = presets.data?.items ?? [];
   return (
     <section className="page">
       <div className="page-inner">
         <p className="pk-lead">{t("presets.admin.lead")}</p>
+        {presets.data ? (
+          <p className="muted">
+            {t("presets.admin.own", { count: String(presets.data.own_count) })}
+            {presets.data.own_enabled ? null : ` ${t("presets.admin.ownOff")}`}
+          </p>
+        ) : null}
         <div className="pk-cluster preset-actions">
           <Link to="/admin/presets/new" className="pk-btn" data-pk-variant="primary">
             <Icon name="plus" />

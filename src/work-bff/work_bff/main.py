@@ -32,6 +32,9 @@ from work_bff.api import (
     voice,
 )
 from work_bff.api import (
+    own_presets as own_presets_api,
+)
+from work_bff.api import (
     presets as presets_api,
 )
 from work_bff.audit import WorkAudit
@@ -348,6 +351,7 @@ def create_app(
     app.include_router(mcp.router)
     app.include_router(mcp_admin.router)
     app.include_router(presets_api.router)
+    app.include_router(own_presets_api.router)
     me_api.install(app)
     app.include_router(frame.router)
     app.include_router(frame_routes.router)

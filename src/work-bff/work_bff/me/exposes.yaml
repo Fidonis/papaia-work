@@ -91,15 +91,15 @@ exposes:
         until: deleted_by_person
         note:
           de: >-
-            Gespräche, Analysen, Postfächer, Anmeldungen und Einstellungen bis die Person sie
-            oder alle ihre Daten löscht; Gespräche und Analysen auch nach der Frist des
-            Betreibers, falls gesetzt; Sitzungen höchstens 12 Stunden. Löschungen stehen
-            im Löschjournal und gelten nach einer Wiederherstellung erneut.
+            Gespräche, Analysen, Postfächer, eigene Vorlagen, Anmeldungen und Einstellungen bis die
+            Person sie oder alle ihre Daten löscht; Gespräche und Analysen auch nach der
+            Betreiberfrist, falls gesetzt; Sitzungen max. 12 Stunden. Das Löschjournal wiederholt
+            Löschungen nach einer Wiederherstellung.
           en: >-
-            Conversations, analyses, mailboxes, sign-ins and settings until the person deletes
-            them or all their data; conversations and analyses also after the operator's period,
-            where set; sessions 12 hours at most. Every deletion is in the erasure journal and
-            applies again after a restore.
+            Conversations, analyses, mailboxes, own templates, sign-ins and settings until the
+            person deletes them or all their data; conversations and analyses also after the
+            operator's period, where set; sessions 12 hours at most. Every deletion is in the
+            erasure journal and applies again after a restore.
       categories:
         - id: conversations
           title: {de: "Gespräche", en: "Conversations"}
@@ -262,6 +262,39 @@ exposes:
                 Until the administration withdraws the access or removes the server (then 30
                 days) or all of the person's data is erased; then the person's name on the
                 administration's decisions goes as well.
+          data_class: personal
+          erasure: person_erase
+        - id: presets
+          title: {de: "Eigene Vorlagen", en: "Own templates"}
+          purpose:
+            de: >-
+              Vorlagen, die eine Person für sich anlegt: Titel, Beschreibung, Anweisungen,
+              Werkzeugwahl, Modell, Beispielfragen. Frühere Fassungen bleiben, solange ein damit
+              begonnenes Gespräch besteht, danach bis zum nächsten Speichern. Niemand sonst liest
+              sie; die Verwaltung sieht ihre Anzahl.
+            en: >-
+              Templates a person writes for themselves: title, description, instructions, tools,
+              model, example questions. Earlier wordings stay while a conversation started with
+              them exists, then until the next save. Nobody else reads them; the administration
+              sees their number.
+          legal_basis:
+            de: >-
+              Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die
+              Person). Verantwortlicher ist der Betreiber: er prüft bei Beschäftigtendaten § 26
+              BDSG und führt die Verarbeitung im Verzeichnis nach Art. 30 DSGVO.
+            en: >-
+              Art. 6(1)(b) GDPR as a template (providing the workplace to the person). The
+              operator is the controller: checks § 26 BDSG for employee data and keeps the
+              processing in the record of Art. 30 GDPR.
+          retention:
+            until: deleted_by_person
+            note:
+              de: >-
+                Bis die Person die Vorlage löscht oder ihre Daten insgesamt gelöscht werden; das
+                bleibt auch so, solange die eigenen Vorlagen abgeschaltet sind.
+              en: >-
+                Until the person deletes the template or all of the person's data is erased; this
+                also holds while own templates are switched off.
           data_class: personal
           erasure: person_erase
         - id: settings

@@ -635,7 +635,7 @@ def test_export_and_erasure_cover_what_a_person_leaves(
             await session.flush()
             session.add(PresetVersion(id="own-1", preset_id="own", number=1, label="1"))
             await session.flush()
-            assert (await erase_person(session, "dev-user")).counts["settings"] >= 1
+            assert (await erase_person(session, "dev-user")).counts["presets"] == 1
 
     work.portal.call(private)  # type: ignore[union-attr]
     # The preset of the organisation stays; the person's own goes with its version.
@@ -648,7 +648,8 @@ def test_a_workplace_without_the_setting_has_no_presets_of_the_installation(
     client = mcp_client()
     sign_in(client)
     assert offered(client) == []
-    assert client.get("/api/v1/admin/presets").json() == {"items": []}
+    listed = client.get("/api/v1/admin/presets").json()
+    assert listed == {"items": [], "own_count": 0, "own_enabled": True}
 
 
 def test_the_administration_works_while_the_model_gateway_is_down(

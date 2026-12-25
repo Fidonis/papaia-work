@@ -4,8 +4,9 @@
 The checks open `/_kit/specimen` and the pages of `ui/pages.yaml` in a browser. This script runs
 work-bff for them on 127.0.0.1 at the port given: SQLite in a temporary folder, the development
 sign-in of one fixed person (the kit's reference person "Anna Beispiel"), fixed synthetic
-conversations, one analysis, a preset written here and one of an add-on with a new version
-waiting, the kit's reference catalogue with its test branding, the front end's build
+conversations, one analysis, a preset written here, one of the person's own and one of an
+add-on with a new version waiting, the kit's reference catalogue with its test branding, the front
+end's build
 (`npm run build`) under `/assets/` and the kit's files from the installed wheel. It writes a
 Playwright storage state with the person's session for the checks' `--storage-state` and, with
 `--pages`, the paths pk-audit opens: the pages of `ui/pages.yaml` that need no neighbouring
@@ -187,6 +188,27 @@ def preset() -> tuple[Preset, PresetVersion]:
     return row, version
 
 
+def own_preset(owner: str) -> tuple[Preset, PresetVersion]:
+    """The preset `/presets` lists and `/presets/{id}/edit` opens: one of the person's own."""
+    preset_id, version_id = new_id(), new_id()
+    content = PresetContent(
+        title={"de": "Mein Wochenbericht"},
+        description={"de": "Fasst die Woche in fünf Punkten zusammen."},
+        instructions={"de": "Fasse die Woche in höchstens fünf Punkten zusammen."},
+    )
+    row = Preset(
+        id=preset_id,
+        owner=owner,
+        source_type="manual",
+        state="enabled",
+        current_version_id=version_id,
+    )
+    version = PresetVersion(
+        id=version_id, preset_id=preset_id, number=1, label="1", content=content.stored()
+    )
+    return row, version
+
+
 async def seed(state: AppState, folder: Path) -> dict[str, str]:
     """The person's conversations and analysis and the presets; returns the ids that fill the
     page paths."""
@@ -201,6 +223,7 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
     newest = conversations[0]
     table_conversation, table = analysis(owner)
     offered, version = preset()
+    own, own_version = own_preset(owner)
     async with state.db.sessionmaker() as db, db.begin():
         db.add_all([*conversations, table_conversation])
         await db.flush()
@@ -215,9 +238,9 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
             for position, (role, content) in enumerate(TURN)
         )
         db.add(table)
-        db.add(offered)
+        db.add_all([offered, own])
         await db.flush()
-        db.add(version)
+        db.add_all([version, own_version])
         # Imported at start: enabled, so that the next version of its source waits.
         imported = await db.get_one(Preset, IMPORTED_PRESET)
         imported.state = "enabled"
@@ -226,6 +249,8 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
     return {
         "/c/{id}": newest.id,
         "/analyses/{id}": table.id,
+        # Before the preset's own address: the placeholder is filled by the first prefix.
+        "/presets/{id}/edit": own.id,
         "/presets/{id}": offered.id,
         "/admin/presets/{id}": IMPORTED_PRESET,
     }
