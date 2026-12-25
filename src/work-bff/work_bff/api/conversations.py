@@ -62,7 +62,7 @@ from work_bff.db import (
     utcnow,
 )
 from work_bff.engine import attachments
-from work_bff.engine.classes import of_conversation
+from work_bff.engine.classes import of_conversation, route_classes
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import preset_section, system_prompt
 from work_bff.engine.turns import (
@@ -986,6 +986,10 @@ async def _toolbox(
         result_chars=state.settings.mcp_result_chars,
         writes=ToolAudit(state, principal),
         web_search=state.settings.web_search_server,
+        # Read again for each call: the class of a route may change with the catalogue.
+        route_class=lambda: route_classes(
+            state.catalog.get() if state.catalog is not None else None
+        ).get(model),
         knowledge_search=state.settings.knowledge_server,
         files=FileSearch(
             state.db.sessionmaker,

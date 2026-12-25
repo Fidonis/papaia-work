@@ -639,6 +639,27 @@ What the person sees per server in the menu:
   the server is on in the conversation.
 - **Results.** They are foreign content with source and data class (W1 §7.3). One collapsible line
   per call in the conversation shows the server, the tool and the data class (W1 §10.1).
+- **Route class.** Each tool call of a conversation to a server of the platform services
+  catalogue carries `X-Papaia-Route-Class`: the class of the route of the model that receives the
+  result, from the `models` block of the catalogue, but never above the server's maximum class
+  (§8.2). A server that keeps data of several classes, such as the Qdrant search server, serves
+  nothing above it. The value is looked up for every call and never taken from the browser, the
+  model or the arguments.
+  - A server keeps the maximum data class it was approved with, also when the catalogue names a
+    higher one later. An administrator raises it (§8.2) before a call names more, for example
+    `personal` so that the search server serves a person's own documents.
+  - A result without `papaia/data_class` still counts as the server's maximum class, also when
+    the call named a lower one: a server may ignore the header. The search server
+    (qdrant-mcp-rbac 0.7.0) names no class, so the model can go on with its results only on a
+    route cleared for the server's maximum class.
+  - No header is sent when the catalogue does not name the model's route, when no model receives
+    the answer (listing the tools, widgets of the start page), and to servers an administrator
+    added. The server then applies its own default, `internal` for the search server.
+  - A refusal (`class_exceeded`) shows as `PK-CLASS-001` at the tool line: "Das gewählte Modell
+    oder diese Anbindung ist für diese Daten nicht freigegeben." It returned no content, so it
+    raises no class.
+  - The class of a route counts the fallbacks the core's gateway configuration names. Fallbacks
+    set in LiteLLM's Admin UI are not in it: the workplace cannot see them.
 - **Later turns.** The earlier calls go to the model again with their results, marked as in the
   turn that made them, within a budget of their own (`WORK_CONTEXT_RESULT_CHARS`); the oldest
   results are left out first and the model is told

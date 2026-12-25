@@ -95,6 +95,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Route class for tool servers** (#79): a tool call to a server of the platform catalogue names
+  the class of the chosen model's route in `X-Papaia-Route-Class`, never above the server's
+  maximum class. The search server (qdrant-mcp-rbac 0.7.0) then serves collections above
+  `internal` and a person's own documents to a model cleared for them, and refuses them to any
+  other; the tool line says so. No header goes to servers an administrator added, or when the
+  catalogue does not name the model's route. A server approved with a lower maximum class keeps
+  it until an administrator raises it. The search server does not yet name the class of its
+  results, so each counts as the server's maximum class (`personal` for the search of the core),
+  and only a model cleared for that class can go on with it.
 - **Search in files** (#74): long and many attached files are searched instead of cut off. The
   model finds the passages with `search_files` and names file and page, listed with the sources of
   the answer. Files are searched by words, and by meaning where the key has the embedding model

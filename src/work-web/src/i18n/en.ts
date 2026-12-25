@@ -686,6 +686,8 @@ export const en: Record<MessageKey, string> = {
   "toolLine.running": "running …",
   "toolLine.done": "done",
   "toolLine.failed": "failed",
+  "toolLine.classExceeded": "The chosen model or this connection is not cleared for this data.",
+  "toolLine.classExceededTodo": "Choose a model that is cleared for this data and ask again. If it stays refused, an administrator has to check the highest data class of the connection.",
   "toolLine.stopped": "stopped",
   "toolLine.pending": "waiting for confirmation",
   "toolLine.confirmed": "confirmed",

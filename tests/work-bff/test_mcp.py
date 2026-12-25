@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -35,13 +35,17 @@ from mcpfakes import (
     Router,
     exchanged_for,
     public_resolver,
+    route_classes_of,
     tool,
     tool_call,
 )
 from test_mail_api import add_account
+from work_bff.auth.sessions import Principal
+from work_bff.db import McpServer
 from work_bff.mcp import directory
-from work_bff.mcp.model import McpError
-from work_bff.mcp.toolbox import refusal_code
+from work_bff.mcp.model import McpError, ToolResult
+from work_bff.mcp.service import McpService, Offered
+from work_bff.mcp.toolbox import McpToolBox, refusal_code
 
 KEY = "mcp-credentials-key-with-32-characters!!"
 SECRET = "client-secret"
@@ -1739,3 +1743,304 @@ def test_a_step_goes_on_when_its_only_write_is_above_its_server(  # type: ignore
     assert events[-1][0] == "turn.finished" and not events[-1][1]["paused"]
     assert [name for name, _ in qdrant.calls] == ["search"]
     assert "not offered" in fake_llm.requests[-1]["messages"][-1]["content"]
+
+
+# --- the class of the model's route goes to the servers of the platform ----------------------
+
+REFUSAL = (
+    "class_exceeded: collection 'akten' holds data of class 'confidential', above the route "
+    "class 'internal' of this request"
+)
+
+
+def _routes(services_file: Path, fake_llm: FakeLiteLLM, **routes: str) -> None:
+    """The model service with two aliases of the core, and a catalogue whose `models` block
+    names the class of each route."""
+    fake_llm.model_info = [
+        {"model_name": name, "model_info": {"mode": "chat"}}
+        for name in ("papaia-chat", "papaia-hosted")
+    ]
+    document = catalogue(qdrant_entry())
+    document["models"] = [
+        {"alias": alias, "features": ["chat"], "context": 4096, "max_class": max_class}
+        for alias, max_class in routes.items()
+    ]
+    write_catalogue(services_file, document)
+
+
+def _search_once(client: TestClient, fake_llm: FakeLiteLLM, cid: str, **body: Any) -> Any:
+    fake_llm.queue = [
+        [tool_call("qdrant__search", {"q": "Akte"}), "[DONE]"],
+        [delta("Fertig."), "[DONE]"],
+    ]
+    response = client.post(
+        f"/api/v1/conversations/{cid}/messages",
+        json={"content": "Suche", "locale": "de", **body},
+    )
+    assert response.status_code == 200, response.text
+    return read_events(response)
+
+
+@pytest.mark.parametrize(
+    ("route", "named"),
+    [
+        ("internal", "internal"),
+        ("personal", "personal"),
+        # Never above the server's maximum class: a result without a class counts as that one.
+        ("professional_secret", "confidential"),
+    ],
+)
+def test_a_call_names_the_class_of_the_models_route(  # type: ignore[no-untyped-def]
+    mcp_client,
+    qdrant: FakeMcpServer,
+    fake_llm: FakeLiteLLM,
+    services_file: Path,
+    route: str,
+    named: str,
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": route})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    qdrant.result_class = "internal"
+    assert _search_once(client, fake_llm, cid)[-1][0] == "turn.finished"
+    assert route_classes_of(qdrant) == [named]
+    # The tools are listed for no model.
+    assert set(route_classes_of(qdrant, "tools/list")) == {None}
+
+
+def test_a_lowered_server_is_never_asked_for_more(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, services_file: Path
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "professional_secret"})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    _declare(client, "qdrant", "internal")
+    _search_once(client, fake_llm, cid)
+    assert route_classes_of(qdrant) == ["internal"]
+
+
+def test_a_change_of_model_changes_the_class_of_the_next_call(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, services_file: Path
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "personal", "papaia-hosted": "internal"})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    qdrant.result_class = "internal"
+    for model in ("papaia-chat", "papaia-hosted", "papaia-chat"):
+        _search_once(client, fake_llm, cid, model=model)
+    assert route_classes_of(qdrant) == ["personal", "internal", "personal"]
+
+
+def test_a_confirmed_write_names_the_class_too(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, services_file: Path
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "personal"})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    qdrant.result_class = "internal"
+    requested = _waiting_write(client, fake_llm, cid)
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    client.post(action, json={"decision": "confirm"})
+    assert route_classes_of(qdrant) == ["personal"]
+
+
+def test_without_a_known_route_class_no_header_is_sent(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, services_file: Path
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-other": "professional_secret"})
+    client = mcp_client()
+    sign_in(client)
+    _search_once(client, fake_llm, _conversation_with_qdrant(client))
+    assert route_classes_of(qdrant) == [None]
+
+
+def test_a_server_outside_the_catalogue_gets_no_route_class(  # type: ignore[no-untyped-def]
+    mcp_client, router: Router, fake_llm: FakeLiteLLM, services_file: Path
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "professional_secret"})
+    notes = FakeMcpServer([tool("read")])
+    router.add("notes", notes.handler)
+    client = mcp_client()
+    sign_in(client)
+    created = client.post(
+        "/api/v1/admin/mcp/servers",
+        json={"title": "Notes", "url": "http://notes:8000/mcp", "mode": "none"},
+    )
+    assert created.status_code == 201, created.text
+    slug = created.json()["slug"]
+    approve(client, slug, ["read"], default_on=True)
+    fake_llm.queue = [
+        [tool_call(f"{slug}__read", {"q": "Notiz"}), "[DONE]"],
+        [delta("Fertig."), "[DONE]"],
+    ]
+    _say(client, _new_conversation(client))
+    assert [name for name, _ in notes.calls] == ["read"]
+    assert {headers.get("x-papaia-route-class") for _, headers in notes.headers} == {None}
+
+
+@pytest.mark.parametrize("prefix", ["", "Error executing tool search: "])
+def test_a_refusal_by_class_names_the_reason_and_raises_nothing(  # type: ignore[no-untyped-def]
+    mcp_client,
+    qdrant: FakeMcpServer,
+    fake_llm: FakeLiteLLM,
+    services_file: Path,
+    prefix: str,
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "internal"})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    text = prefix + REFUSAL
+    qdrant.respond = lambda _name, _authorization: {
+        "content": [{"type": "text", "text": text}],
+        "isError": True,
+    }
+    events = _search_once(client, fake_llm, cid)
+
+    finished = next(data for name, data in events if name == "tool.finished")
+    assert (finished["status"], finished["error"], finished["error_class"]) == (
+        "failed",
+        "PK-CLASS-001",
+        "class_exceeded",
+    )
+    # The refusal returned no content: the step goes on with the class it had.
+    assert events[-1][0] == "turn.finished"
+    assert fake_llm.classes == ["internal", "internal"]
+    note = fake_llm.requests[-1]["messages"][-1]["content"]
+    assert "cleared for" in note and "akten" not in note
+    detail = client.get(f"/api/v1/conversations/{cid}").json()
+    assert detail["data_class"] == "internal"
+    assert detail["messages"][-1]["tools"][0]["error"] == "PK-CLASS-001"
+
+
+def test_another_tool_error_stays_the_tools_own(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, services_file: Path
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "professional_secret"})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    qdrant.respond = lambda _name, _authorization: {
+        "content": [{"type": "text", "text": "The note says class_exceeded: nothing"}],
+        "isError": True,
+    }
+    events = _search_once(client, fake_llm, cid)
+    finished = next(data for name, data in events if name == "tool.finished")
+    assert finished["error"] == "WORK-MCP-004"
+
+
+async def test_the_named_class_is_never_above_the_one_an_unnamed_result_counts_as() -> None:
+    """An administrator may raise the server's class while a step runs: the tools of the step
+    keep the class they were offered with, and a result without a class counts as that one."""
+    server = McpServer(
+        id="s1",
+        slug="qdrant",
+        title="Vector search",
+        state="approved",
+        source_key="platform:core/qdrant",
+        config={"catalogue": {}},
+        internal=True,
+        max_class="confidential",
+    )
+    named: list[str | None] = []
+
+    class Service:
+        async def server(self, _server_id: str) -> McpServer:
+            return server
+
+        async def call(self, *_args: Any, route_class: str | None, **_kwargs: Any) -> ToolResult:
+            named.append(route_class)
+            return ToolResult(content=[{"type": "text", "text": "Akte"}])
+
+    offered = Offered(
+        server_id="s1",
+        server_slug="qdrant",
+        server_title="Vector search",
+        external=False,
+        max_class="internal",
+        name="search",
+        title="search",
+        description="",
+        input_schema={"type": "object"},
+        access="read",
+    )
+    toolbox = McpToolBox(
+        cast(McpService, Service()),
+        cast(Principal, None),
+        [offered],
+        result_chars=1000,
+        route_class=lambda: "professional_secret",
+    )
+    ref = toolbox.lookup("qdrant__search")
+    assert ref is not None
+    outcome = await toolbox.run(ref, {}, may_repeat=True)
+    assert named == ["internal"] and outcome.data_class == "internal"
+
+
+@pytest.mark.parametrize("shape", ["http", "rpc"])
+def test_a_refusal_by_class_outside_the_result_reads_the_same(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, services_file: Path, shape: str
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "internal"})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    envelope = {"code": "PK-CLASS-001", "title": "akten"}
+    if shape == "http":
+        qdrant.call_refusal = httpx.Response(403, json=envelope)
+    else:
+        qdrant.call_error = {"code": -32000, "message": "akten", "data": envelope}
+    events = _search_once(client, fake_llm, cid)
+
+    finished = next(data for name, data in events if name == "tool.finished")
+    assert (finished["status"], finished["error"]) == ("failed", "PK-CLASS-001")
+    assert events[-1][0] == "turn.finished"
+    assert fake_llm.classes == ["internal", "internal"]
+    note = fake_llm.requests[-1]["messages"][-1]["content"]
+    assert "cleared for" in note and "akten" not in note
+    assert client.get(f"/api/v1/conversations/{cid}").json()["data_class"] == "internal"
+
+
+def test_regenerate_and_edit_name_the_class_of_the_chosen_model(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, services_file: Path
+) -> None:
+    _routes(services_file, fake_llm, **{"papaia-chat": "personal", "papaia-hosted": "internal"})
+    client = mcp_client()
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    qdrant.result_class = "internal"
+    _search_once(client, fake_llm, cid, model="papaia-chat")
+
+    def again() -> None:
+        fake_llm.queue = [
+            [tool_call("qdrant__search", {"q": "Akte"}), "[DONE]"],
+            [delta("Fertig."), "[DONE]"],
+        ]
+
+    again()
+    response = client.post(
+        f"/api/v1/conversations/{cid}/regenerate",
+        json={"locale": "de", "model": "papaia-hosted"},
+    )
+    assert response.status_code == 200, response.text
+    read_events(response)
+
+    question, answer = client.get(f"/api/v1/conversations/{cid}").json()["messages"]
+    again()
+    response = client.post(
+        f"/api/v1/conversations/{cid}/messages/{question['id']}/edit",
+        json={
+            "content": "Suche erneut",
+            "locale": "de",
+            "model": "papaia-chat",
+            "last_message_id": answer["id"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    read_events(response)
+    assert route_classes_of(qdrant) == ["personal", "internal", "personal"]
