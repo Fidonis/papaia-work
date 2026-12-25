@@ -488,14 +488,14 @@ def test_another_model_behind_the_alias_makes_the_vectors_anew(
     fake_llm: FakeLiteLLM,
     settings: Settings,
 ) -> None:
-    behind_the_alias(fake_llm, "openai/one")
+    behind_the_alias(fake_llm, "local/one")
     client = files_client(models_cache_seconds=0)
     cid = conversation(client)
     file = stored(client, cid, "a.pdf", PDF)
     wait_for(client, settings, file["id"], "ready")
     before, asked = mark_of(settings, file["id"]), len(fake_llm.embedded)
 
-    behind_the_alias(fake_llm, "openai/two")
+    behind_the_alias(fake_llm, "local/two")
     indexer = client.app.state.work.indexer  # type: ignore[attr-defined]
     deadline = time.monotonic() + 10
     while mark_of(settings, file["id"]) == before or state_of(settings, file["id"]) != "ready":
@@ -512,7 +512,7 @@ def test_a_model_that_goes_and_comes_back_costs_no_second_round(
     fake_llm: FakeLiteLLM,
     settings: Settings,
 ) -> None:
-    behind_the_alias(fake_llm, "openai/one")
+    behind_the_alias(fake_llm, "local/one")
     client = files_client(models_cache_seconds=0)
     cid = conversation(client)
     file = stored(client, cid, "a.pdf", PDF)
@@ -521,7 +521,7 @@ def test_a_model_that_goes_and_comes_back_costs_no_second_round(
 
     behind_the_alias(fake_llm, "")
     wait_for(client, settings, file["id"], "words")
-    behind_the_alias(fake_llm, "openai/one")
+    behind_the_alias(fake_llm, "local/one")
     wait_for(client, settings, file["id"], "ready")
 
     assert len(fake_llm.embedded) == asked
