@@ -95,6 +95,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Keep a file**: a sent file can be kept among the person's own documents of the knowledge
+  search, which only they can find, and taken out again. It is refused where the documents are less
+  protected than the file. With the default settings that is always so: files are
+  `professional_secret`, the documents `personal`. `WORK_FILE_DATA_CLASS=personal` allows it for
+  new conversations. An administrator has to approve the tools `add_personal_document`,
+  `list_personal_documents` and `delete_personal_document` of the search server.
 - **Route class for tool servers** (#79): a tool call to a server of the platform catalogue names
   the class of the chosen model's route in `X-Papaia-Route-Class`, never above the server's
   maximum class. The search server (qdrant-mcp-rbac 0.7.0) then serves collections above

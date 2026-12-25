@@ -48,6 +48,8 @@ class FilesInfo(BaseModel):
     per_message: int
     # The extraction service of the core is configured; without it only text files are read.
     extraction: bool
+    # A sent file can be kept among the person's own documents (`files/keep.py`).
+    keep: bool = False
 
 
 class VoiceInfo(BaseModel):

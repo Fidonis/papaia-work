@@ -37,6 +37,7 @@ from work_bff.auth.sessions import Principal
 from work_bff.dashboard import Dashboard
 from work_bff.engine.llm import LLMError
 from work_bff.errors import Path, Source, WorkError
+from work_bff.files import keep
 from work_bff.frame.preferences import LanguageSetting, Theme
 from work_bff.frame.routes import add_ui_cookie, me_page
 from work_bff.me.data import export_stream
@@ -106,6 +107,7 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
             max_bytes=await state.extractor.max_bytes(state.settings.file_max_bytes),
             per_message=state.settings.files_per_message,
             extraction=state.extractor.configured,
+            keep=await keep.server_of(state.mcp, principal) is not None,
         ),
         voice=VoiceInfo(
             dictation=bool(state.settings.voice_stt_model),

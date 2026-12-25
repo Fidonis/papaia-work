@@ -182,6 +182,29 @@ export async function uploadConversationFile(
   throw new Error("the upload ended without an answer");
 }
 
+/**
+ * Keeps a sent file among the person's own documents. The answer is a stream like the upload's:
+ * comments while the search server works, then `file.kept` or `file.refused` with the envelope.
+ */
+export async function keepConversationFile(conversationId: string, fileId: string): Promise<void> {
+  const correlationId = newCorrelationId();
+  const response = await fetch(`/api/v1/conversations/${conversationId}/files/${fileId}/keep`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { ...headers("POST", false, correlationId), Accept: "text/event-stream" },
+  });
+  if (response.status === 401) signIn();
+  if (!response.ok || !response.body) throw await errorFrom(response, correlationId);
+  for await (const { event, data } of readEvents(response.body)) {
+    if (event === "file.kept") return;
+    if (event === "file.refused") {
+      const envelope = parseEnvelope(data);
+      throw new ApiError(envelope.status || 422, envelope);
+    }
+  }
+  throw new Error("keeping the file ended without an answer");
+}
+
 /** Sends a file as the request body as it is; work-bff caps the size while reading. */
 export async function uploadFile<T>(path: string, file: File): Promise<T> {
   const correlationId = newCorrelationId();

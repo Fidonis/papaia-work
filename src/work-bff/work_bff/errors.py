@@ -159,6 +159,13 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.FILE, "extraction_unavailable", _A): _FILE_SERVICE,
     (Source.FILE, "busy", _A): _FILE_SERVICE,
     (Source.FILE, "timeout", _A): Target("PK-UPSTREAM-001", 504),
+    # A file kept among the person's own documents (`files/keep.py`).
+    (Source.FILE, "keep_off", _A): _CONFLICT,
+    (Source.FILE, "keep_empty", _A): _INPUT,
+    (Source.FILE, "keep_busy", _A): Target("PK-RATE-001"),
+    (Source.FILE, "keep_class", _A): Target("PK-CLASS-001", 403),
+    (Source.FILE, "keep_failed", _A): Target("PK-UPSTREAM-001", 502),
+    (Source.FILE, "keep_timeout", _A): Target("PK-UPSTREAM-001", 504),
     (Source.FILE, "extraction_failed", _A): Target("PK-UPSTREAM-001", 502),
     # --- mail -----------------------------------------------------------------------------------
     (Source.HTTP, "mail_disabled", _A): _NOT_FOUND,

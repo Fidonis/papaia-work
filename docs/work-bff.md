@@ -100,6 +100,8 @@ uv run pytest                       # runs tests/work-bff
 | `POST /api/v1/conversations/{id}/files` | upload a file: the request body is the file, `X-File-Name` its name, percent-encoded; answers as `text/event-stream` with `file.stored` or `file.refused` |
 | `GET /api/v1/conversations/{id}/files/{file}` | download one of the person's own files; always an attachment |
 | `DELETE /api/v1/conversations/{id}/files/{file}` | remove one of the person's own files that was not sent; a sent one is refused (`PK-CONFLICT-001`) |
+| `POST /api/v1/conversations/{id}/files/{file}/keep` | keep a sent file among the person's own documents ([keeping a file](#keep-a-file-among-the-own-documents)); answers as `text/event-stream` with `file.kept` or `file.refused` |
+| `DELETE /api/v1/conversations/{id}/files/{file}/keep` | take it out of them again |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
@@ -313,6 +315,30 @@ They are derived from the text and not part of the export.
 
 **Measuring.** `tests/eval/file_search.py` asks a fixed set of questions with known passages and
 reports how often the passage is among the first hits ([tests/eval/README.md](../tests/eval/README.md)).
+
+### Keep a file among the own documents
+
+Below a sent file stands *In Meine Dokumente ablegen* while the knowledge search
+(`WORK_KNOWLEDGE_SERVER`, the search server of the core) is offered to the person and an
+administrator approved its tools `add_personal_document`, `list_personal_documents` and
+`delete_personal_document`. The text read from the file then goes, with the person's own token,
+into their personal collection, which nobody else can read or search. The document stays when the
+conversation is deleted; it is removed with *Wieder entfernen* or on the page *Meine Dokumente* of
+papaia Me. Its id is the id of the file, so keeping a file again replaces it. The workplace keeps
+no record of what was kept. Each call leaves one audit row, and none is made while the platform is
+halted.
+
+**Data class.** A file is kept only where it is at least as protected as in the workplace. Its
+class is the class of its conversation, never below `WORK_FILE_DATA_CLASS`. It must not be above
+the maximum class of the search server's approval, nor above the class the search server names for
+the personal collection (its `PERSONAL_DATA_CLASS`, `personal` by default). Otherwise nothing is
+sent and the person reads why; they cannot lower the class themselves.
+
+**With the default settings nothing can be kept**, since files count as `professional_secret` and
+the personal collection is `personal`. An installation whose files hold no professional secrets
+sets `WORK_FILE_DATA_CLASS=personal`. Files of older conversations keep their former class. The
+setting also decides which models and tool servers get files at all
+([development.md](development.md#configuration-reference)).
 
 ### Dictation and reading aloud
 

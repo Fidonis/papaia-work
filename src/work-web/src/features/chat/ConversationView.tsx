@@ -299,6 +299,7 @@ export function ConversationView({
               onDecide={decide}
               dataClass={conversation.data?.data_class}
               searching={searching}
+              keepFiles={me.data?.files?.keep}
               readAloud={me.data?.voice?.read_aloud}
             />
           ))}
