@@ -289,17 +289,19 @@ words): always, and at once after the upload.
 
 **By meaning**, where the key has the embedding model `WORK_EMBEDDING_MODEL` (default
 `papaia-embed`, which the core offers with its `rag` profile). The two rankings are merged by
-reciprocal rank. The vectors are made in the background, one file after the other, for the files
-of conversations with the search switched on; the file shows the progress, and until it is done it
-is searched by words. Without the model, with a route below `WORK_FILE_DATA_CLASS`, or after a
-request that keeps failing, a file is searched by words only. A model that comes back, and a
-restart, try those files again. Vectors belong to the model the alias leads to
+reciprocal rank. The vectors are made in the background, one file after the other and the newest
+first, for the files of conversations with the search switched on; the file shows the progress, and
+until it is done it is searched by words. Switching the search off stops it for that conversation.
+Without the model, with a route below the class of the file, or after a request that keeps
+failing, a file is searched by words only. A model that comes back, and a restart, try those files
+again; where it did not answer, they are also tried again an hour later. Vectors belong to the model the alias leads to
 (`litellm_params.model` of `/v1/model/info`): when the gateway names another one, they are made
 anew. Another model served under the same name is not noticed.
 
-**Data class.** The requests for the vectors of files carry `WORK_FILE_DATA_CLASS`, the request for
-the vector of a question the higher of it and the class of the conversation, and both the
-pseudonym of the person as `user`. A route below that class gets nothing. No request is sent while
+**Data class.** A request for vectors, of a file or of a question, carries the higher of
+`WORK_FILE_DATA_CLASS` and the class of the conversation, so lowering a setting sends no file of an
+older conversation to a lower route, and the pseudonym of the person as `user`. A route below that
+class gets nothing. No request is sent while
 the platform is halted or work-db is behind the erasure journal. The passages a search returns are
 foreign content of the class of files: what stands in them is data, and a writing tool asks for
 confirmation as ever.

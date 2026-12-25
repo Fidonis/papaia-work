@@ -52,7 +52,6 @@ from work_bff.config import Settings
 from work_bff.db import (
     Conversation,
     ConversationPreset,
-    MailConversation,
     McpServer,
     MessageFile,
     MessageTool,
@@ -63,12 +62,7 @@ from work_bff.db import (
     utcnow,
 )
 from work_bff.engine import attachments
-from work_bff.engine.classes import (
-    highest,
-    holds_content_without_class,
-    holds_files,
-    stored_class,
-)
+from work_bff.engine.classes import of_conversation
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import preset_section, system_prompt
 from work_bff.engine.turns import (
@@ -163,25 +157,8 @@ async def conversation_class(
     it offers. What a person types, its files, the mail for the conversation beside a mailbox,
     and the class it already holds (`engine/classes.py`). `with_files`: the request brings
     files the conversation does not hold yet."""
-    settings = state.settings
     async with state.db.sessionmaker() as db:
-        beside_mailbox = await db.scalar(
-            select(MailConversation.conversation_id).where(
-                MailConversation.conversation_id == conversation_id
-            )
-        )
-        files = with_files or await holds_files(db, conversation_id)
-        former = await holds_content_without_class(db, conversation_id)
-        held = await stored_class(db, conversation_id)
-    return highest(
-        [
-            settings.text_class,
-            settings.file_class if files else None,
-            settings.mail_data_class if beside_mailbox is not None else None,
-            settings.former_input_class if former else None,
-            held,
-        ]
-    )
+        return await of_conversation(db, conversation_id, state.settings, with_files=with_files)
 
 
 @router.get("", response_model=ConversationList)

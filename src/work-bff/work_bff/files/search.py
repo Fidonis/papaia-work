@@ -219,20 +219,23 @@ async def find(
             if found is not None:
                 closest = await _by_meaning(sessionmaker, files, *found)
         chosen = _merged(by_words, closest)[: asked.limit]
-    texts: dict[str, str] = {}
+    # A vector may be left of a file that was cut anew.
+    chosen = [(index, number) for index, number in chosen if number < len(cut[index])]
+    pieces: dict[tuple[int, int], str] = {}
+    for index in dict.fromkeys(index for index, _ in chosen):
+        text = await _text(sessionmaker, files[index].id)
+        for key in chosen:
+            if key[0] == index:
+                passage = cut[index][key[1]]
+                pieces[key] = text[passage.start : passage.end].strip()
     hits: list[dict[str, Any]] = []
     for index, number in chosen:
         file = files[index]
-        if file.id not in texts:
-            texts[file.id] = await _text(sessionmaker, file.id)
-        # A vector may be left of a file that was cut anew.
-        if number >= len(cut[index]):
-            continue
         passage = cut[index][number]
         hit: dict[str, Any] = {
             "id": f"{file.id}:{number}",
             "payload": {"file_name": file.name, "source": file.id, "chunk_index": number},
-            "text": texts[file.id][passage.start : passage.end].strip(),
+            "text": pieces[index, number],
         }
         if passage.page is not None:
             hit["page_start"] = hit["page_end"] = passage.page

@@ -122,6 +122,8 @@ def create_app(
             timeout=settings.llm_timeout,
             allowlist=settings.model_allowlist,
             default_model=settings.default_model,
+            # An embedding model is never a model to talk to.
+            not_chat=("papaia-embed", settings.embedding_model),
             cache_seconds=settings.models_cache_seconds,
             transport=llm_transport,
         )
@@ -234,13 +236,7 @@ def create_app(
             logger.info("preferences in work-db: WORK_PREFS_URL is not set")
         presets = PresetSource(settings.presets_file, db.sessionmaker)
         await presets.refresh()
-        embeddings = Embeddings(
-            llm,
-            model=settings.embedding_model,
-            file_class=settings.file_class,
-            catalog=catalog,
-            halt=halt,
-        )
+        embeddings = Embeddings(llm, settings=settings, catalog=catalog, halt=halt)
         indexer = Indexer(
             db.sessionmaker,
             embeddings,

@@ -70,10 +70,13 @@ All notable changes to this project are documented in this file. The format foll
   themselves need no migration and no new setting.
 - **Search in files.** The first start adds a table and columns to work-db and switches the file
   search on in the conversations that exist: a long file in them is then searched instead of cut
-  off. `WORK_FILE_SEARCH=off` offers the search nowhere. The search by meaning needs the core's
-  `rag` profile and a route of `papaia-embed` that takes the class of files; else files are
-  searched by words. Where it does, the files of existing conversations are sent to that route
-  once, one after the other. Files uploaded before the upgrade have no page numbers.
+  off. The search by meaning needs the core's `rag` profile and a route of `papaia-embed` that
+  takes the class of files; else files are searched by words and nothing is sent. **Where it
+  does, the text of the stored files is sent to that route after the start**, also text that no
+  model has seen so far: beyond the old limit, of files uploaded and not sent, and of
+  conversations nobody opens again. Raising the class of the route later, or adding `rag`, does
+  the same. `WORK_FILE_SEARCH=off`, set before the upgrade, offers the search nowhere and sends
+  nothing. Files uploaded before the upgrade have no page numbers.
 - **Presets.** work-db gains three tables for presets. Presets of add-ons and the operator appear
   once the core writes `platform/presets.json` (Fidonis/papaia#955); until then, and without the
   file, only those written in the workplace exist. No setting is needed in the papaia stack.

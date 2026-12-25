@@ -65,6 +65,7 @@ class LLMClient:
         default_model: str,
         cache_seconds: int,
         transport: httpx.AsyncBaseTransport | None = None,
+        not_chat: tuple[str, ...] = (),
     ) -> None:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.AsyncClient(
@@ -85,6 +86,8 @@ class LLMClient:
         self._vision: set[str] = set()
         # Every model the key lists, embedding models too.
         self._listed: set[str] = set()
+        # Listed, but never offered for conversations: a route need not say what it is.
+        self._not_chat = frozenset(not_chat)
         # The models the deployments of each alias name, as far as the gateway says.
         self._behind: dict[str, str] = {}
         self._lock = asyncio.Lock()
@@ -104,7 +107,7 @@ class LLMClient:
                 and time.monotonic() - self._models_at < self._cache_seconds
             ):
                 return self._models
-            available = await self._fetch_models()
+            available = [m for m in await self._fetch_models() if m not in self._not_chat]
             if self._allowlist:
                 allowed = set(available)
                 models = [m for m in self._allowlist if m in allowed]

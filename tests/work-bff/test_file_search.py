@@ -35,7 +35,7 @@ from test_files import (
 from work_bff.config import Settings
 from work_bff.db import Conversation, ConversationServer, Database, FileVectors, MessageFile
 from work_bff.erasure import person
-from work_bff.files import passages, search
+from work_bff.files import index, passages, search
 from work_bff.files.extract import _paged
 from work_bff.mcp import builtin
 
@@ -544,6 +544,111 @@ def test_no_vectors_are_made_while_nothing_may_be_written(
 
     assert state_of(settings, file["id"]) is None
     assert fake_llm.embedded == []
+
+
+def test_a_lowered_file_class_sends_no_older_file_to_a_lower_route(
+    files_client: Callable[..., TestClient],
+    service: FakeExtract,
+    fake_llm: FakeLiteLLM,
+    settings: Settings,
+) -> None:
+    before = files_client()
+    cid = conversation(before)
+    service.answer = paged("Der Aufzug wird geprüft.\n")
+    file = stored(before, cid, "haus.pdf", PDF)
+    say(before, cid, "Und?", [file["id"]])
+    wait_for(before, settings, file["id"], "words")
+
+    # Later there is an embedding model, and files are set to a lower class.
+    with_embeddings(fake_llm)
+    fake_llm.routes["papaia-embed"] = "internal"
+    client = files_client(file_data_class="internal")
+    wait_for(client, settings, file["id"], "words")
+    client.portal.call(client.app.state.work.indexer.reconcile)  # type: ignore[union-attr,attr-defined]
+    client.portal.call(client.app.state.work.indexer.step)  # type: ignore[union-attr,attr-defined]
+
+    # The conversation keeps its class, so its file is not sent below it.
+    assert {named for _, named in fake_llm.embedded} <= {"professional_secret"}
+    assert vectors_kept(settings) == 0
+
+
+def test_no_more_of_a_file_is_sent_once_the_search_is_off(
+    files_client: Callable[..., TestClient],
+    service: FakeExtract,
+    fake_llm: FakeLiteLLM,
+    settings: Settings,
+) -> None:
+    with_embeddings(fake_llm)
+    client = files_client()
+    state = client.app.state.work  # type: ignore[attr-defined]
+    indexer = state.indexer
+    indexer._may_write = lambda: False
+    cid = conversation(client)
+    service.answer = paged(*[filler(n) for n in range(60)])
+    stored(client, cid, "lang.pdf", PDF)
+
+    real = indexer._embeddings.embed
+
+    async def then_switched_off(texts: list[str], **named: Any) -> list[list[float]]:
+        vectors: list[list[float]] = await real(texts, **named)
+        async with state.db.sessionmaker() as db, db.begin():
+            await db.execute(ConversationServer.__table__.delete())
+        return vectors
+
+    indexer._embeddings.embed = then_switched_off
+    indexer._may_write = lambda: True
+    client.portal.call(indexer.step)  # type: ignore[union-attr]
+
+    assert len(fake_llm.embedded) == 1
+
+
+def test_the_newest_upload_does_not_wait_for_the_backlog(
+    files_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    settings: Settings,
+) -> None:
+    with_embeddings(fake_llm)
+    client = files_client()
+    indexer = client.app.state.work.indexer  # type: ignore[attr-defined]
+    indexer._may_write = lambda: False
+    cid = conversation(client)
+    older = stored(client, cid, "alt.pdf", PDF)
+    newer = stored(client, cid, "neu.pdf", PDF)
+
+    indexer._may_write = lambda: True
+    client.portal.call(indexer.step)  # type: ignore[union-attr]
+
+    assert (state_of(settings, older["id"]), state_of(settings, newer["id"])) == (None, "ready")
+
+
+def test_a_model_that_did_not_answer_is_asked_again(
+    files_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with_embeddings(fake_llm)
+    fake_llm.embed_statuses = [500] * index.ATTEMPTS
+    client = files_client()
+    cid = conversation(client)
+    file = stored(client, cid, "a.pdf", PDF)
+    wait_for(client, settings, file["id"], "words")
+
+    monkeypatch.setattr(index, "RETRY_AFTER", 0.0)
+    wait_for(client, settings, file["id"], "ready")
+
+
+@pytest.mark.parametrize("alias", ["papaia-embed", "own-embed"])
+def test_the_embedding_model_is_never_offered_for_conversations(
+    files_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, alias: str
+) -> None:
+    # A route whose entry names no mode counts as a chat model otherwise.
+    fake_llm.model_info.append({"model_name": alias})
+    client = files_client(embedding_model=alias)
+    llm = client.app.state.work.llm  # type: ignore[attr-defined]
+
+    assert alias not in client.portal.call(llm.models)  # type: ignore[union-attr]
+    assert client.portal.call(llm.has_model, alias)  # type: ignore[union-attr]
 
 
 def test_a_file_that_was_not_read_to_the_end_says_so_when_searched(

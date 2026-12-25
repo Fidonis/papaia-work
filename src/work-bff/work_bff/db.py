@@ -177,8 +177,8 @@ class MessageFile(Base):
     # Loaded only where they are sent to the model or exported.
     text: Mapped[str] = mapped_column(Text, default="", deferred=True)
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
-    # Where each page of a PDF starts in `text`, in characters (migration 0006); None: the pages
-    # are not known.
+    # Where each page of a PDF starts in `text` and, last, where the last one ends, in
+    # characters (migration 0007); None: the pages are not known.
     page_offsets: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True), default=None)
     # The search by meaning (`work_bff.files.index`): None: the vectors are still to be made |
     # ready: every passage has one | words: none can be made, the file is searched by words.
@@ -191,7 +191,7 @@ class MessageFile(Base):
 
 
 class FileVectors(Base):
-    """The vectors of consecutive passages of a file (`work_bff.files.search`; migration 0006):
+    """The vectors of consecutive passages of a file (`work_bff.files.search`; migration 0007):
     `count` of them from passage `first`, as float32. Derived from the file's text, so it goes
     with its file, and nothing of it is exported."""
 

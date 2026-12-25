@@ -3,8 +3,10 @@
 `Embeddings` calls the embedding model of the platform (`WORK_EMBEDDING_MODEL`, the alias
 `papaia-embed`) under the rules of every model call: only where the workplace's key lists it,
 never while the platform is halted, with the data class of what the request carries, and not
-above the class of its route. `Indexer` makes the vectors of files in the background, one file at
-a time, for the conversations that have the file search switched on.
+above the class of its route. A file is sent with the class of files, or with the class its
+conversation holds where that is higher. `Indexer` makes the vectors of files in the background,
+one file at a time, the newest first, for the conversations that have the file search switched
+on; before each request it looks again whether that still holds.
 
 Without a model, or where it refuses, a file is marked `words` and searched by words only; a
 model that does not answer is asked again later, and a file that fails `ATTEMPTS` times is marked
@@ -12,7 +14,7 @@ too, so it does not hold up the others. What was already made is kept and gone o
 
 `Indexer.reconcile` keeps the marks true to the gateway: with another model behind the alias the
 vectors are made anew, and a model that comes (back), also at a start, is asked again for the
-files marked `words`.
+files marked `words`. So is one that did not answer, `RETRY_AFTER` seconds later.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -29,8 +32,9 @@ from sqlalchemy import delete, exists, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from work_bff.config import Settings
 from work_bff.db import Conversation, ConversationServer, FileVectors, MessageFile
-from work_bff.engine.classes import highest, route_exceeded, stored_class
+from work_bff.engine.classes import highest, of_conversation, route_exceeded
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.files import passages, search
 from work_bff.mcp.builtin import FILES_ID
@@ -43,19 +47,29 @@ BATCH = 16
 IDLE = 60.0
 # Failures of the model for one file before it is searched by words only.
 ATTEMPTS = 5
+# Seconds until files given up on for a model that did not answer are tried again.
+RETRY_AFTER = 3600.0
 # The `user` of a model request: a pseudonym of the owner's `sub`.
 _Pseudonym = Callable[[str], str]
 
 
 class Embeddings:
     def __init__(
-        self, llm: LLMClient, *, model: str, file_class: str, catalog: Any, halt: HaltGuard
+        self, llm: LLMClient, *, settings: Settings, catalog: Any, halt: HaltGuard
     ) -> None:
         self._llm = llm
-        self._model = model
-        self.file_class = file_class
+        self._model = settings.embedding_model
+        self._settings = settings
+        self.file_class = settings.file_class
         self._catalog = catalog
         self._halt = halt
+
+    async def class_of(self, db: AsyncSession, conversation_id: str) -> str:
+        """The class a request about the files of a conversation names: that of files, or what
+        the conversation holds where that is higher. A conversation's class never drops, also
+        where a setting is lowered."""
+        held = await of_conversation(db, conversation_id, self._settings)
+        return highest([self.file_class, held])
 
     async def mark(self) -> str:
         """What stored vectors belong to: the alias, the model behind it and the cutting of the
@@ -118,8 +132,7 @@ class FileSearch:
         view: it takes the conversation's class, at least that of files. None: by words only."""
         embeddings = self._embeddings
         async with self._sessionmaker() as db:
-            held = await stored_class(db, self._conversation_id)
-        data_class = highest([embeddings.file_class, held])
+            data_class = await embeddings.class_of(db, self._conversation_id)
         if embeddings.halted() or embeddings.refused(data_class):
             return None
         try:
@@ -136,6 +149,14 @@ class FileSearch:
 def _permanent(error: LLMError) -> bool:
     """A refusal that asking again does not change: the request, the key or its data class."""
     return error.status is not None and 400 <= error.status < 500 and error.status != 429
+
+
+def _switched_on() -> Any:
+    """Whether the conversation of a file has the file search switched on."""
+    return exists().where(
+        ConversationServer.conversation_id == MessageFile.conversation_id,
+        ConversationServer.server_id == FILES_ID,
+    )
 
 
 class Indexer:
@@ -155,6 +176,8 @@ class Indexer:
         self._wake = asyncio.Event()
         self._failures: dict[str, int] = {}
         self._usable = False  # whether the last reconcile found a model to ask
+        # Since when a file is given up on because the model did not answer.
+        self._gave_up: float | None = None
 
     def wake(self) -> None:
         """There may be new work: a file was uploaded or the search switched on."""
@@ -173,6 +196,7 @@ class Indexer:
             logger.warning("search vectors not looked at: %s %s", exc.code, exc.detail[:300])
             return
         state = MessageFile.search_state
+        again = self._gave_up is not None and time.monotonic() - self._gave_up >= RETRY_AFTER
         async with self._sessionmaker() as db, db.begin():
             if not usable:
                 # The vectors stay, so nothing is made twice when the model is back.
@@ -185,11 +209,13 @@ class Indexer:
                     .where(state == "ready", MessageFile.search_model != mark)
                     .values(search_state=None)
                 )
-                if not self._usable:
+                if not self._usable or again:
                     await db.execute(
                         update(MessageFile).where(state == "words").values(search_state=None)
                     )
         self._usable = usable
+        if again:
+            self._gave_up = None
 
     async def watch(self) -> None:
         """Runs until cancelled."""
@@ -205,7 +231,7 @@ class Indexer:
                 await asyncio.wait_for(self._wake.wait(), IDLE)
 
     async def step(self) -> bool:
-        """Makes the vectors of the oldest waiting file; False when there is nothing to do now."""
+        """Makes the vectors of the newest waiting file; False when there is nothing to do now."""
         if not self._may_write() or self._embeddings.halted():
             return False
         found = await self._next()
@@ -218,7 +244,7 @@ class Indexer:
         except LLMError as exc:
             logger.warning("search vectors not made: %s %s", exc.code, exc.detail[:300])
             return False
-        if not available or self._embeddings.refused(self._embeddings.file_class):
+        if not available:
             await self._mark(file_id, "words")
             return True
         try:
@@ -227,8 +253,10 @@ class Indexer:
             logger.warning("search vectors not made: %s %s", exc.code, exc.detail[:300])
             failures = self._failures.get(file_id, 0) + 1
             self._failures[file_id] = failures
-            if not _permanent(exc) and failures < ATTEMPTS:
-                return False
+            if not _permanent(exc):
+                if failures < ATTEMPTS:
+                    return False
+                self._gave_up = self._gave_up or time.monotonic()
             await self._mark(file_id, "words")
             done = True
         if done:
@@ -236,10 +264,6 @@ class Indexer:
         return done
 
     async def _next(self) -> tuple[str, str, list[int] | None, str] | None:
-        switched_on = exists().where(
-            ConversationServer.conversation_id == MessageFile.conversation_id,
-            ConversationServer.server_id == FILES_ID,
-        )
         async with self._sessionmaker() as db:
             row = (
                 await db.execute(
@@ -253,13 +277,25 @@ class Indexer:
                     .where(
                         MessageFile.search_state.is_(None),
                         MessageFile.text_chars > 0,
-                        switched_on,
+                        _switched_on(),
                     )
-                    .order_by(MessageFile.created_at, MessageFile.id)
+                    # What was just attached does not wait for what is stored.
+                    .order_by(MessageFile.created_at.desc(), MessageFile.id)
                     .limit(1)
                 )
             ).first()
         return None if row is None else (row[0], row[1], row[2], row[3])
+
+    async def _class_of(self, file_id: str) -> str | None:
+        """The class the text of the file is sent with now; None where none of it is to be
+        sent: the file is gone, or its conversation has the search switched off."""
+        async with self._sessionmaker() as db:
+            conversation_id = await db.scalar(
+                select(MessageFile.conversation_id).where(MessageFile.id == file_id, _switched_on())
+            )
+            if conversation_id is None:
+                return None
+            return await self._embeddings.class_of(db, conversation_id)
 
     async def _mark(self, file_id: str, state: str, **values: Any) -> None:
         async with self._sessionmaker() as db, db.begin():
@@ -302,10 +338,16 @@ class Indexer:
         for first in range(done, len(cut), BATCH):
             if not self._may_write() or self._embeddings.halted():
                 return False
+            data_class = await self._class_of(file_id)
+            if data_class is None:
+                return True  # what was made stays; switched on again, it is gone on from
+            if self._embeddings.refused(data_class):
+                await self._mark(file_id, "words")
+                return True
             batch = cut[first : first + BATCH]
             vectors = await self._embeddings.embed(
                 [f"{name}\n{text[p.start : p.end]}" for p in batch],
-                data_class=self._embeddings.file_class,
+                data_class=data_class,
                 user=user,
             )
             data = await asyncio.to_thread(search.pack, vectors)
