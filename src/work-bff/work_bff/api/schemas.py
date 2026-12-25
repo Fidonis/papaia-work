@@ -278,6 +278,17 @@ class FileNote(BaseModel):
     meaning: str | None = None
 
 
+class ToolPick(BaseModel):
+    """A tool server chosen for the question of an answer."""
+
+    server_id: str
+    title: str
+    # The person has to sign in at its provider first.
+    sign_in: bool = False
+    # And is asked to with this answer: once in a conversation.
+    ask: bool = False
+
+
 class MessageOut(BaseModel):
     id: str
     role: Literal["user", "assistant"]
@@ -294,6 +305,8 @@ class MessageOut(BaseModel):
     files: list[FileOut] = Field(default_factory=list)
     # Of an answer: what the model got only in part.
     file_notes: list[FileNote] = Field(default_factory=list)
+    # Of an answer: the tool servers chosen for its question.
+    tool_picks: list[ToolPick] = Field(default_factory=list)
 
 
 class FrameAction(BaseModel):
@@ -410,6 +423,9 @@ class ConversationCreate(BaseModel):
     # The preset to start with (its id): it gives the instructions, and the model and servers
     # that `model` and `servers` do not name.
     preset: str | None = Field(default=None, max_length=120)
+    # Whether tool servers are chosen for each question; null: the person's default, and off
+    # where `servers` are named. Off with a preset.
+    auto_tools: bool | None = None
 
 
 class ConversationPatch(BaseModel):

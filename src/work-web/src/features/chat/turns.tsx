@@ -7,7 +7,7 @@ import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNod
 import { errorFrom, headers, newCorrelationId, signIn, uploadConversationFile } from "../../api/client";
 import { keys, withConversation } from "../../api/queries";
 import { readEvents } from "../../api/sse";
-import type { Conversation, ConversationList, FileNote, Message, ToolLine } from "../../api/types";
+import type { Conversation, ConversationList, FileNote, Message, ToolLine, ToolPick } from "../../api/types";
 import { NETWORK, failureOf, storedFailure, type Failure } from "../../lib/errors";
 import { shownName, type Attachment } from "./files";
 
@@ -42,6 +42,8 @@ export interface LiveTurn {
   restore: Draft | null;
   /** The files the model got only in part (turn.started). */
   fileNotes: FileNote[];
+  /** The tool servers chosen for the question (turn.started). */
+  toolPicks: ToolPick[];
 }
 
 /** A message with files as the composer held it. */
@@ -90,6 +92,7 @@ const NOTHING_YET = {
   notSent: false,
   restore: null,
   fileNotes: [],
+  toolPicks: [],
 };
 
 export class TurnStore {
@@ -315,7 +318,12 @@ export class TurnStore {
           userMessage: (data.user_message as Message | null) ?? turn.userMessage,
           model: (data.model as string) ?? turn.model,
           fileNotes: (data.file_notes as FileNote[] | undefined) ?? [],
+          toolPicks: (data.tool_picks as ToolPick[] | undefined) ?? [],
         });
+        // A server asking for a sign-in: the list must not call it connected any more.
+        if ((data.tool_picks as ToolPick[] | undefined)?.some((pick) => pick.sign_in)) {
+          void this.queryClient.invalidateQueries({ queryKey: keys.mcpServers });
+        }
         this.touchInCache(conversationId);
         return false;
       case "conversation.updated":

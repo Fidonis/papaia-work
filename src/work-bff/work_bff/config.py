@@ -271,6 +271,9 @@ class Settings(BaseSettings):
     # The search in attached files (`files/`, the tool `search_files`). On, it is in every new
     # conversation unless a person switches it off; off, offered nowhere, and a long file is cut.
     file_search: str = "on"
+    # The automatic choice of tool servers (`mcp/choice.py`), one model request more for each
+    # question: `on` (also where it is empty); `off`: nothing is chosen and no switch is shown.
+    tool_choice: str = "on"
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -344,11 +347,11 @@ class Settings(BaseSettings):
             raise ValueError("WORK_WEB_SEARCH_DEFAULT is on or off")
         return value
 
-    @field_validator("calculation_tools")
+    @field_validator("calculation_tools", "tool_choice")
     @classmethod
-    def _check_calculation_tools(cls, value: str) -> str:
+    def _check_on_or_off(cls, value: str, info: ValidationInfo) -> str:
         if value not in ("", "on", "off"):
-            raise ValueError("WORK_CALCULATION_TOOLS is on or off")
+            raise ValueError(f"WORK_{(info.field_name or '').upper()} is on or off")
         return value or "on"
 
     @field_validator("file_search")

@@ -159,6 +159,10 @@ class PreparedTurn:
     data_class: str = HIGHEST
     # The files the model does not get as they are, kept with the answer.
     file_notes: list[dict[str, Any]] = field(default_factory=list)
+    # The tool servers chosen for the question (`mcp/choice.py`), kept with the answer.
+    tool_picks: list[dict[str, Any]] = field(default_factory=list)
+    # Tokens used before the answer's first model call: by the choice of tool servers.
+    usage: dict[str, int] = field(default_factory=dict)
     # The part of the system message that is a preset of the person's own, "" without one.
     own_section: str = ""
     started_at: float = field(default_factory=time.monotonic)
@@ -180,6 +184,7 @@ def message_dict(message: Message, files: Sequence[MessageFile] = ()) -> dict[st
     return {
         "files": [attachments.file_dict(f) for f in files],
         "file_notes": message.file_notes or [],
+        "tool_picks": message.tool_picks or [],
         "id": message.id,
         "role": message.role,
         "content": message.content,
@@ -288,6 +293,26 @@ async def _messages(db: AsyncSession, conversation_id: str) -> list[Message]:
     return list(await db.scalars(query.order_by(Message.position)))
 
 
+async def own_questions(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    conversation_id: str,
+    content: str | None,
+    edit: Edit | None = None,
+) -> tuple[list[str], set[str]]:
+    """What the choice of tool servers reads of a conversation before the next step: the
+    person's own messages, the current one last (`content`; None to regenerate), and the ids of
+    the servers whose sign-in an answer has asked for. No other content."""
+    async with sessionmaker() as db:
+        messages = await _messages(db, conversation_id)
+    asked = {p["server_id"] for m in messages for p in m.tool_picks or [] if p.get("sign_in")}
+    if edit is not None:
+        messages = messages[: messages.index(_edit_target(messages, edit))]
+    questions = [m.content for m in messages if m.role == "user"]
+    if content is not None:
+        questions.append(content)
+    return questions, asked
+
+
 async def _attach(
     db: AsyncSession, conversation_id: str, message_id: str, file_ids: Sequence[str]
 ) -> list[MessageFile]:
@@ -327,6 +352,7 @@ async def prepare_turn(
     files: Sequence[str] = (),
     edit: Edit | None = None,
     record_edit: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
+    tool_picks: Sequence[dict[str, Any]] = (),
     own_section: str = "",
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
@@ -335,7 +361,7 @@ async def prepare_turn(
     `record_edit` gets the number removed and writes in the same transaction.
 
     `files` names uploaded files the new message carries; `file_terms` holds what files are held
-    to.
+    to. `tool_picks` are the tool servers chosen for the question, kept with the answer.
 
     `system` writes the instructions, given what the context holds of earlier tool calls
     (`results`, `unsent`) and of files (`files`; `engine/history.py`). `data_class` is the class
@@ -420,6 +446,7 @@ async def prepare_turn(
             content="",
             status="streaming",
             model=model,
+            tool_picks=list(tool_picks) or None,
         )
         db.add(assistant)
         conversation.model = model
@@ -462,6 +489,7 @@ async def prepare_turn(
             owner=owner,
             data_class=turn_class,
             file_notes=earlier.file_notes,
+            tool_picks=list(tool_picks),
             own_section=own_section,
         )
 
@@ -511,6 +539,8 @@ async def prepare_resume(
         # The step goes on with what the paused one had of the files.
         paused = await db.get(Message, row.message_id)
         assistant.file_notes = paused.file_notes if paused is not None else None
+        # And with the servers chosen for its question: the choice is not made again.
+        assistant.tool_picks = paused.tool_picks if paused is not None else None
         db.add(assistant)
         conversation.updated_at = utcnow()
         # The server's class as declared now, not as when the write was proposed: it decides
@@ -554,6 +584,7 @@ async def prepare_resume(
             resume=resume,
             data_class=turn_class,
             file_notes=assistant.file_notes or [],
+            tool_picks=assistant.tool_picks or [],
             own_section=own_section,
         )
 
@@ -577,7 +608,7 @@ async def stream_turn(
     current: list[str] = []
     reasoning: list[str] = []
     # Tokens of all model calls of the step.
-    usage: dict[str, int] = {}
+    usage: dict[str, int] = dict(turn.usage)
     persisted = False
     running: set[str] = set()
     positions = iter(range(1_000))
@@ -686,6 +717,7 @@ async def stream_turn(
                 "model": turn.model,
                 "data_class": request_class,
                 "file_notes": turn.file_notes,
+                "tool_picks": turn.tool_picks,
             },
         )
         if turn.new_title:

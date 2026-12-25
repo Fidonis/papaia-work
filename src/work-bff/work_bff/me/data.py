@@ -250,6 +250,8 @@ async def _without_files(
                 "data_class": classes.get(c.id),
                 # The preset it was started with, as it was then; null without one.
                 "preset": presets.get(c.id),
+                # Tool servers are chosen for each of its questions.
+                "auto_tools": c.tools_auto,
                 "created_at": as_utc(c.created_at).isoformat(),
                 "updated_at": as_utc(c.updated_at).isoformat(),
                 "messages": [
@@ -261,6 +263,7 @@ async def _without_files(
                         "model": m.model,
                         "created_at": as_utc(m.created_at).isoformat(),
                         "edited_at": _at(m.edited_at),
+                        "tool_picks": [p["title"] for p in m.tool_picks or []],
                     }
                     for m in c.messages
                 ],

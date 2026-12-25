@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { FileNote, Message, MessageStatus, Source, ToolLine } from "../../api/types";
+import type { FileNote, Message, MessageStatus, Source, ToolLine, ToolPick } from "../../api/types";
 import { IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
@@ -26,6 +26,7 @@ export interface ViewMessage {
   tools?: ToolLine[];
   files?: Message["files"];
   file_notes?: FileNote[];
+  tool_picks?: ToolPick[];
 }
 
 interface Props {
@@ -147,6 +148,15 @@ export function MessageView({
           </details>
         ) : null}
         {message.file_notes?.length ? <FileNotes notes={message.file_notes} /> : null}
+        {message.tool_picks?.length ? (
+          <p className="note">
+            {t("chat.picked", {
+              servers: message.tool_picks
+                .map((pick) => (pick.sign_in ? t("chat.picked.signIn", { server: pick.title }) : pick.title))
+                .join(", "),
+            })}
+          </p>
+        ) : null}
         {waiting && !message.reasoning ? (
           <p className="thinking">
             <span className="dots" aria-hidden>

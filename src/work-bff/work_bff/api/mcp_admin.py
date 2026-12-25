@@ -166,6 +166,7 @@ async def _server_out(state: AppState, server: McpServer, *, with_tools: bool) -
         health_detail=server.health_detail,
         checked_at=as_utc(server.checked_at) if server.checked_at else None,
         default_on=server.default_on,
+        auto_pick=server.auto_pick,
         new_off=websearch.off_in_new(
             server, state.settings.web_search_server, state.settings.web_search_default
         ),
@@ -315,7 +316,15 @@ async def patch_server(
         if server is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
         config = dict(server.config or {})
-        for name in ("title", "description", "audience", "max_class", "access", "default_on"):
+        for name in (
+            "title",
+            "description",
+            "audience",
+            "max_class",
+            "access",
+            "default_on",
+            "auto_pick",
+        ):
             value = getattr(body, name)
             if value is not None:
                 setattr(server, name, value.strip() if isinstance(value, str) else value)

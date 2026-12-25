@@ -303,10 +303,18 @@ async def write(
             "show_reasoning": values["show_reasoning"],
         }
         wanted = set(values["default_tools"]) - view.fixed_off
+        chosen = {
+            row.server_id: row.on
+            for row in await db.scalars(select(McpPersonDefault).where(McpPersonDefault.sub == sub))
+        }
         for server in view.servers:
             if server.id in view.fixed_off:
                 continue  # the installation decides: the person's choice stays as it was
             on = server.id in wanted
+            if chosen.get(server.id) == on:
+                # Their choice stays, also where it says what the administrator's default says:
+                # a server set to off is never chosen automatically.
+                continue
             await db.execute(
                 delete(McpPersonDefault).where(
                     McpPersonDefault.sub == sub, McpPersonDefault.server_id == server.id

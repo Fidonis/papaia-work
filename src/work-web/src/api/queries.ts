@@ -91,6 +91,7 @@ export const DEFAULT_SETTINGS: PersonalSettings = {
   default_model: null,
   send_on_enter: true,
   show_reasoning: false,
+  auto_tools: true,
   notes_enabled: true,
   about_me: "",
   answer_style: "",

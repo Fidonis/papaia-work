@@ -30,6 +30,7 @@ from work_bff.migrations import (
     m0003_add_conversation_search,
     m0004_add_message_files,
     m0005_add_presets,
+    m0006_add_tool_choice,
     m0007_add_file_search,
 )
 from work_bff.migrations.model import (
@@ -60,6 +61,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     m0003_add_conversation_search.MIGRATION,
     m0004_add_message_files.MIGRATION,
     m0005_add_presets.MIGRATION,
+    m0006_add_tool_choice.MIGRATION,
     m0007_add_file_search.MIGRATION,
 )
 
