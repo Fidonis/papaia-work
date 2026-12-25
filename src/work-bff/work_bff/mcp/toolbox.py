@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +17,7 @@ from work_bff.db import McpServer
 from work_bff.engine.tools import ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
 from work_bff.mcp import builtin, knowledge, websearch
+from work_bff.mcp.directory import catalogue_of
 from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
@@ -25,6 +27,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _NAME = re.compile(r"[^A-Za-z0-9_-]")
+# How a server of the platform refuses content above the route class: the kit's error class as
+# the first word of the tool's error, or the envelope code of a protocol error.
+_CLASS_REFUSED = re.compile(r"^(?:Error [^:]{1,200}: )?class_exceeded\b")
+_CLASS_CODE = "PK-CLASS-001"
 # The kit's codes a server of the installation may name when it refuses a call with an HTTP
 # status. Not PK-AUTH-001, which the workplace reads as the end of its own session.
 _REFUSALS = frozenset(
@@ -70,6 +76,18 @@ def _failed(text: str, data_class: str, code: str, *, sign_in: bool = False) -> 
     return ToolOutcome(text, data_class, shown, sign_in=sign_in, tool_text=code == "tool_error")
 
 
+def _class_refused(ref: ToolRef) -> ToolOutcome:
+    """The server refused content above the route class. The note is the workplace's own: the
+    refusal returned no content, so it raises no class."""
+    return _failed(
+        "The server refused the call: the requested data is above the data class the chosen "
+        "model or this server is cleared for. Nothing was returned. Do not repeat the call; tell "
+        "the person that this data needs a model and a connection cleared for it.",
+        ref.max_class,
+        "class_exceeded",
+    )
+
+
 class McpToolBox:
     def __init__(
         self,
@@ -80,6 +98,7 @@ class McpToolBox:
         result_chars: int,
         writes: ToolAudit | None = None,
         web_search: str = "",
+        route_class: Callable[[], str | None] | None = None,
         knowledge_search: str = "",
     ) -> None:
         self._service = service
@@ -87,6 +106,8 @@ class McpToolBox:
         self._chars = result_chars
         # The halt check and the caller row of confirmed writing tools (papaia-kit).
         self._writes = writes
+        # The class of the step's model route, looked up for each call; None: not known.
+        self._route_class = route_class
         self._refs: dict[str, ToolRef] = {}
         self._specs: list[dict[str, Any]] = []
         # The catalogue entry of the web search (`mcp/websearch.py`); empty: none.
@@ -164,6 +185,16 @@ class McpToolBox:
             )
         return await self._call(server, ref, arguments, may_repeat=may_repeat)
 
+    def _cleared(self, server: McpServer, ref: ToolRef) -> str | None:
+        """The class named to the server: the class of the model's route, but never above the
+        server's maximum class, neither as it is now nor as it was when the tool was offered
+        (`ref`). An administrator may have changed it since, and a result without a class counts
+        as `ref`'s, so nothing above either may come back."""
+        route = self._route_class() if self._route_class is not None else None
+        if route is None or route not in DATA_CLASSES:
+            return None
+        return min(route, server.max_class, ref.max_class, key=class_rank)
+
     async def _call(
         self,
         server: McpServer | None,
@@ -178,7 +209,12 @@ class McpToolBox:
             return self._calculated(ref, arguments)
         try:
             result = await self._service.call(
-                self._principal, server, ref.tool, arguments, may_repeat=may_repeat
+                self._principal,
+                server,
+                ref.tool,
+                arguments,
+                may_repeat=may_repeat,
+                route_class=self._cleared(server, ref),
             )
         except SignInRequired:
             return _failed(
@@ -210,6 +246,8 @@ class McpToolBox:
                     exc.envelope,
                     tool_text=False,
                 )
+            if exc.envelope == _CLASS_CODE and catalogue_of(server) is not None:
+                return _class_refused(ref)
             code = refusal_code(exc, internal=server.internal)
             if code:
                 note = f"The tool server refused the call ({code})."
@@ -226,6 +264,8 @@ class McpToolBox:
             text = websearch.result_text(result.structured, self._chars)
         text = _storable(text or result.text(self._chars)) or "(no content)"
         if result.is_error:
+            if _CLASS_REFUSED.match(text) and catalogue_of(server) is not None:
+                return _class_refused(ref)
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
 

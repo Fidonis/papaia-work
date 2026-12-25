@@ -10,7 +10,7 @@ import type { ToolLine } from "../../api/types";
 import { Badge, Button, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
-import { ErrorText, failureParts, storedFailure } from "../../lib/errors";
+import { CLASS_EXCEEDED, ErrorText, failureParts, storedFailure } from "../../lib/errors";
 import { isBuiltin, serverTitle, toolTitle } from "../tools/builtin";
 import { connectServer } from "../tools/connect";
 
@@ -110,6 +110,10 @@ export function ToolLines({
     <ul className="tool-lines">
       {tools.map((line) => {
         const failed = failure(line);
+        // The server served nothing: the data is above the class of the model's route. The
+        // kit's text speaks of a destination; here the person chooses the model.
+        const refused = line.error === CLASS_EXCEEDED;
+        const reference = failed?.correlationId ? failureParts(failed, locale, t).slice(-1) : [];
         // What was searched for, visible without opening the line: the terms of a web search left
         // the installation.
         const query = line.sources ? line.arguments.query : null;
@@ -131,12 +135,16 @@ export function ToolLines({
                 {line.external ? <Badge tone="warning">{t("tools.external")}</Badge> : null}
                 <span className="tool-status">{t(STATUS_KEYS[line.status])}</span>
                 {typeof query === "string" ? <span className="tool-query">{t("toolLine.searched", { query })}</span> : null}
-                {failed ? <span className="tool-error-short">{failureParts(failed, locale, t)[0]}</span> : null}
+                {failed ? <span className="tool-error-short">{refused ? t("toolLine.classExceeded") : failureParts(failed, locale, t)[0]}</span> : null}
                 <Icon name="chevron-down" size="sm" />
               </summary>
               {failed ? (
                 <p className="muted">
-                  <ErrorText failure={failed} />
+                  {refused ? (
+                    [t("toolLine.classExceeded"), t("toolLine.classExceededTodo"), ...reference].join(" ")
+                  ) : (
+                    <ErrorText failure={failed} />
+                  )}
                 </p>
               ) : null}
               <Arguments values={line.arguments} />

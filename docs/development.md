@@ -222,7 +222,10 @@ version and every `WORK_MCP_RECONCILE_SECONDS`.
   close; JSON or event-stream answers up to `WORK_MCP_MAX_RESULT_BYTES`). External servers and
   their authorization servers go through `ExternalTransport`: HTTPS, public addresses only, pinned.
   Servers of the installation get the request's correlation id as header and in `tools/call` also
-  as `_meta.correlation_id`.
+  as `_meta.correlation_id`. Tool calls of a conversation to servers of the platform catalogue
+  name the class of the model's route in `X-Papaia-Route-Class`
+  ([mcp-servers.md](mcp-servers.md#103-what-the-model-receives)); a refusal by the server
+  (`class_exceeded`) becomes `PK-CLASS-001`.
 - **Conversations.** `conversation_servers` holds the selection; a new conversation gets the
   defaults. `_toolbox` in `api/conversations.py` builds the `McpToolBox` from the selected,
   connected servers the conversation's data class allows
