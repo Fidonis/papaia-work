@@ -55,7 +55,7 @@ COMMANDS = (
 TRIGGERS = ("restore", "rollback", "recover-snapshot")
 SERVICE_ACCOUNT = "papaia-ctl"
 # A deletion of the running service writes its journal line before it commits, so work-db is
-# behind for that moment: `history-clear` looks again before it refuses.
+# behind for that moment: a command that writes a line looks again before it refuses.
 GATE_CHECKS = 3
 GATE_PAUSE_SECONDS = 1.0
 
@@ -160,6 +160,18 @@ async def person_export(settings: Settings) -> dict[str, Any]:
     return await _with_db(settings, run)
 
 
+async def _require_caught_up(erasure: Any) -> None:
+    """Refuse while work-db is behind the erasure journal: a line written then would mark it as
+    replayed."""
+    for left in reversed(range(GATE_CHECKS)):
+        check = await asyncio.to_thread(erasure.gate.check)
+        if check.ready:
+            return
+        if left:
+            await asyncio.sleep(GATE_PAUSE_SECONDS)
+    raise Refused("work-db is behind the erasure journal; let the core replay the journal first")
+
+
 async def person_erase(settings: Settings) -> dict[str, Any]:
     sub = _sub()
     correlation_id = _correlation_id()
@@ -168,6 +180,7 @@ async def person_erase(settings: Settings) -> dict[str, Any]:
         journal: list[dict[str, Any]] = []
         if settings.erasure_key_file:
             erasure = await _erasure(settings, db, audit)
+            await _require_caught_up(erasure)
             erased, entry = await erasure.erase_person(sub, correlation_id=correlation_id)
             journal.append({"id": entry.id, "seq": entry.seq})
         else:
@@ -221,17 +234,7 @@ async def history_clear(settings: Settings) -> dict[str, Any]:
         erasure = None
         if settings.erasure_key_file:
             erasure = await _erasure(settings, db, audit)
-            # A line written now would mark a restored work-db as replayed.
-            for left in reversed(range(GATE_CHECKS)):
-                check = await asyncio.to_thread(erasure.gate.check)
-                if check.ready:
-                    break
-                if left:
-                    await asyncio.sleep(GATE_PAUSE_SECONDS)
-            else:
-                raise Refused(
-                    "work-db is behind the erasure journal; let the core replay the journal first"
-                )
+            await _require_caught_up(erasure)
         else:
             logger.warning("erasure journal off: the deletion is not journaled")
         counts = await retention.delete_idle(

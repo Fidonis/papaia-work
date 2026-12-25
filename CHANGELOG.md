@@ -257,6 +257,9 @@ All notable changes to this project are documented in this file. The format foll
   longer as a general tool server error.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
+- **Erasure journal**: `papaia-work-bff person-erase` and the move of the receipts of 0.1.0 wait
+  until work-db is level with the journal, as the other deletions do. `person-erase` then exits
+  with 1 and says that the journal has to be replayed first.
 
 ## [0.5.0] - 2026-12-23
 

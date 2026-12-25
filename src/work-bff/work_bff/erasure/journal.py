@@ -134,11 +134,13 @@ class WorkErasure:
             await applied.ensure_state(db)
 
     async def open(self) -> None:
-        """Start of the service: bind, take over receipts of 0.1.0 and check the gate once."""
+        """Start of the service: bind, check the gate once and, where work-db is level with the
+        journal, take over receipts of 0.1.0."""
         await self.bind()
-        await self.migrate_receipts()
         check = await asyncio.to_thread(self.gate.check)
-        if not check.ready:
+        if check.ready:
+            await self.migrate_receipts()
+        else:
             logger.warning(
                 "erasure journal: work-db is %s (applied seq %s, journal seq %s); requests are "
                 "refused until the core replays the journal",
@@ -278,7 +280,9 @@ class WorkErasure:
     async def migrate_receipts(self) -> int:
         """Move the deletion receipts kept in work-db into the journal: one entry each, written
         before the receipt's row goes in the transaction that stores its seq. An interrupted
-        run goes on at the next start; an entry written twice deletes nothing more."""
+        run leaves work-db a line behind and goes on at the start after the replay; an entry
+        written twice deletes nothing more. Never while work-db is behind the journal: the new
+        line's seq would mark it as replayed."""
         async with self._db() as db:
             receipts = list(
                 await db.scalars(
