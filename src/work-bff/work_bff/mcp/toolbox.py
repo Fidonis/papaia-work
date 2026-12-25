@@ -14,7 +14,7 @@ from work_bff.auth.sessions import Principal
 from work_bff.calc import tools as calculation
 from work_bff.correlation import current_correlation_id
 from work_bff.db import McpServer
-from work_bff.engine.tools import ToolOutcome, ToolRef
+from work_bff.engine.tools import CALL_KEY, ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
 from work_bff.files import search as file_search
 from work_bff.mcp import builtin, knowledge, websearch
@@ -55,6 +55,28 @@ def model_name(server_slug: str, tool: str) -> str:
         return name
     digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
     return f"{name[:55]}_{digest}"
+
+
+def takes_call_key(tool: Offered) -> bool:
+    """Whether the workplace sets the key of a call of this tool itself."""
+    schema = tool.input_schema or {}
+    properties = schema.get("properties")
+    key = properties.get(CALL_KEY) if isinstance(properties, dict) else None
+    return (
+        tool.access == "write"
+        and not tool.external
+        and isinstance(key, dict)
+        and key.get("type") == "string"
+    )
+
+
+def without_call_key(schema: dict[str, Any]) -> dict[str, Any]:
+    """The schema as the model gets it: the key is not its to write."""
+    properties = {k: v for k, v in schema["properties"].items() if k != CALL_KEY}
+    shown = {**schema, "properties": properties}
+    if isinstance(schema.get("required"), list):
+        shown["required"] = [name for name in schema["required"] if name != CALL_KEY]
+    return shown
 
 
 def refusal_code(exc: McpError, *, internal: bool) -> str:
@@ -125,6 +147,7 @@ class McpToolBox:
                 continue
             if knowledge_search and tool.entry == knowledge_search and tool.name in knowledge.TOOLS:
                 self._knowledge.add(name)
+            keyed = takes_call_key(tool)
             self._refs[name] = ToolRef(
                 model_name=name,
                 server_id=tool.server_id,
@@ -137,19 +160,21 @@ class McpToolBox:
                 lists_sources=name in self._knowledge
                 or tool.server_id == builtin.FILES_ID
                 or websearch.is_search_call(name, web_search),
+                call_key=keyed,
             )
             description = tool.description or tool.title or tool.name
             if tool.access == "write":
                 description += (
                     "\n\n(Writes: runs only after the person confirms it in the workplace.)"
                 )
+            parameters = tool.input_schema or {"type": "object", "properties": {}}
             self._specs.append(
                 {
                     "type": "function",
                     "function": {
                         "name": name,
                         "description": f"[{tool.server_title}] {description}"[:4000],
-                        "parameters": tool.input_schema or {"type": "object", "properties": {}},
+                        "parameters": without_call_key(parameters) if keyed else parameters,
                     },
                 }
             )

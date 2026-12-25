@@ -1001,6 +1001,42 @@ def test_writing_tool_waits_for_confirmation(  # type: ignore[no-untyped-def]
     assert len(qdrant.calls) == 1
 
 
+def test_the_workplace_sets_the_key_of_a_confirmed_write(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    schema = {
+        "type": "object",
+        "required": ["q", "idempotency_key"],
+        "properties": {"q": {"type": "string"}, "idempotency_key": {"type": "string"}},
+    }
+    next(t for t in qdrant.tools if t["name"] == "delete_collection")["inputSchema"] = schema
+    client = mcp_client()
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    # A model writes the same key for two different actions.
+    for name in ("alt", "neu"):
+        wanted = {"q": name, "idempotency_key": "delete-2026-12-25"}
+        fake_llm.queue = [[tool_call("qdrant__delete_collection", wanted), "[DONE]"]]
+        path = f"/api/v1/conversations/{conversation}"
+        events = read_events(client.post(f"{path}/messages", json={"content": name}))
+        offered = {t["function"]["name"]: t["function"] for t in fake_llm.requests[-1]["tools"]}
+        assert offered["qdrant__delete_collection"]["parameters"] == {
+            "type": "object",
+            "required": ["q"],
+            "properties": {"q": {"type": "string"}},
+        }
+        requested = next(data for kind, data in events if kind == "confirm.requested")
+        assert requested["arguments"] == {"q": name}
+        fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+        client.post(f"{path}/actions/{requested['action_id']}", json={"decision": "confirm"})
+        assert qdrant.calls[-1] == (
+            "delete_collection",
+            {"q": name, "idempotency_key": requested["id"]},
+        )
+    first, second = (arguments["idempotency_key"] for _, arguments in qdrant.calls)
+    assert first != second
+
+
 def test_declined_write_is_not_run(  # type: ignore[no-untyped-def]
     mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
 ) -> None:

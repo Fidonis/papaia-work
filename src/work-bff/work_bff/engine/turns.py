@@ -72,7 +72,7 @@ from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, 
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.memory import marked
 from work_bff.engine.prompts import held_context, hold_context
-from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
+from work_bff.engine.tools import CALL_KEY, ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
 
@@ -877,6 +877,8 @@ async def stream_turn(
                     messages.append(_tool_note(call_id, note))
                     continue
                 if ref.access == "write":
+                    if ref.call_key:  # not the model's to set, see below
+                        arguments.pop(CALL_KEY, None)
                     writes.append((ref, call_id, arguments))
                     continue
                 async for item in run_tool(ref, arguments, call_id):
@@ -912,7 +914,8 @@ async def stream_turn(
                     server_id=ref.server_id,
                     tool=ref.tool,
                     call_id=call_id,
-                    arguments=arguments,
+                    # One key per confirmed action; the card shows the arguments without it.
+                    arguments={**arguments, CALL_KEY: row.id} if ref.call_key else arguments,
                     model=turn.model,
                 )
                 async with sessionmaker() as db, db.begin():

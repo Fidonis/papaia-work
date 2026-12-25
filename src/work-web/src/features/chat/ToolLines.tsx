@@ -34,8 +34,18 @@ function StatusIcon({ status }: { status: ToolLine["status"] }) {
   return <Icon name="check" size="sm" />;
 }
 
+/** The fields of an object stand on their own lines, one level deep: "input" of a workflow
+ * start is what the person has to read before confirming. */
+function argumentRows(values: Record<string, unknown>): [string, unknown][] {
+  return Object.entries(values).flatMap(([key, value]): [string, unknown][] => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return [[key, value]];
+    const inner = Object.entries(value);
+    return inner.length ? inner.map(([name, one]) => [`${key}: ${name}`, one]) : [[key, value]];
+  });
+}
+
 function Arguments({ values }: { values: Record<string, unknown> }) {
-  const entries = Object.entries(values);
+  const entries = argumentRows(values);
   if (!entries.length) return null;
   return (
     <dl className="tool-args">

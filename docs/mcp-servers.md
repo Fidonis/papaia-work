@@ -403,7 +403,9 @@ to nobody, whatever its approval state.
   "geändert, neu prüfen".
 - **The model gets the approved text.** It receives the description and schema stored at approval,
   never text fetched later.
-- **Writes.** Write tools always run after a confirmation card (W1 §7.4). On external servers they
+- **Writes.** Write tools always run after a confirmation card (W1 §7.4). Where a writing tool of
+  the installation takes an `idempotency_key`, the workplace sets it, one per confirmed action; the
+  model does not get the argument and the card does not show it. On external servers they
   start "aus" (D24).
 - **One step for a reading server.** "Freigeben" offers two options next to it: "Alle lesenden
   Werkzeuge freigeben" (on by default for a catalogue entry, whose operations propose "liest";

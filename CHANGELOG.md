@@ -254,6 +254,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- Starting a workflow of papaia Flow from a conversation. The key that keeps a repeated call from
+  running twice was written by the model, which gives two different actions the same one
+  ("rueckruf-2026-12-25"); the second was then taken for a repetition and nothing ran. The
+  workplace now sets one key per confirmed action and shows it neither to the model nor on the
+  card. The fields of an object stand on lines of their own there instead of as JSON.
 - **Limit of tool calls per answer**: one round of parallel tool calls could run more tools than
   `WORK_MCP_MAX_CALLS` allows. The surplus calls are no longer run; the model is told and answers
   with what it has.
