@@ -25,13 +25,17 @@ export function citationKey(source: Source): string | null {
   return source.kind === "document" ? source.ref : webAddress(source.url);
 }
 
-/** Whether `text` links exactly `url`, not only an address that starts with it. */
-function cites(text: string, url: string): boolean {
-  return text
-    .split(url)
-    .slice(1)
-    .some((rest) => rest === "" || /^[\s)>"\]]/.test(rest));
+/** Where `text` first links exactly `url`, not only an address that starts with it; else -1. */
+function citedAt(text: string, url: string): number {
+  for (let at = text.indexOf(url); at >= 0; at = text.indexOf(url, at + 1)) {
+    const rest = text.charAt(at + url.length);
+    if (rest === "" || /[\s)>"\]]/.test(rest)) return at;
+  }
+  return -1;
 }
+
+const placeIn = (text: string, source: Source) =>
+  citedAt(text, source.kind === "document" ? source.ref : source.url);
 
 /** Page ranges in order; overlapping and neighbouring ones are one range. */
 function mergePages(ranges: [number, number][]): [number, number][] {
@@ -65,20 +69,32 @@ export function sourcesBefore(messages: Pick<Message, "tools">[]): Source[][] {
   });
 }
 
-/** The sources of an answer: what its own searches returned, then what its text cites of
- * earlier ones; each page and each document once. */
-export function answerSources(message: Pick<Message, "tools" | "content">, earlier: Source[]): Source[] {
+export interface AnswerSources {
+  /** What the text cites, in the order it does: a number stays while the answer still grows. */
+  cited: Source[];
+  /** What the answer's own searches returned and the text does not cite. */
+  searched: Source[];
+}
+
+/** The sources of an answer, from its own searches and from earlier ones its text cites; each
+ * page and each document once. A hit alone is no source: the search returns the nearest
+ * documents also where none answers the question. */
+export function answerSources(message: Pick<Message, "tools" | "content">, earlier: Source[]): AnswerSources {
   const own = (message.tools ?? []).flatMap((line) => line.sources ?? []);
   const found = new Map<string, Source>();
-  const cited = earlier.filter((s) => cites(message.content, s.kind === "document" ? s.ref : s.url));
-  for (const source of [...own, ...cited]) {
+  const again = earlier.filter((source) => placeIn(message.content, source) >= 0);
+  for (const source of [...own, ...again]) {
     const key = citationKey(source);
     if (!key) continue;
     const known = found.get(key);
     if (!known) found.set(key, source);
     else if (known.kind === "document" && source.kind === "document") found.set(key, join(known, source));
   }
-  return [...found.values()];
+  const placed = [...found.values()].map((source) => ({ source, at: placeIn(message.content, source) }));
+  return {
+    cited: placed.filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at).map(({ source }) => source),
+    searched: placed.filter(({ at }) => at < 0).map(({ source }) => source),
+  };
 }
 
 /** "handbuch.pdf, Seite 3-5": the name of a document with the pages of its hits. */
@@ -115,14 +131,16 @@ function DocumentItem({ source }: { source: DocumentSource }) {
   );
 }
 
-export function SourceList({ sources }: { sources: Source[] }) {
+/** The cited sources carry the numbers of the text, the others have none. */
+export function SourceList({ sources, cited }: { sources: Source[]; cited: boolean }) {
   const { t } = useI18n();
   const id = useId();
   if (!sources.length) return null;
+  const List = cited ? "ol" : "ul";
   return (
     <section className="sources" aria-labelledby={id}>
-      <h3 id={id}>{t("chat.sources")}</h3>
-      <ol>
+      <h3 id={id}>{t(cited ? "chat.sources" : "chat.searched")}</h3>
+      <List>
         {sources.map((source) => {
           if (source.kind === "document") return <DocumentItem key={source.ref} source={source} />;
           const address = webAddress(source.url);
@@ -135,7 +153,7 @@ export function SourceList({ sources }: { sources: Source[] }) {
             </li>
           ) : null;
         })}
-      </ol>
+      </List>
     </section>
   );
 }

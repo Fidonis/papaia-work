@@ -769,9 +769,10 @@ The web search of the core is a catalogue server like any other (`websearch.web`
   needs it, to keep confidential and personal details out of the terms, and to link each
   statement to the address of the result it rests on.
 - **Sources.** work-bff reads them from the stored result of each search, never from the model's
-  text: `http(s)` addresses without credentials, each once. The answer lists them below the text
-  with title and address; a link in the text to one of them carries its number. The tool line
-  shows the terms that were sent.
+  text: `http(s)` addresses without credentials, each once. The answer lists below the text,
+  with title and address, those its text links to, and each such link carries the number. The other
+  hits follow under a heading of their own, without a number: a search returns the nearest results
+  also where none answers the question. The tool line shows the terms that were sent.
 - **Foreign content.** Results reach the model framed as such (§10.3); a writing tool still waits
   for the person.
 - **Export and erasure.** Terms and results are part of the stored tool calls: the person export

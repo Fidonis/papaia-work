@@ -59,15 +59,15 @@ describe("an answer that searched the web", () => {
     const list = screen.getByRole("region", { name: "Quellen" });
     const links = within(list).getAllByRole("link");
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      [MINISTRY.title, MINISTRY.url],
       [NEWS.title, NEWS.url],
+      [MINISTRY.title, MINISTRY.url],
     ]);
     expect(links[0]).toHaveAttribute("rel", "noopener noreferrer nofollow");
     expect(within(list).getByText(MINISTRY.url)).toBeInTheDocument();
 
     const cited = container.querySelectorAll(".md a");
     // "Quelle" becomes the number, a text of its own keeps it; an invented address gets none.
-    expect([...cited].map((a) => a.textContent)).toEqual(["[2]", "Ministerium[1]", "dort"]);
+    expect([...cited].map((a) => a.textContent)).toEqual(["[1]", "Ministerium[2]", "dort"]);
   });
 
   it("shows the sent terms on the collapsed line, also of a failed search", () => {
@@ -81,14 +81,26 @@ describe("an answer that searched the web", () => {
       expect(webAddress(url)).toBeNull();
     }
     const unsafe = search({ sources: [{ title: "x", url: "javascript:alert(1)" }] });
-    expect(answerSources({ tools: [unsafe], content: "" }, [])).toEqual([]);
+    expect(answerSources({ tools: [unsafe], content: "" }, [])).toEqual({ cited: [], searched: [] });
   });
 
   it("lists an earlier source again only where the answer cites exactly it", () => {
     const before = sourcesBefore([{ tools: [search()] }, { tools: [] }]);
     expect(before).toEqual([[], [MINISTRY, NEWS]]);
     const content = `Wie gesagt ([1](${MINISTRY.url})). Anderes: ${NEWS.url}-mehr`;
-    expect(answerSources({ tools: [], content }, before[1] ?? [])).toEqual([MINISTRY]);
+    expect(answerSources({ tools: [], content }, before[1] ?? [])).toEqual({ cited: [MINISTRY], searched: [] });
+  });
+
+  it("does not call a hit the answer does not cite a source", () => {
+    const { unmount } = show(view(answer("Dazu habe ich nichts gefunden.")));
+    expect(screen.queryByRole("region", { name: "Quellen" })).not.toBeInTheDocument();
+    const list = screen.getByRole("region", { name: "Durchsucht, in der Antwort nicht genannt" });
+    expect(within(list).getAllByRole("link").map((a) => a.textContent)).toEqual([MINISTRY.title, NEWS.title]);
+    unmount();
+
+    show(view(answer(`Siehe [1](${NEWS.url}).`)));
+    expect(within(screen.getByRole("region", { name: "Quellen" })).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: /^Durchsucht/ })).getByText(MINISTRY.title)).toBeInTheDocument();
   });
 });
 

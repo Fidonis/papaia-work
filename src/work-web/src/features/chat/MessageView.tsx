@@ -77,13 +77,13 @@ export function MessageView({
   readAloud = false,
 }: Props) {
   const { t } = useI18n();
-  const sources = useMemo(
+  const { cited, searched } = useMemo(
     () => answerSources({ tools: message.tools, content: message.content }, earlierSources),
     [message.tools, message.content, earlierSources],
   );
   const citations = useMemo(
-    () => new Map(sources.map((source, index) => [citationKey(source) ?? "", index + 1])),
-    [sources],
+    () => new Map(cited.map((source, index) => [citationKey(source) ?? "", index + 1])),
+    [cited],
   );
   const [copied, setCopied] = useState(false);
   const editing = Boolean(editor);
@@ -173,7 +173,9 @@ export function MessageView({
             <Markdown text={message.content} />
           </CitationsProvider>
         ) : null}
-        <SourceList sources={sources} />
+        <SourceList sources={cited} cited />
+        {/* What the text cites is only known at its end. */}
+        {streaming ? null : <SourceList sources={searched} cited={false} />}
         {/* A write waiting for the person comes after the text that explains it. */}
         <ToolLines tools={waitingWrites} busy={busy} onDecide={onDecide} />
         {streaming && message.content ? <span className="caret" aria-hidden /> : null}

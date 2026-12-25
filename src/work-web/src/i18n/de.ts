@@ -133,6 +133,7 @@ export const de = {
   "chat.thinking": "{partner} denkt nach …",
   "chat.stopped": "Angehalten.",
   "chat.sources": "Quellen",
+  "chat.searched": "Durchsucht, in der Antwort nicht genannt",
   "chat.source.page": "Seite {pages}",
   "chat.source.pages": "Seiten {pages}",
   "chat.source.collection": "Sammlung {collection}",

@@ -134,6 +134,7 @@ export const en: Record<MessageKey, string> = {
   "chat.thinking": "{partner} is thinking …",
   "chat.stopped": "Stopped.",
   "chat.sources": "Sources",
+  "chat.searched": "Searched, not cited in the answer",
   "chat.source.page": "page {pages}",
   "chat.source.pages": "pages {pages}",
   "chat.source.collection": "Collection {collection}",
