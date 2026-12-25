@@ -2,8 +2,8 @@
 
 The workplace keeps no memory of its own. With each model request of a conversation it hands the
 model gateway what the gateway needs to add the entries of the person, their teams and the
-company: the person's access token, the proof that the workplace asks, and the id of the
-conversation. The gateway takes all three out of the request before a model or a log sees it.
+company: a token of the person made for `papaia-memory` alone (token exchange), the proof that the
+workplace asks, and the id of the conversation. The gateway takes all three out of the request before a model or a log sees it.
 They go to the model gateway alone, never into work-db, a log line or a request of a tool server.
 
 `WORK_MEMORY_KEY_FILE` names the proof. The core writes the file only while its profile `memory`
@@ -17,6 +17,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+from papaia_kit.exchange import ExchangeError
+
+from work_bff.auth.exchange import TokenExchange
 from work_bff.auth.keeper import NoAccessToken, SessionKeeper, session_access_token
 from work_bff.auth.sessions import Principal, SessionStore
 from work_bff.engine.attachments import FILE_OPENS
@@ -26,6 +29,7 @@ logger = logging.getLogger(__name__)
 TOKEN_HEADER = "x-papaia-person-token"  # noqa: S105 - the name of a header
 KEY_HEADER = "x-papaia-module-key"
 CONVERSATION_HEADER = "x-papaia-conversation"
+AUDIENCE = "papaia-memory"
 _KEY = re.compile(r"[0-9a-f]{64}")
 # papaia-memory learns nothing from a message that holds these words (its FILE_MARK): the text
 # of a file stands in the message of the person and is not hers.
@@ -33,10 +37,17 @@ FILES_FOLLOW = "Attached document(s):\n"
 
 
 class PlatformMemory:
-    def __init__(self, key_file: str, sessions: SessionStore, keeper: SessionKeeper | None) -> None:
+    def __init__(
+        self,
+        key_file: str,
+        sessions: SessionStore,
+        keeper: SessionKeeper | None,
+        exchange: TokenExchange | None,
+    ) -> None:
         self._path = Path(key_file) if key_file else None
         self._sessions = sessions
         self._keeper = keeper
+        self._exchange = exchange
 
     def _key(self) -> str | None:
         if self._path is None:
@@ -57,16 +68,26 @@ class PlatformMemory:
 
     async def headers(self, principal: Principal, conversation_id: str) -> dict[str, str]:
         """What one model request of the conversation carries; empty without a memory or a
-        usable token. The token is taken anew for each request: a long step outlives one."""
+        usable token. The token is asked for with each request (the kit keeps it while it is
+        valid): a long step outlives one."""
         key = self._key()
-        if key is None:
+        if key is None or self._exchange is None:
             return {}
         try:
-            token = await session_access_token(self._sessions, self._keeper, principal)
+            subject = await session_access_token(self._sessions, self._keeper, principal)
+            token = await self._exchange.token(subject, AUDIENCE)
         except NoAccessToken as exc:
             logger.info("model request without the memory: %s", exc.reason)
             return {}
-        return {TOKEN_HEADER: token, KEY_HEADER: key, CONVERSATION_HEADER: conversation_id}
+        except ExchangeError as exc:
+            # The realm does not know the right (yet), or cannot be reached.
+            logger.warning("model request without the memory: %s", exc.reason)
+            return {}
+        return {
+            TOKEN_HEADER: token.access_token,
+            KEY_HEADER: key,
+            CONVERSATION_HEADER: conversation_id,
+        }
 
 
 def marked(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 import test_mcp
 from conftest import FakeLiteLLM, delta, kit_catalogue, read_events, ui_service
 from mailfakes import MAIL_KEY, FakeMailbox, FakeStore
-from mcpfakes import FakeIssuer, FakeMcpServer, Router, tool_call
+from mcpfakes import FakeIssuer, FakeMcpServer, Router, exchanged_for, tool_call
 from test_data_class import ASSIST
 from test_mail_api import add_account
 from test_mcp import approve, sign_in
@@ -68,11 +68,30 @@ def test_a_request_of_a_conversation_carries_token_proof_and_id(
     cid = new(client)
     assert ask(client, cid) == "turn.finished"
     client.post(f"/api/v1/conversations/{cid}/regenerate", json={})
-    assert [carried(h) for h in fake_llm.headers] == [
-        {TOKEN_HEADER: token, KEY_HEADER: KEY, CONVERSATION_HEADER: cid}
-    ] * 2
-    # In the headers alone.
-    assert token not in json.dumps(fake_llm.requests) and KEY not in json.dumps(fake_llm.requests)
+    sent = [carried(h) for h in fake_llm.headers]
+    exchanged = sent[0][TOKEN_HEADER]
+    assert sent == [{TOKEN_HEADER: exchanged, KEY_HEADER: KEY, CONVERSATION_HEADER: cid}] * 2
+    # A token for the memory alone, never the one of the session; in the headers alone.
+    assert exchanged != token and exchanged_for("papaia-memory")(f"Bearer {exchanged}")
+    bodies = json.dumps(fake_llm.requests)
+    assert not any(secret in bodies for secret in (token, exchanged, KEY))
+
+
+def test_a_refused_exchange_costs_the_memory_and_not_the_answer(
+    mcp_client: Factory,
+    key_file: Path,
+    issuer: FakeIssuer,
+    fake_llm: FakeLiteLLM,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A core that does not know the right of the workplace yet."""
+    client = mcp_client(memory_key_file=str(key_file))
+    sign_in(client, token=issuer.person_token())
+    cid = new(client)
+    issuer.refuse, issuer.refuse_status = "invalid_scope", 400
+    assert ask(client, cid) == "turn.finished"
+    assert carried(fake_llm.headers[-1]) == {}
+    assert "model request without the memory" in caplog.text
 
 
 @pytest.mark.parametrize("content", [None, "", "short", "Z" * 64])
@@ -159,6 +178,7 @@ def test_token_and_proof_reach_the_gateway_alone(
     assert [name for name, _ in qdrant.calls] == ["search", "delete_collection"]
     # Each model call of the step had them, also the ones after a tool.
     assert [set(carried(h)) for h in fake_llm.headers] == [set(OURS)] * 3
+    for_memory = fake_llm.headers[0][TOKEN_HEADER]
 
     fake_llm.status = 500
     assert ask(client, cid) == "turn.failed"
@@ -166,14 +186,14 @@ def test_token_and_proof_reach_the_gateway_alone(
     assert seen
     for request in seen:
         sent = repr(request.headers.raw) + request.content.decode()
-        assert token not in sent and KEY not in sent
+        assert token not in sent and for_memory not in sent and KEY not in sent
         assert not carried(request.headers)
     for name in ("work.db", "work.db-wal"):
         if (tmp_path / name).exists():
             stored = (tmp_path / name).read_bytes()
-            assert token.encode() not in stored and KEY.encode() not in stored
+            assert not any(s.encode() in stored for s in (token, for_memory, KEY))
     logged = caplog.text + "".join(repr(vars(record)) for record in caplog.records)
-    assert token not in logged and KEY not in logged
+    assert token not in logged and for_memory not in logged and KEY not in logged
 
 
 def test_the_assistant_of_a_mail_gets_nothing_of_the_person(

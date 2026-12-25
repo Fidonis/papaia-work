@@ -273,7 +273,7 @@ def create_app(
             me=me_gate,
             erasure=erasure,
             prefs=prefs,
-            memory=PlatformMemory(settings.memory_key_file, sessions, keeper),
+            memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
         )
         try:
             yield

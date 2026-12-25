@@ -283,7 +283,10 @@ Every chat request to LiteLLM names the data class of what it carries in the hea
 no memory. A model request of a conversation, and no other (not the assistant of a single mail),
 carries three headers for the model gateway, which takes them out again and adds the entries:
 
-- `x-papaia-person-token`: the session's access token, taken anew for each request of a step;
+- `x-papaia-person-token`: a token of the person for the audience `papaia-memory` alone, exchanged
+  from the session's access token (the same exchange as for the tool servers) and asked for with
+  each request of a step. The core sets the right for it; until then the exchange is refused, the
+  log says so, and the request goes on without the memory;
 - `x-papaia-module-key`: the proof in `WORK_MEMORY_KEY_FILE`, read for each request. The core writes
   the file only while its profile `memory` is on, so switching it needs no restart;
 - `x-papaia-conversation`: the id of the conversation, the origin of what is learned.
