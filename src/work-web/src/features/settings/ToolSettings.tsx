@@ -6,9 +6,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { api } from "../../api/client";
-import { keys, useConnections, useMcpServers } from "../../api/queries";
+import { keys, useConnections, useMcpServers, useSaveSettings, useSettings } from "../../api/queries";
 import type { McpServer } from "../../api/types";
-import { Badge, Button, Field, Notice } from "../../frame/controls";
+import { Badge, Button, Check, Field, Notice } from "../../frame/controls";
 import { useFormats } from "../../frame/formats";
 import { List, ListRow, TableScroll } from "../../frame/lists";
 import { EmptyState } from "../../frame/states";
@@ -59,6 +59,8 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
   const queryClient = useQueryClient();
   const servers = useMcpServers();
   const connections = useConnections(credentials);
+  const settings = useSettings();
+  const saveSettings = useSaveSettings();
   const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = async () => {
@@ -97,6 +99,15 @@ export function ToolSettings({ credentials }: { credentials: boolean }) {
 
   return (
     <div className="tool-settings">
+      {list.some((server) => server.auto_pick) ? (
+        <Check
+          role="switch"
+          label={t("toolSettings.auto")}
+          hint={t("toolSettings.auto.help")}
+          checked={settings.auto_tools}
+          onChange={(event) => void saveSettings({ auto_tools: event.target.checked })}
+        />
+      ) : null}
       <TableScroll label={t("toolSettings.defaults")}>
         <table className="pk-table">
           <caption className="pk-sr-only">{t("toolSettings.defaults")}</caption>

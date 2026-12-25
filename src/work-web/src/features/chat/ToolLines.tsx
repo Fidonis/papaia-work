@@ -158,10 +158,13 @@ export function ConnectionCard({
   serverId,
   server,
   onDismiss,
+  onConnected,
 }: {
   serverId: string;
   server: string;
   onDismiss: () => void;
+  /** Goes on after the sign-in: the card asked before anything ran at the server. */
+  onConnected?: () => void;
 }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -170,8 +173,10 @@ export function ConnectionCard({
     try {
       const { result } = await connectServer(serverId);
       await queryClient.invalidateQueries({ queryKey: keys.mcpServers });
-      if (result === "connected") setState("connected");
-      else if (result !== "closed") setState("failed");
+      if (result === "connected") {
+        setState("connected");
+        onConnected?.();
+      } else if (result !== "closed") setState("failed");
     } catch {
       setState("failed");
     }
@@ -197,7 +202,7 @@ export function ConnectionCard({
         ? t("toolLine.connected", { server })
         : state === "failed"
           ? t("tools.connectFailed")
-          : t("toolLine.signIn", { server })}
+          : t(onConnected ? "toolLine.askSignIn" : "toolLine.signIn", { server })}
     </Notice>
   );
 }

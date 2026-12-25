@@ -12,10 +12,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { api } from "../../api/client";
-import { keys, useMcpServers, useMe, useModels, useSelection } from "../../api/queries";
-import type { McpServer, Selection, SelectionItem } from "../../api/types";
-import { Badge, Button, IconButton, Notice } from "../../frame/controls";
+import { ApiError, api } from "../../api/client";
+import { keys, useMcpServers, useMe, useModels, useSaveSettings, useSelection, useSettings } from "../../api/queries";
+import type { McpServer, Selection, SelectionItem, ToolPick } from "../../api/types";
+import { Badge, Button, Check, IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { List, ListRow } from "../../frame/lists";
 import { Popover } from "../../frame/parts";
@@ -77,23 +77,49 @@ export function opensBelow(button: DOMRect, area: { top: number; bottom: number 
 
 /** A selection and the way to change it. */
 export interface ToolSelection {
+  /** The servers switched on, with automatic choice also those chosen for the last question. */
   items: SelectionItem[];
-  save: (next: SelectionItem[]) => Promise<void>;
+  /** Servers are chosen for each question as well. */
+  auto?: boolean;
+  /** The ids in `items` that are there only because they were chosen for the last question. */
+  picked?: string[];
+  /** Saves what is switched on; without `auto` it is the person's own choice from now on. */
+  save: (next: SelectionItem[], auto?: boolean) => Promise<void>;
   /** Nothing chosen and the servers not loaded yet: the items say nothing about the defaults. */
   pending?: boolean;
 }
 
-export function useConversationTools(conversationId: string, enabled = true): ToolSelection {
+/** `picks`: what was chosen for the last question of the conversation. */
+export function useConversationTools(conversationId: string, enabled = true, picks?: ToolPick[]): ToolSelection {
   const queryClient = useQueryClient();
   const selection = useSelection(conversationId, enabled);
-  const items = useMemo(() => selection.data?.items ?? [], [selection.data]);
-  const save = async (next: SelectionItem[]) => {
+  const auto = Boolean(selection.data?.auto);
+  const { items, picked } = useMemo(() => {
+    const stored = selection.data?.items ?? [];
+    const picked = (auto ? (picks ?? []) : [])
+      .filter((p) => !p.sign_in && !stored.some((i) => i.server_id === p.server_id))
+      .map((p) => p.server_id);
+    return { items: [...stored, ...picked.map((server_id) => ({ server_id, tools: null }))], picked };
+  }, [selection.data, auto, picks]);
+  const save = async (chosen: SelectionItem[], keepAuto = false) => {
+    // While servers are chosen automatically, what was chosen stays for its answer only. A
+    // chosen one the person has narrowed to single tools is theirs.
+    const own = chosen.filter((i) => i.tools !== null || !picked.includes(i.server_id));
+    const next = keepAuto ? own : chosen;
     const previous = selection.data;
-    queryClient.setQueryData<Selection>(keys.selection(conversationId), { items: next });
-    try {
-      const saved = await api<Selection>(`/api/v1/conversations/${conversationId}/servers`, {
+    queryClient.setQueryData<Selection>(keys.selection(conversationId), { items: next, auto: keepAuto });
+    const put = (items: SelectionItem[]) =>
+      api<Selection>(`/api/v1/conversations/${conversationId}/servers`, {
         method: "PUT",
-        body: { items: next },
+        body: { items, auto: keepAuto },
+      });
+    try {
+      const saved = await put(next).catch((error: unknown) => {
+        // Beside what is switched on, the chosen ones may exceed the tool limit: then they
+        // end with the choice.
+        const tooMany = error instanceof ApiError && error.code === "WORK-MCP-002";
+        if (!tooMany || own.length === next.length) throw error;
+        return put(own);
       });
       queryClient.setQueryData(keys.selection(conversationId), saved);
     } catch (error) {
@@ -101,24 +127,33 @@ export function useConversationTools(conversationId: string, enabled = true): To
       throw error;
     }
   };
-  return { items, save };
+  return { items, auto, picked, save };
 }
 
-/** The selection of a conversation that does not exist yet; it starts with the defaults. */
-export function useDraftTools(): ToolSelection {
+/** The selection of a conversation that does not exist yet; it starts with the defaults.
+ * `changed`: the person chose something, so work-bff must be told. */
+export function useDraftTools(): ToolSelection & { auto: boolean; changed: boolean } {
   const servers = useMcpServers();
-  const [chosen, setChosen] = useState<SelectionItem[] | null>(null);
+  const settings = useSettings();
+  const [chosen, setChosen] = useState<{ items: SelectionItem[]; auto: boolean } | null>(null);
   const items = useMemo(
-    () => chosen ?? defaultSelection(servers.data?.items ?? []),
+    () => chosen?.items ?? defaultSelection(servers.data?.items ?? []),
     [chosen, servers.data],
   );
   return {
     items,
-    save: async (next) => {
-      setChosen(next);
+    auto: chosen?.auto ?? settings.auto_tools,
+    save: async (next, auto = false) => {
+      setChosen({ items: next, auto });
     },
     pending: chosen === null && !servers.data,
+    changed: chosen !== null,
   };
+}
+
+/** Whether there is a server the automatic choice may pick. */
+function choosable(servers: McpServer[] | undefined): boolean {
+  return Boolean(servers?.some((s) => s.auto_pick));
 }
 
 /**
@@ -144,6 +179,7 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
   const servers = useMcpServers();
   const { held, title } = useConversationClass(dataClass);
   const { items, save } = selection;
+  const auto = selection.auto && choosable(servers.data?.items);
   const active = items
     .map((item) => servers.data?.items.find((s) => s.id === item.server_id))
     .filter((s): s is McpServer => Boolean(s));
@@ -155,10 +191,15 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
     search &&
     !routeTakes(search.max_class, held) &&
     (active.includes(search) || (search.personal_default ?? search.default_on));
-  if (!active.length && !searchOff) return null;
+  if (!active.length && !searchOff && !auto) return null;
   return (
     <>
       <ul className="tool-chips" aria-label={t("tools.active")}>
+        {auto ? (
+          <li>
+            <Badge icon="plug">{t("tools.autoChip")}</Badge>
+          </li>
+        ) : null}
         {active.map((server) => (
           <li key={server.id}>
             <Badge
@@ -171,7 +212,12 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
             <IconButton
               label={t("tools.remove", { server: serverTitle(server, t) })}
               icon="close"
-              onClick={() => void save(items.filter((i) => i.server_id !== server.id))}
+              onClick={() =>
+                void save(
+                  items.filter((i) => i.server_id !== server.id),
+                  Boolean(selection.auto) && isBuiltin(server.id),
+                )
+              }
             />
           </li>
         ))}
@@ -207,7 +253,8 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
   const me = useMe();
   const models = useModels();
   const servers = useMcpServers();
-  const { items, save } = selection;
+  const saveSettings = useSaveSettings();
+  const { items, save, auto = false, picked = [] } = selection;
   const [open, setOpen] = useState(false);
   const [single, setSingle] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -231,10 +278,12 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
   const count = countTools(list.items, items);
   const isOn = (id: string) => items.some((i) => i.server_id === id);
 
-  const run = async (next: SelectionItem[]) => {
+  // Switching a server oneself ends the automatic choice; the calculation tools are not
+  // part of it.
+  const run = async (next: SelectionItem[], keepAuto = false) => {
     setNotice(null);
     try {
-      await save(next);
+      await save(next, keepAuto);
     } catch {
       setNotice(t("tools.saveFailed"));
     }
@@ -244,6 +293,7 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
       isOn(server.id)
         ? items.filter((i) => i.server_id !== server.id)
         : [...items, { server_id: server.id, tools: null }],
+      auto && isBuiltin(server.id),
     );
   const toggleTool = (server: McpServer, name: string) => {
     const item = items.find((i) => i.server_id === server.id);
@@ -251,7 +301,10 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
     const current = item?.tools ?? all;
     const next = current.includes(name) ? current.filter((n) => n !== name) : [...current, name];
     const rest = items.filter((i) => i.server_id !== server.id);
-    void run(next.length ? [...rest, { server_id: server.id, tools: next.length === all.length ? null : next }] : rest);
+    void run(
+      next.length ? [...rest, { server_id: server.id, tools: next.length === all.length ? null : next }] : rest,
+      auto && isBuiltin(server.id),
+    );
   };
   const connect = async (server: McpServer) => {
     setNotice(null);
@@ -271,10 +324,24 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
     await api(`/api/v1/mcp/servers/${server.id}/access-request`, { method: "POST", body: { reason: "" } });
     await queryClient.invalidateQueries({ queryKey: keys.mcpServers });
   };
+  // Only what differs from the administrator's default is the person's own choice; a server
+  // they set to off is never chosen automatically. What was chosen for the last question counts
+  // as off. While servers are chosen automatically, one that is off says nothing where new
+  // conversations start without it anyway.
   const saveDefaults = async () => {
-    const body: Record<string, boolean> = {};
-    for (const server of list.items) body[server.id] = isOn(server.id);
+    const body: Record<string, boolean | null> = {};
+    for (const server of list.items) {
+      const on = isOn(server.id) && !picked.includes(server.id);
+      // Without a switch (a sign-in is missing, the server does not answer) "off" is not
+      // the person's choice.
+      if (!on && server.state !== "connected") continue;
+      const without = !on && !server.default_on && server.personal_default !== true;
+      if (auto && server.auto_pick && without) continue;
+      body[server.id] = on === server.default_on && server.personal_default !== on ? null : on;
+    }
     await api("/api/v1/me/mcp-defaults", { method: "PUT", body: { items: body } });
+    // Without a switch there is nothing the person could have chosen.
+    if (choosable(list.items)) await saveSettings({ auto_tools: auto });
     await queryClient.invalidateQueries({ queryKey: keys.mcpServers });
     toast("success", t("tools.defaultsSaved"));
   };
@@ -309,6 +376,15 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
         {() => (
           <>
             <p>{t("tools.lead", { partner: me.data?.partner_name ?? "papaia" })}</p>
+            {choosable(list.items) ? (
+              <Check
+                role="switch"
+                label={t("tools.auto")}
+                hint={t("tools.auto.help", { partner: me.data?.partner_name ?? "papaia" })}
+                checked={auto}
+                onChange={(event) => void run(items, event.target.checked)}
+              />
+            ) : null}
             <List label={t("tools.title")} density="compact">
               {list.items.map((server) => {
                 const on = isOn(server.id);

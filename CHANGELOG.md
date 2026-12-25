@@ -29,6 +29,19 @@ All notable changes to this project are documented in this file. The format foll
   there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
   and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
   A write that still waits for confirmation on such a server is not run.
+- **Automatic choice of tool servers.** It is on in new conversations: each question there costs
+  one more request to the conversation's model, with the question and the titles, descriptions and
+  tool names of the approved servers, and a server can be used without the person switching it on. The web
+  search is never switched on this way.
+  Its writes are confirmed as before. `WORK_TOOL_CHOICE=off` switches it off for the whole
+  installation. Exclude a single server under *Verwaltung › Werkzeuge* ("Darf automatisch gewählt
+  werden"); people switch the choice off per conversation or as their default.
+- **Saved tool defaults.** A server a person set to "off" is never chosen for them. "Als Standard
+  für neue Gespräche speichern" used to store "on" or "off" for every server, so a value saved
+  before the upgrade that equals the administrator's default is not taken as such a choice. It
+  stays stored (nothing is removed), and it counts again once the administrator's default changes.
+  Whoever had meant an "off" on a server that is off by default sets it again under *Konten und
+  Anmeldungen*. Every stored value for the web search counts as before.
 - **Stored tool results.** work-db now keeps the text of tool results with the conversation, so
   it and its backups hold data from the connected systems until the conversation is deleted or
   the answer is removed (regenerate or an edit). The storage declaration and the person's export
@@ -87,6 +100,13 @@ All notable changes to this project are documented in this file. The format foll
   confirmed. Deleting one is written into the erasure journal; the export holds them and the
   erasure of a person removes them. `WORK_OWN_PRESETS=false` switches them off and keeps the
   existing ones.
+- **Automatic choice of tool servers** (#77): in a new conversation each question gets the
+  matching servers, at most three, chosen by the conversation's model from the approved titles,
+  descriptions and tool names of the servers the person may use, and from their own questions only.
+  The answer names them, the menu switches the choice off, and a needed sign-in is asked for once.
+  A fixed set of questions and its measuring script are in `scripts/tool-choice/`; the choice by a
+  model is not measured yet ([mcp-servers.md](docs/mcp-servers.md#1010-automatic-choice-of-servers)).
+  Migration of work-db: five columns.
 - **Presets** (#76): instructions, tools and a model under one name. Administrators create,
   change, try, enable and disable them and choose the roles that see them; presets of add-ons and
   the operator are imported and offered once enabled, changes made here outlast updates, and an

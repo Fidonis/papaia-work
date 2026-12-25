@@ -42,6 +42,7 @@ type Patch = Partial<{
   access: AdminServer["access"];
   roles: string[];
   default_on: boolean;
+  auto_pick: boolean;
   instructions_mode: AdminServer["instructions_mode"];
   instructions_text: string;
   identity_headers: boolean;
@@ -209,6 +210,13 @@ function ApprovalForm({ server, onSave }: { server: AdminServer; onSave: (patch:
           onChange={(e) => set("default_on", e.target.checked)}
         />
         {server.new_off ? <p className="muted wide">{t("admin.newOff")}</p> : null}
+        <Check
+          label={t("admin.f.autoPick")}
+          hint={t("admin.f.autoPick.help")}
+          className="wide"
+          checked={value("auto_pick") !== false}
+          onChange={(e) => set("auto_pick", e.target.checked)}
+        />
         <Field label={t("admin.f.instructions")}>
           {(control) => (
             <select
