@@ -566,11 +566,15 @@ async def test_the_search_migration_takes_a_message_of_a_wide_script(postgres_ur
         before = MIGRATIONS.index(m0003_add_conversation_search.MIGRATION)
         await db.migrate(MIGRATIONS[:before])
         async with db.sessionmaker() as session:
-            conversation = Conversation(owner=ME, title="")
-            session.add(conversation)
-            await session.flush()
-            # Into the table: the model has columns the database does not have at this revision.
-            row = {"conversation_id": conversation.id, "position": 0, "role": "user"}
+            # Into the tables by name: the models have columns the database does not have yet.
+            await session.execute(
+                text(
+                    "INSERT INTO conversations (id, owner, title, created_at, updated_at)"
+                    " VALUES ('wide', :owner, '', now(), now())"
+                ),
+                {"owner": ME},
+            )
+            row = {"conversation_id": "wide", "position": 0, "role": "user"}
             await session.execute(insert(Message.__table__).values(content=_wide_text(), **row))
             await session.commit()
 
