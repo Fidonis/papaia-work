@@ -24,7 +24,13 @@ from test_mail_api import add_account
 from test_mcp import approve, catalogue, entry, operation, reconcile, sign_in, write_catalogue
 from work_bff.db import McpServer
 from work_bff.engine.attachments import FILE_OPENS
-from work_bff.engine.memory import CONVERSATION_HEADER, FILES_FOLLOW, KEY_HEADER, TOKEN_HEADER
+from work_bff.engine.memory import (
+    CONVERSATION_HEADER,
+    FILES_FOLLOW,
+    KEY_HEADER,
+    PAUSE_SECONDS,
+    TOKEN_HEADER,
+)
 from work_bff.mcp import directory, websearch
 
 # The fixtures of the tool tests.
@@ -96,6 +102,27 @@ def test_a_refused_exchange_costs_the_memory_and_not_the_answer(
     assert ask(client, cid) == "turn.finished"
     assert carried(fake_llm.headers[-1]) == {}
     assert "model request without the memory" in caplog.text
+
+
+def test_an_unreachable_identity_provider_is_not_waited_for_again_at_once(
+    mcp_client: Factory, key_file: Path, issuer: FakeIssuer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client(memory_key_file=str(key_file))
+    sign_in(client, token=issuer.person_token())
+    cid = new(client)
+    memory = client.app.state.work.memory  # type: ignore[attr-defined]
+    now = [1000.0]
+    memory._clock = lambda: now[0]
+    issuer.refuse, issuer.refuse_status = "temporarily_unavailable", 503
+    assert ask(client, cid) == "turn.finished"
+    asked = len(issuer.exchanges)
+    assert asked
+    assert ask(client, cid, "Und jetzt?") == "turn.finished"
+    assert len(issuer.exchanges) == asked
+    issuer.refuse = None
+    now[0] += PAUSE_SECONDS
+    assert ask(client, cid, "Und nun?") == "turn.finished"
+    assert carried(fake_llm.headers[-1])
 
 
 @pytest.mark.parametrize("content", [None, "", "short", "Z" * 64])

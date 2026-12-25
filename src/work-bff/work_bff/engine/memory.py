@@ -15,9 +15,12 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from papaia_kit.errors import ErrorClass
 from papaia_kit.exchange import ExchangeError
 
 from work_bff.auth.exchange import TokenExchange
@@ -35,6 +38,9 @@ _KEY = re.compile(r"[0-9a-f]{64}")
 # papaia-memory learns nothing from a message that holds these words (its FILE_MARK): the text
 # of a file stands in the message of the person and is not hers.
 FILES_FOLLOW = "Attached document(s):\n"
+# How long nobody asks for a token after the identity provider could not be reached: each model
+# request of every step would wait out the exchange again.
+PAUSE_SECONDS = 30.0
 
 
 class PlatformMemory:
@@ -44,11 +50,15 @@ class PlatformMemory:
         sessions: SessionStore,
         keeper: SessionKeeper | None,
         exchange: TokenExchange | None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._path = Path(key_file) if key_file else None
         self._sessions = sessions
         self._keeper = keeper
         self._exchange = exchange
+        self._clock = clock
+        self._quiet_until = 0.0
 
     def _key(self) -> str | None:
         if self._path is None:
@@ -72,7 +82,7 @@ class PlatformMemory:
         usable token. The token is asked for with each request (the kit keeps it while it is
         valid): a long step outlives one."""
         key = self._key()
-        if key is None or self._exchange is None:
+        if key is None or self._exchange is None or self._clock() < self._quiet_until:
             return {}
         try:
             subject = await session_access_token(self._sessions, self._keeper, principal)
@@ -82,6 +92,8 @@ class PlatformMemory:
             return {}
         except ExchangeError as exc:
             # The realm does not know the right (yet), or cannot be reached.
+            if exc.error_class is ErrorClass.UPSTREAM_UNAVAILABLE:
+                self._quiet_until = self._clock() + PAUSE_SECONDS
             logger.warning("model request without the memory: %s", exc.reason)
             return {}
         return {

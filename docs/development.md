@@ -291,7 +291,8 @@ vectors of files, dictation and reading aloud, or the assistant of a single mail
 - `x-papaia-person-token`: a token of the person for the audience `papaia-memory` alone, exchanged
   from the session's access token (the same exchange as for the tool servers) and asked for with
   each request of a step. The core sets the right for it; until then the exchange is refused, the
-  log says so, and the request goes on without the memory;
+  log says so, and the request goes on without the memory. While the identity provider cannot be
+  reached, no token is asked for during 30 s, so that not every step waits for it;
 - `x-papaia-module-key`: the proof in `WORK_MEMORY_KEY_FILE`, read for each request. The core writes
   the file only while its profile `memory` is on, so switching it needs no restart;
 - `x-papaia-conversation`: the id of the conversation, the origin of what is learned.
