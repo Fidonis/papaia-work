@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from functools import partial
 from typing import Annotated, Any, Literal
@@ -86,7 +87,7 @@ from work_bff.files.index import FileSearch
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
-from work_bff.mcp import builtin, choice, knowledge, websearch
+from work_bff.mcp import builtin, choice, directory, knowledge, websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
@@ -986,6 +987,8 @@ async def _toolbox(
         offered.sort(key=lambda t: t.server_id != builtin.FILES_ID)
         offered = offered[: state.settings.mcp_max_tools]
         servers = [(p.server.title, p.instructions) for p in used]
+        if state.memory is not None and state.memory.on:
+            offered = _unknown_to_the_gateway(state, offered, [p.server for p in people])
     toolbox = McpToolBox(
         mcp,
         principal,
@@ -1007,6 +1010,20 @@ async def _toolbox(
         ),
     )
     return toolbox, servers
+
+
+def _unknown_to_the_gateway(
+    state: AppState, offered: list[Offered], servers: list[McpServer]
+) -> list[Offered]:
+    """The model gateway decides by a tool's name what its call may carry of the memory of the
+    platform. The tools of a server it would tell more than the server takes here get a name
+    that no catalogue entry has (`x_`), so the gateway treats the server as public."""
+    catalog = state.catalog.get() if state.catalog is not None else None
+    hidden = directory.told_more_than_taken(servers, catalog)
+    return [
+        replace(tool, server_slug=f"x_{tool.server_slug}") if tool.server_id in hidden else tool
+        for tool in offered
+    ]
 
 
 async def _searchable(state: AppState, conversation_id: str, new: Sequence[str]) -> bool:

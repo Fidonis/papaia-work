@@ -62,10 +62,11 @@ def starts_on(server: McpServer, own: Mapping[str, bool], entry: str, default: s
 
 def is_search_call(call_name: str | None, entry: str) -> bool:
     """Whether a tool line is a search: by the name the model called, `<slug>__web_search`, so
-    the sources of an old answer stay when the server has left the directory."""
+    the sources of an old answer stay when the server has left the directory. `x_` stands in
+    front where the model gateway must not know the server by that name."""
     if not entry or not call_name:
         return False
-    return re.fullmatch(rf"{re.escape(slugify(entry))}(-\d+)?__{TOOL}", call_name) is not None
+    return re.fullmatch(rf"(x_)?{re.escape(slugify(entry))}(-\d+)?__{TOOL}", call_name) is not None
 
 
 def source_url(value: object) -> str | None:

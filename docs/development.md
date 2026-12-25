@@ -283,8 +283,10 @@ Every chat request to LiteLLM names the data class of what it carries in the hea
 ### The memory of the platform
 
 `work_bff/engine/memory.py` (Fidonis/papaia#913; `docs/memory.md` of the core). The workplace stores
-no memory. A model request of a conversation, and no other (not the assistant of a single mail),
-carries three headers for the model gateway, which takes them out again and adds the entries:
+no memory. A model request for an answer of a conversation carries three headers for the model
+gateway, which takes them out again and adds the entries. No other request has them: not the
+[automatic choice of tool servers](mcp-servers.md#1010-automatic-choice-of-servers), the search
+vectors of files, dictation and reading aloud, or the assistant of a single mail.
 
 - `x-papaia-person-token`: a token of the person for the audience `papaia-memory` alone, exchanged
   from the session's access token (the same exchange as for the tool servers) and asked for with
@@ -300,10 +302,18 @@ memory. When the service is away, the gateway answers without the entries. Token
 no log, not into work-db (the session keeps its token encrypted, as before) and to no tool server;
 `tests/work-bff/test_memory.py` proves it.
 
+The gateway keeps a tool call from carrying entries above what the tool may be told, and knows a
+tool server by the front of the tool names alone, with the class the catalogue declares for the
+entry of that name. Where that is more than the server takes in the workplace (a class lowered in
+the administration, a server added by hand under the name of an entry), the model gets its tools
+as `x_<server>__<tool>`: the gateway knows no such name and treats the server as public. The
+built-in tools (calculations, search in files) are not in the gateway's list, so their calls are
+made again without the entries.
+
 The gateway may learn from the last message when it is the person's. The text of a file stands in
 that message, so the request then starts it with `Attached document(s):`, the mark `papaia-memory`
 learns nothing from. Mail beside a conversation and analyses stand in the instructions, tool
-results in messages of their own.
+results, the passages found in files among them, in messages of their own.
 
 An answer does not say that it knew entries or that one was proposed: the gateway does not tell.
 

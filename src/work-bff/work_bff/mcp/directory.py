@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -74,6 +74,9 @@ _READING = frozenset({"read", "check"})
 # Column sizes of `mcp_servers` an entry has to fit into.
 _KEY_MAX = 200
 _URL_MAX = 500
+# The core's tool servers that send what they are told out of the installation: the model
+# gateway treats them as `public` whatever the catalogue says.
+_OUTSIDE_AUDIENCES = frozenset({"mcp-firecrawl", "mcp-websearch"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +120,37 @@ class DirectoryEntry:
 def slugify(name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     return (slug or "server")[:30]
+
+
+def told_more_than_taken(servers: Iterable[McpServer], catalog: Catalog | None) -> set[str]:
+    """The ids of the servers to whose calls the model gateway would let more of the memory of
+    the platform than the server takes here.
+
+    The gateway knows a server by the front of its tools' names alone and judges it by the
+    catalogue entry of that name, with the highest class of any of its operations (core
+    `tools/lib/chat_tools.py`, `catalog_servers`); a name it does not know is told public things
+    only. That is too much where an administrator lowered the class here, and where a server
+    holds the name of an entry it does not follow, such as one added by hand."""
+    named: dict[str, list[Entry]] = {}
+    for entry in catalog.entries.values() if catalog is not None else ():
+        if entry.kind == "mcp":
+            named.setdefault(slugify(entry.id), []).append(entry)
+    found = set()
+    for server in servers:
+        entries = named.get(server.slug, [])
+        # A name two entries lead to is one the gateway does not know.
+        if len(entries) != 1 or entries[0].data.get("audience") in _OUTSIDE_AUDIENCES:
+            continue
+        entry = entries[0]
+        follows = server.source_key == f"platform:{entry.provider}/{entry.id}"
+        takes_up_to = server.max_class if follows else DATA_CLASSES[0]
+        if any(
+            op.get(key) in DATA_CLASSES and class_rank(op[key]) > class_rank(takes_up_to)
+            for op in entry.data.get("operations", ())
+            for key in ("data_class", "data_class_max")
+        ):
+            found.add(server.id)
+    return found
 
 
 # --- the catalogue --------------------------------------------------------------------------
