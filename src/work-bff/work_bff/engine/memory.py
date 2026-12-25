@@ -2,9 +2,10 @@
 
 The workplace keeps no memory of its own. With each model request of a conversation it hands the
 model gateway what the gateway needs to add the entries of the person, their teams and the
-company: a token of the person made for `papaia-memory` alone (token exchange), the proof that the
-workplace asks, and the id of the conversation. The gateway takes all three out of the request before a model or a log sees it.
-They go to the model gateway alone, never into work-db, a log line or a request of a tool server.
+company: a token of the person made for `papaia-memory` alone (token exchange), the proof that
+the workplace asks, and the id of the conversation. The gateway takes all three out of the
+request before a model or a log sees it. They go to the model gateway alone, never into work-db,
+a log line or a request of a tool server.
 
 `WORK_MEMORY_KEY_FILE` names the proof. The core writes the file only while its profile `memory`
 is on, so it is read for every request, and without it a request is as it was before.
