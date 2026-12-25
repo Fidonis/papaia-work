@@ -280,9 +280,9 @@ class WorkErasure:
     async def migrate_receipts(self) -> int:
         """Move the deletion receipts kept in work-db into the journal: one entry each, written
         before the receipt's row goes in the transaction that stores its seq. An interrupted
-        run leaves work-db a line behind and goes on at the start after the replay; an entry written
-        twice deletes nothing more. Never while
-        work-db is behind the journal: the new line's seq would mark it as replayed."""
+        run leaves work-db a line behind and goes on at the start after the replay; an entry
+        written twice deletes nothing more. Never while work-db is behind the journal: the new
+        line's seq would mark it as replayed."""
         async with self._db() as db:
             receipts = list(
                 await db.scalars(
