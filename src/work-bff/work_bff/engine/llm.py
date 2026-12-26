@@ -90,7 +90,7 @@ class LLMClient:
         self._listed: set[str] = set()
         # Listed, but never offered for conversations: a route need not say what it is.
         self._not_chat = frozenset(not_chat)
-        # The models the deployments of each alias name, as far as the gateway and the core say.
+        # The models the deployments of each alias name, as far as the gateway says.
         self._behind: dict[str, str] = {}
         # The file of the core that names them (`engine/names.py`), what it said when it could
         # last be read, and alias to shown name.
@@ -138,7 +138,6 @@ class LLMClient:
             for alias, found in self._behind.items()
         }
         leading |= {alias: entry.models for alias, entry in self._named.items()}
-        self._behind |= {alias: ",".join(entry.models) for alias, entry in self._named.items()}
         self._vision |= {alias for alias, entry in self._named.items() if entry.vision}
         self._shown = names.shown(offered, leading)
 
@@ -173,9 +172,11 @@ class LLMClient:
         return alias in self._listed
 
     async def model_behind(self, alias: str) -> str:
-        """The model or models `alias` leads to, empty where the gateway never said."""
+        """The model or models `alias` leads to, empty where neither the core's file nor the
+        gateway said."""
         await self.models()
-        return self._behind.get(alias, "")
+        named = self._named.get(alias)
+        return ",".join(named.models) if named else self._behind.get(alias, "")
 
     async def default_model(self) -> str | None:
         models = await self.models()
@@ -223,7 +224,6 @@ class LLMClient:
             response.raise_for_status()
             listed = _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))
             self._listed = set(listed)
-            self._behind = {}
             return listed
         except httpx.HTTPStatusError as exc:
             raise LLMError("model_error", "model list refused", exc.response.status_code) from exc

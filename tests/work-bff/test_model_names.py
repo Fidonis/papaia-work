@@ -174,6 +174,31 @@ async def test_the_file_takes_a_name_back(tmp_path: Path) -> None:
     await llm.aclose()
 
 
+async def test_a_failing_information_route_keeps_what_it_said() -> None:
+    answers = [200, 500]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/model/info":
+            entry = {"model_name": "papaia-embed", "litellm_params": {"model": "p/vectors"}}
+            return httpx.Response(answers.pop(0), json={"data": [entry]})
+        return httpx.Response(200, json={"data": [{"id": "papaia-embed"}]})
+
+    llm = LLMClient(
+        base_url="http://x",
+        api_key="k",
+        timeout=5,
+        allowlist=[],
+        default_model="",
+        cache_seconds=0,
+        transport=httpx.MockTransport(handler),
+    )
+    assert await llm.model_behind("papaia-embed") == "p/vectors"
+    # Another value here would have the vectors of all files made anew.
+    assert await llm.model_behind("papaia-embed") == "p/vectors"
+    assert answers == []
+    await llm.aclose()
+
+
 def test_a_gateway_that_tells_needs_no_file(
     make_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
 ) -> None:
