@@ -8,6 +8,7 @@ import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
 import { ReadAloud } from "../voice/ReadAloud";
 import { FileNotes, MessageFiles } from "./FileList";
+import { linkedTargets } from "./links";
 import { CitationsProvider, Markdown } from "./Markdown";
 import { answerSources, citationKey, SourceList } from "./Sources";
 import { ToolLines } from "./ToolLines";
@@ -51,6 +52,8 @@ interface Props {
   dataClass?: string | null;
   /** What earlier answers searched, for an answer that cites it again. */
   earlierSources?: Source[];
+  /** What the answer goes on with in later messages; null while it is not complete. */
+  later?: string | null;
   /** The file search is on in the conversation. */
   searching?: boolean;
   /** Offers to read an answer aloud (the core's profile voice). */
@@ -73,13 +76,18 @@ export function MessageView({
   onDecide,
   dataClass,
   earlierSources = NO_SOURCES,
+  later = "",
   searching,
   readAloud = false,
 }: Props) {
   const { t } = useI18n();
+  // The texts are read once each: the earlier sources are a new list with every step of a stream.
+  const rests = earlierSources.length > 0 || Boolean(message.tools?.some((line) => line.sources?.length));
+  const linked = useMemo(() => (rests ? linkedTargets(message.content) : []), [rests, message.content]);
+  const linkedLater = useMemo(() => (rests && later ? linkedTargets(later) : []), [rests, later]);
   const { cited, searched } = useMemo(
-    () => answerSources({ tools: message.tools, content: message.content }, earlierSources),
-    [message.tools, message.content, earlierSources],
+    () => answerSources({ tools: message.tools, content: message.content }, earlierSources, linked, linkedLater),
+    [message.tools, message.content, earlierSources, linked, linkedLater],
   );
   const citations = useMemo(
     () => new Map(cited.map((source, index) => [citationKey(source) ?? "", index + 1])),
@@ -174,8 +182,8 @@ export function MessageView({
           </CitationsProvider>
         ) : null}
         <SourceList sources={cited} cited />
-        {/* What the text cites is only known at its end. */}
-        {streaming ? null : <SourceList sources={searched} cited={false} />}
+        {/* What the answer cites is only known at its end, also one that waits for a decision. */}
+        {streaming || later === null ? null : <SourceList sources={searched} cited={false} />}
         {/* A write waiting for the person comes after the text that explains it. */}
         <ToolLines tools={waitingWrites} busy={busy} onDecide={onDecide} />
         {streaming && message.content ? <span className="caret" aria-hidden /> : null}

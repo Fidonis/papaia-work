@@ -44,6 +44,14 @@ describe("ToolLines", () => {
     expect(screen.getByText("Frau Huber")).toBeInTheDocument();
   });
 
+  it.each([
+    [{ "input: tage": 9, input: { tage: 2 } }, ["input: tage", "input"]],
+    [{ input: { "a: b": 1 } }, ["input"]],
+  ])("splits no object whose fields could be taken for others (%j)", (values, labels) => {
+    setup([line({ arguments: values })]);
+    expect(screen.getAllByRole("term").map((e) => e.textContent)).toEqual(labels);
+  });
+
   it("asks before a write runs", async () => {
     const { onDecide } = setup([line()]);
     expect(screen.getByRole("group", { name: "Aktion bestätigen" })).toBeInTheDocument();
