@@ -225,7 +225,8 @@ version and every `WORK_MCP_RECONCILE_SECONDS`.
   as `_meta.correlation_id`. Tool calls of a conversation to servers of the platform catalogue
   name the class of the model's route in `X-Papaia-Route-Class`
   ([mcp-servers.md](mcp-servers.md#103-what-the-model-receives)); a refusal by the server
-  (`class_exceeded`) becomes `PK-CLASS-001`.
+  (`class_exceeded`) becomes `PK-CLASS-001`. A widget of the start page names the class of its
+  operation instead ([mcp-servers.md](mcp-servers.md#106-widgets-of-the-start-page)).
 - **Conversations.** `conversation_servers` holds the selection; a new conversation gets the
   defaults. `_toolbox` in `api/conversations.py` builds the `McpToolBox` from the selected,
   connected servers the conversation's data class allows

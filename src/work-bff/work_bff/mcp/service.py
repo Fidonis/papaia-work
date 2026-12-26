@@ -80,7 +80,8 @@ logger = logging.getLogger(__name__)
 
 PROBE_EVERY = 300.0
 LOOP_EVERY = 60.0
-# The class of the model route a tool's result goes to; a server serves nothing above it.
+# The class a tool's result may reach: that of the model route it goes to, or for a result
+# that goes to the person alone what the caller clears. A server serves nothing above it.
 ROUTE_CLASS_HEADER = "X-Papaia-Route-Class"
 _REFRESH_BEFORE = 60.0
 # Refusals of the token exchange with an internal code of their own; any other is
@@ -976,7 +977,8 @@ class McpService:
         token; a writing call never is (§9.2). Servers of the installation also get the
         request's correlation id in `_meta` (papaia-kit).
 
-        `route_class` is the class of the model route the result goes to. Only a server of the
+        `route_class` is the class of the model route the result goes to, or for a result that
+        goes to the person alone the class of what they may be shown there. Only a server of the
         platform catalogue gets it (`ROUTE_CLASS_HEADER`); without one, or with a value off the
         scale, no header is sent and the server applies its own default. `seconds`: how long
         the call may take, instead of `WORK_MCP_CALL_TIMEOUT`."""

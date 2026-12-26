@@ -18,6 +18,11 @@ person who looks at the start page, with a token exchanged for the entry's audie
 All of this is checked on every request, before a kept answer is looked at. Only MCP entries have
 an approval in the workplace; widgets of `rest` entries are left out.
 
+**The data class.** The answer goes to the person on the start page and to no model, so the call
+names what its operation declares (`data_class_max`) as the route class, never above the maximum
+class of the server. A server that keeps data of several classes refuses what is above it. A
+result the server names above that class is not shown.
+
 The list of a person's widgets needs the catalogue and work-db only, so the start page never waits
 for a module. Each widget then reads its data on its own, within one deadline, and an answer is
 kept for that person alone and at most `refresh` seconds. It is foreign content: only the two
@@ -47,9 +52,10 @@ from sqlalchemy import select
 from work_bff.auth.sessions import Principal
 from work_bff.correlation import current_correlation_id
 from work_bff.db import McpServer, McpTool
+from work_bff.engine.classes import above
 from work_bff.frame.shell import plain
 from work_bff.mcp import directory
-from work_bff.mcp.model import McpError, ToolResult
+from work_bff.mcp.model import DATA_CLASSES, McpError, ToolResult, class_rank
 from work_bff.mcp.service import McpService
 
 logger = logging.getLogger(__name__)
@@ -110,6 +116,8 @@ class Widget:
     widget_id: str
     title: Mapping[str, str]
     operation: str
+    # The operation's `data_class_max`: the highest class its answer may carry.
+    data_class: str
     arguments: Mapping[str, Any]
     content_type: ContentType
     refresh: int
@@ -143,13 +151,14 @@ def declared(entry: Entry) -> list[Widget]:
     if entry.kind != "mcp":
         return []
     reading = {
-        str(op["name"])
+        str(op["name"]): str(op.get("data_class_max") or "")
         for op in entry.data.get("operations", ())
         if op.get("via") == "tools" and op.get("effect") == "read"
     }
     widgets: list[Widget] = []
     for raw in entry.data.get("widgets", ()):
-        if str(raw["operation"]) not in reading:
+        operation = str(raw["operation"])
+        if operation not in reading:
             logger.warning(
                 "widget %s/%s left out: its operation is no tool that reads", entry.id, raw["id"]
             )
@@ -160,7 +169,8 @@ def declared(entry: Entry) -> list[Widget]:
                 entry_id=entry.id,
                 widget_id=str(raw["id"]),
                 title={"de": str(raw["title"]["de"]), "en": str(raw["title"]["en"])},
-                operation=str(raw["operation"]),
+                operation=operation,
+                data_class=reading[operation],
                 arguments=plain(raw["input"]),
                 content_type=raw["content_type"],
                 refresh=min(max(int(raw["refresh"]), MIN_REFRESH), MAX_REFRESH),
@@ -257,6 +267,15 @@ def answer(result: ToolResult, widget: Widget, catalog: Catalog, roles: tuple[st
         )
         items.append(Item(title=title, time=_time(found.get("time")), link=link))
     return Answer("ok", items=tuple(items))
+
+
+def _route_class(widget: Widget, *servers: McpServer) -> str | None:
+    """The route class a widget's call names: what its operation declares, never above the
+    maximum class of the server, neither as it was when the widget was offered nor as it is now.
+    None, for a declaration off the scale: the server then applies its own default."""
+    if widget.data_class not in DATA_CLASSES:
+        return None
+    return min(widget.data_class, *(s.max_class for s in servers), key=class_rank)
 
 
 # --- the service --------------------------------------------------------------------------------
@@ -414,15 +433,23 @@ class WidgetService:
                         current = await self._mcp.server(server.id)
                         if current is None or not self._mcp.offered(current):
                             raise WidgetGone
+                        named = _route_class(widget, server, current)
                         result = await self._mcp.call(
                             principal,
                             server,
                             widget.operation,
                             dict(widget.arguments),
                             may_repeat=True,
+                            route_class=named,
                         )
-                        return answer(result, widget, item.catalog, principal.roles)
-                    code = person.detail or person.state
+                        # A class off the scale counts as the highest (`class_rank`).
+                        held = result.data_class
+                        if named and held is not None and above(held, named):
+                            level, code = logging.WARNING, "result_above_class"
+                        else:
+                            return answer(result, widget, item.catalog, principal.roles)
+                    else:
+                        code = person.detail or person.state
         except TimeoutError:
             code = "timeout"
         except McpError as exc:

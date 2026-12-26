@@ -664,9 +664,10 @@ What the person sees per server in the menu:
     the call named a lower one: a server may ignore the header. The search server
     (qdrant-mcp-rbac 0.7.0) names no class, so the model can go on with its results only on a
     route cleared for the server's maximum class.
-  - No header is sent when the catalogue does not name the model's route, when no model receives
-    the answer (listing the tools, widgets of the start page), and to servers an administrator
-    added. The server then applies its own default, `internal` for the search server.
+  - No header is sent when the catalogue does not name the model's route, with a listing of the
+    tools, and to servers an administrator added. The server then applies its own default,
+    `internal` for the search server. A widget of the start page, whose answer no model receives,
+    names the class of its operation instead (§10.6).
   - A refusal (`class_exceeded`) shows as `PK-CLASS-001` at the tool line: "Das gewählte Modell
     oder diese Anbindung ist für diese Daten nicht freigegeben." It returned no content, so it
     raises no class.
@@ -731,6 +732,16 @@ listing). At most 16 widget reads run against one server at a time, the wait for
 against the 10 s, so a slow server delays its own widgets and leaves the connections to the
 other servers free. A read writes no audit row.
 
+**The data class.** The answer goes to the person on the start page and to no model. The call
+therefore names what its operation declares (`data_class_max` of the entry) in
+`X-Papaia-Route-Class`, never above the server's maximum class (§8.2), also when an administrator
+lowers that while the read waits. A server that keeps data of several classes serves nothing
+above it: the search server counts a person's own documents, which are `personal`, for an
+operation of that class. A server approved with a lower maximum class keeps it, and its widget
+shows the error state until an administrator raises the class. A result the server itself names
+above the class of the call (`_meta` `papaia/data_class`) is not shown; a value off the scale
+counts as the highest class.
+
 **The answer** is the module's and therefore foreign content: the structured content of the
 result, or its single text read as JSON.
 
@@ -739,9 +750,11 @@ result, or its single text read as JSON.
 | `count` | `{"count": 12}`, a whole number from 0 on |
 | `list` | `{"items": [{"title", "key"?, "time"?}]}`: at most 10 entries are shown, `title` plain text of at most 200 characters, `key` `[A-Za-z0-9-]{1,64}`, `time` RFC 3339 |
 
-Anything else, an error result, an answer the workplace cannot read and a timeout show "Gerade
-nicht erreichbar"; the raw result is never shown. Control, direction and invisible characters are removed from titles, and the front end writes
-them as text, never as HTML or Markdown. work-bff keeps an answer per person for `refresh`
+Anything else, an error result, an answer the workplace cannot read, one larger than
+`WORK_MCP_MAX_RESULT_BYTES` (256 KiB) and a timeout show "Gerade nicht erreichbar"; the raw
+result is never shown. A widget that counts what a long listing returns therefore needs an
+operation whose answer stays small. Control, direction and invisible characters are removed from
+titles, and the front end writes them as text, never as HTML or Markdown. work-bff keeps an answer per person for `refresh`
 seconds (60 to 86400), a failure for 30 s, in memory only and until one of the person's sessions
 ends; it is never stored or logged. An open start page reads the person's list of widgets every
 minute, so the widget of a server that is paused or blocked stops showing its data within that
