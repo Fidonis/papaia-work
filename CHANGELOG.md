@@ -101,6 +101,10 @@ All notable changes to this project are documented in this file. The format foll
   (`visible_for_roles` of their user interfaces); another role does not reach the workplace.
 - **Start page.** The default start page holds the person's module widgets; a start page a person
   has arranged is not changed. They add such widgets with "Widget hinzufügen".
+- **Data class of widgets.** A widget's call asks for no more than the maximum class its server
+  is approved with. A search server approved up to `internal` keeps that class also when it is
+  approved again: raise it to `personal` under *Verwaltung › Werkzeuge*, or a widget on a
+  person's own documents shows the error state.
 
 ### Added
 
@@ -229,8 +233,10 @@ All notable changes to this project are documented in this file. The format foll
   widgets (`widgets`, papaia-kit 0.4.0), shown as a count or a list to the persons with one of
   their roles. work-bff reads them as the person, only while the server is approved and only
   through a reading tool that is approved, enabled and unchanged; the texts are shown as plain
-  text and links come from the catalogue's targets (#34). New routes: `GET /api/v1/me/widgets`
-  and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
+  text and links come from the catalogue's targets (#34). A widget's call names the class of its
+  operation in `X-Papaia-Route-Class`, never above the server's maximum class, so that the search
+  server answers for a person's own documents; a result the server names above that class is not
+  shown. New routes: `GET /api/v1/me/widgets` and `GET /api/v1/me/widgets/{entry}/{widget_id}`.
 - **Documents as sources**: an answer that rests on the knowledge search of the platform (the
   catalogue entry `qdrant.collections`, qdrant-mcp-rbac from 0.7.0 on) lists the documents with file
   name, pages and collection in the numbered list of the web search, each document once and only

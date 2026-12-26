@@ -18,7 +18,15 @@ import pytest
 from fastapi.testclient import TestClient
 from papaia_kit.catalog import content_hash
 
-from mcpfakes import FakeIssuer, FakeMcpServer, Router, exchanged_for, public_resolver, tool
+from mcpfakes import (
+    FakeIssuer,
+    FakeMcpServer,
+    Router,
+    exchanged_for,
+    public_resolver,
+    route_classes_of,
+    tool,
+)
 from test_mcp import (
     KEY,
     approve,
@@ -31,7 +39,7 @@ from test_mcp import (
 )
 from work_bff import widgets as widgets_module
 from work_bff.dashboard import MAX_WIDGETS, default_dashboard
-from work_bff.mcp.model import ToolInfo
+from work_bff.mcp.model import ToolInfo, class_rank
 
 ROLE = "archive-member"
 DOCS_URL = "https://docs.example.org"
@@ -803,10 +811,9 @@ def test_one_server_is_asked_by_a_bounded_number_of_reads(  # type: ignore[no-un
     assert running[1] == 2
 
 
-def test_a_server_paused_while_a_read_waits_is_not_called(  # type: ignore[no-untyped-def]
-    widget_client, archive: FakeMcpServer
-) -> None:
-    client = ready(widget_client)
+def answered_after(client: TestClient, change: Callable[[str], httpx.Response]) -> httpx.Response:
+    """The answer to a read that waits for a free place at the server while an administrator
+    makes `change` to it."""
     identifier = server_id(client)
     sign_in_as(client, "work-user", ROLE)
     name = client.app.state.work.settings.session_cookie_name  # type: ignore[attr-defined]
@@ -815,19 +822,30 @@ def test_a_server_paused_while_a_read_waits_is_not_called(  # type: ignore[no-un
     # No read of this server is free until the test releases one.
     reads = asyncio.Semaphore(0)
     client.app.state.work.widgets._reads[identifier] = reads  # type: ignore[attr-defined]
-    answers: list[int] = []
+    answers: list[httpx.Response] = []
     waiting = threading.Thread(
-        target=lambda: answers.append(client.get(INBOX, headers={"Cookie": cookie}).status_code)
+        target=lambda: answers.append(client.get(INBOX, headers={"Cookie": cookie}))
     )
     waiting.start()
     until = time.monotonic() + 5
     while not reads._waiters and time.monotonic() < until:
         time.sleep(0.01)
     sign_in_as(client, "work-user", "work-admin")
-    assert client.post(f"/api/v1/admin/mcp/servers/{identifier}/pause").status_code == 200
+    assert change(identifier).status_code == 200
     client.portal.call(reads.release)  # type: ignore[union-attr]
     waiting.join()
-    assert answers == [404]
+    [answer] = answers
+    return answer
+
+
+def test_a_server_paused_while_a_read_waits_is_not_called(  # type: ignore[no-untyped-def]
+    widget_client, archive: FakeMcpServer
+) -> None:
+    client = ready(widget_client)
+    answer = answered_after(
+        client, lambda identifier: client.post(f"/api/v1/admin/mcp/servers/{identifier}/pause")
+    )
+    assert answer.status_code == 404
     assert archive.calls == []
 
 
@@ -867,6 +885,156 @@ def test_expired_answers_are_dropped(  # type: ignore[no-untyped-def]
 
 
 # --- the layout -------------------------------------------------------------------------------
+
+
+# --- the data class a widget call names -------------------------------------------------------
+
+
+def lowered(client: TestClient, identifier: str, max_class: str) -> httpx.Response:
+    """An administrator lowers the server's maximum data class."""
+    return client.patch(f"/api/v1/admin/mcp/servers/{identifier}", json={"max_class": max_class})
+
+
+def of_classes(
+    path: Path, operation_class: str, further: str = "confidential", **widget: Any
+) -> None:
+    """The archive with its widget on an operation of `operation_class` and a further operation of
+    the class `further`: the server's maximum class is the higher of the two."""
+    operations = [
+        operation("search_documents", data_class=operation_class),
+        operation("count_inbox", data_class=further),
+    ]
+    widgets = [declared(**widget)]
+    write_catalogue(path, catalogue(archive_entry(widgets, operations=operations), surface()))
+
+
+@pytest.mark.parametrize(
+    ("operation_class", "further", "named"),
+    [
+        # What the operation declares, not the server's maximum class, which is higher here.
+        ("personal", "confidential", "personal"),
+        ("internal", "confidential", "internal"),
+        ("professional_secret", "internal", "professional_secret"),
+    ],
+)
+def test_a_widget_call_names_the_class_of_its_operation(  # type: ignore[no-untyped-def]
+    widget_client,
+    archive: FakeMcpServer,
+    services_file: Path,
+    operation_class: str,
+    further: str,
+    named: str,
+) -> None:
+    of_classes(services_file, operation_class, further)
+    client = ready(widget_client)
+    assert client.get(INBOX).json()["state"] == "ok"
+    assert route_classes_of(archive) == [named]
+    # The tools are listed for no answer: no class.
+    assert set(route_classes_of(archive, "tools/list")) == {None}
+
+
+def test_a_lowered_server_is_never_asked_for_more_by_a_widget(  # type: ignore[no-untyped-def]
+    widget_client, archive: FakeMcpServer, services_file: Path
+) -> None:
+    of_classes(services_file, "personal")
+    client = ready(widget_client)
+    assert client.get(INBOX).json()["state"] == "ok"
+    assert lowered(client, server_id(client), "internal").status_code == 200
+    sign_in_as(client, "work-user", ROLE)
+    assert client.get(INBOX).json()["state"] == "ok"
+    # The answer kept from before is not shown: the server is asked again, for less.
+    assert route_classes_of(archive) == ["personal", "internal"]
+
+
+def test_a_server_lowered_while_a_read_waits_is_asked_for_less(  # type: ignore[no-untyped-def]
+    widget_client, archive: FakeMcpServer, services_file: Path
+) -> None:
+    of_classes(services_file, "personal")
+    client = ready(widget_client)
+    answer = answered_after(client, lambda identifier: lowered(client, identifier, "internal"))
+    assert answer.json()["state"] == "ok"
+    assert route_classes_of(archive) == ["internal"]
+
+
+@pytest.mark.parametrize(
+    ("result_class", "state"),
+    [
+        ("internal", "ok"),
+        ("personal", "ok"),
+        ("confidential", "error"),
+        # Not a class of the platform: the server names none.
+        ("secret", "ok"),
+    ],
+)
+def test_a_result_above_the_class_named_is_not_shown(  # type: ignore[no-untyped-def]
+    widget_client, archive: FakeMcpServer, services_file: Path, result_class: str, state: str
+) -> None:
+    of_classes(services_file, "personal")
+    client = ready(widget_client)
+    result = _structured(ITEMS) | {"_meta": {"papaia/data_class": result_class}}
+    answer = _fresh(client, archive, result)
+    assert answer["state"] == state
+    assert bool(answer["items"]) == (state == "ok")
+
+
+def own_documents(server: FakeMcpServer, count: int) -> None:
+    """A listing of the person's own documents as the search server (qdrant-mcp-rbac 0.7.0)
+    answers it: the documents are `personal`, a call that names less, or nothing, is refused."""
+
+    def respond(name: str, _: str | None) -> dict[str, Any]:
+        named = server.headers[-1][1].get("x-papaia-route-class", "internal")
+        if count and class_rank(named) < class_rank("personal"):
+            refusal = "class_exceeded: collection 'p' holds data of class 'personal'"
+            return _text(f"Error executing tool {name}: {refusal}") | {"isError": True}
+        documents = [
+            {
+                "document_id": f"{number:036d}",
+                "title": f"Contract {number}.pdf",
+                "metadata": {
+                    "file_name": f"Contract {number}.pdf",
+                    "media_type": "application/pdf",
+                    "bytes": 100_000 + number,
+                },
+                "chunks": 3,
+                "added_at": "2026-12-20T08:30:00Z",
+            }
+            for number in range(count)
+        ]
+        answer = {"documents": documents, "count": count, "next_offset": None}
+        answer["data_class"] = "personal"
+        return _text(json.dumps(answer)) | {"structuredContent": answer}
+
+    server.respond = respond
+
+
+@pytest.mark.parametrize(
+    ("count", "max_class", "shown"),
+    [
+        (3, "confidential", 3),
+        (0, "internal", 0),
+        # The administrator keeps the server below the documents: the server refuses.
+        (3, "internal", None),
+        # More than the workplace reads of one answer: no number rather than a wrong one.
+        (1000, "confidential", None),
+    ],
+    ids=["own documents", "none", "server below the documents", "above the result limit"],
+)
+def test_a_count_of_own_documents(  # type: ignore[no-untyped-def]
+    widget_client,
+    archive: FakeMcpServer,
+    services_file: Path,
+    count: int,
+    max_class: str,
+    shown: int | None,
+) -> None:
+    of_classes(services_file, "personal", content_type="count", input={"limit": 1000})
+    client = ready(widget_client)
+    assert lowered(client, server_id(client), max_class).status_code == 200
+    sign_in_as(client, "work-user", ROLE)
+    own_documents(archive, count)
+    state = "error" if shown is None else "ok"
+    assert client.get(INBOX).json() == {"state": state, "count": shown, "items": []}
+    assert archive.calls == [("search_documents", {"limit": 1000})]
 
 
 def test_the_default_layout_stays_within_the_grid() -> None:
