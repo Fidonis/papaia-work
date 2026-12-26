@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -374,6 +375,80 @@ def test_an_unexpected_failure_leaves_a_row_too(
         "error",
         "PK-INTERNAL-001",
     )
+
+
+def test_an_unexpected_failure_of_a_removal_leaves_a_row(
+    mcp_client: Callable[..., TestClient],
+    library: Library,
+    fake_llm: FakeLiteLLM,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = mcp_client(file_data_class="personal", raise_server_exceptions=False)
+    sign_in(client)
+    approve(client, SLUG, sorted(keep.TOOLS), max_class="personal")
+    path = sent(client, fake_llm)
+
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(keep, "drop", broken)
+    assert_envelope(client.delete(f"{path}/keep"), "PK-INTERNAL-001", 500)
+    row = audit_rows(client)[-1]
+    assert (row["operation"], row["result"], row["error_code"]) == (
+        keep.DELETE,
+        "error",
+        "PK-INTERNAL-001",
+    )
+    assert client.app.state.work.keeping == {}  # type: ignore[attr-defined]
+
+
+def test_a_shutdown_while_a_file_is_kept_leaves_a_row(
+    mcp_client: Callable[..., TestClient],
+    library: Library,
+    fake_llm: FakeLiteLLM,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = mcp_client(file_data_class="personal")
+    sign_in(client)
+    approve(client, SLUG, sorted(keep.TOOLS), max_class="personal")
+    path = sent(client, fake_llm)
+    state = client.app.state.work  # type: ignore[attr-defined]
+    database = state.settings.database_url.split("///", 1)[1]
+    original = McpService.call
+    storing: list[str] = []
+
+    async def never(self: McpService, *args: Any, **kwargs: Any) -> Any:
+        if args[2] != keep.ADD:
+            return await original(self, *args, **kwargs)
+        storing.append(args[2])
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(McpService, "call", never)
+
+    async def leave(http: httpx.AsyncClient) -> None:
+        # The person closes the page: the request ends, the task goes on.
+        request = asyncio.create_task(http.post(f"{path}/keep"))
+        async with asyncio.timeout(5):
+            while not storing:
+                await asyncio.sleep(0.01)
+        request.cancel()
+
+    together(client, leave)
+    assert len(state.background) == 1
+    written: list[dict[str, Any]] = []
+    dispose = state.db.dispose
+
+    async def closing() -> None:
+        with sqlite3.connect(database) as conn:
+            bodies = conn.execute("SELECT body FROM audit_outbox ORDER BY source_seq").fetchall()
+        written.extend(json.loads(body) for (body,) in bodies)
+        await dispose()
+
+    # The row is there before the database is closed, not only when the event loop is torn down.
+    monkeypatch.setattr(state.db, "dispose", closing)
+    client.__exit__(None, None, None)
+    [row] = [r for r in written if r["operation"] == keep.ADD]
+    assert (row["result"], row["error_code"]) == ("error", "PK-INTERNAL-001")
 
 
 def test_the_files_of_another_person_are_not_found(

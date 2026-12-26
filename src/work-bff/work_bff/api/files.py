@@ -378,12 +378,16 @@ async def drop_file(
         acting = await require_effect(
             state, principal, keep.DELETE, Effect.DELETE, catalog_id=catalog_id(server)
         )
+        # A row also where the call ends unexpectedly, as for keeping.
+        error: str | None = "PK-INTERNAL-001"
         try:
             await keep.drop(service, principal, server, file_id)
+            error = None
         except FileRefused as exc:
-            await _record(state, acting, server, translate(Source.FILE, exc.code).code)
+            error = translate(Source.FILE, exc.code).code
             raise
-        await _record(state, acting, server, None)
+        finally:
+            await _record(state, acting, server, error)
     finally:
         release()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
