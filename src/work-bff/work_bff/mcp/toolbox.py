@@ -171,6 +171,7 @@ class McpToolBox:
                 access=tool.access,
                 external=tool.external,
                 max_class=tool.max_class,
+                input_class=tool.input_class,
                 lists_sources=name in self._knowledge
                 or tool.server_id == builtin.FILES_ID
                 or websearch.is_search_call(name, web_search),
@@ -361,7 +362,8 @@ def offered_tools(
     *,
     conversation_class: str | None,
 ) -> tuple[list[Offered], list[PersonServer]]:
-    """The tools of the selected, connected servers the conversation's class allows."""
+    """The tools of the selected, connected servers the conversation's class allows. A server
+    whose class takes the conversation may hold writing tools whose own class does not."""
     tools: list[Offered] = []
     used: list[PersonServer] = []
     rank = class_rank(conversation_class) if conversation_class else -1
@@ -372,7 +374,12 @@ def offered_tools(
         if class_rank(server.max_class) < rank:
             continue  # the conversation holds content above the server's class (W1 §11.3)
         allowed = selection[server.id]
-        picked = [t for t in person_server.tools if allowed is None or t.name in allowed]
+        picked = [
+            t
+            for t in person_server.tools
+            if (allowed is None or t.name in allowed)
+            and class_rank(t.input_class or t.max_class) >= rank
+        ]
         if picked:
             tools.extend(picked)
             used.append(person_server)

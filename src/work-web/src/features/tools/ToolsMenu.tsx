@@ -7,14 +7,15 @@
 // the selection is sent along when it is created.
 //
 // A server whose data class is below the conversation's is not offered (work-bff decides,
-// `engine/classes.py`); the chips and the menu say which one and why.
+// `engine/classes.py`), nor is a writing tool whose own class is below it; the chips and the menu
+// say which and why.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api } from "../../api/client";
 import { keys, useMcpServers, useMe, useModels, useSaveSettings, useSelection, useSettings } from "../../api/queries";
-import type { McpServer, Selection, SelectionItem, ToolPick } from "../../api/types";
+import type { McpServer, McpToolBrief, Selection, SelectionItem, ToolPick } from "../../api/types";
 import { Badge, Button, Check, IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { List, ListRow } from "../../frame/lists";
@@ -49,6 +50,12 @@ export function countTools(servers: McpServer[], items: SelectionItem[]): number
     if (server) count += item.tools ? item.tools.length : server.tools.length;
   }
   return count;
+}
+
+/** The tools switched on that do not take the class of the conversation. */
+function withheldTools(server: McpServer, items: SelectionItem[], held: string | null | undefined): McpToolBrief[] {
+  const chosen = items.find((item) => item.server_id === server.id)?.tools;
+  return server.tools.filter((tool) => (!chosen || chosen.includes(tool.name)) && !routeTakes(tool.max_class, held));
 }
 
 /** The servers a new conversation starts with: the person's own default, else the
@@ -185,6 +192,11 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
     .map((item) => servers.data?.items.find((s) => s.id === item.server_id))
     .filter((s): s is McpServer => Boolean(s));
   const withheld = active.filter((server) => !routeTakes(server.max_class, held));
+  // A server that takes the conversation may hold writing tools that do not.
+  const partly = active
+    .filter((server) => !withheld.includes(server))
+    .map((server) => ({ server, tools: withheldTools(server, items, held) }))
+    .filter(({ tools }) => tools.length);
   // The web search says why it is off also where the conversation did not start with it, as
   // the one beside an uploaded table.
   const search = servers.data?.items.find((s) => s.web_search);
@@ -234,6 +246,15 @@ export function ToolChips({ selection, dataClass }: ChipsProps) {
             })}
           </Notice>
         ))}
+      {partly.map(({ server, tools }) => (
+        <Notice key={server.id} tone="warning">
+          {t("tools.withheldTools", {
+            server: serverTitle(server, t),
+            tools: tools.map((tool) => toolTitle(server.id, tool, t)).join(", "),
+            held: title(held ?? ""),
+          })}
+        </Notice>
+      ))}
       {searchOff ? (
         <Notice tone="warning">
           {t("tools.withheldSearch", { held: title(held ?? ""), max: title(search.max_class) })}
@@ -436,7 +457,12 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
                     }
                   >
                     {single && on && usable ? (
-                      <SingleTools server={server} items={items} onToggle={(name) => toggleTool(server, name)} />
+                      <SingleTools
+                        server={server}
+                        items={items}
+                        held={held}
+                        onToggle={(name) => toggleTool(server, name)}
+                      />
                     ) : null}
                   </ListRow>
                 );
@@ -465,13 +491,16 @@ export function ToolsMenu({ selection, model, dataClass }: MenuProps) {
 function SingleTools({
   server,
   items,
+  held,
   onToggle,
 }: {
   server: McpServer;
   items: SelectionItem[];
+  held: string | null | undefined;
   onToggle: (name: string) => void;
 }) {
   const { t } = useI18n();
+  const { title } = useConversationClass(held);
   const item = items.find((i) => i.server_id === server.id);
   return (
     <fieldset className="pk-field">
@@ -484,6 +513,13 @@ function SingleTools({
             <>
               {" "}
               <Badge>{t("tools.writes")}</Badge>
+            </>
+          ) : null}
+          {/* Where the whole server is not offered, its row says so. */}
+          {routeTakes(server.max_class, held) && !routeTakes(tool.max_class, held) ? (
+            <>
+              {" "}
+              <Badge tone="warning">{t("tools.state.withheld", { max: title(tool.max_class ?? "") })}</Badge>
             </>
           ) : null}
         </label>

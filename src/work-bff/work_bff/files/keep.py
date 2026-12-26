@@ -27,6 +27,7 @@ from work_bff.db import McpServer, MessageFile
 from work_bff.engine.classes import above
 from work_bff.files.extract import FileRefused
 from work_bff.mcp import knowledge
+from work_bff.mcp.directory import takes_up_to
 from work_bff.mcp.model import DATA_CLASSES, McpError
 from work_bff.mcp.service import McpService
 from work_bff.mcp.toolbox import CLASS_REFUSED
@@ -98,8 +99,9 @@ async def keep(
         raise FileRefused("keep_empty")
     if len(file.text) > TEXT_MAX_CHARS:
         raise FileRefused("keep_too_long", f"{len(file.text)} characters")
-    if not _protects(server.max_class, data_class):
-        raise FileRefused("keep_class", f"{data_class} above {server.max_class} of the server")
+    taken = takes_up_to(server, ADD, "write")
+    if not _protects(taken, data_class):
+        raise FileRefused("keep_class", f"{data_class} above {taken} of the server")
     held = (await _call(service, principal, server, LIST, {"limit": 1})).get("data_class")
     if not _protects(held, data_class):
         raise FileRefused("keep_class", f"{data_class} above {held!r} of the documents")

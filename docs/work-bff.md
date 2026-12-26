@@ -355,9 +355,10 @@ does not hold it. The core's `papaia-ctl person export|erase` covers the persona
 
 **Data class.** A file is kept only where it is at least as protected as in the workplace. Its
 class is the class of its conversation, never below `WORK_FILE_DATA_CLASS`. It must not be above
-the maximum class of the search server's approval, nor above the class the search server names for
-the personal collection (its `PERSONAL_DATA_CLASS`, `personal` by default). Otherwise nothing is
-sent and the person reads why; they cannot lower the class themselves.
+the maximum class of the search server's approval, above the class the platform catalogue declares
+for `add_personal_document` (`personal` in the core), nor above the class the search server names
+for the personal collection (its `PERSONAL_DATA_CLASS`, `personal` by default). Otherwise nothing
+is sent and the person reads why; they cannot lower the class themselves.
 
 **With the default settings nothing can be kept**, since files count as `professional_secret` and
 the personal collection is `personal`. An installation whose files hold no professional secrets

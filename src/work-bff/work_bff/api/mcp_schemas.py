@@ -29,6 +29,9 @@ class McpToolBrief(BaseModel):
     name: str
     title: str
     access: Literal["read", "write"]
+    # The highest data class of content a call may carry; a writing tool may take less than
+    # its server.
+    max_class: str
 
 
 class McpServerOut(BaseModel):

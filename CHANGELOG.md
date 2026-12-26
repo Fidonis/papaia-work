@@ -29,6 +29,15 @@ All notable changes to this project are documented in this file. The format foll
   there: start a new conversation for them. The same holds beside a mailbox or an uploaded table,
   and in every conversation while `WORK_INPUT_DATA_CLASS` is `professional_secret`.
   A write that still waits for confirmation on such a server is not run.
+- **Writing tools.** A writing tool is offered only up to the data class its operation declares,
+  which can be below the class of its server. In a conversation above it the tool is missing while
+  the server's other tools stay, and the conversation names it. With the declarations of the suite
+  this concerns adding, deleting and erasing a person's own documents (`personal`), access rules
+  and the data class of collections and a new indexing run (`internal`), and in paperless new tags
+  (`internal`) and correspondents (`partner_contact`). A tool result that names no class counts
+  as the highest class of its server, so a conversation that holds one of the knowledge search or
+  of paperless is usually above these classes and no longer offers them. A new conversation does,
+  unless what a person types is classed above the operation.
 - **Automatic choice of tool servers.** It is on in new conversations: each question there costs
   one more request to the conversation's model, with the question and the titles, descriptions and
   tool names of the approved servers, and a server can be used without the person switching it on. The web
@@ -270,6 +279,10 @@ All notable changes to this project are documented in this file. The format foll
 - **Tool servers by the class of the conversation** (#56): a server whose class is below it is not
   offered, also within a step once a tool result raises the class. The conversation names the
   server and the reason instead of leaving it out silently.
+- **Writing tools by the class of their operation**: a writing tool of the platform catalogue takes
+  content only up to the `data_class_max` of its operation, also an operator's ceiling on it, and
+  not up to the highest class of its server. Keeping a file follows the same rule, and with the
+  memory of the platform the model gateway does not tell such a tool more than it takes.
 - **One model is offered once.** The workplace no longer declares `papaia-structured`, which leads
   to the same model as `papaia-chat` unless the operator changed it. Conversations and settings
   that name it go on with the default model. To offer it, name it in `WORK_EXTRA_MODELS` of the

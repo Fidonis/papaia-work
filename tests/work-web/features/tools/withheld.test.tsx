@@ -103,6 +103,42 @@ describe("servers below the class of the conversation", () => {
     expect(await screen.findByRole("switch", { name: "Web-Crawler" })).toBeEnabled();
   });
 
+  it("names the writing tools a server that takes the conversation leaves out", async () => {
+    const archive = server({
+      id: "s3",
+      title: "Ablage",
+      max_class: "confidential",
+      tools: [
+        { name: "search", title: "Suchen", access: "read", max_class: "confidential" },
+        { name: "tag", title: "Schlagwort anlegen", access: "write", max_class: "internal" },
+        { name: "file", title: "Ablegen", access: "write", max_class: "confidential" },
+      ],
+    });
+    const queries = client();
+    queries.setQueryData(keys.mcpServers, { items: [archive], max_tools: 80, warn_tools: 40 });
+    const on: ToolSelection = { items: [{ server_id: "s3", tools: null }], save: async () => undefined };
+    const chips = show(<ToolChips selection={on} dataClass="confidential" />, queries);
+    expect(
+      screen.getByText(
+        "In diesem Gespräch nicht angeboten bei Ablage: Schlagwort anlegen. Das Gespräch hat die Datenklasse „Vertraulich“, diese Aktionen sind nur für niedrigere Klassen freigegeben.",
+      ),
+    ).toBeInTheDocument();
+    chips.unmount();
+
+    // A tool switched off is not missed.
+    const without: ToolSelection = { items: [{ server_id: "s3", tools: ["search"] }], save: on.save };
+    const narrowed = show(<ToolChips selection={without} dataClass="confidential" />, queries);
+    expect(screen.queryByText(/nicht angeboten/)).not.toBeInTheDocument();
+    narrowed.unmount();
+
+    show(<ToolsMenu selection={on} model={null} dataClass="confidential" />, queries);
+    await userEvent.click(screen.getByText("Werkzeuge"));
+    await userEvent.click(await screen.findByRole("button", { name: "Werkzeuge einzeln wählen …" }));
+    const marked = screen.getAllByText("nicht angeboten: nur bis „Intern“ freigegeben");
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.closest("label")).toHaveTextContent("Schlagwort anlegen");
+  });
+
   // The chat page, and the conversation beside an analysis or a mailbox, are this view.
   it("says it in the conversation", () => {
     const queries = client();

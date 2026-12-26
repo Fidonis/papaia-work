@@ -41,7 +41,8 @@ again. The binding stays local until a later papaia-kit release brings the same 
 `read` and `check` as reading, `write`, `send` and `delete` as writing. Each tool is still
 approved on its own after an administrator listed the tools. A tool the server reports but the
 entry does not declare is never offered (kit contract: highest data class, not writable). The
-highest `data_class_max` of the operations is the proposed maximum data class.
+highest `data_class_max` of the operations is the proposed maximum data class of the server; a
+writing operation is further held at its own `data_class_max` (`takes_up_to`).
 """
 
 from __future__ import annotations
@@ -77,6 +78,8 @@ _URL_MAX = 500
 # The core's tool servers that send what they are told out of the installation: the model
 # gateway treats them as `public` whatever the catalogue says.
 _OUTSIDE_AUDIENCES = frozenset({"mcp-firecrawl", "mcp-websearch"})
+# What a writing tool of a catalogue server takes while its operation's class is not known.
+_UNKNOWN_CLASS = "internal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,34 +125,38 @@ def slugify(name: str) -> str:
     return (slug or "server")[:30]
 
 
-def told_more_than_taken(servers: Iterable[McpServer], catalog: Catalog | None) -> set[str]:
-    """The ids of the servers to whose calls the model gateway would let more of the memory of
-    the platform than the server takes here.
+def told_more_than_taken(
+    taking: Iterable[tuple[McpServer, str]], catalog: Catalog | None
+) -> set[tuple[str, str]]:
+    """Of `taking`, pairs of a server and the highest class a call of one of its tools may carry,
+    those to whose calls the model gateway would let more of the memory of the platform; each as
+    (server id, that class).
 
-    The gateway knows a server by the front of its tools' names alone and judges it by the
-    catalogue entry of that name, with the highest class of any of its operations (core
+    The gateway knows a server by the front of its tools' names alone and judges every tool of it
+    by the catalogue entry of that name, with the highest class of any of its operations (core
     `tools/lib/chat_tools.py`, `catalog_servers`); a name it does not know is told public things
-    only. That is too much where an administrator lowered the class here, and where a server
-    holds the name of an entry it does not follow, such as one added by hand."""
+    only. That is too much where an administrator lowered the server's class here, where a
+    writing operation takes less than the server (`takes_up_to`), and where a server holds the
+    name of an entry it does not follow, such as one added by hand."""
     named: dict[str, list[Entry]] = {}
     for entry in catalog.entries.values() if catalog is not None else ():
         if entry.kind == "mcp":
             named.setdefault(slugify(entry.id), []).append(entry)
     found = set()
-    for server in servers:
+    for server, limit in taking:
         entries = named.get(server.slug, [])
         # A name two entries lead to is one the gateway does not know.
         if len(entries) != 1 or entries[0].data.get("audience") in _OUTSIDE_AUDIENCES:
             continue
         entry = entries[0]
         follows = server.source_key == f"platform:{entry.provider}/{entry.id}"
-        takes_up_to = server.max_class if follows else DATA_CLASSES[0]
+        taken = min(server.max_class, limit, key=class_rank) if follows else DATA_CLASSES[0]
         if any(
-            op.get(key) in DATA_CLASSES and class_rank(op[key]) > class_rank(takes_up_to)
+            op.get(key) in DATA_CLASSES and class_rank(op[key]) > class_rank(taken)
             for op in entry.data.get("operations", ())
             for key in ("data_class", "data_class_max")
         ):
-            found.add(server.id)
+            found.add((server.id, limit))
     return found
 
 
@@ -268,6 +275,21 @@ def proposed_access(server: McpServer, info: ToolInfo) -> str:
     if access is None and declared(server) is None and info.read_only_hint is True:
         return "read"
     return "read" if access == "read" else "write"
+
+
+def takes_up_to(server: McpServer, tool: str, access: str) -> str:
+    """The highest data class of content a call of `tool` may carry: the server's maximum class,
+    and for a writing operation of the catalogue never above its `data_class_max`, which is the
+    class declared by the provider or lowered by the operator. Writing is what the catalogue or
+    the administrator says it is. Reading operations follow the server's class alone."""
+    entry = catalogue_of(server)
+    proposed = (server.config or {}).get("suggested_access") or {}
+    if entry is None or (access == "read" and proposed.get(tool) != "write"):
+        return server.max_class
+    operation_class = (entry.get("tool_classes") or {}).get(tool)
+    if operation_class not in DATA_CLASSES:
+        operation_class = _UNKNOWN_CLASS
+    return min(server.max_class, str(operation_class), key=class_rank)
 
 
 # --- reconciliation -------------------------------------------------------------------------

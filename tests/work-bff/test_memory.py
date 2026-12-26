@@ -458,6 +458,10 @@ def test_the_names_the_gateway_would_judge_too_generously(tmp_path: Path) -> Non
         server("outside", "web", None, "public"),
         server("unknown", "other", None, "internal"),
     ]
-    assert directory.told_more_than_taken(servers, catalog) == {"borrowed"}
-    assert directory.told_more_than_taken(servers, None) == set()
+    taking = [(s, s.max_class) for s in servers]
+    assert directory.told_more_than_taken(taking, catalog) == {("borrowed", "internal")}
+    assert directory.told_more_than_taken(taking, None) == set()
+    # A tool of the entry's own server that takes less than the gateway would tell it.
+    less = [(servers[0], "public")]
+    assert directory.told_more_than_taken(less, catalog) == {("own", "public")}
     assert websearch.is_search_call("x_websearch-web__web_search", "websearch.web")

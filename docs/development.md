@@ -305,9 +305,10 @@ no log, not into work-db (the session keeps its token encrypted, as before) and 
 
 The gateway keeps a tool call from carrying entries above what the tool may be told, and knows a
 tool server by the front of the tool names alone, with the class the catalogue declares for the
-entry of that name. Where that is more than the server takes in the workplace (a class lowered in
-the administration, a server added by hand under the name of an entry), the model gets its tools
-as `x_<server>__<tool>`: the gateway knows no such name and treats the server as public. The
+entry of that name. Where that is more than a tool takes in the workplace (a class lowered in the
+administration, a writing operation that declares less than its server, a server added by hand
+under the name of an entry), the model gets that tool as `x_<server>__<tool>`: the gateway knows
+no such name and treats the server as public. The
 built-in tools (calculations, search in files) are not in the gateway's list, so their calls are
 made again without the entries.
 

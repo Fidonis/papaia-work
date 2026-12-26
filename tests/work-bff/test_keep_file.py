@@ -169,6 +169,31 @@ def test_with_the_default_class_of_files_nothing_is_sent(
     assert library.called == []
 
 
+def test_a_file_above_the_class_of_the_storing_operation_is_not_sent(
+    mcp_client: Callable[..., TestClient],
+    library: Library,
+    fake_llm: FakeLiteLLM,
+    services_file: Path,
+) -> None:
+    operations = [
+        operation(keep.LIST, data_class="personal"),
+        operation(keep.ADD, "write", data_class="internal"),
+        operation(keep.DELETE, "delete", data_class="personal"),
+    ]
+    held = entry(
+        "qdrant.collections", "http://library:8000/mcp", audience="mcp-library",
+        operations=operations,
+    )  # fmt: skip
+    test_mcp.write_catalogue(services_file, catalogue(held))
+    client = mcp_client(file_data_class="personal")
+    sign_in(client)
+    approve(client, SLUG, sorted(keep.TOOLS), max_class="personal")
+    path = sent(client, fake_llm)
+    library.calls.clear()
+    assert refusal(client, path) == ("keep_class", 403)
+    assert library.called == []
+
+
 @pytest.mark.parametrize("named", ["internal", None, "top_secret"])
 def test_documents_of_a_lower_or_unknown_class_get_no_file(
     client: TestClient, library: Library, fake_llm: FakeLiteLLM, named: str | None
