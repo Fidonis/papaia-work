@@ -783,7 +783,7 @@ async def stream_turn(
                 await finish_tool(resume.message_tool_id, not_run, status=status)
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": status})
                 content = (
-                    _withheld_note(resume.ref)
+                    _withheld_note(resume.ref, request_class)
                     if status == "expired"
                     else "The person declined this action; it was not run. Do not run it again "
                     "unless the person asks for it."
@@ -884,7 +884,7 @@ async def stream_turn(
                 # Against the class of the call that asked: the arguments of the other calls
                 # it made were written before any of their results.
                 if not takes(ref.limit, asked):
-                    messages.append(_tool_note(call_id, _withheld_note(ref)))
+                    messages.append(_tool_note(call_id, _withheld_note(ref, asked)))
                     continue
                 try:
                     arguments = _call_arguments(call["function"]["arguments"])
@@ -908,7 +908,7 @@ async def stream_turn(
             write: tuple[ToolRef, str, dict[str, Any]] | None = None
             for ref, call_id, arguments in writes:
                 if not takes(ref.limit, request_class):
-                    messages.append(_tool_note(call_id, _withheld_note(ref)))
+                    messages.append(_tool_note(call_id, _withheld_note(ref, request_class)))
                 elif write is None:
                     write = (ref, call_id, arguments)
                 else:
@@ -1043,11 +1043,11 @@ def _taking(
     return [spec for spec, ref in refs if ref is not None and takes(ref.limit, data_class)]
 
 
-def _withheld_note(ref: ToolRef) -> str:
+def _withheld_note(ref: ToolRef, data_class: str) -> str:
     # Named by the tool where the server itself still takes the conversation: its other tools
     # stay usable.
     what = ref.server_title
-    if ref.limit != ref.max_class:
+    if takes(ref.max_class, data_class):
         what = f"{ref.tool_title or ref.tool} of {ref.server_title}"
     return (
         f"{what} is not offered: the conversation holds content above its data class. It was "

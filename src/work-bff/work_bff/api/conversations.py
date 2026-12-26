@@ -1026,13 +1026,19 @@ def _unknown_to_the_gateway(
     state: AppState, offered: list[Offered], servers: list[McpServer]
 ) -> list[Offered]:
     """The model gateway decides by a tool's name what its call may carry of the memory of the
-    platform. The tools of a server it would tell more than the server takes here get a name
-    that no catalogue entry has (`x_`), so the gateway treats the server as public."""
+    platform. A tool it would tell more than the tool takes here gets a name that no catalogue
+    entry has (`x_`), so the gateway treats its server as public."""
     catalog = state.catalog.get() if state.catalog is not None else None
-    hidden = directory.told_more_than_taken(servers, catalog)
+    by_id = {server.id: server for server in servers}
+    taking = [(tool, tool.input_class or tool.max_class) for tool in offered]
+    hidden = directory.told_more_than_taken(
+        [(by_id[tool.server_id], limit) for tool, limit in taking], catalog
+    )
     return [
-        replace(tool, server_slug=f"x_{tool.server_slug}") if tool.server_id in hidden else tool
-        for tool in offered
+        replace(tool, server_slug=f"x_{tool.server_slug}")
+        if (tool.server_id, limit) in hidden
+        else tool
+        for tool, limit in taking
     ]
 
 

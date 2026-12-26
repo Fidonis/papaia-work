@@ -699,6 +699,7 @@ export const en: Record<MessageKey, string> = {
   "tools.state.requested": "requested",
   "tools.state.withheld": "not offered: cleared only up to “{max}”",
   "tools.withheld": "{server} is not offered in this conversation: the conversation has the data class “{held}”, and the connection is cleared only up to “{max}”.",
+  "tools.withheldTools": "Not offered from {server} in this conversation: {tools}. The conversation has the data class “{held}”, and these actions are cleared only for lower classes.",
   "toolLine.label": "Tool",
   "toolLine.searched": "Searched: “{query}”",
   "tools.newOff": "off in new conversations",

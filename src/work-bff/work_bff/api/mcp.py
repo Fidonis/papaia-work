@@ -109,7 +109,12 @@ async def list_servers(
             if p.server.mode == "key"
             else None,
             tools=[
-                McpToolBrief(name=t.name, title=t.title, access=t.access)  # type: ignore[arg-type]
+                McpToolBrief(
+                    name=t.name,
+                    title=t.title,
+                    access=t.access,  # type: ignore[arg-type]  # stored values are access names
+                    max_class=t.input_class or t.max_class,
+                )
                 for t in p.tools
             ],
         )

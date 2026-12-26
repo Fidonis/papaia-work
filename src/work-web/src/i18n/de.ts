@@ -698,6 +698,7 @@ export const de = {
   "tools.state.requested": "angefragt",
   "tools.state.withheld": "nicht angeboten: nur bis „{max}“ freigegeben",
   "tools.withheld": "{server} wird in diesem Gespräch nicht angeboten: Das Gespräch hat die Datenklasse „{held}“, die Anbindung ist nur bis „{max}“ freigegeben.",
+  "tools.withheldTools": "In diesem Gespräch nicht angeboten bei {server}: {tools}. Das Gespräch hat die Datenklasse „{held}“, diese Aktionen sind nur für niedrigere Klassen freigegeben.",
   "toolLine.label": "Werkzeug",
   "toolLine.searched": "Gesucht: „{query}“",
   "tools.newOff": "in neuen Gesprächen aus",

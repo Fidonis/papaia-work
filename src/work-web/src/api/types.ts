@@ -648,6 +648,8 @@ export interface McpToolBrief {
   name: string;
   title: string;
   access: "read" | "write";
+  /** The highest data class a call may carry; a writing tool may take less than its server. */
+  max_class?: string;
 }
 
 export interface McpServer {

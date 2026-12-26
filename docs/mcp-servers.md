@@ -632,7 +632,9 @@ What the person sees per server in the menu:
   `data_class_max` of its operation, as the provider declares or the operator lowered it, also on
   a server approved for more. Writing is what the catalogue or the administrator says it is. Above
   that class the tool is not offered, a waiting write is not run, and the server's other tools
-  stay; keeping a file follows the same rule. Reading tools follow the server's class.
+  stay; keeping a file follows the same rule. Reading tools follow the server's class. A note at
+  the chips names the tools left out, and the single tools mark them. While the class of an
+  operation is not known, its tool takes `internal` at most.
 - **Where the menu is.** Wherever the person talks to the partner (decided 2026-11-22):
   - in the composer of the start page, before the conversation exists; the selection starts with
     the defaults, and is sent along when the conversation is created if the person changed it;
