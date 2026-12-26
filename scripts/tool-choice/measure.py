@@ -13,6 +13,10 @@ From src/work-bff:
     LITELLM_API_KEY=... uv run --frozen python ../../scripts/tool-choice/measure.py \
         --url http://localhost:4000 --model <model>
 
+With --texts FILE (a JSON object of server key to text) the model reads those texts instead of
+the titles, descriptions and tool names, as it does with the knowledge map bound; --text-chars
+is the cut of such a text (WORK_KNOWLEDGE_MAP_TEXT_CHARS). The word search is not affected.
+
 A question counts as found when every expected server is chosen, as exact when nothing else is
 chosen beside them. A question that needs no tool counts when none is chosen.
 """
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import math
 import os
@@ -103,7 +108,9 @@ async def by_search(
     return Result(picks, time.perf_counter() - started)
 
 
-def by_model(llm: LLMClient, model: str) -> Callable[..., Awaitable[Result]]:
+def by_model(
+    llm: LLMClient, model: str, text_chars: int = 4000
+) -> Callable[..., Awaitable[Result]]:
     async def run(candidates: list[choice.Candidate], questions: list[str], locale: str) -> Result:
         reply: list[str] = []
         prompt = completion = 0
@@ -112,7 +119,7 @@ def by_model(llm: LLMClient, model: str) -> Callable[..., Awaitable[Result]]:
             async with asyncio.timeout(choice.SECONDS):
                 async for chunk in llm.stream_chat(
                     model=model,
-                    messages=choice.request(candidates, questions, locale),
+                    messages=choice.request(candidates, questions, locale, text_chars=text_chars),
                     user="tool-choice-measurement",
                     data_class="internal",
                 ):
@@ -170,10 +177,19 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--url", default=os.environ.get("LITELLM_URL", "http://localhost:4000"))
     parser.add_argument("--model", help="measure the choice by this model as well")
+    parser.add_argument("--texts", type=Path, help="JSON of server key to the map's text")
+    parser.add_argument("--text-chars", type=int, default=4000, help="cut of such a text")
     args = parser.parse_args()
 
     candidates, questions = load()
-    size = len(json.dumps(choice.request(candidates, ["?"], "de"), ensure_ascii=False))
+    mapped = json.loads(args.texts.read_text(encoding="utf-8")) if args.texts else {}
+    model_candidates = [dataclasses.replace(c, text=mapped.get(c.key)) for c in candidates]
+    size = len(
+        json.dumps(
+            choice.request(model_candidates, ["?"], "de", text_chars=args.text_chars),
+            ensure_ascii=False,
+        )
+    )
     print(
         f"{len(candidates)} servers, {sum(len(c.tools) for c in candidates)} tools, "
         f"{len(questions)} questions; the request of the choice has about {size} characters"
@@ -189,9 +205,11 @@ async def main() -> None:
             default_model=args.model,
             cache_seconds=0,
         )
-        methods[f"model {args.model}"] = by_model(llm, args.model)
+        methods[f"model {args.model}"] = by_model(llm, args.model, args.text_chars)
     for name, method in methods.items():
-        report = await measure(method, candidates, questions)
+        report = await measure(
+            method, model_candidates if "model" in name else candidates, questions
+        )
         missed = report.pop("missed")
         print(f"\n{name}")
         for key, value in report.items():

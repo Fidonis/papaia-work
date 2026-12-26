@@ -12,6 +12,7 @@ import { linkedTargets } from "./links";
 import { CitationsProvider, Markdown } from "./Markdown";
 import { answerSources, citationKey, SourceList } from "./Sources";
 import { ToolLines } from "./ToolLines";
+import { ToolNotes } from "./ToolNotes";
 
 export interface ViewMessage {
   id: string;
@@ -164,10 +165,12 @@ export function MessageView({
           </details>
         ) : null}
         {message.file_notes?.length ? <FileNotes notes={message.file_notes} /> : null}
-        {message.tool_picks?.length ? (
+        {message.tool_picks?.some((pick) => pick.reason) ? <ToolNotes picks={message.tool_picks} /> : null}
+        {message.tool_picks?.some((pick) => !pick.reason) ? (
           <p className="note">
             {t("chat.picked", {
               servers: message.tool_picks
+                .filter((pick) => !pick.reason)
                 .map((pick) => (pick.sign_in ? t("chat.picked.signIn", { server: pick.title }) : pick.title))
                 .join(", "),
             })}

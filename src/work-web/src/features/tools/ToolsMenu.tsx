@@ -105,7 +105,7 @@ export function useConversationTools(conversationId: string, enabled = true, pic
   const { items, picked } = useMemo(() => {
     const stored = selection.data?.items ?? [];
     const picked = (auto ? (picks ?? []) : [])
-      .filter((p) => !p.sign_in && !stored.some((i) => i.server_id === p.server_id))
+      .filter((p) => !p.reason && !p.sign_in && !stored.some((i) => i.server_id === p.server_id))
       .map((p) => p.server_id);
     return { items: [...stored, ...picked.map((server_id) => ({ server_id, tools: null }))], picked };
   }, [selection.data, auto, picks]);

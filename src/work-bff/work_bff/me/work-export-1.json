@@ -103,6 +103,20 @@
                   "description": "Of an answer: the titles of the tool servers chosen for its question.",
                   "type": "array",
                   "items": {"type": "string"}
+                },
+                "tools_not_offered": {
+                  "description": "Of an answer, with the knowledge map bound: the notes on tool servers that were not offered. `title` is empty for a note about the map as a whole (`map_unreachable`, `map_refused`) and about further servers (`more`, with `count`).",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["title", "reason"],
+                    "properties": {
+                      "title": {"type": "string"},
+                      "reason": {"type": "string"},
+                      "count": {"type": "integer"}
+                    }
+                  }
                 }
               }
             }

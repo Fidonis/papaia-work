@@ -39,6 +39,7 @@ from work_bff.db import (
     as_utc,
 )
 from work_bff.erasure.person import OWN_CONVERSATIONS, erase_category
+from work_bff.mcp.knowledge_map import is_note
 from work_bff.me.declaration import EXPORT_FORMAT
 
 SUMMARY_TEXTS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
@@ -265,7 +266,7 @@ async def _without_files(
                         "model": m.model,
                         "created_at": as_utc(m.created_at).isoformat(),
                         "edited_at": _at(m.edited_at),
-                        "tool_picks": [p["title"] for p in m.tool_picks or []],
+                        **_tool_servers(m.tool_picks or []),
                     }
                     for m in c.messages
                 ],
@@ -411,6 +412,14 @@ async def _fill(
     if entry["content"] is not None and entry["text"] is not None:
         entry.pop("left_out", None)
     return room
+
+
+def _tool_servers(picks: list[dict[str, Any]]) -> dict[str, Any]:
+    """The tool servers of an answer: the chosen ones and, only where there are any, the notes
+    on those the knowledge map did not let through."""
+    notes = [{k: p[k] for k in ("title", "reason", "count") if k in p} for p in picks if is_note(p)]
+    chosen = {"tool_picks": [p["title"] for p in picks if not is_note(p)]}
+    return {**chosen, "tools_not_offered": notes} if notes else chosen
 
 
 def _at(value: datetime | None) -> str | None:

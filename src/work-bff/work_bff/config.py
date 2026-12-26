@@ -13,6 +13,7 @@ from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from work_bff.mcp.model import DATA_CLASSES
+from work_bff.mcp.net import is_internal_url
 
 # Control, format, private-use, surrogate and line or paragraph separator characters.
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
@@ -277,6 +278,31 @@ class Settings(BaseSettings):
     # The automatic choice of tool servers (`mcp/choice.py`), one model request more for each
     # question: `on` (also where it is empty); `off`: nothing is chosen and no switch is shown.
     tool_choice: str = "on"
+    # The binding of the tool servers to the knowledge map (`mcp/knowledge_map.py`). Off (default):
+    # nothing changes and the map is never called. On, only servers the map returns for the
+    # person and the class of the conversation are offered, and the model chooses among them by
+    # the map's texts; the map is asked at `knowledge_map_url` with a token for its audience.
+    knowledge_map_binding: bool = False
+    knowledge_map_url: str = ""
+    knowledge_map_audience: str = "mcp-knowledge-map"
+    # Seconds the map may take, the token exchange included. A map that is later than this, or
+    # answers wrongly, leaves the answer without tool servers.
+    knowledge_map_timeout: float = 2.0
+    # Seconds an answer of the map is reused for the same person and class, and
+    # seconds a failure is remembered so that a map that is down is not asked for every question.
+    knowledge_map_cache_seconds: float = 60.0
+    knowledge_map_failure_seconds: float = 10.0
+    # Whether servers the map marks `unverified`, and servers added by hand (which the map cannot
+    # know), are offered. Off by default.
+    knowledge_map_allow_unverified: bool = False
+    # Whether a server whose class limits the map did not check (no tools listed, or a limit it
+    # does not know) is left out. On by default: with a map that has no catalogue limits no tool
+    # server is offered until they are declared or this is switched off. The workplace's own
+    # class check applies to every server either way.
+    knowledge_map_require_class_check: bool = True
+    # The most characters of the map's text for one server that go into the choice's request.
+    # The map budgets its texts itself (1600 characters): do not set this below that budget.
+    knowledge_map_text_chars: int = 1600
 
     # --- Links --------------------------------------------------------------
     # papaia Me, where settings across the suite live (notifications, deputies, own data).
@@ -474,6 +500,30 @@ class Settings(BaseSettings):
                 "WORK_OIDC_ISSUER and WORK_OIDC_CLIENT_SECRET are required "
                 "unless WORK_AUTH_MODE=dev"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _check_knowledge_map(self) -> Settings:
+        if self.knowledge_map_binding:
+            if not self.knowledge_map_url.startswith(("http://", "https://")):
+                raise ValueError(
+                    "WORK_KNOWLEDGE_MAP_BINDING needs WORK_KNOWLEDGE_MAP_URL, an http(s) address"
+                )
+            if not is_internal_url(self.knowledge_map_url, self.mcp_internal_host_list):
+                # The person's token goes to the map: only to a service of the installation.
+                raise ValueError(
+                    "WORK_KNOWLEDGE_MAP_URL must be an internal host: a container name without a "
+                    "dot, or a host in WORK_MCP_INTERNAL_HOSTS"
+                )
+            if not self.knowledge_map_audience:
+                raise ValueError("WORK_KNOWLEDGE_MAP_BINDING needs WORK_KNOWLEDGE_MAP_AUDIENCE")
+        if (
+            self.knowledge_map_timeout <= 0
+            or self.knowledge_map_cache_seconds < 0
+            or self.knowledge_map_failure_seconds < 0
+            or self.knowledge_map_text_chars < 100
+        ):
+            raise ValueError("the WORK_KNOWLEDGE_MAP_* limits are out of range")
         return self
 
     @model_validator(mode="after")

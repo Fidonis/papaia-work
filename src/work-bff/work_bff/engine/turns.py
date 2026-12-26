@@ -140,6 +140,8 @@ class Resume:
     ref: ToolRef
     arguments: dict[str, Any]
     confirmed: bool
+    # Set: why the knowledge map does not allow the write any more (it is then not run).
+    refused: str | None = None
 
 
 @dataclass(slots=True)
@@ -767,7 +769,7 @@ async def stream_turn(
             # Also a confirmed write is not run on a server below the class: the server may
             # have been lowered or a class setting raised while it waited, or it waited since
             # before servers were offered by the class of the conversation.
-            withheld = not takes(resume.ref.limit, request_class)
+            withheld = not takes(resume.ref.limit, request_class) or resume.refused is not None
             if resume.confirmed and toolbox is not None and not withheld:
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "confirmed"})
                 running.add(resume.message_tool_id)
@@ -783,7 +785,9 @@ async def stream_turn(
                 await finish_tool(resume.message_tool_id, not_run, status=status)
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": status})
                 content = (
-                    _withheld_note(resume.ref, request_class)
+                    _refused_note(resume.ref, resume.refused)
+                    if status == "expired" and resume.refused
+                    else _withheld_note(resume.ref, request_class)
                     if status == "expired"
                     else "The person declined this action; it was not run. Do not run it again "
                     "unless the person asks for it."
@@ -1052,6 +1056,13 @@ def _withheld_note(ref: ToolRef, data_class: str) -> str:
     return (
         f"{what} is not offered: the conversation holds content above its data class. It was "
         "not run."
+    )
+
+
+def _refused_note(ref: ToolRef, reason: str | None) -> str:
+    return (
+        f"{ref.server_title} is not offered: the knowledge map does not allow it for this "
+        f"person and conversation now ({reason}). It was not run."
     )
 
 
