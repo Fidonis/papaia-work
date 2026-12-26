@@ -132,16 +132,21 @@ async def _owned(state: AppState, principal: Principal, conversation_id: str) ->
 async def _resolve_model(
     state: AppState, requested: str | None, current: str | None, personal: str | None = None
 ) -> str:
-    """The requested model, else the conversation's, the person's default, the organisation's."""
+    """The requested model, else the conversation's, the person's default, the organisation's.
+
+    A stored choice can name a model the workplace no longer offers, `papaia-structured` once it
+    is off the key. The client repeats it with its requests, where it counts as no request; any
+    other model that is not offered is refused."""
     try:
         models = await state.llm.models()
         default = await state.llm.default_model()
     except LLMError as exc:
         raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
     if requested:
-        if requested not in models:
+        if requested in models:
+            return requested
+        if requested not in (current, personal):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="model_not_allowed")
-        return requested
     if current and current in models:
         return current
     if personal and personal in models:
@@ -393,7 +398,11 @@ async def create_conversation(
             own_model=body.model is not None,
             own_tools=body.servers is not None,
         )
-    model = await _resolve_model(state, body.model, None) if body.model else None
+    model = None
+    if body.model:
+        # The start page names the person's default model, also one no longer offered.
+        personal = await preferences.load(state.db.sessionmaker, principal.sub)
+        model = await _resolve_model(state, body.model, None, personal.default_model)
     if start is not None and model is None:
         model = start.model
     chosen = None
@@ -1043,6 +1052,22 @@ async def _searchable(state: AppState, conversation_id: str, new: Sequence[str])
     return found is not None
 
 
+async def _takes_over(
+    state: AppState, principal: Principal, conversation: Conversation
+) -> Callable[[str], tuple[str, str] | None]:
+    """For the step after a decision on a write: the model, and its shown name, that takes over
+    where the paused step's model is no longer offered. None keeps that model, also where the
+    model list cannot be read: a decision never fails on it."""
+    try:
+        offered = await state.llm.models()
+        personal = await preferences.load(state.db.sessionmaker, principal.sub)
+        other = await _resolve_model(state, None, conversation.model, personal.default_model)
+        shown = await state.llm.shown_name(other)
+    except (LLMError, WorkError, HTTPException):
+        return lambda _: None
+    return lambda paused: None if paused in offered else (other, shown)
+
+
 @router.post("/{conversation_id}/actions/{action_id}")
 async def decide(
     conversation_id: str,
@@ -1071,6 +1096,7 @@ async def decide(
             confirmed=body.decision == "confirm",
             data_class=data_class,
             own_presets=state.settings.own_presets,
+            takes_over=await _takes_over(state, principal, conversation),
         )
         # The confirmed write runs even if its server is no longer switched on, but not on a
         # server below the conversation's class (`stream_turn`). No class filter here: the

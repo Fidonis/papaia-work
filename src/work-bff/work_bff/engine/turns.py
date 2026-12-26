@@ -514,11 +514,13 @@ async def prepare_resume(
     confirmed: bool,
     data_class: str,
     own_presets: bool,
+    takes_over: Callable[[str], tuple[str, str] | None] | None = None,
 ) -> PreparedTurn:
     """The step after the person's decision on a write: a new answer that runs (or skips) the
     write and lets the model go on from where it stopped. The stored context holds the results
     of the paused step, whose classes the conversation already keeps. The instructions of a
-    preset of the person's own go on only while it exists and `own_presets` are switched on."""
+    preset of the person's own go on only while it exists and `own_presets` are switched on.
+    `takes_over` names another model, and its shown name, where the paused step's is gone."""
     async with sessionmaker() as db, db.begin():
         action = await db.scalar(
             select(PendingAction).where(
@@ -580,6 +582,8 @@ async def prepare_resume(
         applies = own_presets and await db.get(ConversationPreset, conversation_id) is not None
         context, own_section = held_context(action.context or [], keep=applies)
         model = action.model
+        if takes_over is not None and (other := takes_over(model)) is not None:
+            model, assistant.model = other
         turn_class = await keep_class(
             db, conversation_id, highest([data_class, await stored_class(db, conversation_id)])
         )

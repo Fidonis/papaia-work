@@ -570,6 +570,8 @@ async def assist_message(
             if personal.default_model in offered
             else await state.llm.default_model()
         )
+        # Read before the answer is made: a failing model list must not lose it.
+        shown = await state.llm.shown_name(model) if model else ""
     except LLMError as exc:
         raise WorkError.of(Source.LLM, exc.code, Path.MODEL_LIST, detail=exc.detail) from exc
     if not model:
@@ -613,7 +615,7 @@ async def assist_message(
     text = "".join(parts).strip()
     if not text:
         raise WorkError.of(Source.LLM, "model_empty")
-    return MailAssistOut(text=text, model=await state.llm.shown_name(model))
+    return MailAssistOut(text=text, model=shown)
 
 
 # --- the conversation beside the mailbox ----------------------------------------------------

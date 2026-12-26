@@ -9,7 +9,8 @@ the platform catalogue (Fidonis/papaia, `docs/model-gateway.md`, "Names persons 
      "models": {"papaia-chat": {"models": ["qwen2.5-7b-instruct-q4"], "vision": false}}}
 
 A missing file is normal (an older core, or work-bff on its own). One that cannot be read is
-logged and counts as missing: names are for display and never stop a conversation.
+logged and counts as missing: names are for display and never stop a conversation. While it is
+missing, what was last read stays (`engine/llm.py`).
 """
 
 from __future__ import annotations
@@ -36,10 +37,10 @@ class Behind:
     vision: bool = False
 
 
-def read(path: str) -> dict[str, Behind]:
-    """The entries of the file; empty without a file or for one that cannot be read."""
+def read(path: str) -> dict[str, Behind] | None:
+    """The entries of the file; None without a file or for one that cannot be read."""
     if not path:
-        return {}
+        return None
     try:
         with Path(path).open("rb") as handle:
             data = handle.read(MAX_BYTES + 1)
@@ -52,10 +53,10 @@ def read(path: str) -> dict[str, Behind]:
         if not isinstance(entries, dict):
             raise ValueError("no models")
     except FileNotFoundError:
-        return {}
+        return None
     except (OSError, ValueError) as exc:
         logger.warning("the model names of the core cannot be read: %s", type(exc).__name__)
-        return {}
+        return None
     found: dict[str, Behind] = {}
     for alias, entry in entries.items():
         models = entry.get("models") if isinstance(entry, dict) else None

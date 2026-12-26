@@ -1658,6 +1658,31 @@ def test_a_waiting_write_is_not_run_on_a_server_below_the_class(  # type: ignore
     assert_envelope(client.post(action, json={"decision": "confirm"}), "WORK-CHAT-006", 409)
 
 
+def test_a_waiting_write_goes_on_with_another_model_when_its_own_is_gone(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    client = mcp_client(models_cache_seconds=0)
+    sign_in(client)
+    cid = _conversation_with_qdrant(client)
+    response = client.patch(f"/api/v1/conversations/{cid}", json={"model": "chat-small"})
+    assert response.status_code == 200, response.text
+    requested = _waiting_write(client, fake_llm, cid)
+    # The model is taken off the workplace's key while the write waits.
+    fake_llm.model_info = [e for e in fake_llm.model_info if e["model_name"] != "chat-small"]
+
+    fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    events = read_events(client.post(action, json={"decision": "confirm"}))
+
+    assert events[-1][0] == "turn.finished"
+    assert fake_llm.requests[-1]["model"] == "chat-large"
+    messages = client.get(f"/api/v1/conversations/{cid}").json()["messages"]
+    assert [m["model"] for m in messages if m["role"] == "assistant"] == [
+        "chat-small",
+        "chat-large",
+    ]
+
+
 def test_a_confirmed_write_counts_the_class_its_server_has_now(  # type: ignore[no-untyped-def]
     mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
 ) -> None:

@@ -189,7 +189,13 @@ presets and at each answer. The module key of the workplace may not ask the gate
 (`engine/names.py`), and `/api/v1/models` returns them as `names`. Without the file, or where an
 alias leads to several models, persons read the alias. Where two offered names lead to the same
 model, the alias follows in brackets. An answer stores the name as it was; answers from before
-0.6.0 keep the alias.
+0.6.0 keep the alias. An alias the file leaves out has no name again; while the file cannot be
+read, what was last read stays.
+
+A model can leave the key of the workplace, `papaia-structured` does with the core's 1.16.0. A
+conversation or a personal default that names it stays stored and counts as no choice: the next
+message takes the person's default or the organisation's, and so does a write that waited for a
+decision.
 
 ### Files of a conversation
 
@@ -307,8 +313,8 @@ until it is done it is searched by words. Switching the search off stops it for 
 Without the model, with a route below the class of the file, or after a request that keeps
 failing, a file is searched by words only. A model that comes back, and a restart, try those files
 again; where it did not answer, they are also tried again an hour later. Vectors belong to the model the alias leads to
-(the core's file of [model names](#names-of-models)): when it names another one, they are made
-anew. Another model served under the same name is not noticed.
+(the core's file of [model names](#names-of-models)): when it names another one, or none any
+more, they are made anew. Another model served under the same name is not noticed.
 
 **Data class.** A request for vectors, of a file or of a question, carries the higher of
 `WORK_FILE_DATA_CLASS` and the class of the conversation, so lowering a setting sends no file of an

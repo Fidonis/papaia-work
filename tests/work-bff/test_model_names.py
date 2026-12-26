@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import FakeLiteLLM, read_events
+from conftest import FakeLiteLLM, assert_envelope, read_events
 from work_bff.engine import names
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.names import Behind
@@ -118,6 +118,62 @@ async def test_the_file_names_the_model_behind_an_embedding_alias(tmp_path: Path
     await llm.aclose()
 
 
+def test_a_stored_choice_that_is_no_longer_offered_counts_as_none(
+    stack: Callable[..., TestClient], fake_llm: FakeLiteLLM, tmp_path: Path
+) -> None:
+    both = ("papaia-chat", "papaia-structured")
+    client = stack(names_file(tmp_path, papaia_chat=["one"]), *both)
+    old = "papaia-structured"
+    cid = client.post("/api/v1/conversations", json={"model": old}).json()["id"]
+    client.patch("/api/v1/me/settings", json={"default_model": old})
+
+    # The core takes the alias off the key of the workplace.
+    fake_llm.model_info = [{"model_name": "papaia-chat"}]
+    created = client.post("/api/v1/conversations", json={"model": old})
+    assert created.status_code == 201, created.text
+    for conversation in (cid, created.json()["id"]):
+        url = f"/api/v1/conversations/{conversation}/messages"
+        body = {"content": "Hallo", "locale": "de", "model": old}
+        read_events(client.post(url, json=body))
+        stored = client.get(f"/api/v1/conversations/{conversation}").json()
+        assert stored["model"] == "papaia-chat"
+    assert [request["model"] for request in fake_llm.requests] == ["papaia-chat"] * 2
+    # A model nobody stored is still refused.
+    refused = client.post("/api/v1/conversations", json={"model": "papaia-other"})
+    assert_envelope(refused, "WORK-CHAT-001", 422)
+
+
+async def test_the_file_takes_a_name_back(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/model/info":
+            return httpx.Response(403)
+        return httpx.Response(200, json={"data": [{"id": "papaia-chat"}, {"id": "papaia-embed"}]})
+
+    path = names_file(tmp_path, papaia_chat=["org/one"], papaia_embed=["vectors-one"])
+    llm = LLMClient(
+        base_url="http://x",
+        api_key="k",
+        timeout=5,
+        allowlist=[],
+        default_model="",
+        cache_seconds=0,
+        transport=httpx.MockTransport(handler),
+        not_chat=("papaia-embed",),
+        names_file=str(path),
+    )
+    assert await llm.shown() == {"papaia-chat": "org/one"}
+    # While the file cannot be read, what it last said stays.
+    path.write_text("{", encoding="utf-8")
+    assert await llm.shown() == {"papaia-chat": "org/one"}
+    assert await llm.model_behind("papaia-embed") == "vectors-one"
+    # The core leaves an alias out whose model has no name it may pass on: another model may
+    # stand behind it, so neither the name nor the mark of the vectors stays.
+    names_file(tmp_path)
+    assert await llm.shown() == {}
+    assert await llm.model_behind("papaia-embed") == ""
+    await llm.aclose()
+
+
 def test_a_gateway_that_tells_needs_no_file(
     make_client: Callable[..., TestClient], fake_llm: FakeLiteLLM
 ) -> None:
@@ -161,7 +217,7 @@ def test_a_file_that_cannot_be_read_counts_as_missing(
     path = tmp_path / "model-names.json"
     path.write_text(text, encoding="utf-8")
     with caplog.at_level(logging.WARNING):
-        assert names.read(str(path)) == {}
+        assert names.read(str(path)) is None
     assert "model names" in caplog.text
 
 

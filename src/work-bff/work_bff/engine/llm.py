@@ -90,10 +90,12 @@ class LLMClient:
         self._listed: set[str] = set()
         # Listed, but never offered for conversations: a route need not say what it is.
         self._not_chat = frozenset(not_chat)
-        # The models the deployments of each alias name, as far as the gateway says.
+        # The models the deployments of each alias name, as far as the gateway and the core say.
         self._behind: dict[str, str] = {}
-        # The file of the core that names them (`engine/names.py`), and alias to shown name.
+        # The file of the core that names them (`engine/names.py`), what it said when it could
+        # last be read, and alias to shown name.
         self._names_file = names_file
+        self._named: dict[str, names.Behind] = {}
         self._shown: dict[str, str] = {}
         self._lock = asyncio.Lock()
 
@@ -125,15 +127,19 @@ class LLMClient:
 
     def _name(self, offered: list[str]) -> None:
         """Take over what the core's file says of the aliases. Where it names one, that counts;
-        else what the gateway said, whose names carry a provider prefix (`provider/name`)."""
+        else what the gateway said, whose names carry a provider prefix (`provider/name`). A
+        file that is read replaces what it said before, so an alias it leaves out is unnamed
+        again; while it cannot be read, its last content stays."""
         known = names.read(self._names_file)
+        if known is not None:
+            self._named = known
         leading = {
             alias: tuple(sorted({m.split("/", 1)[-1] for m in found.split(",")}))
             for alias, found in self._behind.items()
         }
-        leading |= {alias: entry.models for alias, entry in known.items()}
-        self._behind |= {alias: ",".join(entry.models) for alias, entry in known.items()}
-        self._vision |= {alias for alias, entry in known.items() if entry.vision}
+        leading |= {alias: entry.models for alias, entry in self._named.items()}
+        self._behind |= {alias: ",".join(entry.models) for alias, entry in self._named.items()}
+        self._vision |= {alias for alias, entry in self._named.items() if entry.vision}
         self._shown = names.shown(offered, leading)
 
     async def shown(self) -> dict[str, str]:
@@ -217,6 +223,7 @@ class LLMClient:
             response.raise_for_status()
             listed = _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))
             self._listed = set(listed)
+            self._behind = {}
             return listed
         except httpx.HTTPStatusError as exc:
             raise LLMError("model_error", "model list refused", exc.response.status_code) from exc
