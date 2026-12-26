@@ -941,7 +941,8 @@ choice is the one above.
   older one answers 404, which counts as `map_unreachable`; the log line says so.
 - **Request.** Once per turn, and only when something needs it (a candidate of the choice, or a
   server switched on), and again at a call when that answer is older than the cache lifetime,
-  `POST {WORK_KNOWLEDGE_MAP_URL}/api/v1/candidates` with the person's token
+  `POST {WORK_KNOWLEDGE_MAP_URL}/api/v1/candidates` (the map of the core:
+  `http://knowledge-map-mcp:8200`, without `/mcp`) with the person's token
   exchanged for `WORK_KNOWLEDGE_MAP_AUDIENCE` (`mcp-knowledge-map`; the same exchange as for any
   server, the pairing has to exist) and the body `{"data_class": "<class of the conversation>"}`.
   No question text goes to the map. The address must be internal like those of `exchange`
