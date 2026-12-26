@@ -34,6 +34,14 @@ class ToolRef:
     # A writing tool that takes `CALL_KEY`: the workplace sets it, the model and the person do
     # not see it.
     call_key: bool = False
+    # The highest class of content a call may carry, where it is below `max_class`. `max_class`
+    # stays the class a result without one counts as.
+    input_class: str = ""
+
+    @property
+    def limit(self) -> str:
+        """The highest class of content a call of this tool may carry."""
+        return self.input_class or self.max_class
 
 
 @dataclass(frozen=True, slots=True)

@@ -121,6 +121,8 @@ class Offered:
     access: str
     # The id of the catalogue entry its server follows; empty for a server added by hand.
     entry: str = ""
+    # The highest class of content a call may carry, where it is below `max_class`.
+    input_class: str = ""
 
 
 # The detail of a server that refused the person (HTTP 403 to their own call, `client.py`).
@@ -667,6 +669,7 @@ class McpService:
                             input_schema=tool.input_schema or {"type": "object"},
                             access=tool.access,
                             entry=entry,
+                            input_class=directory.takes_up_to(row, name, tool.access),
                         )
                     )
         return offered

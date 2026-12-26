@@ -41,7 +41,8 @@ again. The binding stays local until a later papaia-kit release brings the same 
 `read` and `check` as reading, `write`, `send` and `delete` as writing. Each tool is still
 approved on its own after an administrator listed the tools. A tool the server reports but the
 entry does not declare is never offered (kit contract: highest data class, not writable). The
-highest `data_class_max` of the operations is the proposed maximum data class.
+highest `data_class_max` of the operations is the proposed maximum data class of the server; a
+writing operation is further held at its own `data_class_max` (`takes_up_to`).
 """
 
 from __future__ import annotations
@@ -268,6 +269,21 @@ def proposed_access(server: McpServer, info: ToolInfo) -> str:
     if access is None and declared(server) is None and info.read_only_hint is True:
         return "read"
     return "read" if access == "read" else "write"
+
+
+def takes_up_to(server: McpServer, tool: str, access: str) -> str:
+    """The highest data class of content a call of `tool` may carry: the server's maximum class,
+    and for a writing operation of the catalogue never above its `data_class_max`, which is the
+    class declared by the provider or lowered by the operator. Writing is what the catalogue or
+    the administrator says it is. Reading operations follow the server's class alone."""
+    entry = catalogue_of(server)
+    proposed = (server.config or {}).get("suggested_access") or {}
+    if entry is None or (access == "read" and proposed.get(tool) != "write"):
+        return server.max_class
+    operation_class = (entry.get("tool_classes") or {}).get(tool)
+    if operation_class not in DATA_CLASSES:
+        return server.max_class
+    return min(server.max_class, str(operation_class), key=class_rank)
 
 
 # --- reconciliation -------------------------------------------------------------------------

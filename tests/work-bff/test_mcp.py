@@ -112,7 +112,7 @@ def qdrant_entry(**fields: Any) -> dict[str, Any]:
         description={"de": "Sammlungen durchsuchen", "en": "Search collections"},
         operations=[
             operation("search", data_class="confidential"),
-            operation("delete_collection", "delete"),
+            operation("delete_collection", "delete", data_class="confidential"),
         ],
         **fields,
     )

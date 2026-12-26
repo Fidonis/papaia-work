@@ -75,6 +75,7 @@ from work_bff.engine.prompts import held_context, hold_context
 from work_bff.engine.tools import CALL_KEY, ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
+from work_bff.mcp.directory import takes_up_to
 
 logger = logging.getLogger(__name__)
 
@@ -570,6 +571,7 @@ async def prepare_resume(
             access="write",
             external=row.external,
             max_class=server.max_class if server is not None else row.data_class,
+            input_class=takes_up_to(server, action.tool, "write") if server is not None else "",
         )
         resume = Resume(
             message_tool_id=row.id,
@@ -765,7 +767,7 @@ async def stream_turn(
             # Also a confirmed write is not run on a server below the class: the server may
             # have been lowered or a class setting raised while it waited, or it waited since
             # before servers were offered by the class of the conversation.
-            withheld = not takes(resume.ref.max_class, request_class)
+            withheld = not takes(resume.ref.limit, request_class)
             if resume.confirmed and toolbox is not None and not withheld:
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "confirmed"})
                 running.add(resume.message_tool_id)
@@ -881,7 +883,7 @@ async def stream_turn(
                     continue
                 # Against the class of the call that asked: the arguments of the other calls
                 # it made were written before any of their results.
-                if not takes(ref.max_class, asked):
+                if not takes(ref.limit, asked):
                     messages.append(_tool_note(call_id, _withheld_note(ref)))
                     continue
                 try:
@@ -905,7 +907,7 @@ async def stream_turn(
             # server, and no confirmation is asked for what would not run.
             write: tuple[ToolRef, str, dict[str, Any]] | None = None
             for ref, call_id, arguments in writes:
-                if not takes(ref.max_class, request_class):
+                if not takes(ref.limit, request_class):
                     messages.append(_tool_note(call_id, _withheld_note(ref)))
                 elif write is None:
                     write = (ref, call_id, arguments)
@@ -1034,17 +1036,22 @@ def _nested_within(value: object, levels: int) -> bool:
 def _taking(
     toolbox: ToolBox | None, specs: list[dict[str, Any]], data_class: str
 ) -> list[dict[str, Any]]:
-    """The tools of `specs` whose server takes content of `data_class`."""
+    """The tools of `specs` that take content of `data_class`."""
     if toolbox is None:
         return []
     refs = [(spec, toolbox.lookup(spec["function"]["name"])) for spec in specs]
-    return [spec for spec, ref in refs if ref is not None and takes(ref.max_class, data_class)]
+    return [spec for spec, ref in refs if ref is not None and takes(ref.limit, data_class)]
 
 
 def _withheld_note(ref: ToolRef) -> str:
+    # Named by the tool where the server itself still takes the conversation: its other tools
+    # stay usable.
+    what = ref.server_title
+    if ref.limit != ref.max_class:
+        what = f"{ref.tool_title or ref.tool} of {ref.server_title}"
     return (
-        f"{ref.server_title} is not offered: the conversation holds content above its data "
-        "class. It was not run."
+        f"{what} is not offered: the conversation holds content above its data class. It was "
+        "not run."
     )
 
 

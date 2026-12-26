@@ -309,7 +309,7 @@ means an installation without a catalogue.
   id changed;
 - `operations` with `via: tools` are the proposal for the tool review: `read` and `check` as
   reading, `write`, `send` and `delete` as writing (§8.3). Their highest `data_class_max` is the
-  proposed maximum data class;
+  proposed maximum data class; a writing operation is also held at its own (§10.2);
 - `azp` lists the clients approved for the audience. With `azp` and without the workplace's
   client (`WORK_OIDC_CLIENT_ID`, `papaia-work`) the entry is "nicht für den Arbeitsplatz
   freigegeben": administrators see it with that note, nobody is offered it, and no token is
@@ -628,6 +628,11 @@ What the person sees per server in the menu:
   is not offered, also within a step once a result raises the class. It stays switched on: its
   chip is marked and a note names the server, the conversation's class and the server's maximum.
   A write that waits for confirmation on such a server is not run.
+- **Writing operations.** A writing tool of the platform catalogue takes content only up to the
+  `data_class_max` of its operation, as the provider declares or the operator lowered it, also on
+  a server approved for more. Writing is what the catalogue or the administrator says it is. Above
+  that class the tool is not offered, a waiting write is not run, and the server's other tools
+  stay; keeping a file follows the same rule. Reading tools follow the server's class.
 - **Where the menu is.** Wherever the person talks to the partner (decided 2026-11-22):
   - in the composer of the start page, before the conversation exists; the selection starts with
     the defaults, and is sent along when the conversation is created if the person changed it;
