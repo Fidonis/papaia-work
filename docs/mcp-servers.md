@@ -739,7 +739,8 @@ lowers that while the read waits. A server that keeps data of several classes se
 above it: the search server counts a person's own documents, which are `personal`, for an
 operation of that class. A server approved with a lower maximum class keeps it, and its widget
 shows the error state until an administrator raises the class. A result the server itself names
-above the class of the call (`_meta` `papaia/data_class`) is not shown.
+above the class of the call (`_meta` `papaia/data_class`) is not shown; a value off the scale
+counts as the highest class.
 
 **The answer** is the module's and therefore foreign content: the structured content of the
 result, or its single text read as JSON.

@@ -442,8 +442,9 @@ class WidgetService:
                             may_repeat=True,
                             route_class=named,
                         )
+                        # A class off the scale counts as the highest (`class_rank`).
                         held = result.data_class
-                        if named and held in DATA_CLASSES and above(held, named):
+                        if named and held is not None and above(held, named):
                             level, code = logging.WARNING, "result_above_class"
                         else:
                             return answer(result, widget, item.catalog, principal.roles)

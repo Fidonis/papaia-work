@@ -962,8 +962,8 @@ def test_a_server_lowered_while_a_read_waits_is_asked_for_less(  # type: ignore[
         ("internal", "ok"),
         ("personal", "ok"),
         ("confidential", "error"),
-        # Not a class of the platform: the server names none.
-        ("secret", "ok"),
+        # Not a class of the platform: it counts as the highest one.
+        ("secret", "error"),
     ],
 )
 def test_a_result_above_the_class_named_is_not_shown(  # type: ignore[no-untyped-def]
