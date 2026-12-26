@@ -253,6 +253,24 @@ All notable changes to this project are documented in this file. The format foll
   beside an analysis or a mailbox are left out, as in the list. Tool results, reasoning and the
   content of files are not searched. The terms travel in the body of the new
   `POST /api/v1/conversations/search` and are not logged.
+- **Tool servers bound to the knowledge map**: with `WORK_KNOWLEDGE_MAP_BINDING=true` and
+  `WORK_KNOWLEDGE_MAP_URL` the workplace asks the map, with the person's token exchanged for
+  `mcp-knowledge-map` and the data class of the conversation (no question text), which servers may
+  be offered for the person and that class; each server still checks the person's token itself.
+  Only the intersection with the workplace's own list is offered, with the tools the map lists,
+  and the model chooses by the map's texts. Servers marked `unverified` and **servers added by
+  hand** are offered only with `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED`; a catalogue server that no
+  knowledge source of the map describes counts as `unverified`, and the map's own tool server is
+  not offered. The class the map names for a tool holds for the whole step. `..._REQUIRE_CLASS_CHECK`
+  (on by default) leaves out servers whose class limits the map does not know: with a map without
+  catalogue limits the binding offers no tool server until they are declared or the check is
+  switched off. Every call of a tool, a confirmed write included, is checked against the map
+  again. The reasons are shown in order of importance (at most three, then "and n more"); a map
+  that says no (401 or 403) is told from one that is out of reach. Servers a person switched on stay inside
+  the intersection. What the map excluded is shown under the answer. A map that is unreachable,
+  slower than `WORK_KNOWLEDGE_MAP_TIMEOUT` (2 s) or answers wrongly leaves the answer without
+  servers from outside, with a visible reason. Off by default; with it off the map is never
+  called and nothing changes. See [mcp-servers.md](docs/mcp-servers.md) §10.10.1.
 
 ### Changed
 

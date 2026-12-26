@@ -56,6 +56,7 @@ from work_bff.db import (
 from work_bff.mcp import builtin, directory, websearch
 from work_bff.mcp.client import McpSession, probe
 from work_bff.mcp.credentials import CredentialStore, DbCredentialStore
+from work_bff.mcp.knowledge_map import KnowledgeMap
 from work_bff.mcp.model import (
     DATA_CLASSES,
     INTERNAL_ONLY,
@@ -254,6 +255,10 @@ class McpService:
         )
         self._task: asyncio.Task[None] | None = None
         self._reconciled_at = 0.0
+        # The binding to the knowledge map; None (and never built) while it is off.
+        self.knowledge_map: KnowledgeMap | None = (
+            KnowledgeMap(self) if settings.knowledge_map_binding else None
+        )
 
     @property
     def sessionmaker(self) -> async_sessionmaker[AsyncSession]:
@@ -544,6 +549,8 @@ class McpService:
         """A session of the person ended: drop the exchanged tokens and the tool lists (§9.4)."""
         if self.exchange is not None:
             self.exchange.forget(sub)
+        if self.knowledge_map is not None:
+            self.knowledge_map.forget(sub)
         self.forget(sub)
 
     async def _warm(
@@ -782,12 +789,19 @@ class McpService:
     async def _exchanged_token(self, server: McpServer, principal: Principal) -> str:
         """A token for the server's audience alone (§9.3); the kit caches it per person and
         audience, bound to the session's access token."""
-        if self.exchange is None or not server.audience:
+        if not server.audience:
+            raise McpError("no_token", "token exchange needs the identity provider", 409)
+        return await self.audience_token(principal, server.audience)
+
+    async def audience_token(self, principal: Principal, audience: str) -> str:
+        """A token for `audience` alone, exchanged for the person's own (§9.3), cached by the
+        kit per person and audience."""
+        if self.exchange is None:
             raise McpError("no_token", "token exchange needs the identity provider", 409)
         subject = await self._session_token(principal)
         try:
             token = await self.exchange.token(
-                subject, server.audience, correlation_id=current_correlation_id()
+                subject, audience, correlation_id=current_correlation_id()
             )
         except ExchangeError as exc:
             # `reason` is one of the kit's fixed words, never a text of the identity provider.
@@ -800,7 +814,7 @@ class McpService:
                 logger.warning(
                     "token exchange for audience %s refused: the identity provider grants the "
                     "client %s no exchange for it (in the papaia stack: no confirmed pairing)",
-                    server.audience,
+                    audience,
                     self.settings.oidc_client_id,
                 )
             raise McpError(code, exc.reason, exc.status) from None

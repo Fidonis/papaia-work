@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -136,8 +136,11 @@ class McpToolBox:
         route_class: Callable[[], str | None] | None = None,
         knowledge_search: str = "",
         files: FileSearch | None = None,
+        bound: Callable[[McpServer | None, str], Awaitable[str | None]] | None = None,
     ) -> None:
         self._service = service
+        # The knowledge map's refusal of a call (reason), asked at every call; None: not bound.
+        self._bound = bound
         # The files of the conversation, for `search_files`.
         self._files = files
         self._principal = principal
@@ -225,6 +228,12 @@ class McpToolBox:
         self, ref: ToolRef, arguments: dict[str, Any], *, may_repeat: bool
     ) -> ToolOutcome:
         server = await self._service.server(ref.server_id)
+        if self._bound is not None and (reason := await self._bound(server, ref.tool)):
+            return _failed(
+                f"Not run: the knowledge map does not allow this server or tool here ({reason}).",
+                ref.max_class,
+                "unavailable",
+            )
         if ref.access == "write" and self._writes is not None:
             return await self._writes.confirmed(
                 server, ref, lambda: self._call(server, ref, arguments, may_repeat=may_repeat)

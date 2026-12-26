@@ -231,6 +231,19 @@ export interface ToolPick {
   sign_in: boolean;
   /** And is asked to with this answer: once in a conversation. */
   ask: boolean;
+  /** Set: no pick but a note on why the server was not offered (the knowledge map is bound). */
+  reason?:
+    | "class_too_high"
+    | "no_access"
+    | "unverified"
+    | "not_in_map"
+    | "not_offered"
+    | "class_unchecked"
+    | "map_refused"
+    | "map_unreachable"
+    | "more";
+  /** With the reason "more": how many further servers were not offered and are not listed. */
+  count?: number;
 }
 
 export type ToolStatus =

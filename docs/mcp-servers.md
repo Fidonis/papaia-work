@@ -906,6 +906,120 @@ start without it.
   is asked, and no switch is shown. What people and conversations had set stays and applies again
   with `on` (default).
 
+### 10.10.1 Bound to the knowledge map
+
+With `WORK_KNOWLEDGE_MAP_BINDING=true` the workplace asks the knowledge map which servers may be
+offered for the person and the class of the conversation, and offers nothing else from outside.
+The map does not control access to data: each server still checks the person's token itself. Off
+(default), nothing of this applies: the map is not called, no client for it is built, and the
+choice is the one above.
+
+> **Cost of switching it on: the class check.** `WORK_KNOWLEDGE_MAP_REQUIRE_CLASS_CHECK` is on by
+> default: a server for which the map lists no tools, or whose tools have no declared data-class
+> limit, is not offered (reason `class_unchecked`). On an installation whose map has no catalogue
+> limits, switching the binding on therefore offers **no tool server** until the limits are
+> declared in the catalogue or the setting is switched off (`false`; the workplace's own class
+> check then still applies).
+
+> **Cost of switching it on: servers added by hand.** The map knows servers by their catalogue
+> entry. A server an administrator added by hand has none, so with the binding on it is treated
+> like one the map marks `unverified`: it is **not offered** (reason `not_in_map`) unless
+> `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED=true` (and, with the class check on, still `class_unchecked`,
+> since the map knows nothing of them). Before switching the binding on, check *Verwaltung ›
+> Werkzeuge* for such servers.
+
+> **Cost of switching it on: servers no knowledge source describes.** The map marks a server of the
+> platform catalogue as `unverified` while none of its knowledge sources names it. Such a server is
+> **not offered** (reason `unverified`) unless `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED=true`; declare
+> the sources on the map first, the web search among them where it is used.
+
+> **The map's own tool server.** The map does not list itself among its candidates, so the
+> workplace does not offer the map's tools (`find_knowledge_source` and the others) while the
+> binding is on, also where an administrator approved them.
+
+- **Map release.** The binding needs a release of the map that has `POST /api/v1/candidates`. An
+  older one answers 404, which counts as `map_unreachable`; the log line says so.
+- **Request.** Once per turn, and only when something needs it (a candidate of the choice, or a
+  server switched on), and again at a call when that answer is older than the cache lifetime,
+  `POST {WORK_KNOWLEDGE_MAP_URL}/api/v1/candidates` (the map of the core:
+  `http://knowledge-map-mcp:8200`, without `/mcp`) with the person's token
+  exchanged for `WORK_KNOWLEDGE_MAP_AUDIENCE` (`mcp-knowledge-map`; the same exchange as for any
+  server, the pairing has to exist) and the body `{"data_class": "<class of the conversation>"}`.
+  No question text goes to the map. The address must be internal like those of `exchange`
+  servers: the person's token goes nowhere else. The answer lists `candidates` (`server_id`,
+  `text`, `tools`, `class_checked`, `unverified`, ...) and `excluded` servers with
+  `class_too_high` or `no_access`. `server_id` is the catalogue id of the directory entry.
+- **What is offered.** The intersection of the workplace's own list (approval, access, the
+  server's own refusals, the class a server takes, the administrator's exclusion from the choice)
+  and the map's candidates. The workplace never adds a server the map did not return. A server
+  marked `unverified`, and a server added by hand, is offered only with
+  `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED=true`. The calculation tools and the file search are the
+  workplace's own and stay.
+- **Tools.** Of a server in the intersection only the tools in the map's `tools[]` are offered,
+  beside the workplace's own class check. If the map lists none for a candidate, the candidate
+  counts as not class-checked: with `WORK_KNOWLEDGE_MAP_REQUIRE_CLASS_CHECK` (default on) it is
+  not offered (`class_unchecked`); switched off, the workplace's own tool filter applies. The
+  workplace's own class check applies to every server either way. A server of which the map lists
+  none of the approved tools is left out of the choice, with the note `class_too_high` where the
+  map withheld tools for the class and `not_offered` otherwise.
+- **Class limits within a step.** The class a tool's entry in `tools[]` names (`max_class`) limits
+  it like the class of a writing operation (§10.2), reading tools included: once a result raises
+  the class of the step above it, the tool is not offered and not run, and with the memory of the
+  platform its name towards the model gateway starts with `x_` where the gateway would tell it
+  more. So the map is not asked again for the higher class.
+- **At the call.** The binding is enforced where a tool is called, not only where the list is
+  built: every call the assistant makes (`McpToolBox`) is checked against the map's answer for
+  this person and class, taken from the cache or asked for again once it is older than
+  `WORK_KNOWLEDGE_MAP_CACHE_SECONDS`, also within a long step. A server or tool outside it is
+  refused, also a write the person has confirmed, and also while the map is unreachable. A
+  confirmed write that the map no longer allows is not run: the step goes on as expired, with the
+  reason shown. The answer after a decision says what is not offered now; the notes of the
+  question stay with the paused answer.
+- **Not covered.** Calls no assistant drives read and write as before: the start page widgets
+  (§10.6), keeping a file among the person's own documents and taking it back
+  ([work-bff.md](work-bff.md#keep-a-file-among-the-own-documents); removal never depends on the
+  map), and the listing of a server's tools for the administrator and the menu.
+- **What the model reads.** For each candidate the map's `text`, in place of title, description
+  and tool names. The workplace cuts a description at 500 characters, but the map's text is
+  cut only at `WORK_KNOWLEDGE_MAP_TEXT_CHARS`, default 1600, the map's budget per server. Do not
+  set it below that budget.
+- **Servers switched on by hand.** They stay inside the intersection too, also where the
+  automatic choice is off for the conversation. One the map did not return is not offered and gets
+  the note `not_in_map`. Servers that are only on by default are dropped without a note unless the
+  map excluded them.
+- **Reasons.** What the map excludes and the workplace would otherwise have offered is kept with
+  the answer in `tool_picks` as an entry with `reason` (`class_too_high`, `no_access`,
+  `unverified`, `not_in_map`, `class_unchecked`, `map_refused`, `map_unreachable`, and
+  `not_offered` for a server of which the map lists no approved tool, and for a reason of the map
+  this version does not know, which is logged once). Such
+  an entry is a note, never a pick; the interface shows "Nicht angeboten: ...". A plain pick has
+  no `reason`. At most three notes are shown, in this order of importance: `map_refused` and
+  `map_unreachable` (said once, alone), `no_access`, `class_too_high`, `class_unchecked`,
+  `unverified`, `not_in_map`, `not_offered`; within a reason the servers the person switched on
+  come before the default ones. If more were withheld, a last note (reason `more`, with `count`)
+  says how many ("und 6 weitere").
+- **Fail closed.** Unreachable, slower than `WORK_KNOWLEDGE_MAP_TIMEOUT` (2 s, the token exchange
+  included), an answer other than 200 or larger than 4 MiB, malformed JSON, or missing fields (`candidates`,
+  `excluded`, `class_checked`, text and id of a candidate): no automatic choice, no server from
+  outside for this answer (also none switched on), the note `map_unreachable`, one warning in the
+  log with the cause. When the map answers 401 or 403, or refuses the token exchange for its
+  audience, the note is `map_refused` instead ("the workplace is not approved for the map; an
+  administrator has to confirm the connection"), and the log line names the status; it fails
+  closed the same way. The failure is remembered for `WORK_KNOWLEDGE_MAP_FAILURE_SECONDS` (10 s)
+  per person, roles and class, so a map that is down is not asked for every question. The unbound
+  list is never a fallback.
+- **Cache.** An answer is reused for `WORK_KNOWLEDGE_MAP_CACHE_SECONDS` (60 s) for the same
+  person, roles and class; at most 512 are kept (the oldest go first), a fresh answer replaces the
+  cached one, and a session of the person that ends drops theirs. The `map_hash` is not used to
+  look anything up. A change on the map (a removed server, say) therefore takes effect in the
+  workplace after at most this time (default 60 s), the check at the call included.
+  With an invalid platform catalogue the map sends no tool limits; with the class check required
+  (default) no tool server is then offered until the catalogue is valid again.
+- **Logs and audit.** No question text reaches the map or the log. Like the choice's own request,
+  the call leaves no audit row.
+- **Start.** The address must be an internal host (a container name without a dot, or a host of
+  `WORK_MCP_INTERNAL_HOSTS`); the workplace does not start otherwise.
+
 **Measurement.** `scripts/tool-choice/` holds a fixed set of 40 questions against 14 synthetic
 servers with 100 tools (German and English, 31 that need a server, 9 that need none) and the script
 that measures a method on it. The request of the choice for this set has about 3600 characters.
@@ -916,7 +1030,8 @@ that measures a method on it. The request of the choice for this set has about 3
 | choice by a model | open | open | open | open | open |
 
 The choice by a model has not been measured: it needs a model behind a gateway
-(`measure.py --url … --model …`). The word search misses questions that share no word with a
+(`measure.py --url … --model …`); `--texts FILE` (a JSON object of server key to text) lets it read
+the knowledge map's texts instead of the descriptions, to measure the bound choice. The word search misses questions that share no word with a
 description ("Läuft der Mailserver wieder?") and English questions against German descriptions.
 
 ## 11. External servers and OAuth
@@ -1141,6 +1256,7 @@ The stream of W1 §6.4 gets the tool events filled in, plus one new event:
 | `WORK_MCP_CREDENTIALS_KEY` | encrypts provider tokens, personal keys and client secrets; comma-separated for rotation; without it, `oauth` and `key` are not available |
 | `WORK_MCP_MAX_TOOLS` | hard limit of active tools in a conversation (default 80) |
 | `WORK_TOOL_CHOICE` | automatic choice of servers for each question: `on` (default) or `off` (§10.10) |
+| `WORK_KNOWLEDGE_MAP_BINDING` | binds the servers to the knowledge map: `false` (default) or `true` (§10.10.1); the other `WORK_KNOWLEDGE_MAP_*` are listed there |
 | `WORK_MCP_IDLE_SECONDS` | tool lists and exchanged tokens are dropped after this time without use (default 900) |
 
 Outgoing connections to external servers honour the standard proxy variables, as `httpx` does.
