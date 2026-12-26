@@ -193,6 +193,8 @@
 .tool-args dd {
   margin: 0;
   overflow-wrap: anywhere;
+  /* A text to be confirmed keeps its lines: a page or a letter is unreadable without. */
+  white-space: pre-wrap;
 }
 
 .tool-confirm {

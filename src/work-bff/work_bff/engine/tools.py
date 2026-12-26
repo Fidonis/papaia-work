@@ -11,6 +11,11 @@ import secrets
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+# The argument of a writing tool of the platform that makes a repeated call the same call
+# (catalogue: `retry: idempotent`). A model writes the same key for two different actions
+# ("<tool>-<date>"), and the second would be taken for a repetition of the first and lost.
+CALL_KEY = "idempotency_key"
+
 
 @dataclass(frozen=True, slots=True)
 class ToolRef:
@@ -26,6 +31,9 @@ class ToolRef:
     max_class: str
     # Its results are listed as sources of the answer.
     lists_sources: bool = False
+    # A writing tool that takes `CALL_KEY`: the workplace sets it, the model and the person do
+    # not see it.
+    call_key: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, renderHook, screen, within } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 
 import { keys } from "@/api/queries";
 import type { McpServer, ToolLine } from "@/api/types";
 import { MessageView, type ViewMessage } from "@/features/chat/MessageView";
-import { answerSources, sourcesBefore, webAddress } from "@/features/chat/Sources";
+import { answerSources, laterText, sourcesBefore, webAddress } from "@/features/chat/Sources";
 import { HelpPage } from "@/features/help/HelpPage";
 import { ToolChips, useDraftTools, type ToolSelection } from "@/features/tools/ToolsMenu";
 import { I18nProvider } from "@/i18n";
@@ -59,15 +59,15 @@ describe("an answer that searched the web", () => {
     const list = screen.getByRole("region", { name: "Quellen" });
     const links = within(list).getAllByRole("link");
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      [MINISTRY.title, MINISTRY.url],
       [NEWS.title, NEWS.url],
+      [MINISTRY.title, MINISTRY.url],
     ]);
     expect(links[0]).toHaveAttribute("rel", "noopener noreferrer nofollow");
     expect(within(list).getByText(MINISTRY.url)).toBeInTheDocument();
 
     const cited = container.querySelectorAll(".md a");
     // "Quelle" becomes the number, a text of its own keeps it; an invented address gets none.
-    expect([...cited].map((a) => a.textContent)).toEqual(["[2]", "Ministerium[1]", "dort"]);
+    expect([...cited].map((a) => a.textContent)).toEqual(["[1]", "Ministerium[2]", "dort"]);
   });
 
   it("shows the sent terms on the collapsed line, also of a failed search", () => {
@@ -81,14 +81,83 @@ describe("an answer that searched the web", () => {
       expect(webAddress(url)).toBeNull();
     }
     const unsafe = search({ sources: [{ title: "x", url: "javascript:alert(1)" }] });
-    expect(answerSources({ tools: [unsafe], content: "" }, [])).toEqual([]);
+    expect(answerSources({ tools: [unsafe], content: "" }, [])).toEqual({ cited: [], searched: [] });
   });
 
   it("lists an earlier source again only where the answer cites exactly it", () => {
     const before = sourcesBefore([{ tools: [search()] }, { tools: [] }]);
     expect(before).toEqual([[], [MINISTRY, NEWS]]);
     const content = `Wie gesagt ([1](${MINISTRY.url})). Anderes: ${NEWS.url}-mehr`;
-    expect(answerSources({ tools: [], content }, before[1] ?? [])).toEqual([MINISTRY]);
+    expect(answerSources({ tools: [], content }, before[1] ?? [])).toEqual({ cited: [MINISTRY], searched: [] });
+  });
+
+  it.each([
+    ["an address before a full stop", "Laut https://www.bund.de/haushalt."],
+    ["another form of the same address", "So [1](HTTPS://WWW.BUND.DE:443/haushalt)."],
+    ["an address in emphasis", "Siehe **https://www.bund.de/haushalt**"],
+    ["a link by name", "Siehe [hier][amt].\n\n[amt]: https://www.bund.de/haushalt"],
+  ])("calls %s a citation", (_, content) => {
+    const { cited, searched } = answerSources({ tools: [search()], content }, []);
+    expect(cited).toEqual([MINISTRY]);
+    expect(searched).toEqual([NEWS]);
+  });
+
+  it.each([
+    ["a block of code", "```\nhttps://www.bund.de/haushalt\n```"],
+    ["a span of code", "`[1](https://www.bund.de/haushalt)`"],
+    ["a longer address", "https://www.bund.de/haushalt/2027"],
+    ["a link not yet closed", "[1](https://www.bund.de/hau"],
+  ])("does not take %s for a citation", (_, content) => {
+    expect(answerSources({ tools: [search()], content }, []).cited).toEqual([]);
+  });
+
+  it("numbers a link whatever its address is written like", () => {
+    const sources = [
+      { title: "Wurzel", url: "https://example.org" },
+      { title: "Filter", url: "https://example.org/a?f[name]=x|y" },
+    ];
+    const content = "Eins [1](https://example.org/), zwei [2](https://example.org/a?f[name]=x|y).";
+    const { container } = show(view(answer(content, [search({ sources })])));
+    expect([...container.querySelectorAll(".md a")].map((a) => a.textContent)).toEqual(["[1]", "[2]"]);
+    expect(screen.queryByRole("region", { name: /^Durchsucht/ })).not.toBeInTheDocument();
+  });
+
+  it("waits with the uncited hits until an answer that asks for a confirmation is complete", () => {
+    const write = search({ id: "t2", access: "write", status: "pending", action_id: "a1", sources: null });
+    const paused = answer("Ich lege das an.", [search(), write]);
+    const after = { ...answer(`Angelegt, siehe [1](${NEWS.url}).`, []), id: "m2" };
+    const question = { ...answer("", []), id: "m0", role: "user" as const };
+
+    expect(laterText([question, paused])).toEqual(["", null]);
+    const resolved = answer("Ich lege das an.", [search(), { ...write, status: "done", action_id: null }]);
+    expect(laterText([question, resolved, { ...after, status: "streaming" }])).toEqual(["", null, null]);
+    const later = laterText([question, resolved, after]);
+    expect(later).toEqual(["", `${after.content}\n\n`, ""]);
+    // The hit the answer cites after the confirmation is not listed as uncited before it.
+    expect(answerSources(resolved, []).searched).toEqual([MINISTRY, NEWS]);
+    show(
+      <MessageView conversationId="c1" message={resolved} later={later[1]} partnerName="papaia" isLast busy={false} />,
+    );
+    const hits = screen.getByRole("region", { name: /^Durchsucht/ });
+    expect(within(hits).getAllByRole("link").map((a) => a.textContent)).toEqual([MINISTRY.title]);
+    cleanup();
+
+    show(
+      <MessageView conversationId="c1" message={paused} later={null} partnerName="papaia" isLast busy={false} />,
+    );
+    expect(screen.queryByRole("region", { name: /^Durchsucht/ })).not.toBeInTheDocument();
+  });
+
+  it("does not call a hit the answer does not cite a source", () => {
+    const { unmount } = show(view(answer("Dazu habe ich nichts gefunden.")));
+    expect(screen.queryByRole("region", { name: "Quellen" })).not.toBeInTheDocument();
+    const list = screen.getByRole("region", { name: "Durchsucht, in der Antwort nicht genannt" });
+    expect(within(list).getAllByRole("link").map((a) => a.textContent)).toEqual([MINISTRY.title, NEWS.title]);
+    unmount();
+
+    show(view(answer(`Siehe [1](${NEWS.url}).`)));
+    expect(within(screen.getByRole("region", { name: "Quellen" })).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: /^Durchsucht/ })).getByText(MINISTRY.title)).toBeInTheDocument();
   });
 });
 

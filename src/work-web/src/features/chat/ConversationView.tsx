@@ -16,7 +16,7 @@ import { currentModel, type Attachment } from "./files";
 import { ConversationMemory } from "./MemoryChoice";
 import { MessageView, type ViewMessage } from "./MessageView";
 import { ConversationModelSelect } from "./ModelSelect";
-import { sourcesBefore } from "./Sources";
+import { laterText, sourcesBefore } from "./Sources";
 import { useIndexingRefresh } from "./useIndexingRefresh";
 import { ConnectionCard } from "./ToolLines";
 import { useLiveTurn, useTurns, type LiveTurn } from "./turns";
@@ -113,6 +113,7 @@ export function ConversationView({
     [conversation.data, live],
   );
   const earlierSources = useMemo(() => sourcesBefore(messages), [messages]);
+  const later = useMemo(() => laterText(messages), [messages]);
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
 
   // Keep the newest text in view while it streams, unless the person scrolled up.
@@ -272,6 +273,7 @@ export function ConversationView({
             <MessageView
               key={message.id}
               earlierSources={earlierSources[index]}
+              later={later[index]}
               message={message}
               found={message.id === found}
               partnerName={partner}
@@ -299,6 +301,7 @@ export function ConversationView({
               onDecide={decide}
               dataClass={conversation.data?.data_class}
               searching={searching}
+              keepFiles={me.data?.files?.keep}
               readAloud={me.data?.voice?.read_aloud}
             />
           ))}

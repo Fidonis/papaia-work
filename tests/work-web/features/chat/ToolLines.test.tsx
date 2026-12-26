@@ -38,6 +38,20 @@ function setup(tools: ToolLine[]) {
 }
 
 describe("ToolLines", () => {
+  it("shows the fields of an object on their own lines", () => {
+    setup([line({ arguments: { workflow: "rueckruf", input: { name: "Frau Huber", tage: 2 }, leer: {}, liste: [1] } })]);
+    expect(screen.getAllByRole("term").map((e) => e.textContent)).toEqual(["workflow", "input: name", "input: tage", "leer", "liste"]);
+    expect(screen.getByText("Frau Huber")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ "input: tage": 9, input: { tage: 2 } }, ["input: tage", "input"]],
+    [{ input: { "a: b": 1 } }, ["input"]],
+  ])("splits no object whose fields could be taken for others (%j)", (values, labels) => {
+    setup([line({ arguments: values })]);
+    expect(screen.getAllByRole("term").map((e) => e.textContent)).toEqual(labels);
+  });
+
   it("asks before a write runs", async () => {
     const { onDecide } = setup([line()]);
     expect(screen.getByRole("group", { name: "Aktion bestätigen" })).toBeInTheDocument();

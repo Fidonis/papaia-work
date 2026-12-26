@@ -45,7 +45,7 @@ action.delete: Löschen
 conversation.untitled: Unbenanntes Gespräch
 export.user: Sie
 export.searched: "Gesucht:"
-export.sources: "Quellen:"
+export.sources: "Suchtreffer:"
 export.page: Seite
 export.pages: Seiten
 export.personal: persönliche Dokumente

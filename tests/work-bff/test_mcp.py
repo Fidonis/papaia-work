@@ -3,6 +3,7 @@ selection per conversation, the tool loop with confirmations, and external sign-
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import sqlite3
@@ -45,7 +46,7 @@ from work_bff.db import McpServer
 from work_bff.mcp import directory
 from work_bff.mcp.model import McpError, ToolResult
 from work_bff.mcp.service import McpService, Offered
-from work_bff.mcp.toolbox import McpToolBox, refusal_code
+from work_bff.mcp.toolbox import McpToolBox, refusal_code, takes_call_key
 
 KEY = "mcp-credentials-key-with-32-characters!!"
 SECRET = "client-secret"
@@ -999,6 +1000,114 @@ def test_writing_tool_waits_for_confirmation(  # type: ignore[no-untyped-def]
     # A second click cannot run it twice.
     assert_envelope(again, "WORK-CHAT-006", 409)
     assert len(qdrant.calls) == 1
+
+
+def test_the_workplace_sets_the_key_of_a_confirmed_write(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM
+) -> None:
+    schema = {
+        "type": "object",
+        "required": ["q", "idempotency_key"],
+        "properties": {"q": {"type": "string"}, "idempotency_key": {"type": "string"}},
+    }
+    next(t for t in qdrant.tools if t["name"] == "delete_collection")["inputSchema"] = schema
+    client = mcp_client()
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    # A model writes the same key for two different actions.
+    for name in ("alt", "neu"):
+        wanted = {"q": name, "idempotency_key": "delete-2026-12-25"}
+        fake_llm.queue = [[tool_call("qdrant__delete_collection", wanted), "[DONE]"]]
+        path = f"/api/v1/conversations/{conversation}"
+        events = read_events(client.post(f"{path}/messages", json={"content": name}))
+        offered = {t["function"]["name"]: t["function"] for t in fake_llm.requests[-1]["tools"]}
+        assert offered["qdrant__delete_collection"]["parameters"] == {
+            "type": "object",
+            "required": ["q"],
+            "properties": {"q": {"type": "string"}},
+        }
+        requested = next(data for kind, data in events if kind == "confirm.requested")
+        assert requested["arguments"] == {"q": name}
+        fake_llm.queue = [[delta("Erledigt."), "[DONE]"]]
+        client.post(f"{path}/actions/{requested['action_id']}", json={"decision": "confirm"})
+        assert qdrant.calls[-1] == (
+            "delete_collection",
+            {"q": name, "idempotency_key": requested["id"]},
+        )
+    first, second = (arguments["idempotency_key"] for _, arguments in qdrant.calls)
+    assert first != second
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [httpx.ReadTimeout("no answer"), RuntimeError("stopped mid-call")],
+    ids=["timeout", "stopped"],
+)
+def test_a_write_proposed_again_keeps_its_key_until_it_succeeded(  # type: ignore[no-untyped-def]
+    mcp_client, qdrant: FakeMcpServer, fake_llm: FakeLiteLLM, lost: Exception
+) -> None:
+    schema = {
+        "type": "object",
+        "required": ["q", "idempotency_key"],
+        "properties": {"q": {"type": "string"}, "idempotency_key": {"type": "string"}},
+    }
+    next(t for t in qdrant.tools if t["name"] == "delete_collection")["inputSchema"] = schema
+    client = mcp_client()
+    sign_in(client)
+    conversation = _conversation_with_qdrant(client)
+    path = f"/api/v1/conversations/{conversation}"
+
+    def confirmed() -> str:
+        """The model proposes the same call, the person confirms; the key it ran with."""
+        wanted = tool_call("qdrant__delete_collection", {"q": "alt"})
+        fake_llm.queue = [[wanted, "[DONE]"]]
+        events = read_events(client.post(f"{path}/messages", json={"content": "alt"}))
+        requested = next(data for kind, data in events if kind == "confirm.requested")
+        fake_llm.queue = [[delta("Gut."), "[DONE]"]]
+        with contextlib.suppress(RuntimeError):
+            client.post(f"{path}/actions/{requested['action_id']}", json={"decision": "confirm"})
+        return str(qdrant.calls[-1][1]["idempotency_key"])
+
+    def fail() -> None:
+        raise lost
+
+    # The server got the call, the workplace never got the answer: it may have run.
+    qdrant.on_call = fail
+    first = confirmed()
+    assert confirmed() == first
+    qdrant.on_call = None
+    assert confirmed() == first
+    # It has succeeded now: the same call is the next action.
+    assert confirmed() != first
+
+
+@pytest.mark.parametrize(
+    ("key", "external", "access", "keyed"),
+    [
+        ({"type": "string"}, False, "write", True),
+        ({"type": ["string", "null"]}, False, "write", True),
+        ({"anyOf": [{"type": "string"}, {"type": "null"}]}, False, "write", True),
+        ({"type": "integer"}, False, "write", False),
+        ({"type": "string"}, True, "write", False),
+        ({"type": "string"}, False, "read", False),
+    ],
+)
+def test_which_tools_get_their_key_from_the_workplace(
+    key: dict[str, Any], external: bool, access: str, keyed: bool
+) -> None:
+    offered = Offered(
+        server_id="s",
+        server_slug="s",
+        server_title="S",
+        external=external,
+        max_class="internal",
+        name="t",
+        title="T",
+        description="",
+        input_schema={"type": "object", "properties": {"idempotency_key": key}},
+        access=access,
+    )
+    assert takes_call_key(offered) is keyed
 
 
 def test_declined_write_is_not_run(  # type: ignore[no-untyped-def]

@@ -167,8 +167,8 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 - *Konten und Anmeldungen › Werkzeuge und Anmeldungen*: own defaults, sign-ins at providers
   with "Trennen", personal keys;
 - web search with sources, where the core offers it (see [MCP servers](#mcp-servers)): the answer
-  lists what the search returned, with title and address, and numbers the cited statements; the
-  tool line shows the search terms that were sent.
+  lists what it cites, with title and address, and numbers the cited statements; the other hits of
+  the search stand below; the tool line shows the search terms that were sent.
 
 **Presets**
 

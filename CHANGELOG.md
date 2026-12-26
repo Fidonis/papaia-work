@@ -99,6 +99,14 @@ All notable changes to this project are documented in this file. The format foll
   answer name the model behind `papaia-chat`, for example `qwen2.5-7b-instruct-q4`. The name comes
   from a file the core writes from 1.16.0 on (`WORK_MODEL_NAMES_FILE`); without it people read the
   alias as before. An answer keeps the name of its model when the operator changes the model.
+- **Keep a file**: a sent file can be kept among the person's own documents of the knowledge
+  search, which only they can find, and taken out again. It is refused where the documents are less
+  protected than the file. With the default settings that is always so: files are
+  `professional_secret`, the documents `personal`. `WORK_FILE_DATA_CLASS=personal` allows it for
+  new conversations. An administrator has to approve the tools `add_personal_document`,
+  `list_personal_documents` and `delete_personal_document` of the search server, and the pairing
+  `papaia-work` -> `mcp-qdrant` needs the effects `r`, `w` and `d`. A kept document stays when the
+  conversation is deleted, also by the retention period.
 - **Route class for tool servers** (#79): a tool call to a server of the platform catalogue names
   the class of the chosen model's route in `X-Papaia-Route-Class`, never above the server's
   maximum class. The search server (qdrant-mcp-rbac 0.7.0) then serves collections above
@@ -265,6 +273,17 @@ All notable changes to this project are documented in this file. The format foll
 - **Models that see pictures, and another embedding model behind `papaia-embed`**, are recognised
   in the papaia stack. Both were read from the gateway's `/v1/model/info`, which refuses the key of
   the workplace; they come from the core's file of model names now.
+- Starting a workflow of papaia Flow from a conversation. The key that keeps a repeated call from
+  running twice was written by the model, which gives two different actions the same one
+  ("rueckruf-2026-12-25"); the second was then taken for a repetition and nothing ran. The
+  workplace now sets one key per confirmed action and shows it neither to the model nor on the
+  card. The same call proposed again keeps the key until it has succeeded, so a call whose answer
+  was lost is not run twice. The fields of an object stand on lines of their own on the card
+  instead of as JSON.
+- "Sources" below an answer lists only what the answer cites. Until now it listed every hit of the
+  search, so an answer that had found nothing looked as if documents supported it. The other hits
+  stand below it as "Searched, not cited in the answer". The text export of a conversation lists
+  all hits as "search results".
 - **Limit of tool calls per answer**: one round of parallel tool calls could run more tools than
   `WORK_MCP_MAX_CALLS` allows. The surplus calls are no longer run; the model is told and answers
   with what it has.

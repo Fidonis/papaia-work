@@ -37,6 +37,8 @@ export interface FilesInfo {
   per_message: number;
   /** The text extraction is set up; without it only text files are read. */
   extraction: boolean;
+  /** A sent file can be kept among the person's own documents. */
+  keep?: boolean;
 }
 
 /** The speech functions the core's model gateway offers (profile voice). */

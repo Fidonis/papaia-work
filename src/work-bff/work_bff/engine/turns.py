@@ -72,7 +72,7 @@ from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, 
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.memory import marked
 from work_bff.engine.prompts import held_context, hold_context
-from work_bff.engine.tools import ToolBox, ToolOutcome, ToolRef, frame
+from work_bff.engine.tools import CALL_KEY, ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
 
@@ -891,6 +891,8 @@ async def stream_turn(
                     messages.append(_tool_note(call_id, note))
                     continue
                 if ref.access == "write":
+                    if ref.call_key:  # not the model's to set, see below
+                        arguments.pop(CALL_KEY, None)
                     writes.append((ref, call_id, arguments))
                     continue
                 async for item in run_tool(ref, arguments, call_id):
@@ -930,6 +932,9 @@ async def stream_turn(
                     model=turn.model,
                 )
                 async with sessionmaker() as db, db.begin():
+                    if ref.call_key:
+                        key = await _call_key(db, turn.conversation_id, row)
+                        action.arguments = {**arguments, CALL_KEY: key}
                     held = hold_context(messages, turn.own_section)
                     # Deleted while the model answered: its instructions are not kept.
                     if (
@@ -1057,6 +1062,32 @@ def _content(ref: ToolRef, outcome: ToolOutcome) -> str:
     if not outcome.tool_text:
         return outcome.text
     return frame(ref, outcome.text, outcome.data_class)
+
+
+async def _call_key(db: AsyncSession, conversation_id: str, row: MessageTool) -> str:
+    """The key of the write `row` proposes: one per action, not one per attempt.
+
+    The same call proposed again while it has not succeeded is that action sent again, and keeps
+    the key of its first attempt: the server may have run it although no answer came back (a
+    timeout, a stop, a restart), and must not run it twice. A call that was never sent (declined,
+    expired) opens no action; one that succeeded closes it. The attempts are the tool lines of
+    the conversation: once a new answer or an edited message removed them, the key is new."""
+    earlier = await db.execute(
+        select(MessageTool.id, MessageTool.status, MessageTool.arguments)
+        .join(Message, Message.id == MessageTool.message_id)
+        .where(
+            Message.conversation_id == conversation_id,
+            MessageTool.server_id == row.server_id,
+            MessageTool.tool == row.tool,
+        )
+        .order_by(Message.position, MessageTool.position)
+    )
+    first: str | None = None
+    for attempt, status, arguments in earlier:
+        if arguments != row.arguments or status in ("declined", "expired"):
+            continue
+        first = None if status == "done" else first or attempt
+    return first or row.id
 
 
 def _tool_note(call_id: str, text: str) -> dict[str, Any]:

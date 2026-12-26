@@ -65,7 +65,7 @@ describe("an answer that rests on documents", () => {
     ["de", "Quellen", "handbuch.pdf, Seite 3-5", "Sammlung handbooks"],
     ["en", "Sources", "handbuch.pdf, page 3-5", "Collection handbooks"],
   ] as const)("names file, pages and collection (%s)", (locale, heading, label, collection) => {
-    show("Text.", [line([manual()])], locale);
+    show("Text ([1](#source-1a2b3c4d5e)).", [line([manual()])], locale);
     const list = screen.getByRole("region", { name: heading });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(within(list).getByText(label)).toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("an answer that rests on documents", () => {
     const { container } = show(text, [line([PAGE], "t0"), line([manual()])]);
     const paragraph = container.querySelector(".md p");
     expect(paragraph?.textContent).toBe(
-      "Urlaub steht im Handbuch[2], der Haushalt hier[1]. Genauer ([2]). Erfunden: Quelle.",
+      "Urlaub steht im Handbuch[1], der Haushalt hier[2]. Genauer ([1]). Erfunden: Quelle.",
     );
     // A reference is no address of the page.
     expect(container.querySelectorAll('.md a[href^="#"]')).toHaveLength(0);
@@ -106,14 +106,14 @@ describe("an answer that rests on documents", () => {
 
   it("lists a document of several searches once, with the pages of all", () => {
     const tools = [line([manual()]), line([manual({ pages: [[6, 7], [1, 1]], chunks: [9, 4] })], "t2")];
-    const [source, ...rest] = answerSources({ tools, content: "" }, []);
+    const [source, ...rest] = answerSources({ tools, content: "" }, []).searched;
     expect(rest).toEqual([]);
     expect(source).toMatchObject({ pages: [[1, 1], [3, 7]], chunks: [4, 9] });
   });
 
   it("lists a document of an earlier answer again where the answer cites it", () => {
     const [, before = []] = sourcesBefore([{ tools: [line([manual()])] }, { tools: [] }]);
-    expect(answerSources({ tools: [], content: "Wie gesagt ([1](#source-1a2b3c4d5e))." }, before)).toEqual([manual()]);
-    expect(answerSources({ tools: [], content: "Wie gesagt (#source-1a2b3c4d5eff)." }, before)).toEqual([]);
+    expect(answerSources({ tools: [], content: "Wie gesagt ([1](#source-1a2b3c4d5e))." }, before).cited).toEqual([manual()]);
+    expect(answerSources({ tools: [], content: "Wie gesagt (#source-1a2b3c4d5eff)." }, before).cited).toEqual([]);
   });
 });

@@ -34,8 +34,22 @@ function StatusIcon({ status }: { status: ToolLine["status"] }) {
   return <Icon name="check" size="sm" />;
 }
 
-function Arguments({ values }: { values: Record<string, unknown> }) {
+/** The fields of an object stand on their own lines, one level deep: "input" of a workflow
+ * start is what the person has to read before confirming. A label names one field only: where a
+ * name holds a colon and could read like a field of an object, nothing is split. */
+function argumentRows(values: Record<string, unknown>): [string, unknown][] {
   const entries = Object.entries(values);
+  if (entries.some(([key]) => key.includes(":"))) return entries;
+  return entries.flatMap(([key, value]): [string, unknown][] => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return [[key, value]];
+    const inner = Object.entries(value);
+    if (!inner.length || inner.some(([name]) => name.includes(":"))) return [[key, value]];
+    return inner.map(([name, one]) => [`${key}: ${name}`, one]);
+  });
+}
+
+function Arguments({ values }: { values: Record<string, unknown> }) {
+  const entries = argumentRows(values);
   if (!entries.length) return null;
   return (
     <dl className="tool-args">

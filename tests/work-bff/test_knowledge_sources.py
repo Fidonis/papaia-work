@@ -161,7 +161,7 @@ def test_a_hit_is_a_source_with_name_collection_and_pages_live_and_later(
     assert "Wissenssuche: Belegen Sie" in request["messages"][0]["content"]
 
     text = client.get(f"/api/v1/conversations/{cid}/export").text
-    assert f"Quellen:\n- handbuch.pdf, Seite 3-5 (handbooks) [{source['ref']}]" in text
+    assert f"Suchtreffer:\n- handbuch.pdf, Seite 3-5 (handbooks) [{source['ref']}]" in text
     # The terms stay in the installation, unlike those of a web search.
     assert "Gesucht:" not in text
 

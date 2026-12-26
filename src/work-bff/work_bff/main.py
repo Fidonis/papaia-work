@@ -301,6 +301,12 @@ def create_app(
         try:
             yield
         finally:
+            # A file still being kept is left to the search server; its audit row is written
+            # before the outbox closes.
+            keeping = tuple(app.state.work.background)
+            for task in keeping:
+                task.cancel()
+            await asyncio.gather(*keeping, return_exceptions=True)
             # The running step ends first: it writes to the journal, work-db and the outbox.
             # The indexer is cancelled rather than waited for: a request to the model may
             # hang, and what it stored batch by batch is gone on from.

@@ -403,8 +403,13 @@ to nobody, whatever its approval state.
   "geändert, neu prüfen".
 - **The model gets the approved text.** It receives the description and schema stored at approval,
   never text fetched later.
-- **Writes.** Write tools always run after a confirmation card (W1 §7.4). On external servers they
-  start "aus" (D24).
+- **Writes.** Write tools always run after a confirmation card (W1 §7.4). Where a writing tool of
+  the installation takes an `idempotency_key` (a text), the workplace sets it, one per action; the
+  model does not get the argument and the card does not show it. The same call with the same
+  arguments, proposed again in the conversation, is the same action until it has succeeded and
+  keeps its key: a call whose answer was lost (timeout, stop, restart) is not run twice. After a
+  success it gets a new key, and so it does once a new answer or an edited message has removed the
+  lines of the earlier attempts. On external servers write tools start "aus" (D24).
 - **One step for a reading server.** "Freigeben" offers two options next to it: "Alle lesenden
   Werkzeuge freigeben" (on by default for a catalogue entry, whose operations propose "liest";
   off for a server added by hand, where only the server's own `readOnlyHint` does) approves every
@@ -767,13 +772,15 @@ The web search of the core is a catalogue server like any other (`websearch.web`
   needs it, to keep confidential and personal details out of the terms, and to link each
   statement to the address of the result it rests on.
 - **Sources.** work-bff reads them from the stored result of each search, never from the model's
-  text: `http(s)` addresses without credentials, each once. The answer lists them below the text
-  with title and address; a link in the text to one of them carries its number. The tool line
-  shows the terms that were sent.
+  text: `http(s)` addresses without credentials, each once. The answer lists below the text,
+  with title and address, those its text links to, and each such link carries the number. The other
+  hits follow under a heading of their own, without a number: a search returns the nearest results
+  also where none answers the question. The tool line shows the terms that were sent.
 - **Foreign content.** Results reach the model framed as such (§10.3); a writing tool still waits
   for the person.
 - **Export and erasure.** Terms and results are part of the stored tool calls: the person export
-  holds them, deletion removes them, and the text export of a conversation lists terms and sources.
+  holds them, deletion removes them, and the text export of a conversation lists the terms and,
+  as "search results", every hit.
 
 ### 10.8 Knowledge search
 
@@ -786,13 +793,15 @@ data class follow the rules above. What differs is that its hits are listed as s
   server that follows this catalogue entry. A result of the same shape, a title or a tool name that
   reads alike makes no other server's result a knowledge source. A stored answer shows its document
   sources while the directory still holds the server (30 days after it left the catalogue).
-- **What is listed.** Each document once: the file name (`file_name`), else its title, else the last
+- **What is listed.** As with the web search, as a source what the text cites, the other hits
+  below it. Each document once: the file name (`file_name`), else its title, else the last
   part of its path; its collection, or "your personal documents"; the pages of all hits together
   (`page_start`, `page_end`), as in "handbuch.pdf, page 3-5". A link only where the payload carries
   a `web_url` that passes the rule of the web search (`http(s)`, no credentials); any other
   `web_url` is removed before the model sees the result. The index of each piece (`chunk_index`) is
   part of the source in the API, as the stable place where a document has no pages.
-- **Numbers.** Pages of the web search and documents share one numbered list. work-bff adds a
+- **Numbers.** Pages of the web search and documents share one numbered list, in the order of the
+  text's links. work-bff adds a
   reference `cite` (`#source-…`, computed from collection and document) to each hit, the model links
   a statement to it, and the front end shows the number of the source instead. A reference the
   search did not return gets no number and is never a link.
@@ -801,8 +810,8 @@ data class follow the rules above. What differs is that its hits are listed as s
 - **Long results** keep whole hits; `left_out` tells the model how many are missing, and
   `next_offset` then points at the first one: its `chunk_index` for `read_document`, its point id
   for `search_collection_by_keyword`.
-- **Export.** The text export lists the documents with their references. The search terms are not
-  listed there, as they stay in the installation.
+- **Export.** The text export lists the documents of all hits with their references, under
+  "search results". The search terms are not listed there, as they stay in the installation.
 
 A `resource_link` in the result of any server reaches the model as text with its name and URI. The
 workplace neither opens it nor lists it as a source.

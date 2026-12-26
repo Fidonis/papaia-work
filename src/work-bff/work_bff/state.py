@@ -86,6 +86,10 @@ class AppState:
     # Recordings and parts of answers each person has in work (`api/voice.py`).
     dictations: Counter[str] = field(default_factory=Counter)
     readings: Counter[str] = field(default_factory=Counter)
+    # The files each person is keeping among their own documents or taking out again, and the
+    # tasks that keep one, which go on when the person leaves the page (`api/files.py`).
+    keeping: dict[str, set[str]] = field(default_factory=dict)
+    background: set[asyncio.Task[None]] = field(default_factory=set)
 
 
 def get_state(request: Request) -> AppState:

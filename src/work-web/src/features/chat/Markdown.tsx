@@ -11,14 +11,14 @@ import "katex/dist/katex.min.css";
 import { createContext, memo, useContext, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 
 import { Button } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
-import { webAddress } from "./Sources";
+import { citationTarget, DOCUMENT_REFERENCE, normalizeMath, REMARK_PLUGINS } from "./links";
+
+export { normalizeMath };
 
 function CodeBlock({ language, children }: { language: string; children: ReactNode }) {
   const { t } = useI18n();
@@ -64,9 +64,6 @@ export const CodeRenderersProvider = CodeRenderersContext.Provider;
 const CitationsContext = createContext<ReadonlyMap<string, number>>(new Map());
 export const CitationsProvider = CitationsContext.Provider;
 
-/** The reference of a document of the knowledge search (work-bff, `mcp/knowledge.py`). */
-const DOCUMENT_REFERENCE = /^#source-/;
-
 /** A link text that only says "source" or names a number is replaced by the number. */
 const BARE_CITATION = /^\s*(\[?\d+\]?|quelle|source)\s*\d*\s*$/i;
 
@@ -89,7 +86,7 @@ function useComponents(): Components {
     },
     a({ href, children }) {
       const document = DOCUMENT_REFERENCE.test(href ?? "");
-      const cited = href ? citations.get(document ? href : (webAddress(href) ?? "")) : undefined;
+      const cited = href ? citations.get(citationTarget(href) ?? "") : undefined;
       const text = (
         <>
           {cited && typeof children === "string" && BARE_CITATION.test(children) ? null : children}
@@ -124,29 +121,12 @@ function useComponents(): Components {
   };
 }
 
-/**
- * Many models write LaTeX with \( … \) and \[ … \]; remark-math knows only dollar signs.
- * Code spans and fenced blocks are left alone.
- */
-export function normalizeMath(text: string): string {
-  return text
-    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
-    .map((part, index) =>
-      index % 2 === 1
-        ? part
-        : part
-            .replace(/\\\[([\s\S]+?)\\\]/g, (_, body: string) => `\n$$\n${body.trim()}\n$$\n`)
-            .replace(/\\\(([\s\S]+?)\\\)/g, (_, body: string) => `$${body.trim()}$`),
-    )
-    .join("");
-}
-
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const components = useComponents();
   return (
     <div className="md">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: true }]]}
+        remarkPlugins={REMARK_PLUGINS}
         rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
         components={components}
         skipHtml
