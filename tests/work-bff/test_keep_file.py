@@ -415,12 +415,12 @@ def test_a_shutdown_while_a_file_is_kept_leaves_a_row(
     state = client.app.state.work  # type: ignore[attr-defined]
     database = state.settings.database_url.split("///", 1)[1]
     original = McpService.call
-    storing: list[str] = []
+    storing = asyncio.Event()
 
     async def never(self: McpService, *args: Any, **kwargs: Any) -> Any:
         if args[2] != keep.ADD:
             return await original(self, *args, **kwargs)
-        storing.append(args[2])
+        storing.set()
         await asyncio.sleep(3600)
 
     monkeypatch.setattr(McpService, "call", never)
@@ -429,8 +429,7 @@ def test_a_shutdown_while_a_file_is_kept_leaves_a_row(
         # The person closes the page: the request ends, the task goes on.
         request = asyncio.create_task(http.post(f"{path}/keep"))
         async with asyncio.timeout(5):
-            while not storing:
-                await asyncio.sleep(0.01)
+            await storing.wait()
         request.cancel()
 
     together(client, leave)
