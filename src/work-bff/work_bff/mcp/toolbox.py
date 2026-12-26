@@ -62,11 +62,22 @@ def takes_call_key(tool: Offered) -> bool:
     schema = tool.input_schema or {}
     properties = schema.get("properties")
     key = properties.get(CALL_KEY) if isinstance(properties, dict) else None
-    return (
-        tool.access == "write"
-        and not tool.external
-        and isinstance(key, dict)
-        and key.get("type") == "string"
+    return tool.access == "write" and not tool.external and _takes_text(key)
+
+
+def _takes_text(schema: object) -> bool:
+    """Whether an argument of this schema can be a text, also one that may be left out
+    (`str | None`: a list of types, or `anyOf`)."""
+    if not isinstance(schema, dict):
+        return False
+    kind = schema.get("type")
+    if kind == "string" or (isinstance(kind, list) and "string" in kind):
+        return True
+    return any(
+        _takes_text(option)
+        for word in ("anyOf", "oneOf")
+        if isinstance(options := schema.get(word), list)
+        for option in options
     )
 
 
