@@ -207,7 +207,7 @@ def test_sources_are_what_the_search_returned_live_and_later(
 
     text = client.get(f"/api/v1/conversations/{cid}/export").text
     assert "Gesucht: Haushalt 2027" in text
-    assert f"Quellen:\n- Bundesministerium: {MINISTRY['url']}" in text
+    assert f"Suchtreffer:\n- Bundesministerium: {MINISTRY['url']}" in text
     assert "evil.example" not in text
 
 

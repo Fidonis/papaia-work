@@ -80,7 +80,7 @@ export const de = {
   "help.calculation": "Rechnen",
   "help.calculation.text": "Für Zahlen, Kalenderdaten, Einheiten und Summen nutzt {partner} eigene Rechenwerkzeuge des Arbeitsplatzes, die immer gleich rechnen. Öffnen Sie die Werkzeugzeile der Antwort: Dort stehen die Eingabe, wie sie verstanden wurde, und das Ergebnis. Es verlässt nichts den Arbeitsplatz. Feiertage kennt das Rechnen mit Arbeitstagen nur, wenn sie genannt werden. Unter „Werkzeuge“ schalten Sie das Rechnen je Gespräch aus und ein.",
   "help.fileSearch": "Dateisuche",
-  "help.fileSearch.text": "Lange oder viele Dateien gehen nicht ganz an das Modell. {partner} sucht dann die passenden Stellen und nennt Datei und Seite; die Fundstellen stehen als Quellen unter der Antwort. Gesucht wird nur in den Dateien dieses Gesprächs: nach Wörtern, und nach Bedeutung, wenn die Plattform dafür ein Modell hat. Unter „Werkzeuge“ schalten Sie die Suche je Gespräch aus und ein.",
+  "help.fileSearch.text": "Lange oder viele Dateien gehen nicht ganz an das Modell. {partner} sucht dann die passenden Stellen und nennt Datei und Seite; die Fundstellen, die die Antwort nennt, stehen als Quellen darunter. Gesucht wird nur in den Dateien dieses Gesprächs: nach Wörtern, und nach Bedeutung, wenn die Plattform dafür ein Modell hat. Unter „Werkzeuge“ schalten Sie die Suche je Gespräch aus und ein.",
   "help.account": "Konto",
   "help.account.text": "Sprache, Hilfe und Abmelden stehen im Kontomenü unten in der Seitenleiste, die Darstellung schalten Sie direkt darüber um.",
 

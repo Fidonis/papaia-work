@@ -81,7 +81,7 @@ export const en: Record<MessageKey, string> = {
   "help.calculation": "Calculation",
   "help.calculation.text": "For figures, calendar dates, units and totals {partner} uses calculation tools of the workplace, which always compute the same way. Open the tool line of the answer: it shows the input as it was understood and the result. Nothing leaves the workplace. Working days leave out public holidays only when these are named. Under “Tools” you switch calculation off and on for each conversation.",
   "help.fileSearch": "File search",
-  "help.fileSearch.text": "Long or many files do not go to the model whole. {partner} then finds the passages that matter and names file and page; they are listed as sources below the answer. Only the files of this conversation are searched: by words, and by meaning where the platform has a model for that. Under “Tools” you switch the search off and on for each conversation.",
+  "help.fileSearch.text": "Long or many files do not go to the model whole. {partner} then finds the passages that matter and names file and page; those the answer cites are listed as sources below it. Only the files of this conversation are searched: by words, and by meaning where the platform has a model for that. Under “Tools” you switch the search off and on for each conversation.",
   "help.account": "Account",
   "help.account.text": "Language, help and signing out are in the account menu at the bottom of the sidebar; the appearance switch is right above it.",
 

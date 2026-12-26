@@ -258,10 +258,13 @@ All notable changes to this project are documented in this file. The format foll
   running twice was written by the model, which gives two different actions the same one
   ("rueckruf-2026-12-25"); the second was then taken for a repetition and nothing ran. The
   workplace now sets one key per confirmed action and shows it neither to the model nor on the
-  card. The fields of an object stand on lines of their own there instead of as JSON.
+  card. The same call proposed again keeps the key until it has succeeded, so a call whose answer
+  was lost is not run twice. The fields of an object stand on lines of their own on the card
+  instead of as JSON.
 - "Sources" below an answer lists only what the answer cites. Until now it listed every hit of the
   search, so an answer that had found nothing looked as if documents supported it. The other hits
-  stand below it as "Searched, not cited in the answer".
+  stand below it as "Searched, not cited in the answer". The text export of a conversation lists
+  all hits as "search results".
 - **Limit of tool calls per answer**: one round of parallel tool calls could run more tools than
   `WORK_MCP_MAX_CALLS` allows. The surplus calls are no longer run; the model is told and answers
   with what it has.
