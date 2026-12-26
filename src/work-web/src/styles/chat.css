@@ -531,6 +531,16 @@
   font-size: var(--font-size-sm);
 }
 
+.file-kept {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.file-kept:empty {
+  display: none;
+}
+
 .file-chips.sent {
   justify-content: flex-end;
 }

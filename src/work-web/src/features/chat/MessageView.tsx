@@ -56,6 +56,8 @@ interface Props {
   later?: string | null;
   /** The file search is on in the conversation. */
   searching?: boolean;
+  /** Offers to keep a sent file among the person's own documents. */
+  keepFiles?: boolean;
   /** Offers to read an answer aloud (the core's profile voice). */
   readAloud?: boolean;
 }
@@ -78,6 +80,7 @@ export function MessageView({
   earlierSources = NO_SOURCES,
   later = "",
   searching,
+  keepFiles = false,
   readAloud = false,
 }: Props) {
   const { t } = useI18n();
@@ -113,7 +116,12 @@ export function MessageView({
         {said}
         <span className="pk-sr-only">{t("chat.you")}:</span>
         {message.files?.length ? (
-          <MessageFiles files={message.files} conversationId={conversationId} searching={searching} />
+          <MessageFiles
+            files={message.files}
+            conversationId={conversationId}
+            searching={searching}
+            keep={keepFiles}
+          />
         ) : null}
         {editor ?? (
           <>

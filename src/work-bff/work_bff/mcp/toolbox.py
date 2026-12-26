@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 _NAME = re.compile(r"[^A-Za-z0-9_-]")
 # How a server of the platform refuses content above the route class: the kit's error class as
 # the first word of the tool's error, or the envelope code of a protocol error.
-_CLASS_REFUSED = re.compile(r"^(?:Error [^:]{1,200}: )?class_exceeded\b")
+CLASS_REFUSED = re.compile(r"^(?:Error [^:]{1,200}: )?class_exceeded\b")
 _CLASS_CODE = "PK-CLASS-001"
 # The kit's codes a server of the installation may name when it refuses a call with an HTTP
 # status. Not PK-AUTH-001, which the workplace reads as the end of its own session.
@@ -311,7 +311,7 @@ class McpToolBox:
             text = websearch.result_text(result.structured, self._chars)
         text = _storable(text or result.text(self._chars)) or "(no content)"
         if result.is_error:
-            if _CLASS_REFUSED.match(text) and catalogue_of(server) is not None:
+            if CLASS_REFUSED.match(text) and catalogue_of(server) is not None:
                 return _class_refused(ref)
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)

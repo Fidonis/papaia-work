@@ -967,6 +967,7 @@ class McpService:
         *,
         may_repeat: bool,
         route_class: str | None = None,
+        seconds: float | None = None,
     ) -> ToolResult:
         """Runs one tool as the person. A reading call is repeated once after a refused
         token; a writing call never is (§9.2). Servers of the installation also get the
@@ -974,7 +975,8 @@ class McpService:
 
         `route_class` is the class of the model route the result goes to. Only a server of the
         platform catalogue gets it (`ROUTE_CLASS_HEADER`); without one, or with a value off the
-        scale, no header is sent and the server applies its own default."""
+        scale, no header is sent and the server applies its own default. `seconds`: how long
+        the call may take, instead of `WORK_MCP_CALL_TIMEOUT`."""
         correlation_id = current_correlation_id()
         meta = mcp_meta(correlation_id) if server.internal and correlation_id else None
         named = route_class if route_class in DATA_CLASSES else None
@@ -994,7 +996,10 @@ class McpService:
             try:
                 async with session:
                     result = await session.call_tool(
-                        tool, arguments, seconds=self.settings.mcp_call_timeout, meta=meta
+                        tool,
+                        arguments,
+                        seconds=seconds or self.settings.mcp_call_timeout,
+                        meta=meta,
                     )
             except McpAuthRequired:
                 if server.mode == "oauth":

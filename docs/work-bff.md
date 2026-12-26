@@ -100,6 +100,8 @@ uv run pytest                       # runs tests/work-bff
 | `POST /api/v1/conversations/{id}/files` | upload a file: the request body is the file, `X-File-Name` its name, percent-encoded; answers as `text/event-stream` with `file.stored` or `file.refused` |
 | `GET /api/v1/conversations/{id}/files/{file}` | download one of the person's own files; always an attachment |
 | `DELETE /api/v1/conversations/{id}/files/{file}` | remove one of the person's own files that was not sent; a sent one is refused (`PK-CONFLICT-001`) |
+| `POST /api/v1/conversations/{id}/files/{file}/keep` | keep a sent file among the person's own documents ([keeping a file](#keep-a-file-among-the-own-documents)); answers as `text/event-stream` with `file.kept` or `file.refused` |
+| `DELETE /api/v1/conversations/{id}/files/{file}/keep` | take it out of them again |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
@@ -251,7 +253,8 @@ refuses the request (`PK-CLASS-001`).
 
 **Keeping.** work-db keeps the file and its text (table `message_files`) with the message.
 Deleting the conversation, analysis or mailbox, an edit that removes the message, the erasure of
-a person and the replay of the erasure journal remove them; the person's export holds them
+a person and the replay of the erasure journal remove them (a copy the person
+[kept among their own documents](#keep-a-file-among-the-own-documents) stays); the person's export holds them
 (`files`, the content in base64), and the text export of a conversation names them. A file that
 was uploaded and never sent is removed after a day, at the next upload or start.
 
@@ -313,6 +316,43 @@ They are derived from the text and not part of the export.
 
 **Measuring.** `tests/eval/file_search.py` asks a fixed set of questions with known passages and
 reports how often the passage is among the first hits ([tests/eval/README.md](../tests/eval/README.md)).
+
+### Keep a file among the own documents
+
+Below a sent file stands *In Meine Dokumente ablegen* while the knowledge search
+(`WORK_KNOWLEDGE_SERVER`, the search server of the core) is offered to the person and an
+administrator approved its tools `add_personal_document`, `list_personal_documents` and
+`delete_personal_document`. The text read from the file then goes, with the person's own token,
+into their personal collection, which nobody else can read or search. Its id is the id of the
+file, so keeping a file again replaces it. The text may have up to 1,000,000 characters, the most
+the search server takes in one document; a longer one is refused. A file is kept or removed once
+at a time, and a person keeps at most two files at a time. Each keeping and each removal leaves one
+audit row, and nothing is sent while the platform is halted.
+
+**What stays.** The workplace keeps no record of what was kept: *Wieder entfernen* is offered until
+the page is left. Afterwards, and once the conversation is deleted, the document is removed on the
+page *Meine Dokumente* of papaia Me. Deleting the conversation or the person's data in the
+workplace, the retention period and clearing a history do not remove it, and the workplace's export
+does not hold it. The core's `papaia-ctl person export|erase` covers the personal collection.
+
+**Data class.** A file is kept only where it is at least as protected as in the workplace. Its
+class is the class of its conversation, never below `WORK_FILE_DATA_CLASS`. It must not be above
+the maximum class of the search server's approval, nor above the class the search server names for
+the personal collection (its `PERSONAL_DATA_CLASS`, `personal` by default). Otherwise nothing is
+sent and the person reads why; they cannot lower the class themselves.
+
+**With the default settings nothing can be kept**, since files count as `professional_secret` and
+the personal collection is `personal`. An installation whose files hold no professional secrets
+sets `WORK_FILE_DATA_CLASS=personal`. Files of older conversations keep their former class. The
+setting also decides which models and tool servers get files at all
+([development.md](development.md#configuration-reference)).
+
+**Setup.** The pairing `papaia-work` -> `mcp-qdrant` needs the effects `r`, `w` and `d`, else the
+search server refuses to store or to remove. The maximum class of the approval must not be below
+the class of the personal collection, else the search server no longer names it once the
+collection exists, and nothing further is kept. The approval also offers the three tools to the
+model in conversations with the knowledge search switched on, as for every approved tool; a
+writing one asks for confirmation.
 
 ### Dictation and reading aloud
 
