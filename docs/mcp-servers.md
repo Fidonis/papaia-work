@@ -921,11 +921,44 @@ start without it.
 
 ### 10.10.1 Bound to the knowledge map
 
+> **Status: experimental.** The binding is off by default and recommended only for a pilot. Its
+> benefit over the workplace's own rules has not been shown yet; it has been checked to work, not
+> to give better answers or lower cost.
+
 With `WORK_KNOWLEDGE_MAP_BINDING=true` the workplace asks the knowledge map which servers may be
 offered for the person and the class of the conversation, and offers nothing else from outside.
-The map does not control access to data: each server still checks the person's token itself. Off
-(default), nothing of this applies: the map is not called, no client for it is built, and the
-choice is the one above.
+The map does not control access to data: each server still checks the person's token itself, and
+the target system still decides on the data. Off (default), nothing of this applies: the map is
+not called, no client for it is built, and the choice is the one above.
+
+**What it adds to the workplace's own rules.**
+
+- The class limit of single tools, reading tools included: the workplace's class check works on
+  the server's maximum class, the map names a limit for each tool, and the binding offers only
+  the tools that fit the conversation's class.
+- Servers that no knowledge source of the map describes stay out (`unverified`), as do servers
+  added by hand, unless `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED` allows them.
+- A second check of the person's roles: a server the map excludes as `no_access` is not offered,
+  beside the workplace's own access rule.
+
+**What it does not do.** It does not bind LibreChat, which has its own server list. It does not
+decide on data access: that stays with the target system and the person's token. It is no
+protection beyond the checks above.
+
+**Before switching it on.**
+
+- With the map down, or without a valid platform catalogue, no server from outside is offered
+  (the map then sends no tool limits, and the class check is required by default). The workplace's
+  own tools stay.
+- Servers added by hand and servers no knowledge source describes disappear (see below).
+- Reading tools without content-bearing input, for example the lists of tags and correspondents
+  of Paperless, are withheld too when their own limit is below the conversation's class. A search
+  that needs them can become worse.
+- The choice needs more input tokens: in a synthetic scenario about 3400 instead of 800 per
+  question, as the model reads the map's texts.
+
+**Switching it off again.** Set `WORK_KNOWLEDGE_MAP_BINDING=false` (or remove it) and restart
+work-bff; the map is then not called again and the behaviour is that of §10.10.
 
 > **Cost of switching it on: the class check.** `WORK_KNOWLEDGE_MAP_REQUIRE_CLASS_CHECK` is on by
 > default: a server for which the map lists no tools, or whose tools have no declared data-class
@@ -1025,7 +1058,11 @@ choice is the one above.
   person, roles and class; at most 512 are kept (the oldest go first), a fresh answer replaces the
   cached one, and a session of the person that ends drops theirs. The `map_hash` is not used to
   look anything up. A change on the map (a removed server, say) therefore takes effect in the
-  workplace after at most this time (default 60 s), the check at the call included.
+  workplace after at most this time (default 60 s), the check at the call included. A role that
+  is withdrawn takes effect later: with the next renewal of the person's access token, which
+  work-bff does `REFRESH_LEEWAY` (30 s, `auth/keeper.py`) before the token runs out, so after at
+  most the access token's lifetime that the identity provider sets, plus at most the cache
+  lifetime; it is not 60 seconds.
   With an invalid platform catalogue the map sends no tool limits; with the class check required
   (default) no tool server is then offered until the catalogue is valid again.
 - **Logs and audit.** No question text reaches the map or the log. Like the choice's own request,

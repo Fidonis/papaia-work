@@ -259,7 +259,8 @@ All notable changes to this project are documented in this file. The format foll
   beside an analysis or a mailbox are left out, as in the list. Tool results, reasoning and the
   content of files are not searched. The terms travel in the body of the new
   `POST /api/v1/conversations/search` and are not logged.
-- **Tool servers bound to the knowledge map**: with `WORK_KNOWLEDGE_MAP_BINDING=true` and
+- **Tool servers bound to the knowledge map** (experimental, off by default, recommended only for
+  a pilot; its benefit over the workplace's own rules is not shown yet): with `WORK_KNOWLEDGE_MAP_BINDING=true` and
   `WORK_KNOWLEDGE_MAP_URL` the workplace asks the map, with the person's token exchanged for
   `mcp-knowledge-map` and the data class of the conversation (no question text), which servers may
   be offered for the person and that class; each server still checks the person's token itself.
@@ -275,8 +276,16 @@ All notable changes to this project are documented in this file. The format foll
   that says no (401 or 403) is told from one that is out of reach. Servers a person switched on stay inside
   the intersection. What the map excluded is shown under the answer. A map that is unreachable,
   slower than `WORK_KNOWLEDGE_MAP_TIMEOUT` (2 s) or answers wrongly leaves the answer without
-  servers from outside, with a visible reason. Off by default; with it off the map is never
-  called and nothing changes. See [mcp-servers.md](docs/mcp-servers.md) §10.10.1.
+  servers from outside, with a visible reason. It adds the class limit of single tools, keeps
+  servers no knowledge source describes out and checks the roles a second time; it does not bind
+  LibreChat, and the target system still decides on data access. Before switching it on: with the
+  map down or without a valid catalogue no server from outside is offered, servers added by hand
+  and undescribed ones disappear, reading tools of a lower limit (for example Paperless' lists of
+  tags and correspondents) are withheld, and the choice needs more input tokens (about 3400
+  instead of 800 per question in a synthetic scenario). `WORK_KNOWLEDGE_MAP_BINDING=false` and a
+  restart switch it off again. A withdrawn role takes effect with the next renewal of the access
+  token plus at most the cache lifetime. Off by default; with it off the map is never called and
+  nothing changes. See [mcp-servers.md](docs/mcp-servers.md) §10.10.1.
 
 ### Changed
 
