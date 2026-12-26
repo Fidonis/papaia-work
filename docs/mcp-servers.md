@@ -928,8 +928,20 @@ choice is the one above.
 > since the map knows nothing of them). Before switching the binding on, check *Verwaltung ›
 > Werkzeuge* for such servers.
 
+> **Cost of switching it on: servers no knowledge source describes.** The map marks a server of the
+> platform catalogue as `unverified` while none of its knowledge sources names it. Such a server is
+> **not offered** (reason `unverified`) unless `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED=true`; declare
+> the sources on the map first, the web search among them where it is used.
+
+> **The map's own tool server.** The map does not list itself among its candidates, so the
+> workplace does not offer the map's tools (`find_knowledge_source` and the others) while the
+> binding is on, also where an administrator approved them.
+
+- **Map release.** The binding needs a release of the map that has `POST /api/v1/candidates`. An
+  older one answers 404, which counts as `map_unreachable`; the log line says so.
 - **Request.** Once per turn, and only when something needs it (a candidate of the choice, or a
-  server switched on), `POST {WORK_KNOWLEDGE_MAP_URL}/api/v1/candidates` with the person's token
+  server switched on), and again at a call when that answer is older than the cache lifetime,
+  `POST {WORK_KNOWLEDGE_MAP_URL}/api/v1/candidates` with the person's token
   exchanged for `WORK_KNOWLEDGE_MAP_AUDIENCE` (`mcp-knowledge-map`; the same exchange as for any
   server, the pairing has to exist) and the body `{"data_class": "<class of the conversation>"}`.
   No question text goes to the map. The address must be internal like those of `exchange`
@@ -946,14 +958,26 @@ choice is the one above.
   beside the workplace's own class check. If the map lists none for a candidate, the candidate
   counts as not class-checked: with `WORK_KNOWLEDGE_MAP_REQUIRE_CLASS_CHECK` (default on) it is
   not offered (`class_unchecked`); switched off, the workplace's own tool filter applies. The
-  workplace's own class check applies to every server either way.
+  workplace's own class check applies to every server either way. A server of which the map lists
+  none of the approved tools is left out of the choice, with the note `class_too_high` where the
+  map withheld tools for the class and `not_offered` otherwise.
+- **Class limits within a step.** The class a tool's entry in `tools[]` names (`max_class`) limits
+  it like the class of a writing operation (§10.2), reading tools included: once a result raises
+  the class of the step above it, the tool is not offered and not run, and with the memory of the
+  platform its name towards the model gateway starts with `x_` where the gateway would tell it
+  more. So the map is not asked again for the higher class.
 - **At the call.** The binding is enforced where a tool is called, not only where the list is
-  built: every call the assistant makes (`McpToolBox`) asks the map's answer for this person and
-  class again (cached), and refuses a server or tool outside it, also a write the person has
-  confirmed, and also while the map is unreachable. A confirmed write that the map no longer
-  allows is not run: the step goes on as expired, with the reason shown. Calls that no
-  assistant drives are not covered: the start page widgets (`widgets.py`) read the person's own
-  approved servers as before.
+  built: every call the assistant makes (`McpToolBox`) is checked against the map's answer for
+  this person and class, taken from the cache or asked for again once it is older than
+  `WORK_KNOWLEDGE_MAP_CACHE_SECONDS`, also within a long step. A server or tool outside it is
+  refused, also a write the person has confirmed, and also while the map is unreachable. A
+  confirmed write that the map no longer allows is not run: the step goes on as expired, with the
+  reason shown. The answer after a decision says what is not offered now; the notes of the
+  question stay with the paused answer.
+- **Not covered.** Calls no assistant drives read and write as before: the start page widgets
+  (§10.6), keeping a file among the person's own documents and taking it back
+  ([work-bff.md](work-bff.md#keep-a-file-among-the-own-documents); removal never depends on the
+  map), and the listing of a server's tools for the administrator and the menu.
 - **What the model reads.** For each candidate the map's `text`, in place of title, description
   and tool names. The workplace cuts a description at 500 characters, but the map's text is
   cut only at `WORK_KNOWLEDGE_MAP_TEXT_CHARS`, default 1600, the map's budget per server. Do not
@@ -965,7 +989,8 @@ choice is the one above.
 - **Reasons.** What the map excludes and the workplace would otherwise have offered is kept with
   the answer in `tool_picks` as an entry with `reason` (`class_too_high`, `no_access`,
   `unverified`, `not_in_map`, `class_unchecked`, `map_refused`, `map_unreachable`, and
-  `not_offered` for a reason of the map this version does not know, which is logged once). Such
+  `not_offered` for a server of which the map lists no approved tool, and for a reason of the map
+  this version does not know, which is logged once). Such
   an entry is a note, never a pick; the interface shows "Nicht angeboten: ...". A plain pick has
   no `reason`. At most three notes are shown, in this order of importance: `map_refused` and
   `map_unreachable` (said once, alone), `no_access`, `class_too_high`, `class_unchecked`,
@@ -973,20 +998,20 @@ choice is the one above.
   come before the default ones. If more were withheld, a last note (reason `more`, with `count`)
   says how many ("und 6 weitere").
 - **Fail closed.** Unreachable, slower than `WORK_KNOWLEDGE_MAP_TIMEOUT` (2 s, the token exchange
-  included), an answer other than 200, malformed JSON, or missing fields (`candidates`,
+  included), an answer other than 200 or larger than 4 MiB, malformed JSON, or missing fields (`candidates`,
   `excluded`, `class_checked`, text and id of a candidate): no automatic choice, no server from
   outside for this answer (also none switched on), the note `map_unreachable`, one warning in the
   log with the cause. When the map answers 401 or 403, or refuses the token exchange for its
   audience, the note is `map_refused` instead ("the workplace is not approved for the map; an
   administrator has to confirm the connection"), and the log line names the status; it fails
   closed the same way. The failure is remembered for `WORK_KNOWLEDGE_MAP_FAILURE_SECONDS` (10 s)
-  per person and class, so a map that is down is not asked for every question. The unbound list
-  is never a fallback.
-- **Cache.** An answer is reused for `WORK_KNOWLEDGE_MAP_CACHE_SECONDS` (60 s) for the same person
-  and class; at most 512 persons and classes are kept (the oldest go first), and a fresh answer
-  replaces the cached one. The `map_hash` is not used to look anything up. A change on the map
-  (a person's roles, a removed server) therefore takes effect in the workplace after at most this
-  time (default 60 s), the check at the call itself included, which reads the same answer.
+  per person, roles and class, so a map that is down is not asked for every question. The unbound
+  list is never a fallback.
+- **Cache.** An answer is reused for `WORK_KNOWLEDGE_MAP_CACHE_SECONDS` (60 s) for the same
+  person, roles and class; at most 512 are kept (the oldest go first), a fresh answer replaces the
+  cached one, and a session of the person that ends drops theirs. The `map_hash` is not used to
+  look anything up. A change on the map (a removed server, say) therefore takes effect in the
+  workplace after at most this time (default 60 s), the check at the call included.
   With an invalid platform catalogue the map sends no tool limits; with the class check required
   (default) no tool server is then offered until the catalogue is valid again.
 - **Logs and audit.** No question text reaches the map or the log. Like the choice's own request,

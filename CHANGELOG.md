@@ -259,7 +259,9 @@ All notable changes to this project are documented in this file. The format foll
   be offered for the person and that class; each server still checks the person's token itself.
   Only the intersection with the workplace's own list is offered, with the tools the map lists,
   and the model chooses by the map's texts. Servers marked `unverified` and **servers added by
-  hand** are offered only with `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED`; `..._REQUIRE_CLASS_CHECK`
+  hand** are offered only with `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED`; a catalogue server that no
+  knowledge source of the map describes counts as `unverified`, and the map's own tool server is
+  not offered. The class the map names for a tool holds for the whole step. `..._REQUIRE_CLASS_CHECK`
   (on by default) leaves out servers whose class limits the map does not know: with a map without
   catalogue limits the binding offers no tool server until they are declared or the check is
   switched off. Every call of a tool, a confirmed write included, is checked against the map

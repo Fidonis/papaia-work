@@ -86,6 +86,8 @@ class Candidate:
     # The knowledge map's text for the server (binding on): the model reads it instead of the
     # title, description and tool names.
     text: str | None = None
+    # The id the map's texts name the server by (`[server: ...]`); a reply may use it as well.
+    alias: str = ""
 
 
 def _line(c: Candidate, tools: str, text_chars: int) -> str:
@@ -124,6 +126,9 @@ def read(reply: str, candidates: Sequence[Candidate]) -> list[str] | None:
     """The server ids the reply names, in its order; None when it holds no list. Names that are
     no candidate are ignored. The last list counts: a model may reason before it."""
     ids = {c.key.casefold(): c.server_id for c in candidates}
+    for c in candidates:
+        if c.alias:
+            ids.setdefault(c.alias.casefold(), c.server_id)
     for text in reversed(_LIST.findall(reply)):
         try:
             value = json.loads(text)
@@ -307,10 +312,11 @@ async def _choose(
             return [binding.failure()]
         allowed: list[Candidate] = []
         for c in candidates:
-            server = by_id[c.server_id][0]
-            reason = binding.reason(server)
+            server, names = by_id[c.server_id]
+            reason = binding.reason(server) or binding.lacks(server, names)
             if reason is None:
-                allowed.append(replace(c, text=binding.text(server)))
+                alias = knowledge_map.catalogue_id(server)
+                allowed.append(replace(c, text=binding.text(server), alias=alias))
             elif reason != knowledge_map.NOT_IN_MAP:
                 # The map names the reason; a server it merely did not return is no news.
                 notes.append(knowledge_map.note(c.server_id, c.title, reason))

@@ -6,11 +6,13 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 
 import test_mcp
 import test_tool_choice
@@ -27,6 +29,7 @@ from test_mcp import (
 from test_tool_choice import CRM, WIKI, _candidates, _client, _id, _put
 from work_bff.mcp import knowledge_map
 from work_bff.mcp.knowledge_map import KnowledgeMap, MapAnswer, MapCandidate, parse
+from work_bff.me import data as me_data
 
 issuer, qdrant, mcp_client = test_mcp.issuer, test_mcp.qdrant, test_mcp.mcp_client
 servers, router, services_file = (
@@ -1262,3 +1265,334 @@ def test_the_notes_of_the_choice_and_of_the_selection_are_cut_together() -> None
     assert merged[0] == chosen
     assert [n["reason"] for n in merged[1:]] == ["no_access"] * 3 + ["more"]
     assert merged[-1]["count"] == 2
+
+
+# --- where the binding meets the workplace's own limits ---------------------------------------
+
+
+def _limits(server_id: str, limits: dict[str, str], **fields: Any) -> dict[str, Any]:
+    """A candidate whose tools carry the map's class limits."""
+    tools = [{"name": n, "effect": "read", "max_class": c} for n, c in limits.items()]
+    fields = {"class_checked": True, "text": server_id, **fields}
+    return {"server_id": server_id, "tools": tools, **fields}
+
+
+def _person(*roles: str, sub: str = "dev-user") -> Any:
+    from work_bff.auth.sessions import Principal
+
+    return Principal("h", sub, "n", "e@example.org", roles, "c", None, None)  # type: ignore[arg-type]
+
+
+def test_a_call_long_after_the_list_reads_the_map_again(
+    mcp_client: Callable[..., TestClient], fake_map: FakeMap, issuer: FakeIssuer
+) -> None:
+    client = _bound(mcp_client)
+    approve(client, "qdrant", ["search"])
+    mcp = client.app.state.work.mcp  # type: ignore[attr-defined]
+
+    async def token(principal: Any, audience: str) -> str:
+        return issuer.sign({"aud": audience, "azp": "papaia-work", "sub": principal.sub})
+
+    mcp.audience_token = token
+    fake_map.serve(_with_tools("qdrant", "Dokumente", ["search"]))
+    server_id = _id(client, "qdrant")
+
+    async def run() -> None:
+        gate = mcp.knowledge_map.gate(_person("work-user"), "internal")
+        server = await mcp.server(server_id)
+        assert (await gate.binding()).reason(server) is None
+        assert await gate.refusal(server, "search") is None
+        assert len(fake_map.calls) == 1
+        # The step still runs when the answer's time is over and the map says no by now.
+        fake_map.serve()
+        _forget(client)
+        assert await gate.refusal(server, "search") == "not_in_map"
+
+    client.portal.call(run)  # type: ignore[union-attr]
+
+
+def test_the_maps_class_limit_of_a_tool_holds_after_a_higher_result(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    servers: dict[str, FakeMcpServer],
+) -> None:
+    client = _bound(mcp_client, knowledge_map_require_class_check=True)
+    approve(client, "crm", CRM[:2], max_class="confidential")
+    fake_map.serve(_limits("crm", {CRM[0]: "confidential", CRM[1]: "internal"}))
+    servers["crm-mcp"].result_class = "confidential"
+    fake_llm.choice = '["crm"]'
+    fake_llm.queue = [
+        [test_mcp.tool_call("crm__crm_00", {"q": "Muster"}), "[DONE]"],
+        # Named although it is no longer offered.
+        [test_mcp.tool_call("crm__crm_01", {"q": "Muster"}, "call_2"), "[DONE]"],
+        [test_mcp.delta("Fertig."), "[DONE]"],
+    ]
+
+    _say(client, _new_conversation(client))
+
+    assert _offered(fake_llm.requests[0]) == ["crm__crm_00", "crm__crm_01"]
+    assert _offered(fake_llm.requests[1]) == ["crm__crm_00"]
+    assert [name for name, _ in servers["crm-mcp"].calls] == [CRM[0]]
+    note = fake_llm.requests[-1]["messages"][-1]["content"]
+    assert note.startswith("crm_01 of Crm is not offered")
+
+
+def test_a_write_the_map_holds_lower_is_not_asked_for_after_a_higher_result(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    qdrant: FakeMcpServer,
+) -> None:
+    client = _bound(mcp_client, knowledge_map_require_class_check=True)
+    cid = _conversation_with_qdrant(client)
+    fake_map.serve(_limits("qdrant", {"search": "confidential", "delete_collection": "internal"}))
+    qdrant.result_class = "confidential"
+    delete = test_mcp.tool_call("qdrant__delete_collection", {"q": "alt"}, "call_2")
+    delete["choices"][0]["delta"]["tool_calls"][0]["index"] = 1
+    fake_llm.queue = [
+        [test_mcp.tool_call("qdrant__search", {"q": "Vertrag"}), delete, "[DONE]"],
+        [test_mcp.delta("Nicht gelöscht."), "[DONE]"],
+    ]
+
+    events = _say(client, cid)
+
+    assert "confirm.requested" not in [name for name, _ in events]
+    assert [name for name, _ in qdrant.calls] == ["search"]
+
+
+def test_a_tool_the_map_holds_lower_gets_a_name_the_gateway_does_not_know(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    tmp_path: Path,
+) -> None:
+    key_file = tmp_path / "memory-key"
+    key_file.write_text("5e" * 32, encoding="ascii")
+    client = _bound(mcp_client, memory_key_file=str(key_file))
+    cid = _conversation_with_qdrant(client)
+    fake_map.serve(_limits("qdrant", {"search": "confidential", "delete_collection": "internal"}))
+
+    _say(client, cid)
+
+    assert _offered(fake_llm.requests[-1]) == [
+        "qdrant__search",
+        "x_qdrant__delete_collection",
+    ]
+
+
+def test_the_cache_knows_the_roles_and_ends_with_a_sign_out(
+    mcp_client: Callable[..., TestClient],
+) -> None:
+    client = _bound(mcp_client)
+    mcp = client.app.state.work.mcp  # type: ignore[attr-defined]
+    km: KnowledgeMap = mcp.knowledge_map
+    asked: list[tuple[str, tuple[str, ...]]] = []
+
+    async def ask(principal: Any, data_class: str) -> MapAnswer:
+        asked.append((principal.sub, principal.roles))
+        return MapAnswer({}, {}, True, None, None)
+
+    km._ask = ask  # type: ignore[method-assign]
+
+    async def run() -> None:
+        await km.binding(_person("work-user", "hr"), "internal")
+        await km.binding(_person("hr", "work-user"), "internal")
+        assert len(asked) == 1
+        # A role taken away: the answer given for more roles is not reused.
+        await km.binding(_person("work-user"), "internal")
+        assert len(asked) == 2
+        mcp.signed_out("dev-user")
+        await km.binding(_person("work-user"), "internal")
+        assert len(asked) == 3
+
+    client.portal.call(run)  # type: ignore[union-attr]
+
+
+def test_an_answer_that_is_too_large_is_not_read(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, fake_map: FakeMap
+) -> None:
+    client = _bound(mcp_client)
+    approve(client, "crm", CRM[:1])
+    fake_map.serve(("crm", "x" * (knowledge_map.MAX_ANSWER_BYTES + 1)))
+
+    events = _say(client, _new_conversation(client))
+
+    assert _notes(events) == [("", "map_unreachable")]
+    assert fake_llm.choices == []
+
+
+@pytest.mark.parametrize(("withheld", "reason"), [(0, "not_offered"), (2, "class_too_high")])
+def test_a_server_of_which_the_map_lists_no_approved_tool_is_not_chosen(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    withheld: int,
+    reason: str,
+) -> None:
+    client = _bound(mcp_client)
+    approve(client, "crm", CRM[:1])
+    approve(client, "qdrant", ["search"])
+    fake_map.serve(
+        _with_tools("crm", CRM_TEXT, [CRM[5]], tools_withheld=withheld, class_checked=True),
+        _with_tools("qdrant", "Dokumente", ["search"], class_checked=True),
+    )
+    fake_llm.choice = '["crm", "qdrant"]'
+    cid = _new_conversation(client)
+
+    events = _say(client, cid)
+
+    assert _candidates(fake_llm) == {"qdrant"}
+    assert _picks(events) == ["Vektorsuche"]
+    assert _notes(events) == [("Crm", reason)]
+    # Switched on by the person, it gives the same reason.
+    _put(client, cid, ["crm"], auto=False)
+    assert _notes(_say(client, cid)) == [("Crm", reason)]
+
+
+def test_the_choice_reads_the_id_the_maps_texts_name() -> None:
+    from work_bff.mcp import choice
+
+    search = choice.Candidate(
+        "1", "qdrant-collections", "Search", "", (), "text", "qdrant.collections"
+    )
+    other = choice.Candidate("2", "crm", "Crm", "", (), "text", "crm")
+
+    assert choice.read('["qdrant.collections"]', [search, other]) == ["1"]
+    assert choice.read('["qdrant-collections", "crm"]', [search, other]) == ["1", "2"]
+
+
+@pytest.mark.parametrize("decision", ["confirm", "decline"])
+def test_the_step_after_a_decision_says_what_holds_now(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    qdrant: FakeMcpServer,
+    decision: str,
+) -> None:
+    client, cid, requested = _writing_client(mcp_client, fake_llm, fake_map)
+    fake_map.status = 503
+    _forget(client)
+    fake_llm.queue = [[test_mcp.delta("Nichts getan."), "[DONE]"]]
+
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    events = read_events(client.post(action, json={"decision": decision}))
+
+    assert qdrant.calls == []
+    status = "expired" if decision == "confirm" else "declined"
+    assert ("confirm.resolved", {"id": requested["id"], "status": status}) in events
+    assert _notes(events) == [("", "map_unreachable")]
+    # A map that is back leaves no note behind from the step before.
+    fake_map.status = 200
+    _forget(client)
+    fake_llm.queue = [[tool_call_delete(), "[DONE]"]]
+    again = _say(client, cid, "nochmal")
+    [second] = [data for name, data in again if name == "confirm.requested"]
+    assert _notes(again) == []
+    fake_llm.queue = [[test_mcp.delta("Erledigt."), "[DONE]"]]
+    action = f"/api/v1/conversations/{cid}/actions/{second['action_id']}"
+    assert _notes(read_events(client.post(action, json={"decision": decision}))) == []
+
+
+def tool_call_delete() -> dict[str, Any]:
+    return test_mcp.tool_call("qdrant__delete_collection", {"q": "alt"})  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize("setting", ["input_data_class", "text_data_class"])
+def test_a_waiting_write_above_its_operation_keeps_the_workplaces_reason(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    qdrant: FakeMcpServer,
+    setting: str,
+) -> None:
+    client, cid, requested = _writing_client(mcp_client, fake_llm, fake_map)
+    client = mcp_client(**{**BOUND, "knowledge_map_require_class_check": False, setting: "special"})
+    test_mcp.sign_in(client)
+    fake_llm.queue = [[test_mcp.delta("Nichts getan."), "[DONE]"]]
+
+    events = _decide(client, cid, requested)
+
+    assert qdrant.calls == []
+    assert ("confirm.resolved", {"id": requested["id"], "status": "expired"}) in events
+    note = fake_llm.requests[-1]["messages"][-1]["content"]
+    assert "above its data class" in note and "knowledge map" not in note
+
+
+def test_a_waiting_write_the_map_holds_below_the_class_by_now_is_not_run(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    qdrant: FakeMcpServer,
+) -> None:
+    client, cid, requested = _writing_client(mcp_client, fake_llm, fake_map)
+    # Listed still, but only up to a class below the one of the conversation.
+    fake_map.serve(_limits("qdrant", {"search": "internal", "delete_collection": "public"}))
+    _forget(client)
+    calls = len(qdrant.calls)
+    fake_llm.queue = [[test_mcp.delta("Nichts getan."), "[DONE]"]]
+
+    events = _decide(client, cid, requested)
+
+    assert len(qdrant.calls) == calls
+    assert _notes(events) == [("Vektorsuche", "class_too_high")]
+
+
+def test_a_server_chosen_for_the_question_and_withheld_since_is_named(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    qdrant: FakeMcpServer,
+) -> None:
+    client = _bound(mcp_client)
+    approve(client, "qdrant", ["search", "delete_collection"])
+    cid = _new_conversation(client)
+    fake_map.serve(_with_tools("qdrant", "Dokumente", ["search", "delete_collection"]))
+    fake_llm.choice = '["qdrant"]'
+    requested = _waiting_write(client, fake_llm, cid)
+    fake_map.serve()
+    fake_map.excluded = [{"server_id": "qdrant", "reason": "class_too_high"}]
+    _forget(client)
+    fake_llm.queue = [[test_mcp.delta("Nichts getan."), "[DONE]"]]
+
+    action = f"/api/v1/conversations/{cid}/actions/{requested['action_id']}"
+    events = read_events(client.post(action, json={"decision": "decline"}))
+
+    assert _notes(events) == [("Vektorsuche", "class_too_high")]
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_reason_of_a_newer_map_is_noted_also_for_a_default_server(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    fake_map: FakeMap,
+    own: bool,
+) -> None:
+    client = _bound(mcp_client)
+    approve(client, "crm", CRM[:1], default_on=not own)
+    cid = _new_conversation(client)
+    if own:
+        _put(client, cid, ["crm"], auto=False)
+    fake_map.excluded = [{"server_id": "crm", "reason": "newer"}]
+
+    assert _notes(_say(client, cid)) == [("Crm", "not_offered")]
+
+
+def test_the_export_tells_a_note_from_a_chosen_server(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, fake_map: FakeMap
+) -> None:
+    client = _bound(mcp_client)
+    approve(client, "crm", CRM[:1])
+    approve(client, "qdrant", ["search"])
+    fake_map.serve(("qdrant", "Dokumente"))
+    fake_map.excluded = [{"server_id": "crm", "reason": "no_access"}]
+    fake_llm.choice = '["qdrant"]'
+    _say(client, _new_conversation(client))
+
+    export = client.get("/api/v1/me/export").json()
+
+    [answer] = [m for m in export["conversations"][0]["messages"] if m["role"] == "assistant"]
+    assert answer["tool_picks"] == ["Vektorsuche"]
+    assert answer["tools_not_offered"] == [{"title": "Crm", "reason": "no_access"}]
+    schema = Path(me_data.__file__).with_name("work-export-1.json").read_text(encoding="utf-8")
+    Draft202012Validator(json.loads(schema)).validate(export)

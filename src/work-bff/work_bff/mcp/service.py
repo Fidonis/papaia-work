@@ -549,6 +549,8 @@ class McpService:
         """A session of the person ended: drop the exchanged tokens and the tool lists (§9.4)."""
         if self.exchange is not None:
             self.exchange.forget(sub)
+        if self.knowledge_map is not None:
+            self.knowledge_map.forget(sub)
         self.forget(sub)
 
     async def _warm(

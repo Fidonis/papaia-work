@@ -2,7 +2,7 @@
 
 With the binding on, the map says which tool servers may be offered for this person and the class
 of the conversation; each server still checks the person's token itself. The map is asked once
-for a turn:
+for a turn, and again at a call when that answer is older than the cache lifetime:
 
     POST {WORK_KNOWLEDGE_MAP_URL}/api/v1/candidates
     {"data_class": "<class of the conversation>"}
@@ -15,11 +15,12 @@ catalogue id the directory uses.
 What is offered is the intersection of the workplace's own permitted servers (approval, access,
 the server's own refusals, the class a server takes) and the map's candidates: the workplace never
 adds a server the map did not return. Of such a server only the tools the map lists are offered,
-beside the workplace's own class check; a candidate without tools is offered with the
-workplace's own tool filter and counts as not class-checked. Servers marked `unverified`, and
-servers added by hand (no catalogue entry, so the map cannot know them), count only with
-`WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED`. The calculation tools and the file search are the
-workplace's own and not the map's business.
+beside the workplace's own class check, and each only up to the class the map lists for it, also
+once a result has raised the class of the step (`ToolRef.limit`). A candidate without tools is
+offered with the workplace's own tool filter and counts as not class-checked. Servers marked
+`unverified`, and servers added by hand (no catalogue entry, so the map cannot know them), count
+only with `WORK_KNOWLEDGE_MAP_ALLOW_UNVERIFIED`. The calculation tools and the file search are
+the workplace's own and not the map's business.
 
 Fail closed: while the binding is on, a map that is unreachable, too slow or answers with
 malformed data leaves the turn without any server from outside, with the reason
@@ -33,10 +34,11 @@ which the interface shows.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -45,10 +47,10 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import McpServer
 from work_bff.mcp import builtin
 from work_bff.mcp.directory import catalogue_of
-from work_bff.mcp.model import McpError
+from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
 
 if TYPE_CHECKING:
-    from work_bff.mcp.service import McpService
+    from work_bff.mcp.service import McpService, Offered
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +74,8 @@ _EXCLUSIONS = frozenset({CLASS_TOO_HIGH, NO_ACCESS})
 _unknown_reasons: set[str] = set()
 # Persons and classes whose answer or failure is kept at most (the oldest go first).
 MAX_ENTRIES = 512
+# The largest answer read from the map; a larger one counts as malformed.
+MAX_ANSWER_BYTES = 4 * 1024 * 1024
 # Notes shown for one answer at most; further ones are counted in a last note (`MORE`).
 MAX_NOTES = 3
 MORE = "more"
@@ -178,6 +182,25 @@ class Binding:
             return None
         return frozenset(t.name for t in found.tools)
 
+    def lacks(self, server: McpServer, names: Iterable[str]) -> str | None:
+        """Why nothing of `names`, the tools the workplace would offer of the server, is left
+        under the map's list; None when something is, or the map lists no tools."""
+        listed = self.tools(server)
+        wanted = set(names)
+        if listed is None or not wanted or listed & wanted:
+            return None
+        found = self.answer.candidates[catalogue_id(server)] if self.answer else None
+        return CLASS_TOO_HIGH if found is not None and found.tools_withheld else NOT_OFFERED
+
+    def limit(self, server: McpServer, tool: str) -> str:
+        """The class the map lists for the tool, up to which a call may carry content; empty:
+        none listed. A class that is none of the scale counts as the lowest."""
+        found = self.answer.candidates.get(catalogue_id(server)) if self.answer else None
+        for listed in found.tools if found is not None else ():
+            if listed.name == tool and listed.max_class is not None:
+                return listed.max_class if listed.max_class in DATA_CLASSES else DATA_CLASSES[0]
+        return ""
+
     def text(self, server: McpServer) -> str | None:
         found = self.answer.candidates.get(catalogue_id(server)) if self.answer else None
         return found.text if found is not None else None
@@ -215,7 +238,8 @@ def finish_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rest. A map that cannot be used is said once, and alone."""
     failed = [n for n in notes if n["reason"] in _FAILURES]
     if failed:
-        return [{k: v for k, v in min(failed, key=_rank).items() if k != "_hand"}]
+        # About the map as a whole, also where a note was made for one server.
+        return [note("", "", min(failed, key=_rank)["reason"])]
     unique = list({(n["server_id"], n["reason"]): n for n in notes}.values())
     ordered = sorted(unique, key=_rank)
     shown = [{k: v for k, v in n.items() if k != "_hand"} for n in ordered[:MAX_NOTES]]
@@ -243,6 +267,10 @@ def is_note(pick: Mapping[str, Any]) -> bool:
     return bool(pick.get("reason"))
 
 
+# A person as the map's answer depends on them: subject, roles, and the class asked for.
+_Who = tuple[str, tuple[str, ...], str]
+
+
 @dataclass(slots=True)
 class _Cached:
     expires: float
@@ -251,8 +279,9 @@ class _Cached:
 
 @dataclass(slots=True)
 class MapGate:
-    """The map's answer for one turn, asked for once and only when something needs it: for the
-    person and the class of the conversation."""
+    """The map's answer for one turn, for the person and the class of the conversation. What is
+    offered is built from one answer, asked for once and only when something needs it; a call
+    is checked against the answer that holds at the call."""
 
     _map: KnowledgeMap
     principal: Principal
@@ -269,16 +298,36 @@ class MapGate:
     async def refusal(self, server: McpServer | None, tool: str) -> str | None:
         """Why the map does not allow this call now (the reason shown to the person); None when
         it does. The workplace's own tools are not the map's business. Asked at the call itself,
-        so that a call can never go beyond what the list offered: the map unreachable refuses."""
+        with an answer no older than the cache lifetime, however long the step has run: the map
+        unreachable refuses."""
         if server is None or builtin.is_builtin(server.id):
             return None
-        binding = await self.binding()
+        binding = await self._map.binding(self.principal, self.data_class)
         if (reason := binding.reason(server)) is not None:
             return reason
         listed = binding.tools(server)
         if listed is not None and tool not in listed:
             return NOT_OFFERED
+        limit = binding.limit(server, tool)
+        if limit and class_rank(limit) < class_rank(self.data_class):
+            return CLASS_TOO_HIGH
         return None
+
+    async def held(self, offered: list[Offered], servers: Mapping[str, McpServer]) -> list[Offered]:
+        """`offered`, each tool held at the class the map lists for it where that is lower than
+        its own limit. The map was asked for the class at the start of the step, and a result
+        may raise it: the engine then applies this limit like any other."""
+        if all(builtin.is_builtin(tool.server_id) for tool in offered):
+            return offered
+        binding = await self.binding()
+        found: list[Offered] = []
+        for tool in offered:
+            server = servers.get(tool.server_id)
+            limit = binding.limit(server, tool.name) if server is not None else ""
+            if limit and class_rank(limit) < class_rank(tool.input_class or tool.max_class):
+                tool = replace(tool, input_class=limit)
+            found.append(tool)
+        return found
 
     async def restrict(
         self, selection: Mapping[str, list[str] | None], *, say_absent: bool = True
@@ -295,22 +344,31 @@ class MapGate:
         if not outside:
             return dict(selection), []
         binding = await self.binding()
-        rows = {s.id: s for s, _ in await self._map.mcp.choosable(self.principal)}
+        rows = {s.id: (s, n) for s, n in await self._map.mcp.choosable(self.principal)}
         kept: dict[str, list[str] | None] = {}
         notes: list[dict[str, Any]] = []
         for server_id, tools in selection.items():
-            server = rows.get(server_id)
+            server, names = rows.get(server_id, (None, []))
             if server_id not in outside:
                 kept[server_id] = tools
-            elif server is not None and (reason := binding.reason(server)) is None:
+                continue
+            if server is None:
+                continue
+            reason = binding.reason(server)
+            # A server the map merely leaves out is news only where the person chose it.
+            quiet = reason == NOT_IN_MAP
+            if reason is None:
                 listed = binding.tools(server)
                 if listed is None:
                     kept[server_id] = tools
                 else:
                     kept[server_id] = sorted(listed if tools is None else listed & set(tools))
-            elif server is not None and binding.answer is not None:
-                if say_absent or reason != NOT_IN_MAP:
-                    notes.append(note(server_id, server.title, str(reason), hand=say_absent))
+                # Also a server of which the map lists none of the tools switched on.
+                wanted = names if tools is None else set(names) & set(tools)
+                reason = binding.lacks(server, wanted)
+                quiet = reason == NOT_OFFERED
+            if reason is not None and binding.answer is not None and (say_absent or not quiet):
+                notes.append(note(server_id, server.title, reason, hand=say_absent))
         if binding.answer is None:
             notes = [binding.failure()]
         return kept, notes
@@ -323,13 +381,21 @@ class KnowledgeMap:
     def __init__(self, mcp: McpService, *, clock: Callable[[], float] = time.monotonic) -> None:
         self.mcp = mcp
         self._clock = clock
-        self._answers: dict[tuple[str, str], _Cached] = {}
-        # A failure of the map, remembered for a person and a class: until when, and whether the
-        # map said no (rather than being out of reach).
-        self._failures: dict[tuple[str, str], tuple[float, bool]] = {}
+        # By person, roles and class: the map trims its answer by the roles of the token.
+        self._answers: dict[_Who, _Cached] = {}
+        # A failure of the map, remembered likewise: until when, and whether the map said no
+        # (rather than being out of reach).
+        self._failures: dict[_Who, tuple[float, bool]] = {}
 
     def gate(self, principal: Principal, data_class: str) -> MapGate:
         return MapGate(self, principal, data_class)
+
+    def forget(self, sub: str) -> None:
+        """A session of the person ended: their answers and failures go with it."""
+        for key in [k for k in self._answers if k[0] == sub]:
+            del self._answers[key]
+        for key in [k for k in self._failures if k[0] == sub]:
+            del self._failures[key]
 
     async def binding(self, principal: Principal, data_class: str) -> Binding:
         """The map's answer as a `Binding`; never raises: a map that cannot be used gives a
@@ -354,12 +420,11 @@ class KnowledgeMap:
     async def _answer(self, principal: Principal, data_class: str) -> MapAnswer:
         settings = self.mcp.settings
         now = self._clock()
-        who = (principal.sub, data_class)
+        who = (principal.sub, tuple(sorted(principal.roles)), data_class)
         failed = self._failures.get(who)
         if failed is not None and failed[0] > now:
             raise Remembered("remembered failure", refused=failed[1])
-        key = who
-        cached = self._answers.get(key)
+        cached = self._answers.get(who)
         if cached is not None and cached.expires > now:
             return cached.answer
         try:
@@ -372,12 +437,12 @@ class KnowledgeMap:
             raise MapUnavailable(f"unexpected error ({type(exc).__name__})") from None
         self._failures.pop(who, None)
         # A fresh answer replaces the cached one, whatever its `map_hash`.
-        self._answers.pop(key, None)
-        self._answers[key] = _Cached(now + settings.knowledge_map_cache_seconds, answer)
+        self._answers.pop(who, None)
+        self._answers[who] = _Cached(now + settings.knowledge_map_cache_seconds, answer)
         self._trim(now)
         return answer
 
-    def _failed(self, who: tuple[str, str], now: float, refused: bool) -> None:
+    def _failed(self, who: _Who, now: float, refused: bool) -> None:
         until = now + self.mcp.settings.knowledge_map_failure_seconds
         self._failures[who] = (until, refused)
         self._trim(now)
@@ -398,12 +463,7 @@ class KnowledgeMap:
         try:
             async with asyncio.timeout(settings.knowledge_map_timeout):
                 token = await self.mcp.audience_token(principal, settings.knowledge_map_audience)
-                response = await self.mcp.internal_http.post(
-                    url,
-                    json={"data_class": data_class},
-                    headers={"Authorization": f"Bearer {token}"},
-                    timeout=settings.knowledge_map_timeout,
-                )
+                body = await self._post(url, token, data_class)
         except TimeoutError:
             raise MapUnavailable("timeout") from None
         except McpError as exc:
@@ -413,14 +473,31 @@ class KnowledgeMap:
             ) from None
         except httpx.HTTPError as exc:
             raise MapUnavailable(f"request failed ({type(exc).__name__})") from None
-        if response.status_code != 200:
-            raise MapUnavailable(
-                f"status {response.status_code}", refused=response.status_code in (401, 403)
-            )
         try:
-            return parse(response.json())
+            return parse(json.loads(body))
         except (ValueError, TypeError, KeyError) as exc:
             raise MapUnavailable(f"malformed answer ({type(exc).__name__})") from None
+
+    async def _post(self, url: str, token: str, data_class: str) -> bytes:
+        """The body of the map's answer, at most `MAX_ANSWER_BYTES` of it."""
+        async with self.mcp.internal_http.stream(
+            "POST",
+            url,
+            json={"data_class": data_class},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=self.mcp.settings.knowledge_map_timeout,
+        ) as response:
+            status = response.status_code
+            if status == 404:
+                raise MapUnavailable("status 404: this release of the map has no candidates")
+            if status != 200:
+                raise MapUnavailable(f"status {status}", refused=status in (401, 403))
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_ANSWER_BYTES:
+                    raise MapUnavailable("answer too large")
+        return bytes(body)
 
 
 def _expiry(value: _Cached | tuple[float, bool]) -> float:

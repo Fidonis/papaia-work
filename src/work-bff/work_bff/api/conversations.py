@@ -64,7 +64,7 @@ from work_bff.db import (
     utcnow,
 )
 from work_bff.engine import attachments
-from work_bff.engine.classes import of_conversation, route_classes
+from work_bff.engine.classes import of_conversation, route_classes, takes
 from work_bff.engine.llm import LLMError
 from work_bff.engine.prompts import preset_section, system_prompt
 from work_bff.engine.turns import (
@@ -965,6 +965,41 @@ async def _prepare_edit(
         raise
 
 
+async def _bound_resume(
+    state: AppState, conversation: Conversation, gate: MapGate, turn: PreparedTurn
+) -> None:
+    """The step after a decision under the knowledge map: a confirmed write runs only if the
+    map still allows it, and the answer says what is not offered now. The notes taken over from
+    the paused answer are those of its question and stay there."""
+    mcp = state.mcp
+    if mcp is None:
+        return
+    # Also the servers chosen for the question, which the step goes on with.
+    picked = [p["server_id"] for p in turn.tool_picks if not is_note(p)]
+    selection = {
+        **(dict.fromkeys(picked) if conversation.tools_auto else {}),
+        **await mcp.selection(conversation.id),
+    }
+    _, notes = await gate.restrict(selection, say_absent=conversation.tools_own)
+    resume = turn.resume
+    # A write above the workplace's own limit is not run for that reason, whatever the map says.
+    if resume is not None and resume.confirmed and takes(resume.ref.limit, turn.data_class):
+        ref = resume.ref
+        reason = await gate.refusal(await mcp.server(ref.server_id), ref.tool)
+        if reason is not None:
+            resume.refused = reason
+            notes.append(knowledge_map.note(ref.server_id, ref.server_title, reason, hand=True))
+    picks = knowledge_map.with_notes([p for p in turn.tool_picks if not is_note(p)], notes)
+    if picks == turn.tool_picks:
+        return
+    turn.tool_picks = picks
+    # Kept with the answer, so the reasons are still there after a reload.
+    async with state.db.sessionmaker() as db, db.begin():
+        assistant = await db.get(Message, turn.assistant_id)
+        if assistant is not None:
+            assistant.tool_picks = list(picks) or None
+
+
 def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> StreamingResponse:
     events = stream_turn(
         turn,
@@ -1026,6 +1061,9 @@ async def _toolbox(
         # The file search before the others, so the limit of tools does not take it away.
         offered.sort(key=lambda t: t.server_id != builtin.FILES_ID)
         offered = offered[: state.settings.mcp_max_tools]
+        if gate is not None:
+            # Before the names for the gateway below: a tool the map holds lower takes less.
+            offered = await gate.held(offered, {p.server.id: p.server for p in people})
         servers = [(p.server.title, p.instructions) for p in used]
         if state.memory is not None and state.memory.on:
             offered = _unknown_to_the_gateway(state, offered, [p.server for p in people])
@@ -1145,26 +1183,14 @@ async def decide(
         gate = None
         mcp = state.mcp
         if mcp is not None and mcp.knowledge_map is not None:
-            # The map's limits hold for the rest of the step as for the first.
-            gate = mcp.knowledge_map.gate(principal, data_class)
+            # The map's limits hold for the rest of the step as for the first, asked for the
+            # class the step has now.
+            gate = mcp.knowledge_map.gate(principal, turn.data_class)
         turn.toolbox, _ = await _toolbox(
             state, principal, conversation_id, turn.model, None, picks, gate=gate
         )
-        if gate is not None and mcp is not None and turn.resume is not None:
-            # A write the person confirmed runs only if the map still allows it.
-            ref = turn.resume.ref
-            reason = await gate.refusal(await mcp.server(ref.server_id), ref.tool)
-            if reason is not None:
-                turn.resume.refused = reason
-                turn.tool_picks = [
-                    *turn.tool_picks,
-                    knowledge_map.note(ref.server_id, ref.server_title, reason),
-                ]
-                # Kept with the answer, so the reason is still there after a reload.
-                async with state.db.sessionmaker() as db, db.begin():
-                    assistant = await db.get(Message, turn.assistant_id)
-                    if assistant is not None:
-                        assistant.tool_picks = list(turn.tool_picks)
+        if gate is not None:
+            await _bound_resume(state, conversation, gate, turn)
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
     except BaseException:
