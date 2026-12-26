@@ -253,7 +253,8 @@ refuses the request (`PK-CLASS-001`).
 
 **Keeping.** work-db keeps the file and its text (table `message_files`) with the message.
 Deleting the conversation, analysis or mailbox, an edit that removes the message, the erasure of
-a person and the replay of the erasure journal remove them; the person's export holds them
+a person and the replay of the erasure journal remove them (a copy the person
+[kept among their own documents](#keep-a-file-among-the-own-documents) stays); the person's export holds them
 (`files`, the content in base64), and the text export of a conversation names them. A file that
 was uploaded and never sent is removed after a day, at the next upload or start.
 
@@ -322,11 +323,17 @@ Below a sent file stands *In Meine Dokumente ablegen* while the knowledge search
 (`WORK_KNOWLEDGE_SERVER`, the search server of the core) is offered to the person and an
 administrator approved its tools `add_personal_document`, `list_personal_documents` and
 `delete_personal_document`. The text read from the file then goes, with the person's own token,
-into their personal collection, which nobody else can read or search. The document stays when the
-conversation is deleted; it is removed with *Wieder entfernen* or on the page *Meine Dokumente* of
-papaia Me. Its id is the id of the file, so keeping a file again replaces it. The workplace keeps
-no record of what was kept. Each call leaves one audit row, and none is made while the platform is
-halted.
+into their personal collection, which nobody else can read or search. Its id is the id of the
+file, so keeping a file again replaces it. The text may have up to 1,000,000 characters, the most
+the search server takes in one document; a longer one is refused. A file is kept or removed once
+at a time, and a person keeps at most two files at a time. Each keeping and each removal leaves one
+audit row, and nothing is sent while the platform is halted.
+
+**What stays.** The workplace keeps no record of what was kept: *Wieder entfernen* is offered until
+the page is left. Afterwards, and once the conversation is deleted, the document is removed on the
+page *Meine Dokumente* of papaia Me. Deleting the conversation or the person's data in the
+workplace, the retention period and clearing a history do not remove it, and the workplace's export
+does not hold it. The core's `papaia-ctl person export|erase` covers the personal collection.
 
 **Data class.** A file is kept only where it is at least as protected as in the workplace. Its
 class is the class of its conversation, never below `WORK_FILE_DATA_CLASS`. It must not be above
@@ -339,6 +346,13 @@ the personal collection is `personal`. An installation whose files hold no profe
 sets `WORK_FILE_DATA_CLASS=personal`. Files of older conversations keep their former class. The
 setting also decides which models and tool servers get files at all
 ([development.md](development.md#configuration-reference)).
+
+**Setup.** The pairing `papaia-work` -> `mcp-qdrant` needs the effects `r`, `w` and `d`, else the
+search server refuses to store or to remove. The maximum class of the approval must not be below
+the class of the personal collection, else the search server no longer names it once the
+collection exists, and nothing further is kept. The approval also offers the three tools to the
+model in conversations with the knowledge search switched on, as for every approved tool; a
+writing one asks for confirmation.
 
 ### Dictation and reading aloud
 

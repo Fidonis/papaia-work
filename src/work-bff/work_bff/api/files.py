@@ -260,6 +260,35 @@ async def _own_documents(state: AppState, principal: Principal) -> tuple[McpServ
     return state.mcp, server
 
 
+def _hold(
+    keeping: dict[str, set[str]], sub: str, file_id: str, *, limit: int | None = None
+) -> Callable[[], None]:
+    """Marks a file as in work for its person and returns what gives it back. Refused while
+    the file is in work already and, with `limit`, while that many files are. It does not await:
+    requests arriving together see each other."""
+    held = keeping.get(sub, set())
+    if file_id in held or (limit is not None and len(held) >= limit):
+        raise FileRefused("keep_busy")
+    keeping.setdefault(sub, set()).add(file_id)
+
+    def release() -> None:
+        files = keeping.get(sub, set())
+        files.discard(file_id)
+        if not files:
+            keeping.pop(sub, None)
+
+    return release
+
+
+def _kept(state: AppState, release: Callable[[], None], task: asyncio.Task[None]) -> None:
+    state.background.discard(task)
+    release()
+    # Read here: a person who left the page reads no answer. A refusal is in the audit row.
+    error = None if task.cancelled() else task.exception()
+    if error is not None and not isinstance(error, FileRefused):
+        logger.error("keeping a file failed", exc_info=error)
+
+
 async def _record(state: AppState, acting: Acting, server: McpServer, error: str | None) -> None:
     """The caller row of a call that changed the person's documents, as for a confirmed tool."""
     event = operation_event(
@@ -289,28 +318,34 @@ async def keep_file(
     answer is a stream like the upload's: `file.kept`, or `file.refused` with the envelope."""
     file, data_class = await _sent_file(state, principal, conversation_id, file_id)
     service, server = await _own_documents(state, principal)
-    if state.keeping[principal.sub] >= PER_PERSON:
-        raise FileRefused("keep_busy")
-    acting = await require_effect(
-        state, principal, keep.ADD, Effect.WRITE, catalog_id=catalog_id(server)
-    )
+    release = _hold(state.keeping, principal.sub, file_id, limit=PER_PERSON)
+    try:
+        acting = await require_effect(
+            state, principal, keep.ADD, Effect.WRITE, catalog_id=catalog_id(server)
+        )
+    except BaseException:
+        release()
+        raise
 
     async def store_it() -> None:
+        # Whatever ends the call, also a shutdown, the server may have acted: a row is written.
+        error: str | None = "PK-INTERNAL-001"
         try:
             await keep.keep(service, principal, server, file, data_class)
+            error = None
         except FileRefused as exc:
-            await _record(state, acting, server, translate(Source.FILE, exc.code).code)
+            error = translate(Source.FILE, exc.code).code
             raise
-        await _record(state, acting, server, None)
+        finally:
+            await _record(state, acting, server, error)
+
+    # Not cancelled when the person leaves the page: the server would finish all the same,
+    # and the row of what it did would be missing.
+    storing = asyncio.create_task(store_it())
+    state.background.add(storing)
+    storing.add_done_callback(partial(_kept, state, release))
 
     async def events() -> AsyncIterator[bytes]:
-        # Not cancelled when the person leaves the page: the server would finish all the same,
-        # and the row of what it did would be missing.
-        state.keeping[principal.sub] += 1
-        storing = asyncio.create_task(store_it())
-        state.background.add(storing)
-        storing.add_done_callback(state.background.discard)
-        storing.add_done_callback(lambda _: _release(state.keeping, principal.sub))
         try:
             while not storing.done():
                 yield b": storing\n\n"
@@ -320,7 +355,6 @@ async def keep_file(
         except FileRefused as exc:
             yield sse("file.refused", file_refusal(request, exc).to_dict())
         except Exception as exc:
-            logger.exception("keeping a file failed")
             envelope = refusal(request, Target("PK-INTERNAL-001"), cause=type(exc).__name__)
             yield sse("file.refused", envelope.to_dict())
 
@@ -338,13 +372,18 @@ async def drop_file(
     """Take a kept file out of the person's own documents again."""
     await _sent_file(state, principal, conversation_id, file_id)
     service, server = await _own_documents(state, principal)
-    acting = await require_effect(
-        state, principal, keep.DELETE, Effect.DELETE, catalog_id=catalog_id(server)
-    )
+    # Not while the file is still being kept: the document would come back after the removal.
+    release = _hold(state.keeping, principal.sub, file_id)
     try:
-        await keep.drop(service, principal, server, file_id)
-    except FileRefused as exc:
-        await _record(state, acting, server, translate(Source.FILE, exc.code).code)
-        raise
-    await _record(state, acting, server, None)
+        acting = await require_effect(
+            state, principal, keep.DELETE, Effect.DELETE, catalog_id=catalog_id(server)
+        )
+        try:
+            await keep.drop(service, principal, server, file_id)
+        except FileRefused as exc:
+            await _record(state, acting, server, translate(Source.FILE, exc.code).code)
+            raise
+        await _record(state, acting, server, None)
+    finally:
+        release()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -98,9 +98,11 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (F, "extraction_failed", A, "PK-UPSTREAM-001", 502),
     (F, "keep_off", A, "PK-CONFLICT-001", 409),
     (F, "keep_empty", A, "PK-INPUT-001", 422),
+    (F, "keep_too_long", A, "PK-INPUT-001", 422),
     (F, "keep_busy", A, "PK-RATE-001", 429),
     (F, "keep_class", A, "PK-CLASS-001", 403),
     (F, "keep_failed", A, "PK-UPSTREAM-001", 502),
+    (F, "keep_left", A, "PK-UPSTREAM-001", 502),
     (F, "keep_timeout", A, "PK-UPSTREAM-001", 504),
     # Mail.
     (H, "mail_disabled", A, "PK-ACCESS-001", 404),

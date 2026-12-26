@@ -67,6 +67,32 @@ describe("keeping a file", () => {
     expect(button()).toBeInTheDocument();
   });
 
+  it("offers the removal of a document that could not be taken back", async () => {
+    fetched.mockResolvedValueOnce(
+      stream("file.refused", {
+        type: "https://schemas.papaia.dev/errors/upstream_unavailable",
+        title: "x",
+        status: 502,
+        code: "PK-UPSTREAM-001",
+        class: "upstream_unavailable",
+        message: "x",
+        hint: "x",
+        correlation_id: "0b5c4a1e-0000-4000-8000-000000000001",
+        retryable: true,
+        contract_code: "keep_left",
+      }),
+    );
+    show();
+    await userEvent.click(button()!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("ließ sich nicht zurücknehmen");
+    expect(screen.queryByText(/Nur Sie können/)).not.toBeInTheDocument();
+
+    fetched.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await userEvent.click(screen.getByRole("button", { name: "Wieder entfernen: vertrag.pdf" }));
+    expect(await screen.findByRole("button", { name: /ablegen/ })).toBeInTheDocument();
+    expect(fetched.mock.calls[1]![1]!.method).toBe("DELETE");
+  });
+
   it("names a file that was read only in part", async () => {
     fetched.mockResolvedValueOnce(stream("file.kept", { id: "f1" }));
     show({ truncated: true });

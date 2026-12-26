@@ -526,7 +526,8 @@ Rules of both:
 - **What goes** is the conversation with its messages, files, tool calls and results, search
   entries, class and waiting confirmations; where the period takes the conversation of an
   analysis, the analysis goes with it. Settings, notes, sign-ins, mail accounts and audit rows
-  stay.
+  stay. So does a file the person [kept among their own documents](work-bff.md#keep-a-file-among-the-own-documents):
+  it lives at the search server, outside the period.
 - **A running answer is kept.** A conversation with an answer being written is left out and
   reported as `skipped`; the next run takes it.
 - **Small steps.** At most six conversations of one person per transaction, with a pause at least

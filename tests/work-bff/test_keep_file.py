@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 import test_mcp
 from conftest import FakeLiteLLM, assert_envelope, audit_rows, delta, read_events
 from mcpfakes import FakeMcpServer, exchanged_for, tool
 from test_files import upload
 from test_mcp import _new_conversation, approve, catalogue, entry, operation, sign_in
+from work_bff.api import files as api_files
+from work_bff.db import Conversation
 from work_bff.files import keep
+from work_bff.mcp.service import McpService
 
 issuer, qdrant, mcp_client = test_mcp.issuer, test_mcp.qdrant, test_mcp.mcp_client
 
@@ -233,3 +239,186 @@ def test_a_failure_of_the_search_server_is_named_and_recorded(
     # The place is given back: the next attempts are not refused as too many.
     for _ in range(3):
         assert refusal(client, path) == ("keep_failed", 502)
+
+
+def together(client: TestClient, work: Callable[[httpx.AsyncClient], Any]) -> Any:
+    """Runs requests of the signed-in person at the same time."""
+
+    async def run() -> Any:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=client.app),
+            base_url=str(client.base_url),
+            cookies=client.cookies,
+            headers=client.headers,
+        ) as http:
+            return await work(http)
+
+    assert client.portal is not None
+    return client.portal.call(run)
+
+
+def slow_storing(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = McpService.call
+
+    async def call(self: McpService, *args: Any, **kwargs: Any) -> Any:
+        if args[2] == keep.ADD:
+            await asyncio.sleep(0.5)
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(McpService, "call", call)
+
+
+def test_requests_arriving_together_count_each_other(
+    client: TestClient, library: Library, fake_llm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = [sent(client, fake_llm) for _ in range(4)]
+    original = api_files.require_effect
+
+    async def later(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.1)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(api_files, "require_effect", later)
+    slow_storing(monkeypatch)
+
+    async def all_at_once(http: httpx.AsyncClient) -> list[httpx.Response]:
+        return await asyncio.gather(*(http.post(f"{path}/keep") for path in paths))
+
+    answers = together(client, all_at_once)
+    assert sorted(a.status_code for a in answers) == [200, 200, 429, 429]
+    assert len(library.documents) == api_files.PER_PERSON
+    # Every place is given back.
+    assert client.app.state.work.keeping == {}  # type: ignore[attr-defined]
+
+
+def test_a_file_being_kept_is_neither_removed_nor_kept_again(
+    client: TestClient, library: Library, fake_llm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = sent(client, fake_llm)
+    slow_storing(monkeypatch)
+
+    async def meanwhile(http: httpx.AsyncClient) -> list[httpx.Response]:
+        keeping = asyncio.create_task(http.post(f"{path}/keep"))
+        await asyncio.sleep(0.2)
+        others = [await http.delete(f"{path}/keep"), await http.post(f"{path}/keep")]
+        return [await keeping, *others]
+
+    kept, *refused = together(client, meanwhile)
+    assert "file.kept" in kept.text
+    for answer in refused:
+        assert_envelope(answer, "PK-RATE-001", 429)
+    assert len(library.documents) == 1
+    assert client.delete(f"{path}/keep").status_code == 204
+    assert library.documents == {}
+
+
+def test_a_document_that_cannot_be_taken_back_is_named(
+    client: TestClient, library: Library, fake_llm: FakeLiteLLM
+) -> None:
+    path = sent(client, fake_llm)
+    library.named_after = "internal"
+    answer = library.respond
+    assert answer is not None
+
+    def no_removal(name: str, authorization: str | None) -> dict[str, Any]:
+        if name == keep.DELETE:
+            return {"content": [{"type": "text", "text": "not now"}], "isError": True}
+        return answer(name, authorization)
+
+    library.respond = no_removal
+    assert refusal(client, path) == ("keep_left", 502)
+    assert len(library.documents) == 1
+    row = audit_rows(client)[-1]
+    assert (row["operation"], row["result"]) == (keep.ADD, "error")
+    # The person removes it once the server does so again.
+    library.respond = answer
+    assert client.delete(f"{path}/keep").status_code == 204
+    assert library.documents == {}
+
+
+def test_a_longer_text_than_the_server_takes_is_not_sent(
+    client: TestClient, library: Library, fake_llm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = sent(client, fake_llm)
+    monkeypatch.setattr(keep, "TEXT_MAX_CHARS", len(TEXT) - 1)
+    assert refusal(client, path) == ("keep_too_long", 422)
+    assert library.called == []
+    monkeypatch.setattr(keep, "TEXT_MAX_CHARS", len(TEXT))
+    assert read_events(client.post(f"{path}/keep"))[0][0] == "file.kept"
+
+
+def test_a_server_that_refuses_to_name_the_class_is_a_refusal_by_class(
+    client: TestClient, library: Library, fake_llm: FakeLiteLLM
+) -> None:
+    path = sent(client, fake_llm)
+    text = "class_exceeded: collection 'personal-00' holds data of class 'professional_secret'"
+    library.respond = lambda *_: {"content": [{"type": "text", "text": text}], "isError": True}
+    assert refusal(client, path) == ("keep_class", 403)
+    assert library.called == [keep.LIST]
+
+
+def test_an_unexpected_failure_leaves_a_row_too(
+    client: TestClient, fake_llm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = sent(client, fake_llm)
+
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(keep, "keep", broken)
+    [(event, body)] = read_events(client.post(f"{path}/keep"))
+    assert (event, body["code"]) == ("file.refused", "PK-INTERNAL-001")
+    row = audit_rows(client)[-1]
+    assert (row["operation"], row["result"], row["error_code"]) == (
+        keep.ADD,
+        "error",
+        "PK-INTERNAL-001",
+    )
+
+
+def test_the_files_of_another_person_are_not_found(
+    client: TestClient, library: Library, fake_llm: FakeLiteLLM
+) -> None:
+    path = sent(client, fake_llm)
+
+    async def hand_over() -> None:
+        async with client.app.state.work.db.sessionmaker() as db, db.begin():  # type: ignore[attr-defined]
+            await db.execute(update(Conversation).values(owner="someone-else"))
+
+    assert client.portal is not None
+    client.portal.call(hand_over)
+    assert_envelope(client.post(f"{path}/keep"), "PK-ACCESS-001", 404)
+    assert_envelope(client.delete(f"{path}/keep"), "PK-ACCESS-001", 404)
+    assert library.called == []
+
+
+def test_nothing_is_sent_while_the_platform_is_halted(
+    mcp_client: Callable[..., TestClient],
+    library: Library,
+    fake_llm: FakeLiteLLM,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def halt(active: bool) -> None:
+        document = {"active": active, "by": "host:ops", "reason": "test", "since": 1790000000}
+        (tmp_path / "state").mkdir(exist_ok=True)
+        (tmp_path / "state" / "halt.json").write_text(json.dumps(document), encoding="utf-8")
+
+    halt(False)
+    monkeypatch.setenv("PAPAIA_HALT_DIR", str(tmp_path / "state"))
+    client = mcp_client(file_data_class="personal")
+    sign_in(client)
+    approve(client, SLUG, sorted(keep.TOOLS), max_class="personal")
+    path = sent(client, fake_llm)
+    library.calls.clear()
+    halt(True)
+    assert_envelope(client.post(f"{path}/keep"), "PK-HALT-001", 503)
+    assert_envelope(client.delete(f"{path}/keep"), "PK-HALT-001", 503)
+    assert library.called == []
+    rows = audit_rows(client)[-2:]
+    assert [(r["operation"], r["result"]) for r in rows] == [
+        (keep.ADD, "denied"),
+        (keep.DELETE, "denied"),
+    ]
+    # A refused request holds no place.
+    assert client.app.state.work.keeping == {}  # type: ignore[attr-defined]

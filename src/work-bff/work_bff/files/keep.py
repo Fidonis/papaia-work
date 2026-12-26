@@ -13,7 +13,8 @@ server names for the person's documents. The person cannot lower it: from a coll
 class the text could go to models that must not see it.
 
 The server says the class again when it has stored the document. Should it be lower than what it
-said before, the document is taken back and the file counts as refused.
+said before, the document is taken back and the file counts as refused. Where it cannot be taken
+back, the person is told that it is there.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from work_bff.files.extract import FileRefused
 from work_bff.mcp import knowledge
 from work_bff.mcp.model import DATA_CLASSES, McpError
 from work_bff.mcp.service import McpService
+from work_bff.mcp.toolbox import CLASS_REFUSED
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,8 @@ DELETE = "delete_personal_document"
 TOOLS = frozenset({ADD, LIST, DELETE})
 # The server embeds the whole text before it answers.
 SECONDS = 600.0
+# The most text the server takes in one document (`add_personal_document`, field `text`).
+TEXT_MAX_CHARS = 1_000_000
 
 
 async def server_of(service: McpService | None, principal: Principal) -> McpServer | None:
@@ -73,6 +77,9 @@ async def _call(
     except McpError as exc:
         code = "keep_timeout" if exc.code == "timeout" else "keep_failed"
         raise FileRefused(code, f"{tool}: {exc.code}") from exc
+    # The documents are of a class above the approval of the server: it does not name it.
+    if result.is_error and CLASS_REFUSED.match(result.text(200)):
+        raise FileRefused("keep_class", f"{tool}: class_exceeded")
     if result.is_error or result.structured is None:
         raise FileRefused("keep_failed", f"{tool}: {result.text(200)}")
     return result.structured
@@ -89,6 +96,8 @@ async def keep(
     """Stores the text of `file`, whose class is `data_class`, among the person's documents."""
     if not file.text.strip():
         raise FileRefused("keep_empty")
+    if len(file.text) > TEXT_MAX_CHARS:
+        raise FileRefused("keep_too_long", f"{len(file.text)} characters")
     if not _protects(server.max_class, data_class):
         raise FileRefused("keep_class", f"{data_class} above {server.max_class} of the server")
     held = (await _call(service, principal, server, LIST, {"limit": 1})).get("data_class")
@@ -112,8 +121,13 @@ async def keep(
         seconds=SECONDS,
     )
     if not _protects(stored.get("data_class"), data_class):
-        await drop(service, principal, server, file.id)
-        raise FileRefused("keep_class", f"stored as {stored.get('data_class')!r}")
+        refused = f"stored as {stored.get('data_class')!r}"
+        try:
+            await drop(service, principal, server, file.id)
+        except Exception as exc:
+            logger.error("document %s, %s, was not taken back", file.id, refused, exc_info=exc)
+            raise FileRefused("keep_left", refused) from exc
+        raise FileRefused("keep_class", refused)
 
 
 async def drop(service: McpService, principal: Principal, server: McpServer, file_id: str) -> None:

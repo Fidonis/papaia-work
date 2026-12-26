@@ -15,7 +15,8 @@ interface Props {
   truncated?: boolean;
 }
 
-type State = "idle" | "keeping" | "kept" | "removing";
+// "left": stored although it is not protected enough there, and could not be taken back.
+type State = "idle" | "keeping" | "kept" | "left" | "removing";
 
 export function KeepFile({ conversationId, fileId, name, truncated }: Props) {
   const { t } = useI18n();
@@ -30,8 +31,10 @@ export function KeepFile({ conversationId, fileId, name, truncated }: Props) {
       await action();
       setState(after);
     } catch (error) {
-      setFailure(failureOf(error));
-      setState(before);
+      const failed = failureOf(error);
+      setFailure(failed);
+      // What is stored all the same, the person has to be able to remove.
+      setState(failed.envelope?.contractCode === "keep_left" ? "left" : before);
     }
   };
   const keep = () => run("keeping", "kept", () => keepConversationFile(conversationId, fileId));
@@ -40,7 +43,7 @@ export function KeepFile({ conversationId, fileId, name, truncated }: Props) {
       api(`/api/v1/conversations/${conversationId}/files/${fileId}/keep`, { method: "DELETE" }),
     );
 
-  const kept = state === "kept" || state === "removing";
+  const removable = state === "kept" || state === "left" || state === "removing";
   const busy = state === "keeping" || state === "removing";
   return (
     <>
@@ -49,18 +52,18 @@ export function KeepFile({ conversationId, fileId, name, truncated }: Props) {
         className="pk-btn"
         data-pk-variant="ghost"
         data-pk-size="sm"
-        aria-label={t(kept ? "files.keep.undoOf" : "files.keep.of", { name })}
+        aria-label={t(removable ? "files.keep.undoOf" : "files.keep.of", { name })}
         aria-disabled={busy}
         onClick={() => {
-          if (!busy) void (kept ? remove() : keep());
+          if (!busy) void (removable ? remove() : keep());
         }}
       >
-        {t(kept ? "files.keep.undo" : "files.keep")}
+        {t(removable ? "files.keep.undo" : "files.keep")}
       </button>
       <span className="file-kept" role="status">
         {state === "keeping" ? t("files.keep.running") : null}
-        {kept ? t("files.keep.done") : null}
-        {kept && truncated ? ` ${t("files.keep.cut")}` : null}
+        {state === "kept" ? t("files.keep.done") : null}
+        {state === "kept" && truncated ? ` ${t("files.keep.cut")}` : null}
       </span>
       {failure ? (
         <span className="file-kept" role="alert">
