@@ -12,6 +12,10 @@ its own, from
 The request carries the data class of the answer and goes to the answer's model. The reply only
 selects among candidates, which are servers the person could switch on themselves. Whatever
 fails, the answer goes on without a choice.
+
+With the knowledge map bound (`knowledge_map.py`), the candidates are only those the map returns
+for the person and the class, and the model reads the map's text of each instead of its title,
+description and tool names.
 """
 
 from __future__ import annotations
@@ -21,14 +25,15 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from work_bff.auth.sessions import Principal
 from work_bff.db import McpServer
 from work_bff.engine.classes import takes
 from work_bff.engine.llm import LLMClient
-from work_bff.mcp import builtin, websearch
+from work_bff.mcp import builtin, knowledge_map, websearch
+from work_bff.mcp.knowledge_map import MapGate
 from work_bff.mcp.service import McpService
 
 logger = logging.getLogger(__name__)
@@ -78,19 +83,33 @@ class Candidate:
     title: str
     description: str
     tools: tuple[str, ...]
+    # The knowledge map's text for the server (binding on): the model reads it instead of the
+    # title, description and tool names.
+    text: str | None = None
+
+
+def _line(c: Candidate, tools: str, text_chars: int) -> str:
+    if c.text is not None:
+        return f"- {c.key}: {' '.join(c.text.split())[:text_chars]}"
+    return (
+        f"- {c.key}: {c.title}. {c.description[:_DESCRIPTION_CHARS]} "
+        f"({tools}: {', '.join(c.tools[:_TOOL_NAMES])})"
+    )
 
 
 def request(
-    candidates: Sequence[Candidate], questions: Sequence[str], locale: str
+    candidates: Sequence[Candidate],
+    questions: Sequence[str],
+    locale: str,
+    *,
+    text_chars: int = _DESCRIPTION_CHARS,
 ) -> list[dict[str, str]]:
-    """The chat messages of the choice. `questions` are the person's own, the current one last."""
+    """The chat messages of the choice. `questions` are the person's own, the current one last.
+    `text_chars` cuts the knowledge map's text of a candidate; the description of a candidate
+    without one is cut at 500 characters as ever."""
     lang = "en" if locale.startswith("en") else "de"
     servers, tools, earlier, last = _LABELS[lang]
-    lines = [
-        f"- {c.key}: {c.title}. {c.description[:_DESCRIPTION_CHARS]} "
-        f"({tools}: {', '.join(c.tools[:_TOOL_NAMES])})"
-        for c in candidates
-    ]
+    lines = [_line(c, tools, text_chars) for c in candidates]
     system = "\n".join([_RULES[lang].format(count=MAX_PICKS), "", f"{servers}:", *lines])
     before = [q[:_EARLIER_CHARS] for q in questions[:-1][-EARLIER:]]
     parts = [f"{earlier}:", *(f"- {q}" for q in before), ""] if before else []
@@ -126,13 +145,14 @@ async def ask(
     user: str,
     data_class: str,
     usage: dict[str, int],
+    text_chars: int = _DESCRIPTION_CHARS,
 ) -> list[str] | None:
     """The choice of the model; None when it cannot be read. The tokens the model reports are
     put into `usage`."""
     reply: list[str] = []
     async for chunk in llm.stream_chat(
         model=model,
-        messages=request(candidates, questions, locale),
+        messages=request(candidates, questions, locale, text_chars=text_chars),
         user=user,
         data_class=data_class,
     ):
@@ -161,10 +181,16 @@ async def choose(
     locale: str,
     user: str,
     usage: dict[str, int],
+    gate: MapGate | None = None,
 ) -> list[dict[str, Any]]:
     """The servers chosen for the next answer, as `messages.tool_picks` keeps them: `server_id`,
     `title`, `sign_in` (the person has to sign in first) and `ask` (and is asked to now: not yet
     in this conversation, `asked`). Empty when none is needed or the choice failed.
+
+    With the knowledge map bound (`gate`), only candidates the map returns are offered to the
+    model, which reads the map's texts; entries with a `reason` come after the picks and say why
+    a server was not offered (they are no picks). A map that cannot be used leaves one such entry
+    and no pick.
 
     `selection` is what the conversation has switched on; the picks come on top of it and are
     chosen to fit within the tool limit together with what the person wants on. With
@@ -185,6 +211,7 @@ async def choose(
                 locale=locale,
                 user=user,
                 usage=usage,
+                gate=gate,
             )
     except Exception as exc:
         # The choice is a help: without it the answer comes with what is switched on.
@@ -227,6 +254,7 @@ async def _choose(
     locale: str,
     user: str,
     usage: dict[str, int],
+    gate: MapGate | None = None,
 ) -> list[dict[str, Any]]:
     settings = mcp.settings
     own = await mcp.defaults(principal)
@@ -271,8 +299,25 @@ async def _choose(
         candidates.append(
             Candidate(server.id, server.slug, server.title, server.description, tuple(names))
         )
+    notes: list[dict[str, Any]] = []
+    text_chars = _DESCRIPTION_CHARS
+    if gate is not None and candidates:
+        binding = await gate.binding()
+        if binding.answer is None:
+            return [binding.failure()]
+        allowed: list[Candidate] = []
+        for c in candidates:
+            server = by_id[c.server_id][0]
+            reason = binding.reason(server)
+            if reason is None:
+                allowed.append(replace(c, text=binding.text(server)))
+            elif reason != knowledge_map.NOT_IN_MAP:
+                # The map names the reason; a server it merely did not return is no news.
+                notes.append(knowledge_map.note(c.server_id, c.title, reason))
+        candidates = allowed
+        text_chars = settings.knowledge_map_text_chars
     if not candidates:
-        return []
+        return notes
     named = await ask(
         llm,
         model=model,
@@ -282,6 +327,7 @@ async def _choose(
         user=user,
         data_class=data_class,
         usage=usage,
+        text_chars=text_chars,
     )
     chosen = [by_id[server_id] for server_id in (named or [])[:MAX_PICKS]]
     states = await asyncio.gather(*(mcp.person_server(principal, s) for s, _ in chosen))
@@ -302,4 +348,4 @@ async def _choose(
                 "ask": sign_in and server.id not in asked,
             }
         )
-    return picks
+    return picks + notes

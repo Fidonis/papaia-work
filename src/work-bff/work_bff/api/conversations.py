@@ -54,6 +54,7 @@ from work_bff.db import (
     Conversation,
     ConversationPreset,
     McpServer,
+    Message,
     MessageFile,
     MessageTool,
     PendingAction,
@@ -87,8 +88,9 @@ from work_bff.files.index import FileSearch
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
-from work_bff.mcp import builtin, choice, directory, knowledge, websearch
+from work_bff.mcp import builtin, choice, directory, knowledge, knowledge_map, websearch
 from work_bff.mcp.audit import ToolAudit
+from work_bff.mcp.knowledge_map import MapGate, is_note
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
 from work_bff.presets import offer
@@ -801,15 +803,24 @@ async def _run(
         picks: list[dict[str, Any]] = []
         # Tokens of the choice: they count as the answer's.
         spent: dict[str, int] = {}
-        if (
+        auto = (
             conversation.tools_auto
             and state.settings.tool_choice == "on"
             and state.mcp is not None
             and await state.llm.supports_tools(model)
-        ):
+        )
+        gate = None
+        questions: list[str] = []
+        asked: set[str] = set()
+        if state.mcp is not None and state.mcp.knowledge_map is not None:
+            # Bound to the knowledge map: it limits the servers offered, the chosen ones and
+            # those the person switched on, and every call of a tool is checked against it.
+            gate = state.mcp.knowledge_map.gate(principal, data_class)
+        if auto:
             questions, asked = await own_questions(
                 state.db.sessionmaker, conversation_id, content, edit
             )
+        if auto and state.mcp is not None:
             choosing = choice.choose(
                 state.mcp,
                 state.llm,
@@ -823,10 +834,24 @@ async def _run(
                 locale=locale,
                 user=state.crypto.pseudonym(principal.sub),
                 usage=spent,
+                gate=gate,
             )
             picks = await choice.unless_gone(gone, choosing)
+        if gate is not None and state.mcp is not None and await state.llm.supports_tools(model):
+            # What the person switched on that the map does not let through: they get the reason.
+            _, removed = await gate.restrict(
+                await state.mcp.selection(conversation_id), say_absent=conversation.tools_own
+            )
+            picks = knowledge_map.with_notes(picks, removed)
         toolbox, servers = await _toolbox(
-            state, principal, conversation_id, model, data_class, picks, files=files or []
+            state,
+            principal,
+            conversation_id,
+            model,
+            data_class,
+            picks,
+            files=files or [],
+            gate=gate,
         )
         offering = toolbox is not None and len(toolbox) > 0
         searching = toolbox is not None and toolbox.file_search
@@ -965,21 +990,26 @@ async def _toolbox(
     picks: list[dict[str, Any]],
     *,
     files: Sequence[str] = (),
+    gate: MapGate | None = None,
 ) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
     """The tools of the servers switched on in the conversation (concept W2 §10.3) that take
     content of the conversation's `data_class` (None: of all of them; the engine applies the
     class at every model call), and the approved instructions of those servers. `picks` are the
-    servers chosen for this question, offered beside those switched on."""
+    servers chosen for this question, offered beside those switched on; entries of it with a
+    `reason` are notes for the person, no picks. With the knowledge map bound (`gate`), only
+    servers it lets through are offered."""
     mcp = state.mcp
     if mcp is None:
         return None, []
     selection = await mcp.selection(conversation_id)
-    picked = {p["server_id"] for p in picks}
+    picked = {p["server_id"] for p in picks if not is_note(p)}
     # What the person switched on for single tools stays as they did.
     selection = {**dict.fromkeys(picked), **selection}
     offered: list[Offered] = []
     servers: list[tuple[str, str]] = []
     if selection and await state.llm.supports_tools(model):
+        if gate is not None:
+            selection, _ = await gate.restrict(selection)
         people = await mcp.person_servers(principal)
         if picked:
             # Under the tool limit the chosen servers come before the rest, behind what the
@@ -1011,6 +1041,7 @@ async def _toolbox(
             state.catalog.get() if state.catalog is not None else None
         ).get(model),
         knowledge_search=state.settings.knowledge_server,
+        bound=gate.refusal if gate is not None else None,
         files=FileSearch(
             state.db.sessionmaker,
             state.embeddings,
@@ -1105,7 +1136,29 @@ async def decide(
         # The servers chosen for the question go on with it, unless the person has made their
         # own selection since: then that one counts alone.
         picks = turn.tool_picks if conversation.tools_auto else []
-        turn.toolbox, _ = await _toolbox(state, principal, conversation_id, turn.model, None, picks)
+        gate = None
+        mcp = state.mcp
+        if mcp is not None and mcp.knowledge_map is not None:
+            # The map's limits hold for the rest of the step as for the first.
+            gate = mcp.knowledge_map.gate(principal, data_class)
+        turn.toolbox, _ = await _toolbox(
+            state, principal, conversation_id, turn.model, None, picks, gate=gate
+        )
+        if gate is not None and mcp is not None and turn.resume is not None:
+            # A write the person confirmed runs only if the map still allows it.
+            ref = turn.resume.ref
+            reason = await gate.refusal(await mcp.server(ref.server_id), ref.tool)
+            if reason is not None:
+                turn.resume.refused = reason
+                turn.tool_picks = [
+                    *turn.tool_picks,
+                    knowledge_map.note(ref.server_id, ref.server_title, reason),
+                ]
+                # Kept with the answer, so the reason is still there after a reload.
+                async with state.db.sessionmaker() as db, db.begin():
+                    assistant = await db.get(Message, turn.assistant_id)
+                    if assistant is not None:
+                        assistant.tool_picks = list(turn.tool_picks)
         turn.max_calls = state.settings.mcp_max_calls
         turn.token_budget = state.settings.turn_token_budget
     except BaseException:

@@ -7,7 +7,14 @@ import re
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 from work_bff import paging, search
 from work_bff.analysis.views import ViewResult, ViewSpec
@@ -292,7 +299,8 @@ class FileNote(BaseModel):
 
 
 class ToolPick(BaseModel):
-    """A tool server chosen for the question of an answer."""
+    """A tool server chosen for the question of an answer, or (with a `reason`) one that was not
+    offered."""
 
     server_id: str
     title: str
@@ -300,6 +308,22 @@ class ToolPick(BaseModel):
     sign_in: bool = False
     # And is asked to with this answer: once in a conversation.
     ask: bool = False
+    # Set: no pick but a note, why a server was not offered (the knowledge map is bound):
+    # class_too_high | no_access | unverified | not_in_map | not_offered | class_unchecked |
+    # map_refused | map_unreachable | more.
+    reason: str | None = None
+    # With the reason `more`: how many further servers were not offered and are not listed.
+    count: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_empty_reason(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        # A pick looks as it always did: `reason` appears only on a note. No return annotation
+        # on purpose: with one, the OpenAPI description of the response loses the fields.
+        data: dict[str, Any] = handler(self)
+        for name in ("reason", "count"):
+            if data.get(name) is None:
+                data.pop(name, None)
+        return data
 
 
 class MessageOut(BaseModel):

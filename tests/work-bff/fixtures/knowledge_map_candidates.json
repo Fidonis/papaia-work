@@ -1,0 +1,86 @@
+{
+  "candidates": [
+    {
+      "server_id": "crm",
+      "source_ids": [
+        "crm.main"
+      ],
+      "system": "crm EN",
+      "text": "Covers: Customers, contacts and offers.\nTopics: customers (client, account)\nNot covered: invoices -> Company wiki [server: wiki]\nExample questions: which offers are open for Mueller?",
+      "key_tools": [
+        "search_customers"
+      ],
+      "tools": [
+        {
+          "name": "search_customers",
+          "effect": "read",
+          "max_class": "confidential"
+        },
+        {
+          "name": "update_customer",
+          "effect": "write",
+          "max_class": "special"
+        }
+      ],
+      "tools_withheld": 1,
+      "class_checked": true,
+      "max_class": "confidential"
+    },
+    {
+      "server_id": "outbox",
+      "source_ids": [],
+      "system": "outbox EN",
+      "text": "Covers: outbox EN: Description of outbox. The map does not describe this server; judge it by its name and tools.",
+      "key_tools": [],
+      "tools": [
+        {
+          "name": "send_mail",
+          "effect": "send",
+          "max_class": "confidential"
+        }
+      ],
+      "tools_withheld": 0,
+      "class_checked": true,
+      "max_class": "confidential",
+      "unverified": true
+    },
+    {
+      "server_id": "vault",
+      "source_ids": [
+        "vault.main"
+      ],
+      "system": "vault EN",
+      "text": "Covers: Sealed material of the management.\nExample questions: what is in the safe?",
+      "key_tools": [
+        "read_safe"
+      ],
+      "tools": [
+        {
+          "name": "read_safe",
+          "effect": "read",
+          "max_class": "special"
+        }
+      ],
+      "tools_withheld": 0,
+      "class_checked": true,
+      "max_class": "special"
+    }
+  ],
+  "excluded": [
+    {
+      "server_id": "hr",
+      "reason": "class_too_high"
+    },
+    {
+      "server_id": "notes",
+      "reason": "class_too_high"
+    },
+    {
+      "server_id": "wiki",
+      "reason": "class_too_high"
+    }
+  ],
+  "class_checked": true,
+  "map_hash": "sha256:2df33cd91d9458276cea243420bcc6c12541d373468bd4bc5fda2e8277f01c15",
+  "as_of": "2026-12-26T09:30:29Z"
+}
