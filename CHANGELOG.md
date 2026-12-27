@@ -313,6 +313,11 @@ All notable changes to this project are documented in this file. The format foll
   `next_page_token`.
 - **Database errors in the log** name the statement without the values bound to it. PostgreSQL's
   own message, which is logged with it, can still quote a value.
+- The workplace runs papaia-kit 0.6.0 in place of 0.4.0.
+  Where the sidebar scrolls in a low window, a band at its edge shows that more
+  entries lie beyond it.
+  Kit 0.6.0 is a visual release: the modules of a suite that render kit UI move to it
+  together.
 
 ### Fixed
 
