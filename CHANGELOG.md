@@ -4,9 +4,21 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-29
+
+The workplace of papAIa core 1.16.0. People attach documents and pictures, search the web, their
+conversations and long files, start from presets, dictate and have answers read aloud, and the
+matching tool servers can be chosen for each question. Typed text and files have data classes of
+their own, and work-db is migrated with versioned migrations at start.
 
 **Before the upgrade**
+
+- **Core version.** 0.6.0 is for papAIa core 1.16.0, whose release pins it. With an older core the
+  workplace starts; web search, text extraction, speech, memory, presets of add-ons and the names
+  of the models come with 1.16.0.
+- **Settings in the papaia stack.** A setting named here takes effect once the core passes it to
+  `papaia-work-bff`; `src/infra/work/docker-compose.yml` of the core lists those it passes. The
+  others need an override of the Compose file and keep their default without one.
 
 - **Model routes.** Typed text and personal notes have a class of their own,
   `WORK_TEXT_DATA_CLASS`, which is `internal` by default; until now they were sent as
@@ -90,8 +102,7 @@ All notable changes to this project are documented in this file. The format foll
   once the core writes `platform/presets.json` (Fidonis/papaia#955); until then, and without the
   file, only those written in the workplace exist. No setting is needed in the papaia stack.
 - **Own presets.** People may write presets of their own, which nobody else can open. They are on
-  by default; `WORK_OWN_PRESETS=false` switches them off. The core does not pass the variable
-  through yet.
+  by default; `WORK_OWN_PRESETS=false` switches them off.
 - **Widgets.** They appear once a module declares them and the core copies them into
   `platform/services.json` (Fidonis/papaia#938).
 - **Approvals.** Widgets are part of what an approval covers: a server whose entry gains or
@@ -316,7 +327,7 @@ All notable changes to this project are documented in this file. The format foll
 - The workplace runs papaia-kit 0.6.0 in place of 0.4.0.
   Where the sidebar scrolls in a low window, a band at its edge shows that more
   entries lie beyond it.
-  Kit 0.6.0 is a visual release: the modules of a suite that render kit UI move to it
+  Kit 0.6.0 is a visual release: papaia-manager 1.14.0, papaia-me 0.5.0 and this release go
   together.
 
 ### Fixed
