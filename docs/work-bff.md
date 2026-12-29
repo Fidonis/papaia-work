@@ -187,10 +187,10 @@ and the analyses state the period and mark what goes within a week.
 A request names an alias of the gateway (`papaia-chat`), which stays when the operator changes
 the model. Persons read the name of the model behind it: in the model choice, in the settings, in
 presets and at each answer. The module key of the workplace may not ask the gateway for it
-(`/v1/model/info` answers 403), so the core renders the names to `WORK_MODEL_NAMES_FILE`
-(`engine/names.py`), and `/api/v1/models` returns them as `names`. Without the file, or where an
-alias leads to several models, persons read the alias. Where two offered names lead to the same
-model, the alias follows in brackets. An answer stores the name as it was; answers from before
+(`/v1/model/info` answers 403 and is then asked again after a day or a restart), so the core
+renders the names to `WORK_MODEL_NAMES_FILE` (`engine/names.py`), and `/api/v1/models` returns
+them as `names`. Without the file, or where an alias leads to several models, persons read the
+alias. Where two offered names lead to the same model, the alias follows in brackets. An answer stores the name as it was; answers from before
 0.6.0 keep the alias. An alias the file leaves out has no name again; while the file cannot be
 read, what was last read stays.
 

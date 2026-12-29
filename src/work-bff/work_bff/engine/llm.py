@@ -32,6 +32,10 @@ _CHAT_MODES = frozenset({"chat", "completion", "responses"})
 # internal codes of the same name.
 GATEWAY_CODES = frozenset({"class_exceeded", "invalid_data_class", "route_class_unknown"})
 _ERROR_HEADER = "x-papaia-error-code"
+# Seconds before a gateway that serves the model list but refuses its information is asked for
+# that again. The core never opens it to the key of the workplace, and its gateway writes an
+# audit row for each refusal. A restart asks at once.
+_INFO_PAUSE = 24 * 3600.0
 # Seconds for one speech request: an engine without a GPU reads slower than a person listens.
 _SPEECH_TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 
@@ -82,6 +86,7 @@ class LLMClient:
         self._cache_seconds = cache_seconds
         self._models: list[str] | None = None
         self._models_at = 0.0
+        self._ask_info_at = 0.0
         # Models LiteLLM marks as not supporting tools; unknown models may use them.
         self._no_tools: set[str] = set()
         # Models LiteLLM marks as seeing pictures; unknown models get none.
@@ -187,8 +192,13 @@ class LLMClient:
     async def _fetch_models(self) -> list[str]:
         # /v1/model/info knows each model's mode; /v1/models only the ids.
         try:
-            response = await self._http.get("/v1/model/info")
-            if response.status_code == 200:
+            info_refused = False
+            if time.monotonic() >= self._ask_info_at:
+                response = await self._http.get("/v1/model/info")
+                info_refused = response.status_code in (401, 403)
+            else:
+                response = None
+            if response is not None and response.status_code == 200:
                 ids: list[str] = []
                 no_tools: set[str] = set()
                 # A request may go to any deployment of an alias: all of them must see.
@@ -224,6 +234,9 @@ class LLMClient:
             response.raise_for_status()
             listed = _unique(str(m["id"]) for m in response.json().get("data", []) if m.get("id"))
             self._listed = set(listed)
+            if info_refused:
+                # The key is good, only this route is closed to it.
+                self._ask_info_at = time.monotonic() + _INFO_PAUSE
             return listed
         except httpx.HTTPStatusError as exc:
             raise LLMError("model_error", "model list refused", exc.response.status_code) from exc

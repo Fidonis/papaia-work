@@ -363,6 +363,10 @@ their own, and work-db is migrated with versioned migrations at start.
 - A tool server of the installation that refuses a call with an HTTP status and says why in an
   error envelope is shown with that code, for example "not available" or "platform halted", no
   longer as a general tool server error.
+- **Refused requests in the audit log**: the workplace asked the gateway for `/v1/model/info` up to
+  once a minute, which the papaia core refuses to its key; beside agentgateway each refusal is an
+  audit row. After a refusal it asks again after a day or a restart. A LiteLLM that opens the
+  route later is noticed as late as that.
 - A conversation started on the start page before the list of tool servers has loaded starts with
   the default servers, no longer with none.
 - **Erasure journal**: `papaia-work-bff person-erase` and the move of the receipts of 0.1.0 wait

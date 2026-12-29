@@ -6,6 +6,7 @@ import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -13,8 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import FakeLiteLLM, assert_envelope, read_events
+from work_bff.engine import llm as llm_module
 from work_bff.engine import names
-from work_bff.engine.llm import LLMClient
+from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.names import Behind
 
 
@@ -251,3 +253,47 @@ def test_entries_without_a_model_are_left_out(tmp_path: Path) -> None:
         tmp_path, papaia_chat=["one"], papaia_a=[], papaia_b=[1], papaia_c=["a\nb"], papaia_d={}
     )
     assert names.read(str(path)) == {"papaia-chat": Behind(("one",))}
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_closed_information_route_is_not_asked_again_for_a_day(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    now = [1000.0]
+    # What the gateway answers on the information route and on the list.
+    answers = {"/v1/model/info": status, "/v1/models": status}
+    data = [{"id": "a", "model_name": "a", "model_info": {"supports_vision": True}}]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(answers[request.url.path], json={"data": data})
+
+    monkeypatch.setattr(llm_module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    llm = LLMClient(
+        base_url="http://x",
+        api_key="k",
+        timeout=5,
+        allowlist=[],
+        default_model="",
+        cache_seconds=60,
+        transport=httpx.MockTransport(handler),
+    )
+    # A key that is refused altogether says nothing about the route.
+    with pytest.raises(LLMError):
+        await llm.models()
+    answers["/v1/models"] = 200
+    for _ in range(5):
+        now[0] += 61
+        assert await llm.models() == ["a"]
+        assert not await llm.vision("a")
+    assert asked.count("/v1/model/info") == 2
+    assert asked.count("/v1/models") == 6
+
+    answers["/v1/model/info"] = 200
+    now[0] += 24 * 3600
+    assert await llm.vision("a")
+    now[0] += 61
+    assert await llm.vision("a")
+    assert asked.count("/v1/model/info") == 4
+    await llm.aclose()
