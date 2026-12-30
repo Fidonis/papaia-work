@@ -48,13 +48,13 @@ RUN set -eu; \
 # Alpine security fixes the pinned nginx base does not carry yet: busybox, busybox-binsh and
 # ssl_client 1.37.0-r35 (CVE-2026-140044, CVE-2026-38753, CVE-2026-38754, CVE-2026-124747),
 # libcrypto3 and libssl3 3.5.10-r0 (CVE-2026-107494, CVE-2026-124709), musl and musl-utils
-# 1.2.6-r3 (CVE-2026-107891) and zlib 1.4-r0 (CVE-2026-85091). The alpine-fixes stage runs on
-# the build platform: apk fetches exactly these versions for the target architecture from the
-# Alpine repositories of the base, checks them with the base's signing keys and installs them
-# into a copy of the target base without running any of their programs; only the files of the
-# packages and the apk database reach the final stage. A version the repositories no longer
-# serve fails the build. Remove the two stages and the COPY from alpine-fixes once the base
-# digest carries these versions.
+# 1.2.6-r5 (CVE-2026-107891 with its second fix, OVE-20261229-0001) and zlib 1.4-r0
+# (CVE-2026-85091). The alpine-fixes stage runs on the build platform: apk fetches exactly these
+# versions for the target architecture from the Alpine repositories of the base, checks them
+# with the base's signing keys and installs them into a copy of the target base without running
+# any of their programs; only the files of the packages and the apk database reach the final
+# stage. A version the repositories no longer serve fails the build. Remove the two stages and
+# the COPY from alpine-fixes once the base digest carries these versions.
 FROM ${NGINX_IMAGE} AS alpine-base
 
 FROM --platform=$BUILDPLATFORM ${NGINX_IMAGE} AS alpine-fixes
@@ -77,8 +77,8 @@ RUN set -eu; \
         "ssl_client=1.37.0-r35" \
         "libcrypto3=3.5.10-r0" \
         "libssl3=3.5.10-r0" \
-        "musl=1.2.6-r3" \
-        "musl-utils=1.2.6-r3" \
+        "musl=1.2.6-r5" \
+        "musl-utils=1.2.6-r5" \
         "zlib=1.4-r0"; \
     mkdir /out; \
     for package in busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils zlib; do \

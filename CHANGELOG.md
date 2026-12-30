@@ -373,6 +373,11 @@ their own, and work-db is migrated with versioned migrations at start.
   until work-db is level with the journal, as the other deletions do. `person-erase` then exits
   with 1 and says that the journal has to be replayed first.
 
+### Security
+
+- **work-web image**: takes musl and musl-utils 1.2.6-r5 on linux/amd64 and linux/arm64. It
+  completes the fix of CVE-2026-107891 and adds the one of OVE-20261229-0001.
+
 ## [0.5.0] - 2026-12-23
 
 The release of the workplace for papAIa core 1.15.0. It has no functional change against 0.4.1.
