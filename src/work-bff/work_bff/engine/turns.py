@@ -65,6 +65,7 @@ from work_bff.db import (
     Message,
     MessageFile,
     MessageTool,
+    MessageToolFile,
     PendingAction,
     utcnow,
 )
@@ -220,10 +221,12 @@ def tool_dict(
     action_id: str | None = None,
     sources: list[dict[str, Any]] | None = None,
     calculation: dict[str, Any] | None = None,
+    sandbox: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A tool line as the browser shows it (event payload and stored message alike). `sources`
     is a list for a web or knowledge search, also an empty one, and None for every other call;
-    `calculation` the answer of a calculation tool. The result of any other tool stays here."""
+    `calculation` the answer of a calculation tool; `sandbox` the output, files and differences
+    of a call in the sandbox. The result of any other tool stays here."""
     status, error = row.status, row.error
     if error == "stopped":
         # Lines stopped before the status "stopped" existed kept it as their error.
@@ -245,6 +248,7 @@ def tool_dict(
         "action_id": action_id,
         "sources": sources,
         "calculation": calculation,
+        "sandbox": sandbox,
     }
 
 
@@ -750,6 +754,21 @@ async def stream_turn(
                 if outcome.tool_text:
                     row.result = outcome.text
                     await keep_class(db, turn.conversation_id, request_class)
+                for position, made in enumerate(outcome.files):
+                    db.add(
+                        MessageToolFile(
+                            id=made.id,
+                            message_tool_id=row_id,
+                            conversation_id=turn.conversation_id,
+                            position=position,
+                            name=made.name,
+                            media_type=made.media_type,
+                            size=made.size,
+                            sha256=made.sha256,
+                            data_class=made.data_class,
+                            data=made.data,
+                        )
+                    )
         running.discard(row_id)
 
     async def run_tool(

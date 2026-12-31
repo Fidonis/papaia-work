@@ -266,6 +266,9 @@ class Settings(BaseSettings):
     # it is off in every new conversation, whatever an administrator or person chose.
     web_search_server: str = ""
     web_search_default: str = ""
+    # The catalogue entry of the core's sandbox (`sandbox.code`): code execution and documents
+    # (`mcp/sandbox.py`); empty: none.
+    sandbox_server: str = ""
     # The catalogue entry of the knowledge search, whose hits are listed as sources with document
     # and pages; empty: its results are shown like those of any other server.
     knowledge_server: str = "qdrant.collections"

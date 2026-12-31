@@ -197,6 +197,112 @@
   white-space: pre-wrap;
 }
 
+/* Code, its output and what it produced (mcp/sandbox.py). */
+.tool-args > .code > dt,
+.tool-args > .code > dd {
+  grid-column: 1 / -1;
+}
+
+.tool-args pre,
+.run-output pre {
+  max-height: 20rem;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  font-size: var(--text-xs);
+  white-space: pre;
+}
+
+.run-output {
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+.run-output > p {
+  margin: var(--space-1) 0;
+  padding: 0;
+}
+
+.sandbox-result {
+  margin-block-start: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.sandbox-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sandbox-files li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.sandbox-files li > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.sandbox-files li > span > .muted {
+  white-space: nowrap;
+}
+
+.sandbox-files img {
+  max-width: min(32rem, 100%);
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.comparison summary {
+  cursor: pointer;
+}
+
+.comparison-changes {
+  max-height: 32rem;
+  overflow: auto;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comparison-changes li {
+  padding: var(--space-2) 0;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.comparison-where {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+}
+
+.comparison-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.comparison-text del {
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.comparison-text ins {
+  background: var(--color-surface-raised);
+  text-decoration: underline;
+}
+
 .tool-confirm {
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-lg);

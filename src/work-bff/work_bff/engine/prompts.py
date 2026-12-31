@@ -167,6 +167,19 @@ document. The workplace shows it beside the conversation, runs no script of it a
 nothing from the network: use no scripts, and no libraries, fonts or pictures from other \
 addresses. After a change request, give the whole file again."""
 
+_SANDBOX_DE = """- Code: Rechnen, auswerten, Diagramme und Dateien erzeugen Sie mit den Werkzeugen \
+zum Ausführen von Code. Die Dateien dieses Gesprächs liegen dort unter ihren Namen (gleiche Namen \
+sind nummeriert, list_files zeigt sie); was der Code in das Arbeitsverzeichnis schreibt, kann die \
+Person herunterladen. Es gibt kein Netz. Gibt es ein Werkzeug, das Dokumente erzeugt oder \
+vergleicht, verwenden Sie dieses statt eigenen Codes. Berichten Sie nur, was ein Lauf wirklich \
+geliefert hat, und geben Sie Dateien nicht selbst als Text wieder."""
+
+_SANDBOX_EN = """- Code: calculate, analyse, draw charts and make files with the tools that run \
+code. The files of this conversation are there under their names (equal names are numbered, \
+list_files shows them); what the code writes into its working directory the person can download. \
+There is no network. Where a tool makes or compares documents, use it instead of code of your \
+own. Report only what a run really returned, and do not repeat files as text."""
+
 _SERVERS = {
     "de": ("## Hinweise der eingeschalteten Server", "Hinweise von {title}:"),
     "en": ("## Notes of the servers switched on", "Notes from {title}:"),
@@ -368,6 +381,7 @@ def system_prompt(
     project: str = "",
     project_files: bool = False,
     html_preview: bool = False,
+    sandbox: bool = False,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
@@ -378,7 +392,8 @@ def system_prompt(
     instructions of the preset the conversation was started with; they follow the rules and
     never replace them. `own_preset`: the person wrote it, not the organisation. `project`: the
     part of the conversation's project (`project_section`); `project_files`: it holds files.
-    `html_preview`: the page of the conversation shows a page of HTML beside it."""
+    `html_preview`: the page of the conversation shows a page of HTML beside it. `sandbox`: the
+    tools that run code are offered."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -401,6 +416,8 @@ def system_prompt(
         parts.append(_CALCULATION_EN if english else _CALCULATION_DE)
     if tools and file_search:
         parts.append(_FILE_SEARCH_EN if english else _FILE_SEARCH_DE)
+    if tools and sandbox:
+        parts.append(_SANDBOX_EN if english else _SANDBOX_DE)
     if html_preview:
         parts.append(_PREVIEW_EN if english else _PREVIEW_DE)
     if preset is not None:

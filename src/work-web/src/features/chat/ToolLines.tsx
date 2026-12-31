@@ -13,6 +13,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { CLASS_EXCEEDED, ErrorText, failureParts, storedFailure } from "../../lib/errors";
 import { CALCULATION_ID, serverTitle, toolTitle } from "../tools/builtin";
 import { connectServer } from "../tools/connect";
+import { RunOutput, SandboxResult } from "./SandboxResult";
 
 const STATUS_KEYS: Record<ToolLine["status"], MessageKey> = {
   running: "toolLine.running",
@@ -54,9 +55,16 @@ function Arguments({ values }: { values: Record<string, unknown> }) {
   return (
     <dl className="tool-args">
       {entries.map(([key, value]) => (
-        <div key={key}>
+        <div key={key} className={key === "code" ? "code" : undefined}>
           <dt>{key}</dt>
-          <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
+          {/* Code keeps its lines, and takes the whole width below its name. */}
+          {key === "code" && typeof value === "string" ? (
+            <dd>
+              <pre tabIndex={0}>{value}</pre>
+            </dd>
+          ) : (
+            <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
+          )}
         </div>
       ))}
     </dl>
@@ -108,10 +116,12 @@ export function ConfirmCard({
 
 export function ToolLines({
   tools,
+  conversationId,
   busy,
   onDecide,
 }: {
   tools: ToolLine[];
+  conversationId: string;
   busy: boolean;
   onDecide?: (actionId: string, decision: "confirm" | "decline") => void;
 }) {
@@ -162,6 +172,7 @@ export function ToolLines({
                 </p>
               ) : null}
               <Arguments values={line.arguments} />
+              {line.sandbox?.run ? <RunOutput run={line.sandbox.run} /> : null}
               {line.calculation ? (
                 <>
                   <p className="tool-result">{t("toolLine.result")}</p>
@@ -169,6 +180,7 @@ export function ToolLines({
                 </>
               ) : null}
             </details>
+            {line.sandbox ? <SandboxResult view={line.sandbox} conversationId={conversationId} /> : null}
           </li>
         );
       })}

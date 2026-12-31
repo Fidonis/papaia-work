@@ -30,7 +30,7 @@ function setup(tools: ToolLine[]) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <I18nProvider locale="de">
-        <ToolLines tools={tools} busy={false} onDecide={onDecide} />
+        <ToolLines conversationId="c1" tools={tools} busy={false} onDecide={onDecide} />
       </I18nProvider>
     </QueryClientProvider>,
   );
@@ -75,6 +75,7 @@ describe("ToolLines", () => {
       <QueryClientProvider client={new QueryClient()}>
         <I18nProvider locale="de">
           <ToolLines
+            conversationId="c1"
             tools={[
               line({
                 status: "failed",
@@ -104,6 +105,7 @@ describe("ToolLines", () => {
       <QueryClientProvider client={new QueryClient()}>
         <I18nProvider locale="de">
           <ToolLines
+            conversationId="c1"
             tools={[
               line({
                 status: "failed",

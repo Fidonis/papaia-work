@@ -352,6 +352,7 @@ export class TurnStore {
           ...(data.data_class ? { data_class: String(data.data_class) } : {}),
           ...(data.sources ? { sources: data.sources as ToolLine["sources"] } : {}),
           ...(data.calculation ? { calculation: data.calculation as ToolLine["calculation"] } : {}),
+          ...(data.sandbox ? { sandbox: data.sandbox as ToolLine["sandbox"] } : {}),
         });
         return false;
       case "connection.required":

@@ -248,6 +248,8 @@ class MessageToolOut(BaseModel):
     sources: list[DocumentSource | Source] | None = None
     # The answer of a calculation tool of the workplace, with the input as it was understood.
     calculation: dict[str, Any] | None = None
+    # A call in the sandbox: output, produced files and differences (`mcp.sandbox.display`).
+    sandbox: dict[str, Any] | None = None
 
 
 class FileSearchOut(BaseModel):

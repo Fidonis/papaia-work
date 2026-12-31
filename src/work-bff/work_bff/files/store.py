@@ -5,8 +5,9 @@ a conversation, an analysis, a mailbox or a person, an edit that removes the mes
 replay of the erasure journal remove it with them. A file that was uploaded but never sent is
 swept after a day.
 
-A file of a project belongs to the project and goes with it, or when it is removed from it. Both
-count against the same room of the person.
+A file of a project belongs to the project and goes with it, or when it is removed from it. A
+file a tool call produced belongs to the call's line and goes with it. All of them count against
+the same room of the person.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from work_bff.db import Conversation, MessageFile, Project, ProjectFile, utcnow
+from work_bff.db import Conversation, MessageFile, MessageToolFile, Project, ProjectFile, utcnow
 from work_bff.files.extract import Content, FileRefused
 from work_bff.projects import FILES_MAX, touch
 
@@ -65,7 +66,12 @@ async def used(db: AsyncSession, owner: str) -> int:
         .join(Project, Project.id == ProjectFile.project_id)
         .where(Project.owner == owner)
     )
-    return int(of_conversations or 0) + int(of_projects or 0)
+    of_tools = await db.scalar(
+        select(func.coalesce(func.sum(MessageToolFile.size), 0))
+        .join(Conversation, Conversation.id == MessageToolFile.conversation_id)
+        .where(Conversation.owner == owner)
+    )
+    return int(of_conversations or 0) + int(of_projects or 0) + int(of_tools or 0)
 
 
 async def add(

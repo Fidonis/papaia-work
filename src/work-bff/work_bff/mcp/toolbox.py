@@ -17,9 +17,9 @@ from work_bff.db import McpServer
 from work_bff.engine.tools import CALL_KEY, ToolOutcome, ToolRef
 from work_bff.errors import Path, Source, translate
 from work_bff.files import search as file_search
-from work_bff.mcp import builtin, knowledge, websearch
+from work_bff.mcp import builtin, knowledge, sandbox, websearch
 from work_bff.mcp.directory import catalogue_of
-from work_bff.mcp.model import DATA_CLASSES, McpError, class_rank
+from work_bff.mcp.model import DATA_CLASSES, McpError, ToolResult, class_rank
 from work_bff.mcp.service import McpService, Offered, PersonServer, SignInRequired
 
 if TYPE_CHECKING:
@@ -137,12 +137,17 @@ class McpToolBox:
         knowledge_search: str = "",
         files: FileSearch | None = None,
         bound: Callable[[McpServer | None, str], Awaitable[str | None]] | None = None,
+        session: sandbox.SandboxSession | None = None,
+        sandbox_server: str = "",
     ) -> None:
         self._service = service
         # The knowledge map's refusal of a call (reason), asked at every call; None: not bound.
         self._bound = bound
         # The files of the conversation, for `search_files`.
         self._files = files
+        # The sandbox's session of the conversation and its catalogue entry; empty: none.
+        self._session = session
+        self._sandbox = sandbox_server
         self._principal = principal
         self._chars = result_chars
         # The halt check and the caller row of confirmed writing tools (papaia-kit).
@@ -199,6 +204,7 @@ class McpToolBox:
         self.knowledge = bool(self._knowledge)
         self.calculation = any(r.server_id == builtin.SERVER_ID for r in self._refs.values())
         self.file_search = any(r.server_id == builtin.FILES_ID for r in self._refs.values())
+        self.sandbox = any(sandbox.is_sandbox_call(name, sandbox_server) for name in self._refs)
 
     @property
     def specs(self) -> list[dict[str, Any]]:
@@ -264,7 +270,18 @@ class McpToolBox:
             return await self._searched(ref, arguments)
         if builtin.is_builtin(server.id):
             return self._calculated(ref, arguments)
+        boxed = sandbox.is_sandbox(server, self._sandbox)
+        if boxed and self._session is None:
+            return _failed("The sandbox is not available here.", ref.max_class, "unavailable")
+        notes: list[dict[str, Any]] = []
+        extra: dict[str, Any] = {}
         try:
+            if boxed and self._session is not None:
+                notes = await self._session.sync(server)
+                extra = {
+                    "extra_meta": {sandbox.SESSION_META: self._session.conversation_id},
+                    "seconds": sandbox.SECONDS,
+                }
             result = await self._service.call(
                 self._principal,
                 server,
@@ -272,6 +289,7 @@ class McpToolBox:
                 arguments,
                 may_repeat=may_repeat,
                 route_class=self._cleared(server, ref),
+                **extra,
             )
         except SignInRequired:
             return _failed(
@@ -312,6 +330,10 @@ class McpToolBox:
             return _failed(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
+        if boxed and self._session is not None:
+            data_class = await self._session.held(data_class)
+        if boxed and not result.is_error:
+            return await self._sandboxed(server, ref, result, data_class, notes)
         text = None
         if result.is_error:
             pass
@@ -325,6 +347,33 @@ class McpToolBox:
                 return _class_refused(ref)
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
+
+    async def _sandboxed(
+        self,
+        server: McpServer,
+        ref: ToolRef,
+        result: ToolResult,
+        data_class: str,
+        notes: list[dict[str, Any]],
+    ) -> ToolOutcome:
+        """The answer of a call in the sandbox: its files are fetched and kept, and the browser
+        gets output, files and differences with the line."""
+        payload = dict(result.structured or {})
+        produced: list[sandbox.Produced] = []
+        if self._session is not None:
+            produced, more = await self._session.collect(
+                server, ref.tool, payload, data_class=data_class
+            )
+            notes = notes + more
+        if notes:
+            payload["workplace_notes"] = notes
+        if result.structured is not None:
+            text = sandbox.fitted(payload, self._chars)
+        else:
+            text = result.text(self._chars)
+        text = _storable(text) or "(no content)"
+        shown = sandbox.display(ref.tool, text, [made.listed() for made in produced])
+        return ToolOutcome(text, data_class, files=tuple(produced), shown={"sandbox": shown})
 
     async def _searched(self, ref: ToolRef, arguments: dict[str, Any]) -> ToolOutcome:
         """The search in the conversation's files, run here; its hits are foreign content of

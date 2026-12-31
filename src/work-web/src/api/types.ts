@@ -278,6 +278,56 @@ export interface ToolLine {
   sources?: Source[] | null;
   /** A calculation tool of the workplace: its answer with the input as it was understood. */
   calculation?: Record<string, unknown> | null;
+  /** A call in the sandbox: what it printed, produced or found different. */
+  sandbox?: SandboxView | null;
+}
+
+/** A file a call in the sandbox produced. */
+export interface SandboxFile {
+  id: string;
+  name: string;
+  media_type: string;
+  size: number;
+  /** A raster picture, shown in the conversation. */
+  picture: boolean;
+}
+
+/** One changed passage of two documents; `words` marks the parts of a changed one. */
+export interface SandboxChange {
+  type: "added" | "removed" | "changed";
+  old_position: number | null;
+  new_position: number | null;
+  old_text: string;
+  new_text: string;
+  words: ["equal" | "delete" | "insert", string][];
+}
+
+export interface SandboxComparison {
+  summary: { added: number; removed: number; changed: number };
+  changes: SandboxChange[];
+  truncated: boolean;
+}
+
+/** What the workplace did not pass to a call or did not keep of it. */
+export interface SandboxSkipped {
+  code:
+    | "file_not_passed_limit"
+    | "file_not_passed_class"
+    | "result_not_kept_room_full"
+    | "result_not_kept_not_fetched"
+    | "results_over_count";
+  file?: string;
+  limit?: number;
+}
+
+export interface SandboxView {
+  tool: string;
+  files: SandboxFile[];
+  /** What the sandbox itself says about the call. */
+  notes: string[];
+  skipped: SandboxSkipped[];
+  run?: { status: string; exit_code: number | null; stdout: string; stderr: string; truncated: boolean };
+  comparison?: SandboxComparison;
 }
 
 /** A page the web search returned. */

@@ -12,6 +12,14 @@ All notable changes to this project are documented in this file. The format foll
   follows the changes asked for and can be copied or downloaded. It runs in a sandboxed frame
   without an origin, with a policy of its own: no script of the page and no access to the
   network ([ADR 0002](docs/adr/0002-html-preview.md), Fidonis/papaia#905).
+- Code execution and documents, where the core offers its sandbox (`WORK_SANDBOX_SERVER`): new
+  conversations start with it, like the search in attached files, and both can be switched off per
+  conversation. The files of a conversation are put into an isolated session before a call; what a
+  call produces is stored with it, downloaded from the answer and, for pictures, shown there. The
+  tool line holds the code and its output, and the differences of two documents stand below it.
+  Produced files count against the person's room for files and are part of the export and the
+  erasure of a person. Migration 0010 adds the table (Fidonis/papaia#908, Fidonis/papaia#909,
+  Fidonis/papaia#910, Fidonis/papaia#911).
 - Projects (*Projekte*): conversations on one topic with instructions and files of their own that
   apply to every one of them, within the model's context. The file search covers the files. Only
   the owner sees a project; projects are not shared. A file of a project gives every conversation

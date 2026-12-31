@@ -35,6 +35,7 @@ from work_bff.db import (
     Message,
     MessageFile,
     MessageTool,
+    MessageToolFile,
     Preset,
     PresetVersion,
     Project,
@@ -147,9 +148,11 @@ async def export_document(
     With `max_bytes` the document stays within it: every file is listed, but content and text
     that do not fit are null and the entry says `left_out`."""
     document, files, of_projects = await _without_files(sessionmaker, sub, person)
-    entries = [entry for entry, _ in [*files, *of_projects]]
+    of_tools = await _tool_files(sessionmaker, sub)
+    entries = [entry for entry, _ in [*files, *of_projects]] + of_tools
     document["files"] = [entry for entry, _ in files]
     document["project_files"] = [entry for entry, _ in of_projects]
+    document["tool_files"] = of_tools
     room = None
     if max_bytes is not None:
         # Measured with every file marked as left out, so the document cannot outgrow it.
@@ -160,6 +163,8 @@ async def export_document(
         room = await _fill(sessionmaker, MessageFile, entry, text_chars, room)
     for entry, text_chars in of_projects:
         room = await _fill(sessionmaker, ProjectFile, entry, text_chars, room)
+    for entry in of_tools:
+        room = await _fill(sessionmaker, MessageToolFile, entry, 0, room)
     return document
 
 
@@ -169,10 +174,12 @@ async def export_stream(
     """The complete export as JSON text, written one file at a time: all files of a person are
     not held in memory together."""
     document, files, of_projects = await _without_files(sessionmaker, sub, person)
+    of_tools = await _tool_files(sessionmaker, sub)
     head = json.dumps(document, ensure_ascii=False, indent=2).removesuffix("\n}")
 
     async def listed(
-        model: type[MessageFile | ProjectFile], rows: list[tuple[dict[str, Any], int]]
+        model: type[MessageFile | ProjectFile | MessageToolFile],
+        rows: list[tuple[dict[str, Any], int]],
     ) -> AsyncIterator[bytes]:
         for index, (entry, text_chars) in enumerate(rows):
             filled = dict(entry)
@@ -186,6 +193,9 @@ async def export_stream(
             yield part
         yield b'\n  ],\n  "project_files": ['
         async for part in listed(ProjectFile, of_projects):
+            yield part
+        yield b'\n  ],\n  "tool_files": ['
+        async for part in listed(MessageToolFile, [(entry, 0) for entry in of_tools]):
             yield part
         yield b"\n  ]\n}"
 
@@ -462,6 +472,32 @@ async def _project_files(
         ]
 
 
+async def _tool_files(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str
+) -> list[dict[str, Any]]:
+    """The entries of the files tool calls produced in the person's conversations, without
+    content."""
+    async with sessionmaker() as db:
+        rows = await db.scalars(
+            select(MessageToolFile)
+            .join(Conversation, Conversation.id == MessageToolFile.conversation_id)
+            .where(Conversation.owner == sub)
+            .order_by(MessageToolFile.created_at, MessageToolFile.position)
+        )
+        return [
+            {
+                "id": f.id,
+                "conversation_id": f.conversation_id,
+                "name": f.name,
+                "media_type": f.media_type,
+                "size": f.size,
+                "content": None,
+                "created_at": as_utc(f.created_at).isoformat(),
+            }
+            for f in rows
+        ]
+
+
 def _size(value: object) -> int:
     """An upper bound of `value` in JSON: escaped to ASCII, as the command line writes it,
     which is never shorter than UTF-8."""
@@ -470,12 +506,13 @@ def _size(value: object) -> int:
 
 async def _fill(
     sessionmaker: async_sessionmaker[AsyncSession],
-    model: type[MessageFile | ProjectFile],
+    model: type[MessageFile | ProjectFile | MessageToolFile],
     entry: dict[str, Any],
     text_chars: int,
     room: int | None,
 ) -> int | None:
-    """Puts content and text of a file into its entry, each if it fits into `room` bytes
+    """Puts content and text of a file (a produced file has no text) into its entry, each if it
+    fits into `room` bytes
     (None: there is no limit); returns what is left of the room."""
     async with sessionmaker() as db:
         row = model.id == entry["id"]
@@ -486,12 +523,12 @@ async def _fill(
                 entry["content"] = base64.b64encode(data).decode("ascii")
                 room = None if room is None else room - len(entry["content"])
         # A character takes at least one byte.
-        if room is None or text_chars <= room:
+        if not issubclass(model, MessageToolFile) and (room is None or text_chars <= room):
             text = await db.scalar(select(model.text).where(row))
             if text is not None and (room is None or _size(text) <= room):
                 entry["text"] = text
                 room = None if room is None else room - _size(text)
-    if entry["content"] is not None and entry["text"] is not None:
+    if entry["content"] is not None and entry.get("text", "") is not None:
         entry.pop("left_out", None)
     return room
 

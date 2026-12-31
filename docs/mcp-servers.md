@@ -869,6 +869,39 @@ default and counted against the limits like the tools of a server. What differs:
 - a percentage that is added or subtracted (`100 + 19%`); `100 * 119%` is clear;
 - units that share a name, such as gallon, ton, Pfund, hp or KB, with the choices.
 
+### 10.9.1 Code execution and documents
+
+The sandbox of the core is a catalogue server like any other (`sandbox.code`, identity mode
+`exchange`); `WORK_SANDBOX_SERVER` names its entry. Its tools run code and make and compare
+documents in an isolated session per conversation, without network unless the tool says so; the
+limits of runtime, memory and network are settings of the core. What differs:
+
+- **New conversations.** As with the web search, the server is found with "on in new
+  conversations" set, so it is on once an administrator approves it. A person switches it off per
+  conversation, and the automatic choice never adds it back to a conversation where it is off.
+- **Session.** Each call names the conversation (`params._meta["papaia/session"]`), so the files of
+  one conversation are never in the session of another. Before a call the workplace puts into the
+  session what the conversation holds and the session lacks: the files the person sent, those of
+  its project, and those earlier calls produced, under their names (equal names are numbered, a
+  produced file replaces the upload of its name). Each goes with its data class; a file the sandbox
+  refuses is named to the model and to the person.
+- **Results.** The files a call produced are fetched and stored with the tool line
+  (`message_tool_files`), at most 20 of 20 MiB each, within the person's room for files
+  (`WORK_FILES_PERSON_MAX_BYTES`). The person downloads them from the answer; raster pictures
+  (PNG, JPEG, GIF, WebP, told by their content) are also shown. Nothing else of them is rendered:
+  a download is an attachment with `application/octet-stream`, and both addresses carry
+  `Content-Security-Policy: default-src 'none'; sandbox`.
+- **Data class.** A call is held at the class of the conversation (§10.2), also the tool with
+  network, whose operation takes content up to `internal` only. The sandbox classes a run without
+  files as `internal` whatever its code carries over from the conversation, so the workplace never
+  counts a result or a produced file as lower than the conversation.
+- **What the person sees.** The tool line holds the code, and its output; the differences of two
+  documents and the produced files stand below it.
+- **Time.** A call may take 150 seconds.
+- **Export and erasure.** The produced files are part of the person export (`tool_files`) and are
+  deleted with the conversation, its messages and the person. The copies in a session of the
+  sandbox expire there.
+
 ### 10.10 Automatic choice of servers
 
 With "Automatisch wählen" on, each question gets the servers it needs beside those switched on in

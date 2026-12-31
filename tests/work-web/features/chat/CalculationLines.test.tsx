@@ -63,7 +63,7 @@ describe("the line of a calculation", () => {
     ["de", "Werkzeug: Rechnen · Berechnen", "Ergebnis"],
     ["en", "Tool: Calculation · Calculate", "Result"],
   ] as const)("names the tool and shows input and result (%s)", (locale, label, heading) => {
-    show(<ToolLines tools={[LINE]} busy={false} />, locale);
+    show(<ToolLines conversationId="c1" tools={[LINE]} busy={false} />, locale);
     expect(screen.getByText(label)).toBeInTheDocument();
     expect(screen.getByText(heading)).toBeInTheDocument();
     expect(screen.getByText("0.1 + 0.2")).toBeInTheDocument();

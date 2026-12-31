@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -329,11 +329,11 @@ async def reconcile(
     sessionmaker: async_sessionmaker[AsyncSession],
     entries: list[DirectoryEntry],
     *,
-    on_when_new: str = "",
+    on_when_new: Collection[str] = (),
     class_limit: Callable[[McpServer], str | None] | None = None,
 ) -> int:
-    """Brings `mcp_servers` in line with the catalogue; returns how many rows changed. The entry
-    with the id `on_when_new` is found with "on in new conversations" set. Where `class_limit`
+    """Brings `mcp_servers` in line with the catalogue; returns how many rows changed. An entry
+    with an id of `on_when_new` is found with "on in new conversations" set. Where `class_limit`
     names a class for a server, its maximum is held at or below it, also once approved."""
     now = utcnow()
     changes = 0
@@ -357,7 +357,7 @@ async def reconcile(
                     mode_hint=CATALOGUE_MODE,
                     audience=entry.audience,
                     max_class=entry.max_class or "internal",
-                    default_on=bool(on_when_new) and entry.entry_id == on_when_new,
+                    default_on=bool(entry.entry_id) and entry.entry_id in on_when_new,
                     state="new",
                     config=_config(entry, {}),
                 )

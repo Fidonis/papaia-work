@@ -352,6 +352,25 @@
         }
       }
     },
+    "tool_files": {
+      "description": "The files tool calls produced in the person's conversations (code that ran, documents that were made); `content` and `left_out` as for `files`.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "conversation_id", "name", "media_type", "size", "content", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "conversation_id": {"type": "string"},
+          "name": {"type": "string"},
+          "media_type": {"type": "string"},
+          "size": {"type": "integer", "minimum": 0},
+          "content": {"type": ["string", "null"], "contentEncoding": "base64"},
+          "left_out": {"type": "string", "const": "size_limit"},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
     "project_files": {
       "description": "The files of the person's projects, with the text read from them; `content` and `left_out` as for `files`.",
       "type": "array",

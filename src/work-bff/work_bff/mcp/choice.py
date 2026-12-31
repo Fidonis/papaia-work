@@ -32,7 +32,7 @@ from work_bff.auth.sessions import Principal
 from work_bff.db import McpServer
 from work_bff.engine.classes import takes
 from work_bff.engine.llm import LLMClient
-from work_bff.mcp import builtin, knowledge_map, websearch
+from work_bff.mcp import builtin, knowledge_map, sandbox, websearch
 from work_bff.mcp.knowledge_map import MapGate
 from work_bff.mcp.service import McpService
 
@@ -294,6 +294,12 @@ async def _choose(
             and not (
                 server.id not in selection
                 and websearch.is_search(server, settings.web_search_server)
+            )
+            # The person switched code execution off for this conversation: it stays off.
+            and not (
+                server.id not in selection
+                and own_selection
+                and sandbox.is_sandbox(server, settings.sandbox_server)
             )
             and (server.id not in selection or crowded)
             and len(names) <= room

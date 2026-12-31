@@ -186,7 +186,7 @@ export function MessageView({
             {t("chat.thinking", { partner: partnerName })}
           </p>
         ) : null}
-        <ToolLines tools={done} busy={busy} onDecide={onDecide} />
+        <ToolLines tools={done} conversationId={conversationId} busy={busy} onDecide={onDecide} />
         {message.content ? (
           <CitationsProvider value={citations}>
             <Markdown text={message.content} />
@@ -196,7 +196,7 @@ export function MessageView({
         {/* What the answer cites is only known at its end, also one that waits for a decision. */}
         {streaming || later === null ? null : <SourceList sources={searched} cited={false} />}
         {/* A write waiting for the person comes after the text that explains it. */}
-        <ToolLines tools={waitingWrites} busy={busy} onDecide={onDecide} />
+        <ToolLines tools={waitingWrites} conversationId={conversationId} busy={busy} onDecide={onDecide} />
         {streaming && message.content ? <span className="caret" aria-hidden /> : null}
         {message.status === "stopped" ? <p className="note">{t("chat.stopped")}</p> : null}
         {message.status === "failed" ? (

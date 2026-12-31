@@ -41,6 +41,7 @@ from work_bff.api import preview as preview_api
 from work_bff.api import (
     projects as projects_api,
 )
+from work_bff.api import results as results_api
 from work_bff.audit import WorkAudit
 from work_bff.auth import routes as auth_routes
 from work_bff.auth.keeper import SessionKeeper
@@ -354,6 +355,7 @@ def create_app(
     app.include_router(auth_routes.router)
     app.include_router(conversations.router)
     app.include_router(files.router)
+    app.include_router(results_api.router)
     app.include_router(voice.router)
     app.include_router(analyses.router)
     app.include_router(mail.router)

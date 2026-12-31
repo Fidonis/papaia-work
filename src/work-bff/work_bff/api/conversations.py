@@ -59,6 +59,7 @@ from work_bff.db import (
     Message,
     MessageFile,
     MessageTool,
+    MessageToolFile,
     PendingAction,
     Preset,
     Project,
@@ -92,9 +93,10 @@ from work_bff.files.index import FileSearch
 from work_bff.frame.preferences import Preferences
 from work_bff.frame.texts import frame_texts
 from work_bff.guard import Acting, require_effect, require_model, require_route_class
-from work_bff.mcp import builtin, choice, directory, knowledge, knowledge_map, websearch
+from work_bff.mcp import builtin, choice, directory, knowledge, knowledge_map, sandbox, websearch
 from work_bff.mcp.audit import ToolAudit
 from work_bff.mcp.knowledge_map import MapGate, is_note
+from work_bff.mcp.sandbox import SandboxSession
 from work_bff.mcp.service import Offered
 from work_bff.mcp.toolbox import McpToolBox, offered_tools
 from work_bff.presets import offer
@@ -600,6 +602,38 @@ async def _calculations(db: AsyncSession, rows: list[MessageTool]) -> dict[str, 
     return found
 
 
+async def _sandbox_views(
+    db: AsyncSession, rows: list[MessageTool], entry: str
+) -> dict[str, dict[str, Any]]:
+    """Output, files and differences of the calls in the sandbox among `rows`, by tool line."""
+    lines = {r.id: r for r in rows if sandbox.is_sandbox_call(r.call_name, entry)}
+    if not lines:
+        return {}
+    query = select(MessageTool.id, MessageTool.result).where(MessageTool.id.in_(lines))
+    results = {row_id: result for row_id, result in await db.execute(query)}
+    files: dict[str, list[dict[str, Any]]] = {}
+    made = await db.execute(
+        select(
+            MessageToolFile.message_tool_id,
+            MessageToolFile.id,
+            MessageToolFile.name,
+            MessageToolFile.media_type,
+            MessageToolFile.size,
+        )
+        .where(MessageToolFile.message_tool_id.in_(lines))
+        .order_by(MessageToolFile.position)
+    )
+    for line_id, file_id, name, media_type, size in made:
+        files.setdefault(line_id, []).append(sandbox.listed(file_id, name, media_type, size))
+    return {
+        row_id: sandbox.display(
+            str(row.call_name).rsplit("__", 1)[-1], results.get(row_id), files.get(row_id, [])
+        )
+        for row_id, row in lines.items()
+        if row.status == "done"
+    }
+
+
 async def _tool_lines(
     db: AsyncSession, message_ids: list[str], settings: Settings
 ) -> dict[str, list[MessageToolOut]]:
@@ -620,11 +654,18 @@ async def _tool_lines(
     }
     sources = await _sources(db, rows, settings)
     results = await _calculations(db, rows)
+    views = await _sandbox_views(db, rows, settings.sandbox_server)
     lines: dict[str, list[MessageToolOut]] = {}
     for row in rows:
         lines.setdefault(row.message_id, []).append(
             MessageToolOut(
-                **tool_dict(row, actions.get(row.id), sources.get(row.id), results.get(row.id))
+                **tool_dict(
+                    row,
+                    actions.get(row.id),
+                    sources.get(row.id),
+                    results.get(row.id),
+                    views.get(row.id),
+                )
             )
         )
     return lines
@@ -906,6 +947,7 @@ async def _run(
             web_search=toolbox is not None and toolbox.web_search,
             knowledge=toolbox is not None and toolbox.knowledge,
             calculation=toolbox is not None and toolbox.calculation,
+            sandbox=toolbox is not None and toolbox.sandbox,
             file_search=searching,
             preset=texts,
             own_preset=own,
@@ -1101,6 +1143,15 @@ async def _toolbox(
         ).get(model),
         knowledge_search=state.settings.knowledge_server,
         bound=gate.refusal if gate is not None else None,
+        sandbox_server=state.settings.sandbox_server,
+        session=SandboxSession(
+            mcp,
+            principal,
+            state.db.sessionmaker,
+            conversation_id=conversation_id,
+            file_class=state.settings.file_class,
+            quota=state.settings.files_person_max_bytes,
+        ),
         files=FileSearch(
             state.db.sessionmaker,
             state.embeddings,

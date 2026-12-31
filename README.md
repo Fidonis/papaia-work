@@ -170,6 +170,15 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   lists what it cites, with title and address, and numbers the cited statements; the other hits of
   the search stand below; the tool line shows the search terms that were sent.
 
+**Code and documents**, where the core offers its sandbox
+
+- new conversations start with code execution, like the search in attached files; both can be
+  switched off per conversation;
+- the code runs in an isolated session per conversation; the files of the conversation are in it,
+  what it writes is downloaded from the answer, and pictures are shown there;
+- documents as Word, Excel or PDF, also from a stored template, and the differences between two
+  files, where the sandbox offers these tools.
+
 **Preview of web pages**
 
 - a page of HTML in an answer is shown beside the conversation, and follows the changes asked
@@ -371,6 +380,12 @@ workplace keeps language and appearance in work-db and takes the time zone from
   operator confirmed the pairing (`papaia-ctl pairing approve --client=papaia-work
   --audience=mcp-websearch --effects=rx`) and an administrator approved the server and its tool
   `web_search` under *Anbindungen freischalten*. Search terms go to external search engines.
+- Code execution and documents are the core's server `sandbox.code` (core from 1.17.0, profile
+  `sandbox`), whose entry the core names in `WORK_SANDBOX_SERVER`. It reaches people once an
+  operator confirmed the pairing (`papaia-ctl pairing approve --client=papaia-work
+  --audience=mcp-sandbox --effects=rx`; `rwx` where the operator allows network access, whose
+  tool waits for the person's confirmation) and an administrator approved the server and its tools
+  under *Anbindungen freischalten*. Runtime, memory and network limits are settings of the core.
 - Calculation (expressions, dates, units, totals) needs no server: work-bff computes it itself, and
   new conversations start with it. `WORK_CALCULATION_TOOLS=off` takes it away for everybody.
 - Hits of the knowledge search (the catalogue entry `qdrant.collections`, `WORK_KNOWLEDGE_SERVER`)

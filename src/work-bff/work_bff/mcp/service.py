@@ -306,13 +306,14 @@ class McpService:
             return 0
         self._catalog_digest = catalog.digest if catalog is not None else None
         entries = directory.read_catalogue(catalog, client_id=self.settings.oidc_client_id)
-        # The web search is on in new conversations once approved, unless an administrator
-        # says otherwise (`websearch.starts_on`), and never above its declared data class.
+        # The web search and the sandbox are on in new conversations once approved, unless an
+        # administrator says otherwise (`websearch.starts_on`); the search never above its
+        # declared data class.
         search = self.settings.web_search_server
         changes = await directory.reconcile(
             self._sessionmaker,
             entries,
-            on_when_new=search,
+            on_when_new=(search, self.settings.sandbox_server),
             class_limit=partial(websearch.class_limit, entry=search),
         )
         if changes:
@@ -986,6 +987,7 @@ class McpService:
         may_repeat: bool,
         route_class: str | None = None,
         seconds: float | None = None,
+        extra_meta: dict[str, str] | None = None,
     ) -> ToolResult:
         """Runs one tool as the person. A reading call is repeated once after a refused
         token; a writing call never is (§9.2). Servers of the installation also get the
@@ -995,9 +997,12 @@ class McpService:
         goes to the person alone the class of what they may be shown there. Only a server of the
         platform catalogue gets it (`ROUTE_CLASS_HEADER`); without one, or with a value off the
         scale, no header is sent and the server applies its own default. `seconds`: how long
-        the call may take, instead of `WORK_MCP_CALL_TIMEOUT`."""
+        the call may take, instead of `WORK_MCP_CALL_TIMEOUT`. `extra_meta`: more entries of
+        `_meta` for this call."""
         correlation_id = current_correlation_id()
         meta = mcp_meta(correlation_id) if server.internal and correlation_id else None
+        if extra_meta:
+            meta = {**(meta or {}), **extra_meta}
         named = route_class if route_class in DATA_CLASSES else None
         if directory.catalogue_of(server) is None:
             named = None
@@ -1033,6 +1038,13 @@ class McpService:
                 await self.credentials.touch(principal.sub, server.id)
             return result
         raise McpError("auth_required", "", 401)
+
+    async def platform_request(
+        self, principal: Principal, server: McpServer
+    ) -> tuple[httpx.AsyncClient, dict[str, str]]:
+        """The client and the identity headers for a request to an endpoint of a server of the
+        installation beside MCP (the files of the sandbox)."""
+        return self._http(server), await self.identity(server, principal)
 
     # --- conversation selection ---------------------------------------------------------------
 

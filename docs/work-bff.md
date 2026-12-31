@@ -106,6 +106,7 @@ uv run pytest                       # runs tests/work-bff
 | `DELETE /api/v1/conversations/{id}/files/{file}` | remove one of the person's own files that was not sent; a sent one is refused (`PK-CONFLICT-001`) |
 | `POST /api/v1/conversations/{id}/files/{file}/keep` | keep a sent file among the person's own documents ([keeping a file](#keep-a-file-among-the-own-documents)); answers as `text/event-stream` with `file.kept` or `file.refused` |
 | `DELETE /api/v1/conversations/{id}/files/{file}/keep` | take it out of them again |
+| `GET /api/v1/conversations/{id}/results/{file}` · `GET …/{file}/picture` | a file a tool call of the person's conversation produced ([code execution](mcp-servers.md#1091-code-execution-and-documents)): always an attachment; `picture` shows a raster picture and answers 404 for anything else |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |

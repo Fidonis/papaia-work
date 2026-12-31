@@ -543,6 +543,32 @@ class MessageTool(Base):
     result: Mapped[str | None] = mapped_column(Text, default=None, deferred=True)
 
 
+class MessageToolFile(Base):
+    """A file a tool call produced (code that ran, a document that was made; migration 0010),
+    kept for the person to download. It belongs to the tool line, so it goes with the answer and
+    its conversation. `data` is foreign content.
+    """
+
+    __tablename__ = "message_tool_files"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    message_tool_id: Mapped[str] = mapped_column(
+        ForeignKey("message_tools.id", ondelete="CASCADE"), index=True
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(255))
+    # A raster picture by its content, else what the tool named.
+    media_type: Mapped[str] = mapped_column(String(128))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    data_class: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
+
 class PendingAction(Base):
     """A write tool call waiting for the person's confirmation (W1 §7.4).
 
