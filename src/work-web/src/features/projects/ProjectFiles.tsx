@@ -107,7 +107,7 @@ export function ProjectFiles({ project }: { project: Project }) {
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={t("files.remove", { name: file.name })}
+                aria-label={t("projects.files.deleteNamed", { name: file.name })}
                 onClick={() => setAsked(file)}
               >
                 {t("projects.files.delete")}

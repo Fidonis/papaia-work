@@ -919,6 +919,7 @@ export const en: Record<MessageKey, string> = {
   "projects.files.reading": "Reading {name} …",
   "projects.files.empty": "no text could be read",
   "projects.files.delete": "Delete",
+  "projects.files.deleteNamed": "Delete {name}",
   "projects.files.delete.title": "Delete “{name}”?",
   "projects.files.delete.text": "The file is deleted from the project for good. What answers and search results already took from it stays in the conversations.",
   "projects.files.deleted": "“{name}” deleted.",

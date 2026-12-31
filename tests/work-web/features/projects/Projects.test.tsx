@@ -145,7 +145,7 @@ describe("projects", () => {
     setup("/projects/p1", "/projects/:id", <ProjectPage />);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Preise.txt entfernen" }));
+    await user.click(await screen.findByRole("button", { name: "Preise.txt löschen" }));
     expect(requests.some((r) => r.method === "DELETE")).toBe(false);
     const dialog = screen.getByRole("dialog", { hidden: true });
     await user.click(within(dialog).getByRole("button", { name: "Löschen", hidden: true }));
@@ -168,7 +168,7 @@ describe("projects", () => {
       expect(requests).toContainEqual({ method: "PUT", url: "/api/v1/projects/p1/chats/c2", body: undefined }),
     );
 
-    await user.click(screen.getByRole("button", { name: "„Rabatte“ aus dem Projekt nehmen" }));
+    await user.click(screen.getByRole("button", { name: "„Rabatte“ aus dem Projekt herausnehmen" }));
     await waitFor(() =>
       expect(requests).toContainEqual({ method: "DELETE", url: "/api/v1/projects/p1/chats/c1", body: undefined }),
     );
