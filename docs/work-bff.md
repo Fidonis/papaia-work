@@ -90,6 +90,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET`, `POST /api/v1/projects` · `GET`, `PUT`, `DELETE …/{id}` | the person's [projects](#projects): list, create, read with files and chats, change, delete |
 | `POST /api/v1/projects/{id}/files` · `GET`, `DELETE …/files/{file_id}` | a file of a project: upload (the stream of a file of a conversation), download, delete |
 | `PUT`, `DELETE /api/v1/projects/{id}/chats/{conversation_id}` | move a conversation into the project, or take it out |
+| `GET /api/v1/preview/frame` | the document of the [preview](adr/0002-html-preview.md) of a page of HTML; no sign-in, it holds no data |
 | `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
 | `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
 | `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |

@@ -813,6 +813,8 @@ async def _run(
         extra = await analysis_context(state, principal.sub, conversation_id, locale)
         if extra is None:
             extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
+        # A conversation beside an analysis or a mailbox has no room for a preview.
+        beside = extra is not None
         if extra is None:
             extra = await mail_hint(state, principal.sub, locale)
         data_class = await conversation_class(state, conversation_id, with_files=bool(files))
@@ -907,6 +909,7 @@ async def _run(
             file_search=searching,
             preset=texts,
             own_preset=own,
+            html_preview=not beside,
         )
         prepare = partial(
             prepare_turn,

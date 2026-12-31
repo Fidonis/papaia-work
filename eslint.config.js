@@ -27,6 +27,11 @@ export default tseslint.config(
     },
   },
   {
+    // The script of the HTML preview, which work-bff serves into the sandboxed frame.
+    files: ["src/work-bff/work_bff/**/*.js"],
+    languageOptions: { sourceType: "script", globals: { ...globals.browser } },
+  },
+  {
     // Node scripts that also hand functions to the page they open, and their tests.
     files: ["scripts/browser/**/*.mjs", "tests/work-web/**/*.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },

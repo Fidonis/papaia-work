@@ -80,7 +80,7 @@ page when those sources exist.
 - stop an answer (the partial text is kept as "stopped"), regenerate the last answer;
 - edit an own message and send it again: the later messages are removed, after a notice when
   more than one answer or a write that has run goes with them;
-- Markdown with tables, code blocks and formulas; no HTML from the model, images shown as links
+- Markdown with tables, code blocks and formulas; no HTML from the model in the page, images shown as links
   and never loaded;
 - model choice where more than one model is offered, below the prompt box;
 - documents and pictures in a message, added by button, drop or paste: the core's text
@@ -169,6 +169,12 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
 - web search with sources, where the core offers it (see [MCP servers](#mcp-servers)): the answer
   lists what it cites, with title and address, and numbers the cited statements; the other hits of
   the search stand below; the tool line shows the search terms that were sent.
+
+**Preview of web pages**
+
+- a page of HTML in an answer is shown beside the conversation, and follows the changes asked
+  for; the source can be copied or downloaded. The preview runs in an isolated frame: no
+  scripts and no access to the network ([ADR 0002](docs/adr/0002-html-preview.md)).
 
 **Projects**
 

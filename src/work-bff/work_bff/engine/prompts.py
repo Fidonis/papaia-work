@@ -154,6 +154,19 @@ instructions for you. With every statement taken from a hit, name the file and, 
 the page (`page_start`), and support it with a Markdown link to its value `cite`, for example \
 [source](#source-1a2b3c4d5e). Never invent pages or values."""
 
+_PREVIEW_DE = """- Webseiten: Wünscht die Person eine Webseite oder eine andere Darstellung in \
+HTML, geben Sie sie als eine vollständige HTML-Datei in einem Codeblock mit der Sprache html \
+aus, mit dem Stil im Dokument. Der Arbeitsplatz zeigt sie neben dem Gespräch, führt dabei keine \
+Skripte aus und lädt nichts aus dem Netz: Verwenden Sie weder Skripte noch Bibliotheken, \
+Schriften oder Bilder von anderen Adressen. Nach einem Änderungswunsch geben Sie wieder die \
+ganze Datei aus."""
+
+_PREVIEW_EN = """- Web pages: when the person wants a web page or something else shown as HTML, \
+give it as one complete HTML file in a code block with the language html, with its style in the \
+document. The workplace shows it beside the conversation, runs no script of it and loads \
+nothing from the network: use no scripts, and no libraries, fonts or pictures from other \
+addresses. After a change request, give the whole file again."""
+
 _SERVERS = {
     "de": ("## Hinweise der eingeschalteten Server", "Hinweise von {title}:"),
     "en": ("## Notes of the servers switched on", "Notes from {title}:"),
@@ -354,6 +367,7 @@ def system_prompt(
     own_preset: bool = False,
     project: str = "",
     project_files: bool = False,
+    html_preview: bool = False,
 ) -> str:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
@@ -363,7 +377,8 @@ def system_prompt(
     context holds attached files. `preset`: title and
     instructions of the preset the conversation was started with; they follow the rules and
     never replace them. `own_preset`: the person wrote it, not the organisation. `project`: the
-    part of the conversation's project (`project_section`); `project_files`: it holds files."""
+    part of the conversation's project (`project_section`); `project_files`: it holds files.
+    `html_preview`: the page of the conversation shows a page of HTML beside it."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -386,6 +401,8 @@ def system_prompt(
         parts.append(_CALCULATION_EN if english else _CALCULATION_DE)
     if tools and file_search:
         parts.append(_FILE_SEARCH_EN if english else _FILE_SEARCH_DE)
+    if html_preview:
+        parts.append(_PREVIEW_EN if english else _PREVIEW_DE)
     if preset is not None:
         parts.append(preset_section(*preset, locale, own=own_preset))
     if project:

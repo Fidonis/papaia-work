@@ -564,3 +564,43 @@
   border-style: dashed;
   border-color: var(--color-focus);
 }
+
+/* The page of an answer beside the conversation (features/preview). Without one the split has
+   one column. */
+.chat-split {
+  flex: 1;
+  min-height: 0;
+}
+
+.pk-split.chat-split {
+  block-size: auto;
+}
+
+.pk-split.chat-split:not(:has(> .pk-side-panel)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chat-split > .pk-split-main > .chat {
+  height: 100%;
+}
+
+.pk-side-panel-body.preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.preview-note {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* The frame's page brings its own ground: the browser paints it opaque where its appearance
+   differs from the workplace's. */
+.preview-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 16rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}

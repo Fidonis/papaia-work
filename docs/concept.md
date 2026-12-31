@@ -217,7 +217,9 @@ is why papaia-work has a conversation of its own (D1) and treats Assist as a pee
   settings stay in Studio, Flow, Assist, the manager and papaia Me. papaia-work keeps only the
   personal settings of the workplace itself (§6.2).
 - **N3** No plug-in runtime for arbitrary code in the shell's origin.
-- **N4** No HTML or script written by a model.
+- **N4** No HTML or script written by a model in the workplace's pages. An answer's page of HTML
+  can be shown in an isolated frame that runs no script and reaches nothing
+  ([ADR 0002](adr/0002-html-preview.md)).
 - **N5** No feature-by-feature copy of LibreChat. Parity covers what is in use (§15).
 
 ## 5. Decisions

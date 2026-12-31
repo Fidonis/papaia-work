@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- A preview of web pages beside the conversation: a page of HTML in an answer is shown there,
+  follows the changes asked for and can be copied or downloaded. It runs in a sandboxed frame
+  without an origin, with a policy of its own: no script of the page and no access to the
+  network ([ADR 0002](docs/adr/0002-html-preview.md), Fidonis/papaia#905).
 - Projects (*Projekte*): conversations on one topic with instructions and files of their own that
   apply to every one of them, within the model's context. The file search covers the files. Only
   the owner sees a project; projects are not shared. A file of a project gives every conversation

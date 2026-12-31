@@ -69,7 +69,10 @@ never calls LiteLLM or the identity provider itself.
 (`WORK_LITELLM_API_KEY`). The key, the OIDC client secret and the session secret are
 read from the environment only and never appear in a log line, a response or a page.
 
-**Model output:** answers are rendered as Markdown without HTML. Images in an answer
+**Model output:** answers are rendered as Markdown without HTML. A page of HTML in an answer
+can be shown beside the conversation, only in a sandboxed frame without an origin, with a
+policy of its own that allows no request and no script of the page
+([ADR 0002](docs/adr/0002-html-preview.md)). Images in an answer
 are shown as links and never loaded, so an answer cannot make the browser contact
 another host. A suggested view (a `papaia-view` block) is read as data: only known
 keys and the columns of the open analysis are taken, and nothing changes before the

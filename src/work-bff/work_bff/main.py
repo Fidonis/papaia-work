@@ -37,6 +37,7 @@ from work_bff.api import (
 from work_bff.api import (
     presets as presets_api,
 )
+from work_bff.api import preview as preview_api
 from work_bff.api import (
     projects as projects_api,
 )
@@ -361,6 +362,7 @@ def create_app(
     app.include_router(presets_api.router)
     app.include_router(own_presets_api.router)
     app.include_router(projects_api.router)
+    app.include_router(preview_api.router)
     me_api.install(app)
     app.include_router(frame.router)
     app.include_router(frame_routes.router)
