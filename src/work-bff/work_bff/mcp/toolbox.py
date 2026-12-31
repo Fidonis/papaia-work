@@ -48,6 +48,18 @@ _REFUSALS = frozenset(
 )
 
 
+# What the model can do where the sandbox refuses a call with one of the kit's codes.
+_SANDBOX_ADVICE = {
+    "PK-HALT-001": "Do not call it again in this answer.",
+    "PK-INPUT-001": "Correct the arguments before you call it again.",
+    "PK-RATE-001": (
+        "It is busy: another run of this person is still going, or too many were made within "
+        "a minute. Try again once, else ask the person to try again shortly."
+    ),
+    "PK-UPSTREAM-001": "It is not available now: say so.",
+}
+
+
 def model_name(server_slug: str, tool: str) -> str:
     """`<server>__<tool>`, at most 64 characters of [A-Za-z0-9_-]."""
     name = _NAME.sub("_", f"{server_slug}__{tool}")
@@ -139,6 +151,7 @@ class McpToolBox:
         bound: Callable[[McpServer | None, str], Awaitable[str | None]] | None = None,
         session: sandbox.SandboxSession | None = None,
         sandbox_server: str = "",
+        locale: str = "de",
     ) -> None:
         self._service = service
         # The knowledge map's refusal of a call (reason), asked at every call; None: not bound.
@@ -148,6 +161,10 @@ class McpToolBox:
         # The sandbox's session of the conversation and its catalogue entry; empty: none.
         self._session = session
         self._sandbox = sandbox_server
+        # The person's language, for the words of a report a tool writes; the tools that ask
+        # for it, by the name the model calls.
+        self._language = "en" if locale.startswith("en") else "de"
+        self._worded: set[str] = set()
         self._principal = principal
         self._chars = result_chars
         # The halt check and the caller row of confirmed writing tools (papaia-kit).
@@ -167,6 +184,10 @@ class McpToolBox:
             if knowledge_search and tool.entry == knowledge_search and tool.name in knowledge.TOOLS:
                 self._knowledge.add(name)
             keyed = takes_call_key(tool)
+            if tool.name == sandbox.COMPARE_TOOL and "language" in (
+                (tool.input_schema or {}).get("properties") or {}
+            ):
+                self._worded.add(name)
             self._refs[name] = ToolRef(
                 model_name=name,
                 server_id=tool.server_id,
@@ -277,6 +298,9 @@ class McpToolBox:
         extra: dict[str, Any] = {}
         try:
             if boxed and self._session is not None:
+                # The report of a comparison is in the person's language; the model rarely says.
+                if ref.model_name in self._worded and not arguments.get("language"):
+                    arguments = {**arguments, "language": self._language}
                 notes = await self._session.sync(server)
                 extra = {
                     "extra_meta": {sandbox.SESSION_META: self._session.conversation_id},
@@ -323,6 +347,14 @@ class McpToolBox:
                 )
             if exc.envelope == _CLASS_CODE and catalogue_of(server) is not None:
                 return _class_refused(ref)
+            # The sandbox names its refusals in JSON-RPC errors: among them a second run of
+            # a person while the first one holds it.
+            if boxed and exc.envelope in _SANDBOX_ADVICE:
+                note = (
+                    f"The sandbox refused the call ({exc.envelope}) and returned nothing. "
+                    f"{_SANDBOX_ADVICE[exc.envelope]}"
+                )
+                return ToolOutcome(note, ref.max_class, exc.envelope, tool_text=False)
             code = refusal_code(exc, internal=server.internal)
             if code:
                 note = f"The tool server refused the call ({code})."
@@ -345,6 +377,9 @@ class McpToolBox:
         if result.is_error:
             if CLASS_REFUSED.match(text) and catalogue_of(server) is not None:
                 return _class_refused(ref)
+            # A file the sandbox did not take is often why the call failed there.
+            if notes:
+                text = f"{text}\n{_storable(json.dumps({'workplace_notes': notes}))}"
             return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
         return ToolOutcome(text, data_class)
 

@@ -13,6 +13,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
 import test_mcp
@@ -32,6 +33,7 @@ from test_mcp import (
 )
 from work_bff.db import MessageToolFile
 from work_bff.mcp import sandbox
+from work_bff.me.declaration import EXPORT_SCHEMA_FILE
 
 issuer, qdrant, mcp_client = test_mcp.issuer, test_mcp.qdrant, test_mcp.mcp_client
 
@@ -45,8 +47,18 @@ class FakeSandbox:
     """The MCP endpoint and the file endpoints of the sandbox, sessions in memory."""
 
     def __init__(self) -> None:
+        tools = [tool(name, read_only=name != "run_code_online") for name in TOOLS]
+        # As the sandbox lists it: the words of the report follow `language`.
+        tools[TOOLS.index("compare_documents")]["inputSchema"] = {
+            "type": "object",
+            "properties": {
+                "old": {"type": "string"},
+                "new": {"type": "string"},
+                "language": {"enum": ["de", "en"]},
+            },
+        }
         self.mcp = FakeMcpServer(
-            [tool(name, read_only=name != "run_code_online") for name in TOOLS],
+            tools,
             check=exchanged_for("mcp-sandbox"),
             instructions="",
         )
@@ -60,6 +72,10 @@ class FakeSandbox:
         # The class the sandbox names for what a run returns and writes.
         self.answer_class = "professional_secret"
         self.refuse: set[str] = set()
+        # The next call answers as an error of the tool.
+        self.fails = False
+        # The file endpoints refuse: too much at once.
+        self.busy = False
         self._ids = 0
 
     def put(self, session: str, name: str, data: bytes, data_class: str) -> dict[str, Any]:
@@ -93,6 +109,7 @@ class FakeSandbox:
         return {
             "content": [{"type": "text", "text": json.dumps(payload)}],
             "structuredContent": payload,
+            "isError": self.fails,
             "_meta": {"papaia/data_class": self.answer_class},
         }
 
@@ -101,6 +118,10 @@ class FakeSandbox:
             return self.mcp.handler(request)
         if not exchanged_for("mcp-sandbox")(request.headers.get("authorization")):
             return httpx.Response(401, json={"code": "PK-AUTH-001"})
+        # The class of a route limits no file request of the workplace.
+        assert "x-papaia-route-class" not in request.headers
+        if self.busy and request.method == "GET":
+            return httpx.Response(429, json={"code": "PK-RATE-001"})
         session = request.headers["x-papaia-session"]
         files = self.sessions.get(session, {})
         file_id = request.url.path.removeprefix("/files").lstrip("/")
@@ -181,12 +202,13 @@ def ask(
     files: list[str] | None = None,
     call: str = RUN,
     arguments: dict[str, Any] | None = None,
+    locale: str = "de",
 ) -> list[tuple[str, Any]]:
     fake_llm.queue = [
         [tool_call(call, arguments or {"code": "print(6 * 7)"}), "[DONE]"],
         [delta("Das Ergebnis ist 42."), "[DONE]"],
     ]
-    body = {"content": "Rechne", "locale": "de", "files": files or []}
+    body = {"content": "Rechne", "locale": locale, "files": files or []}
     response = client.post(f"/api/v1/conversations/{cid}/messages", json=body)
     assert response.status_code == 200, response.text
     return list(test_mcp.read_events(response))
@@ -429,6 +451,109 @@ def test_a_file_the_sandbox_refuses_is_named_to_the_model(
     result = next(m for m in fake_llm.requests[-1]["messages"] if m["role"] == "tool")
     assert "gross.txt" in result["content"]
 
+    # A call the tool answers with an error names it as well.
+    box.fails = True
+    box.payload = {"ok": False, "reason": "missing_file", "detail": "not there"}
+    compare = "sandbox-code__compare_documents"
+    ask(client, fake_llm, cid, call=compare, arguments={"old": "gross.txt", "new": "gross.txt"})
+    result = [m for m in fake_llm.requests[-1]["messages"] if m["role"] == "tool"][-1]
+    assert "missing_file" in result["content"]
+    assert "file_not_passed_limit" in result["content"]
+
+
+@pytest.mark.parametrize(
+    ("locale", "said", "expected"),
+    [("de", {}, "de"), ("en", {}, "en"), ("en", {"language": "de"}, "de")],
+)
+def test_the_report_of_a_comparison_is_in_the_person_s_language(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    box: FakeSandbox,
+    locale: str,
+    said: dict[str, str],
+    expected: str,
+) -> None:
+    client = started(mcp_client)
+    cid = _new_conversation(client)
+    arguments = {"old": "a.txt", "new": "b.txt", **said}
+    call = "sandbox-code__compare_documents"
+    ask(client, fake_llm, cid, call=call, arguments=arguments, locale=locale)
+    assert box.mcp.calls[-1] == ("compare_documents", {**arguments, "language": expected})
+
+
+def test_the_step_after_a_decision_keeps_the_person_s_language(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, box: FakeSandbox
+) -> None:
+    client = started(mcp_client, text_data_class="internal")
+    cid = _new_conversation(client)
+    events = ask(client, fake_llm, cid, call="sandbox-code__run_code_online")
+    action = event(events, "confirm.requested")["action_id"]
+
+    fake_llm.queue = [
+        [tool_call("sandbox-code__compare_documents", {"old": "a.txt", "new": "b.txt"}), "[DONE]"],
+        [delta("Erledigt."), "[DONE]"],
+    ]
+    response = client.post(
+        f"/api/v1/conversations/{cid}/actions/{action}",
+        json={"decision": "confirm", "locale": "en"},
+    )
+    assert response.status_code == 200, response.text
+    list(test_mcp.read_events(response))
+    assert box.mcp.calls[-1][1]["language"] == "en"
+
+
+@pytest.mark.parametrize(
+    ("where", "code", "advice"),
+    [
+        ("run", "PK-RATE-001", "busy"),
+        ("files", "PK-RATE-001", "busy"),
+        ("run", "PK-INPUT-001", "Correct the arguments"),
+        ("run", "PK-UPSTREAM-001", "not available"),
+        ("run", "PK-HALT-001", "Do not call it again"),
+    ],
+)
+def test_a_refusal_of_the_sandbox_is_told_with_its_code(
+    mcp_client: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    box: FakeSandbox,
+    where: str,
+    code: str,
+    advice: str,
+) -> None:
+    client = started(mcp_client)
+    cid = _new_conversation(client)
+    if where == "run":
+        box.mcp.call_error = {"code": -32000, "message": "refused", "data": {"code": code}}
+        files = []
+    else:
+        box.busy = True
+        files = [upload(client, cid, "liste.csv", b"a\n")]
+    events = ask(client, fake_llm, cid, files)
+    assert event(events, "tool.finished")["error"] == code
+    result = next(m for m in fake_llm.requests[-1]["messages"] if m["role"] == "tool")
+    assert code in result["content"] and advice in result["content"]
+
+
+def test_two_runs_of_one_answer_go_one_after_the_other(
+    mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, box: FakeSandbox
+) -> None:
+    client = started(mcp_client)
+    cid = _new_conversation(client)
+    first = tool_call(RUN, {"code": "print(1)"}, call_id="call_a")
+    second = tool_call(RUN, {"code": "print(2)"}, call_id="call_b")
+    second["choices"][0]["delta"]["tool_calls"][0]["index"] = 1
+    fake_llm.queue = [[first, second, "[DONE]"], [delta("Fertig."), "[DONE]"]]
+    body = {"content": "Rechne", "locale": "de"}
+    response = client.post(f"/api/v1/conversations/{cid}/messages", json=body)
+    names = [name for name, _ in test_mcp.read_events(response)]
+    assert [n for n in names if n.startswith("tool.")] == [
+        "tool.started",
+        "tool.finished",
+        "tool.started",
+        "tool.finished",
+    ]
+    assert [arguments["code"] for _, arguments in box.mcp.calls] == ["print(1)", "print(2)"]
+
 
 def test_results_count_against_the_person_s_room_and_go_with_the_conversation(
     mcp_client: Callable[..., TestClient], fake_llm: FakeLiteLLM, box: FakeSandbox
@@ -442,6 +567,7 @@ def test_results_count_against_the_person_s_room_and_go_with_the_conversation(
     assert view["skipped"] == [{"code": "result_not_kept_room_full", "file": "gross.bin"}]
 
     export = client.get("/api/v1/me/export").json()
+    Draft202012Validator(json.loads(EXPORT_SCHEMA_FILE.read_text("utf-8"))).validate(export)
     (made,) = export["tool_files"]
     assert (made["name"], made["conversation_id"]) == ("klein.txt", cid)
     assert base64.b64decode(made["content"]) == b"x" * 10
@@ -463,6 +589,14 @@ def test_session_names_are_unique_short_and_no_path() -> None:
     assert sandbox.session_name("") == "file"
     long = sandbox.session_name("n" * 300 + ".pdf", {"x"})
     assert len(long) == 128 and long.endswith(".pdf")
+    # What the sandbox refuses: more than 255 bytes, a space or a dot at the start, a space at
+    # the end.
+    wide = sandbox.session_name("Д" * 200 + ".pdf")
+    assert len(wide.encode()) <= 255 and wide.endswith("Д.pdf")
+    numbered = sandbox.session_name("Д" * 200 + ".pdf", {wide})
+    assert len(numbered.encode()) <= 255 and numbered.endswith(" (2).pdf")
+    assert sandbox.session_name(". .env") == "env"
+    assert sandbox.session_name("a" * 127 + " b") == "a" * 127
     assert sandbox.files_url("https://mcp-sandbox:8443/mcp") == "https://mcp-sandbox:8443/files"
 
 

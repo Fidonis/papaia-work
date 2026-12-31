@@ -885,6 +885,8 @@ limits of runtime, memory and network are settings of the core. What differs:
   its project, and those earlier calls produced, under their names (equal names are numbered, a
   produced file replaces the upload of its name). Each goes with its data class; a file the sandbox
   refuses is named to the model and to the person.
+- **Language.** Where the model names none, `compare_documents` gets the person's language, so
+  that the report it writes is in it.
 - **Results.** The files a call produced are fetched and stored with the tool line
   (`message_tool_files`), at most 20 of 20 MiB each, within the person's room for files
   (`WORK_FILES_PERSON_MAX_BYTES`). The person downloads them from the answer; raster pictures
@@ -898,6 +900,10 @@ limits of runtime, memory and network are settings of the core. What differs:
 - **What the person sees.** The tool line holds the code, and its output; the differences of two
   documents and the produced files stand below it.
 - **Time.** A call may take 150 seconds.
+- **One run at a time.** The calls of an answer run one after another. The sandbox takes a limited
+  number of runs of a person at once, so a call can be refused while another chat of the person
+  runs (`PK-RATE-001`). As with its other refusals by code, the tool line shows the code and the
+  model is told what it can do.
 - **Export and erasure.** The produced files are part of the person export (`tool_files`) and are
   deleted with the conversation, its messages and the person. The copies in a session of the
   sandbox expire there.

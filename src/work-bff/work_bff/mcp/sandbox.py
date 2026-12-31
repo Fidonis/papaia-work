@@ -66,6 +66,8 @@ _PRODUCED = {
     COMPARE_TOOL: "report",
 }
 NAME_MAX = 128
+# The sandbox's directory holds no longer name.
+_NAME_BYTES = 255
 FILE_MAX = 20 * 1024 * 1024
 # Files taken from one call.
 PRODUCED_MAX = 20
@@ -126,18 +128,22 @@ def files_url(url: str) -> str:
 
 
 def session_name(name: str, taken: Collection[str] = ()) -> str:
-    """`name` as the sandbox takes it (at most 128 characters, no path, not hidden), numbered
-    where `taken` holds it already: two uploads of one name stay two files."""
-    plain = "".join(c for c in name if c.isprintable() and c not in "/\\").strip().lstrip(".")
+    """`name` as the sandbox takes it (at most 128 characters and 255 bytes, no path, not hidden,
+    no space at an end), numbered where `taken` holds it already: two uploads of one name stay
+    two files."""
+    plain = "".join(c for c in name if c.isprintable() and c not in "/\\").strip().lstrip(". ")
     plain = plain or "file"
     stem, dot, ending = plain.rpartition(".")
     if not dot or not stem or len(ending) > 20:
         stem, dot, ending = plain, "", ""
     number = 1
     while True:
-        suffix = f" ({number})" if number > 1 else ""
-        keep = NAME_MAX - len(suffix) - len(dot) - len(ending)
-        candidate = f"{stem[:keep]}{suffix}{dot}{ending}"
+        tail = f" ({number})" if number > 1 else ""
+        tail = f"{tail}{dot}{ending}"
+        head = stem[: NAME_MAX - len(tail)]
+        while len(f"{head}{tail}".encode()) > _NAME_BYTES:
+            head = head[:-1]
+        candidate = f"{head}{tail}".rstrip()
         if candidate not in taken:
             return candidate
         number += 1

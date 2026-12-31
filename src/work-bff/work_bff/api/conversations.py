@@ -912,6 +912,7 @@ async def _run(
             picks,
             files=files or [],
             gate=gate,
+            locale=locale,
         )
         offering = toolbox is not None and len(toolbox) > 0
         searching = toolbox is not None and toolbox.file_search
@@ -1089,6 +1090,7 @@ async def _toolbox(
     *,
     files: Sequence[str] = (),
     gate: MapGate | None = None,
+    locale: str = "de",
 ) -> tuple[McpToolBox | None, list[tuple[str, str]]]:
     """The tools of the servers switched on in the conversation (concept W2 §10.3) that take
     content of the conversation's `data_class` (None: of all of them; the engine applies the
@@ -1144,6 +1146,7 @@ async def _toolbox(
         knowledge_search=state.settings.knowledge_server,
         bound=gate.refusal if gate is not None else None,
         sandbox_server=state.settings.sandbox_server,
+        locale=locale,
         session=SandboxSession(
             mcp,
             principal,
@@ -1272,7 +1275,14 @@ async def decide(
             # class the step has now.
             gate = mcp.knowledge_map.gate(principal, turn.data_class)
         turn.toolbox, _ = await _toolbox(
-            state, principal, conversation_id, turn.model, None, picks, gate=gate
+            state,
+            principal,
+            conversation_id,
+            turn.model,
+            None,
+            picks,
+            gate=gate,
+            locale=body.locale,
         )
         if gate is not None:
             await _bound_resume(state, conversation, gate, turn)
