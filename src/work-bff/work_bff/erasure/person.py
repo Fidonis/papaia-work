@@ -48,6 +48,7 @@ from work_bff.db import (
     PendingAction,
     Preference,
     Preset,
+    Project,
     WebSession,
     as_utc,
 )
@@ -55,6 +56,7 @@ from work_bff.engine.prompts import held_context
 from work_bff.engine.turns import derive_title
 from work_bff.erasure.applied import MODULE
 from work_bff.mail.service import remove_accounts
+from work_bff.projects import delete_file, delete_project
 
 __all__ = ["MODULE"]
 
@@ -68,6 +70,7 @@ CATEGORIES = (
     "tool_choices",
     "tool_access",
     "presets",
+    "projects",
     "settings",
     "sessions",
     "audit_outbox",
@@ -91,7 +94,8 @@ GROUP_SIZE = 6
 _CUTOFF_FORMAT = "%Y%m%dT%H%M%S.%fZ"
 _ID = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _REF = re.compile(
-    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|preset|person|message)"
+    rf"(?P<type>category|conversation|analysis|mail_account|tool_sign_in|preset|project"
+    rf"|project_file|person|message)"
     rf":(?P<id>{_ID})(?::(?P<cutoff>[0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z))?(?::(?P<receipt>{_ID}))?"
 )
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -115,8 +119,8 @@ def category_ref(category: str, moment: datetime, receipt_id: str | None = None)
 
 
 def object_ref(kind: str, object_id: str, receipt_id: str | None = None) -> str:
-    """`conversation`, `analysis`, `mail_account`, `tool_sign_in` or `preset` with the object's
-    id."""
+    """`conversation`, `analysis`, `mail_account`, `tool_sign_in`, `preset`, `project` or
+    `project_file` with the object's id."""
     ref = f"{kind}:{object_id}"
     if receipt_id:
         ref = f"{ref}:{receipt_id}"
@@ -196,6 +200,7 @@ OWN_SUBJECT_COLUMNS: tuple[Any, ...] = (
     McpPersonDefault.sub,
     PendingAction.owner,
     Preset.owner,
+    Project.owner,
     WebSession.sub,
     MeRequest.sub,
     MeReceipt.sub,
@@ -334,6 +339,10 @@ async def erase_object(db: AsyncSession, ref: Ref, sub: str) -> Erased:
         erased.add("tool_sign_ins", _rows(result))
     elif ref.type == "preset":
         erased.add("presets", await erase_preset(db, ref.id, sub))
+    elif ref.type == "project":
+        erased.add("projects", await delete_project(db, ref.id, sub))
+    elif ref.type == "project_file":
+        erased.add("projects", await delete_file(db, ref.id, sub))
     elif ref.type == "message" and ref.before is not None:
         await _remove_from(db, sub, ref.id, ref.before)
     else:
@@ -410,6 +419,9 @@ async def erase_person(db: AsyncSession, sub: str) -> Erased:
     # Presets private to the person; their versions go with them.
     result = await db.execute(delete(Preset).where(Preset.owner == sub))
     erased.add("presets", _rows(result))
+    # The person's projects; their files and the chats' membership go with them.
+    result = await db.execute(delete(Project).where(Project.owner == sub))
+    erased.add("projects", _rows(result))
     for column in (McpServer.approved_by, McpTool.approved_by, McpAccessRequest.decided_by):
         await db.execute(update(column.class_).where(column == sub).values({column.key: None}))
     await db.execute(

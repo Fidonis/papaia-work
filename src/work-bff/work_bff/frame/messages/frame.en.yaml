@@ -2,6 +2,7 @@
 module: Workplace
 nav.work: Work
 nav.admin: Administration
+nav.projects: Projects
 nav.analyses: Analyses
 nav.mail: Mail
 nav.connections: Accounts and sign-ins
@@ -28,6 +29,9 @@ page.own_presets: My templates
 page.own_preset_new: New template
 page.own_preset_edit: Edit template
 page.presets: Templates
+page.projects: Projects
+page.project_new: New project
+page.project: Project
 page.preset_admin: Manage template
 page.help: Help
 page.connected: Connection

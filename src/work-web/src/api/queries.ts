@@ -32,6 +32,8 @@ import type {
   OwnPresetList,
   OwnPresetOptions,
   PersonalSettings,
+  Project,
+  ProjectList,
   PresetDetail,
   PresetList,
   PresetOptions,
@@ -55,6 +57,8 @@ export const keys = {
   searchTerm: ["conversation-search-term"] as const,
   conversation: (id: string) => ["conversation", id] as const,
   analyses: ["analyses"] as const,
+  projects: ["projects"] as const,
+  project: (id: string) => ["projects", id] as const,
   presets: ["presets"] as const,
   preset: (id: string) => ["presets", id] as const,
   adminPresets: ["admin-presets"] as const,
@@ -440,6 +444,21 @@ export function usePresets() {
 }
 
 /** The person's own presets; also while they are switched off. */
+export function useProjects() {
+  return useQuery({
+    queryKey: keys.projects,
+    queryFn: () => api<ProjectList>("/api/v1/projects"),
+  });
+}
+
+export function useProject(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.project(id ?? ""),
+    queryFn: () => api<Project>(`/api/v1/projects/${encodeURIComponent(id ?? "")}`),
+    enabled: Boolean(id),
+  });
+}
+
 export function useOwnPresets() {
   return useQuery({
     queryKey: keys.ownPresets,

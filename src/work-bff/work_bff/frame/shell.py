@@ -51,6 +51,7 @@ MODULE_ICON = "work"
 # The kit's symbol of every navigation row (shell.md §15): the open sidebar shows the row
 # symbols only when every row has one.
 NAV_SYMBOLS = {
+    "/projects": "folder",
     "/analyses": "chart-column",
     "/mail": "mail",
     "/connections": "plug",
@@ -173,7 +174,8 @@ def _nav(
     settings_row: bool,
     audit_log: str | None = None,
 ) -> list[dict[str, Any]]:
-    work = [_row(texts["nav.analyses"], "/analyses")]
+    work = [_row(texts["nav.projects"], "/projects")]
+    work.append(_row(texts["nav.analyses"], "/analyses"))
     if mail:
         work.append(_row(texts["nav.mail"], "/mail"))
     work.append(_row(texts["nav.connections"], "/connections"))

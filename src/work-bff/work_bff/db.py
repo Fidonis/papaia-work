@@ -717,6 +717,59 @@ class ConversationPreset(Base):
     model_left_out: Mapped[str | None] = mapped_column(String(200), default=None)
 
 
+# --- projects (Fidonis/papaia#912, migration 0009) ---------------------------------------------
+
+
+class Project(Base):
+    """Chats of one topic, with instructions and files that apply to every one of them
+    (`work_bff.projects`). It belongs to one person alone."""
+
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ProjectFile(Base):
+    """A file of a project with the text read from it; `text` is foreign content. A table of its
+    own: a `MessageFile` belongs to one conversation, this one to every chat of its project."""
+
+    __tablename__ = "project_files"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(255))
+    # Detected from the content, never taken from the name.
+    media_type: Mapped[str] = mapped_column(String(128))
+    size: Mapped[int] = mapped_column(Integer)
+    pages: Mapped[int | None] = mapped_column(Integer, default=None)
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+    text_chars: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    text: Mapped[str] = mapped_column(Text, default="", deferred=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    page_offsets: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True), default=None)
+
+
+class ConversationProject(Base):
+    """The project a chat belongs to: one at most. Deleting the project keeps the chat."""
+
+    __tablename__ = "conversation_projects"
+
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+
+
 class Database:
     def __init__(self, url: str) -> None:
         # An error of a statement would otherwise carry its bound values, the person's messages

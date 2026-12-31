@@ -37,10 +37,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from work_bff.db import (
     Analysis,
     ConversationClass,
+    ConversationProject,
     MailConversation,
     Message,
     MessageFile,
     MessageTool,
+    ProjectFile,
     utcnow,
 )
 from work_bff.mcp.model import DATA_CLASSES, class_rank
@@ -83,8 +85,8 @@ def takes(limit: str, data_class: str) -> bool:
 
 async def holds_files(db: AsyncSession, conversation_id: str) -> bool:
     """Whether the conversation holds content of an uploaded file, which takes the class of
-    files: the table of its analysis, or a file sent with a message. Whatever else brings a file
-    into a conversation answers here as well."""
+    files: the table of its analysis, a file sent with a message, or a file of its project.
+    Whatever else brings a file into a conversation answers here as well."""
     found = await db.scalar(select(Analysis.id).where(Analysis.conversation_id == conversation_id))
     if found is None:
         found = await db.scalar(
@@ -93,6 +95,13 @@ async def holds_files(db: AsyncSession, conversation_id: str) -> bool:
                 MessageFile.conversation_id == conversation_id,
                 MessageFile.message_id.is_not(None),
             )
+            .limit(1)
+        )
+    if found is None:
+        found = await db.scalar(
+            select(ProjectFile.id)
+            .join(ConversationProject, ConversationProject.project_id == ProjectFile.project_id)
+            .where(ConversationProject.conversation_id == conversation_id)
             .limit(1)
         )
     return found is not None

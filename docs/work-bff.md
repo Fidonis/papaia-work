@@ -87,6 +87,9 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/conversations?limit=&page_token=&sort=&order=` | a page of the person's conversations (`limit` 1 to 200, default 100), by default newest first (`sort=updated\|title`, `order=asc\|desc`); `next_page_token` of the answer is the `page_token` of the next page with the same `sort` and `order`, null on the last one. A page token names no title; under `sort=title` one whose row is gone or has changed since answers 422 `PK-INPUT-001` ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations/search` | the person's conversations that match `query` (1 to 200 characters), newest first: `limit` (1 to 50, default 20) and `page_token` as above; each result names the matching message and a plain-text snippet in pieces ([search and list](#search-and-list-of-conversations)) |
 | `POST /api/v1/conversations` | new conversation; `servers` (`[{"server_id", "tools"}]`) is the selection made on the start page, otherwise the defaults apply; `auto_tools` switches the [automatic choice](mcp-servers.md#1010-automatic-choice-of-servers) on or off, and without it the person's default applies where no servers are named; `preset` starts it with a [preset](#presets), whose model and tool servers apply where the request names none; `memory: false` starts it without the memory of the platform |
+| `GET`, `POST /api/v1/projects` · `GET`, `PUT`, `DELETE …/{id}` | the person's [projects](#projects): list, create, read with files and chats, change, delete |
+| `POST /api/v1/projects/{id}/files` · `GET`, `DELETE …/files/{file_id}` | a file of a project: upload (the stream of a file of a conversation), download, delete |
+| `PUT`, `DELETE /api/v1/projects/{id}/chats/{conversation_id}` | move a conversation into the project, or take it out |
 | `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
 | `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
 | `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |
@@ -407,6 +410,39 @@ and its own speech recognition is not used.
   (`WORK_VOICE_TTS_VOICE_DE`, `WORK_VOICE_TTS_VOICE_EN`; defaults `Karlsson.wav` and
   `Emily.wav` of the engine the core ships). The gateway passes no language to the speech engine,
   so how a text is pronounced follows the engine's own setting.
+
+### Projects
+
+A project bundles conversations of one topic with a name, instructions (20,000 characters at
+most) and files (20 at most). A person has up to 100. It belongs to its owner alone: every query
+names them, another person's project is `404`, and nothing is shared. A conversation belongs to
+one project at most. It is started in one (`project` of `POST /api/v1/conversations`) or moved in
+and out; conversations of an analysis or a mailbox cannot be.
+
+- **Context.** Instructions and files go into the system message of every step of a
+  conversation of the project, after a preset. A step reads the project as it is then, so a
+  change applies to the next step of every conversation. The file texts stand between the marks
+  of [foreign content](#files-of-a-conversation) and share the budget of the conversation's own
+  files (`WORK_FILE_CONTEXT_CHARS`, smaller for a small model): the files of the newest message
+  that carries some come first, then the project's, then older ones. Pictures go as the text
+  read from them, never as pictures. The answer records what was cut (`file_notes`).
+- **Search.** `search_files` covers the files of the project as well, by words; no vectors are
+  made of them.
+- **Data class.** A file of the project is an uploaded file: every conversation of a project
+  with files has at least `WORK_FILE_DATA_CLASS`, and keeps it when the file or the
+  conversation leaves the project. So only tool servers and model routes that take that class
+  are offered there.
+- **Room.** The files count against `WORK_FILES_PERSON_MAX_BYTES` like those of conversations.
+- **Waiting writes.** A write that waits for a decision keeps the system message of its step.
+  The project's part is taken out of it when the project or a file is deleted, its instructions
+  change or the conversation leaves the project.
+- **Deleting.** Deleting a project removes its instructions and files and keeps the
+  conversations. What answers and search results took from a file stays in the conversations
+  until they are deleted themselves. `WORK_RETENTION_DAYS` applies to conversations, not to
+  projects.
+- **Export and erasure.** The export lists `projects` and `project_files`. Deleting a project or
+  a file writes a line into the erasure journal (`project:<id>`, `project_file:<id>`), and the
+  erasure of a person removes every project.
 
 ### Presets
 

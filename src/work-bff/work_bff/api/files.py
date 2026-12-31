@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from functools import partial
 from typing import Annotated, Any
 from urllib.parse import quote, unquote
@@ -37,7 +37,7 @@ from work_bff.engine.turns import sse
 from work_bff.error_handlers import file_refusal, refusal
 from work_bff.errors import Source, Target, translate
 from work_bff.files import keep, store
-from work_bff.files.extract import FileRefused
+from work_bff.files.extract import Content, FileRefused
 from work_bff.guard import Acting, audited, require_effect
 from work_bff.mcp.audit import OBJECT_TYPE, catalog_id
 from work_bff.mcp.service import McpService
@@ -92,6 +92,33 @@ async def upload(
         )
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+
+    async def add(name: str, data: bytes, content: Content) -> FileOut:
+        row = await store.add(
+            state.db.sessionmaker,
+            state.files_lock,
+            owner=principal.sub,
+            conversation_id=conversation_id,
+            name=name,
+            data=data,
+            content=content,
+            quota=state.settings.files_person_max_bytes,
+        )
+        state.indexer.wake()
+        return FileOut.model_validate(file_dict(row))
+
+    return await receive(request, state, principal, x_file_name, add)
+
+
+async def receive(
+    request: Request,
+    state: AppState,
+    principal: Principal,
+    x_file_name: str,
+    add: Callable[[str, bytes, Content], Awaitable[FileOut]],
+) -> StreamingResponse:
+    """The upload of one file, for a conversation or a project: the body is read, then the file,
+    and `add` keeps it. What can be refused before the answer starts is refused as an error."""
     if state.uploads[principal.sub] >= PER_PERSON:
         # Read and thrown away, so the answer arrives instead of a broken connection.
         async for _ in request.stream():
@@ -109,7 +136,7 @@ async def upload(
             raise FileRefused("storage_full")
         name = store.clean_name(unquote(x_file_name))
         return _Upload(
-            _read_and_keep(request, state, principal, conversation_id, name, data),
+            _read_and_keep(request, state, name, data, add),
             release=release,
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
@@ -136,28 +163,17 @@ async def _body(request: Request, limit: int) -> bytes:
 async def _read_and_keep(
     request: Request,
     state: AppState,
-    principal: Principal,
-    conversation_id: str,
     name: str,
     data: bytes,
+    add: Callable[[str, bytes, Content], Awaitable[FileOut]],
 ) -> AsyncIterator[bytes]:
     reading = asyncio.create_task(state.extractor.read(data))
     try:
         while not reading.done():
             yield b": reading\n\n"
             await asyncio.wait({reading}, timeout=KEEPALIVE)
-        row = await store.add(
-            state.db.sessionmaker,
-            state.files_lock,
-            owner=principal.sub,
-            conversation_id=conversation_id,
-            name=name,
-            data=data,
-            content=reading.result(),
-            quota=state.settings.files_person_max_bytes,
-        )
-        state.indexer.wake()
-        yield sse("file.stored", FileOut.model_validate(file_dict(row)).model_dump())
+        stored = await add(name, data, reading.result())
+        yield sse("file.stored", stored.model_dump())
     except FileRefused as exc:
         yield sse("file.refused", file_refusal(request, exc).to_dict())
     except Exception as exc:

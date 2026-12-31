@@ -206,6 +206,34 @@ form.page-inner.narrow {
   margin-block-end: var(--space-3);
 }
 
+/* The parts of a project's page, apart from each other. */
+.project-page > section + section {
+  margin-block-start: var(--space-6);
+}
+
+.project-page > section > h2 {
+  margin-block-end: var(--space-2);
+}
+
+.project-note {
+  margin-block-end: var(--space-3);
+}
+
+.project-note p {
+  margin: 0;
+}
+
+.project-files {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}
+
+.project-add {
+  align-items: flex-end;
+  margin-block-start: var(--space-3);
+}
+
 .preset-diff {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));

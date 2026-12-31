@@ -2,6 +2,7 @@
 module: Arbeitsplatz
 nav.work: Arbeiten
 nav.admin: Verwaltung
+nav.projects: Projekte
 nav.analyses: Analysen
 nav.mail: Post
 nav.connections: Konten und Anmeldungen
@@ -28,6 +29,9 @@ page.own_presets: Meine Vorlagen
 page.own_preset_new: Neue Vorlage
 page.own_preset_edit: Vorlage bearbeiten
 page.presets: Vorlagen
+page.projects: Projekte
+page.project_new: Neues Projekt
+page.project: Projekt
 page.preset_admin: Vorlage verwalten
 page.help: Hilfe
 page.connected: Verbindung

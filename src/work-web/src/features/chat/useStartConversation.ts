@@ -29,8 +29,8 @@ export function useStartConversation() {
     setError(null);
     try {
       const created = await api<ConversationSummary>("/api/v1/conversations", { method: "POST", body });
-      // What a preset gave the conversation is only in the conversation itself.
-      const full = body.preset
+      // What a preset or a project gave the conversation is only in the conversation itself.
+      const full = body.preset || body.project
         ? await api<Conversation>(`/api/v1/conversations/${created.id}`)
         : { ...created, messages: [], memory: body.memory !== false };
       queryClient.setQueryData<Conversation>(keys.conversation(created.id), full);

@@ -170,6 +170,12 @@ passwords and tokens. outlook.com additionally needs an app registration (see "C
   lists what it cites, with title and address, and numbers the cited statements; the other hits of
   the search stand below; the tool line shows the search terms that were sent.
 
+**Projects**
+
+- conversations on one topic with instructions and files that apply to every one of them;
+  only their owner sees them, and they are not shared. Deleting a project keeps its
+  conversations (see [work-bff.md](docs/work-bff.md#projects)).
+
 **Presets**
 
 - instructions, tools and a model under one name: those of the organisation, of add-ons and of

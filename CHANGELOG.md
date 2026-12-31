@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Projects (*Projekte*): conversations on one topic with instructions and files of their own that
+  apply to every one of them, within the model's context. The file search covers the files. Only
+  the owner sees a project; projects are not shared. A file of a project gives every conversation
+  of the project the data class of files. Deleting a project keeps its conversations.
+  Projects are part of the export and of the erasure of a person, and deleting one, or a file of
+  one, is written to the erasure journal. Migration 0009 adds the tables. An installation that
+  replays the erasure journal with 0.6.0 or older cannot apply the lines of a project
+  (Fidonis/papaia#912).
+
 ## [0.6.0] - 2026-12-29
 
 The workplace of papAIa core 1.16.0. People attach documents and pictures, search the web, their

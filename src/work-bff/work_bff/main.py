@@ -37,6 +37,9 @@ from work_bff.api import (
 from work_bff.api import (
     presets as presets_api,
 )
+from work_bff.api import (
+    projects as projects_api,
+)
 from work_bff.audit import WorkAudit
 from work_bff.auth import routes as auth_routes
 from work_bff.auth.keeper import SessionKeeper
@@ -357,6 +360,7 @@ def create_app(
     app.include_router(mcp_admin.router)
     app.include_router(presets_api.router)
     app.include_router(own_presets_api.router)
+    app.include_router(projects_api.router)
     me_api.install(app)
     app.include_router(frame.router)
     app.include_router(frame_routes.router)

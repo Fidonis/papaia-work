@@ -24,6 +24,7 @@ from work_bff.db import (
     Conversation,
     ConversationClass,
     ConversationPreset,
+    ConversationProject,
     ConversationServer,
     MailAccount,
     McpAccessGrant,
@@ -36,6 +37,8 @@ from work_bff.db import (
     MessageTool,
     Preset,
     PresetVersion,
+    Project,
+    ProjectFile,
     as_utc,
 )
 from work_bff.erasure.person import OWN_CONVERSATIONS, erase_category
@@ -143,9 +146,10 @@ async def export_document(
 
     With `max_bytes` the document stays within it: every file is listed, but content and text
     that do not fit are null and the entry says `left_out`."""
-    document, files = await _without_files(sessionmaker, sub, person)
-    entries = [entry for entry, _ in files]
-    document["files"] = entries
+    document, files, of_projects = await _without_files(sessionmaker, sub, person)
+    entries = [entry for entry, _ in [*files, *of_projects]]
+    document["files"] = [entry for entry, _ in files]
+    document["project_files"] = [entry for entry, _ in of_projects]
     room = None
     if max_bytes is not None:
         # Measured with every file marked as left out, so the document cannot outgrow it.
@@ -153,7 +157,9 @@ async def export_document(
             entry["left_out"] = "size_limit"
         room = max_bytes - _size(document) - _EXPORT_HEADROOM
     for entry, text_chars in files:
-        room = await _fill(sessionmaker, entry, text_chars, room)
+        room = await _fill(sessionmaker, MessageFile, entry, text_chars, room)
+    for entry, text_chars in of_projects:
+        room = await _fill(sessionmaker, ProjectFile, entry, text_chars, room)
     return document
 
 
@@ -162,16 +168,25 @@ async def export_stream(
 ) -> AsyncIterator[bytes]:
     """The complete export as JSON text, written one file at a time: all files of a person are
     not held in memory together."""
-    document, files = await _without_files(sessionmaker, sub, person)
+    document, files, of_projects = await _without_files(sessionmaker, sub, person)
     head = json.dumps(document, ensure_ascii=False, indent=2).removesuffix("\n}")
+
+    async def listed(
+        model: type[MessageFile | ProjectFile], rows: list[tuple[dict[str, Any], int]]
+    ) -> AsyncIterator[bytes]:
+        for index, (entry, text_chars) in enumerate(rows):
+            filled = dict(entry)
+            await _fill(sessionmaker, model, filled, text_chars, None)
+            separator = ",\n" if index else "\n"
+            yield (separator + json.dumps(filled, ensure_ascii=False)).encode()
 
     async def parts() -> AsyncIterator[bytes]:
         yield f'{head},\n  "files": ['.encode()
-        for index, (entry, text_chars) in enumerate(files):
-            filled = dict(entry)
-            await _fill(sessionmaker, filled, text_chars, None)
-            separator = ",\n" if index else "\n"
-            yield (separator + json.dumps(filled, ensure_ascii=False)).encode()
+        async for part in listed(MessageFile, files):
+            yield part
+        yield b'\n  ],\n  "project_files": ['
+        async for part in listed(ProjectFile, of_projects):
+            yield part
         yield b"\n  ]\n}"
 
     return parts()
@@ -179,9 +194,9 @@ async def export_stream(
 
 async def _without_files(
     sessionmaker: async_sessionmaker[AsyncSession], sub: str, person: Mapping[str, Any]
-) -> tuple[dict[str, Any], list[tuple[dict[str, Any], int]]]:
-    """The export without the files, and the entries of the files without content and text,
-    each with the length of its text."""
+) -> tuple[dict[str, Any], list[tuple[dict[str, Any], int]], list[tuple[dict[str, Any], int]]]:
+    """The export without the files, and the entries of the files of conversations and of
+    projects without content and text, each with the length of its text."""
     async with sessionmaker() as db:
         conversations = list(
             await db.scalars(
@@ -234,6 +249,8 @@ async def _without_files(
     analysis_of = {a.conversation_id: a.id for a in analyses}
     message_index = {m.id: n for c in conversations for n, m in enumerate(c.messages)}
     files = await _files(sessionmaker, sub, message_index)
+    person_projects = await _projects(sessionmaker, sub)
+    of_projects = await _project_files(sessionmaker, sub)
     document: dict[str, Any] = {
         "format": EXPORT_FORMAT,
         "exported_at": datetime.now(UTC).isoformat(),
@@ -301,8 +318,9 @@ async def _without_files(
         ],
         **tools,
         "presets": own_presets,
+        "projects": person_projects,
     }
-    return document, files
+    return document, files, of_projects
 
 
 async def _own_presets(
@@ -381,6 +399,69 @@ async def _files(
         ]
 
 
+async def _projects(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str
+) -> list[dict[str, Any]]:
+    """The person's projects with the conversations that belong to them; their files stand in
+    `project_files`."""
+    async with sessionmaker() as db:
+        projects = list(
+            await db.scalars(
+                select(Project).where(Project.owner == sub).order_by(Project.created_at, Project.id)
+            )
+        )
+        memberships = (
+            await db.execute(
+                select(ConversationProject.project_id, ConversationProject.conversation_id)
+                .join(Project, Project.id == ConversationProject.project_id)
+                .where(Project.owner == sub)
+                .order_by(ConversationProject.conversation_id)
+            )
+        ).all()
+    return [
+        {
+            "id": project.id,
+            "name": project.name,
+            "instructions": project.instructions,
+            "conversations": [c for p, c in memberships if p == project.id],
+            "created_at": as_utc(project.created_at).isoformat(),
+            "updated_at": as_utc(project.updated_at).isoformat(),
+        }
+        for project in projects
+    ]
+
+
+async def _project_files(
+    sessionmaker: async_sessionmaker[AsyncSession], sub: str
+) -> list[tuple[dict[str, Any], int]]:
+    """The entries of the files of the person's projects, without content and text."""
+    async with sessionmaker() as db:
+        rows = await db.scalars(
+            select(ProjectFile)
+            .join(Project, Project.id == ProjectFile.project_id)
+            .where(Project.owner == sub)
+            .order_by(ProjectFile.created_at, ProjectFile.id)
+        )
+        return [
+            (
+                {
+                    "id": f.id,
+                    "project_id": f.project_id,
+                    "name": f.name,
+                    "media_type": f.media_type,
+                    "size": f.size,
+                    "pages": f.pages,
+                    "truncated": f.truncated,
+                    "text": None,
+                    "content": None,
+                    "created_at": as_utc(f.created_at).isoformat(),
+                },
+                f.text_chars,
+            )
+            for f in rows
+        ]
+
+
 def _size(value: object) -> int:
     """An upper bound of `value` in JSON: escaped to ASCII, as the command line writes it,
     which is never shorter than UTF-8."""
@@ -389,6 +470,7 @@ def _size(value: object) -> int:
 
 async def _fill(
     sessionmaker: async_sessionmaker[AsyncSession],
+    model: type[MessageFile | ProjectFile],
     entry: dict[str, Any],
     text_chars: int,
     room: int | None,
@@ -396,16 +478,16 @@ async def _fill(
     """Puts content and text of a file into its entry, each if it fits into `room` bytes
     (None: there is no limit); returns what is left of the room."""
     async with sessionmaker() as db:
-        row = MessageFile.id == entry["id"]
+        row = model.id == entry["id"]
         # Checked before it is read: base64 takes 4 bytes for 3.
         if room is None or 4 * ((entry["size"] + 2) // 3) <= room:
-            data = await db.scalar(select(MessageFile.data).where(row))
+            data = await db.scalar(select(model.data).where(row))
             if data is not None:
                 entry["content"] = base64.b64encode(data).decode("ascii")
                 room = None if room is None else room - len(entry["content"])
         # A character takes at least one byte.
         if room is None or text_chars <= room:
-            text = await db.scalar(select(MessageFile.text).where(row))
+            text = await db.scalar(select(model.text).where(row))
             if text is not None and (room is None or _size(text) <= room):
                 entry["text"] = text
                 room = None if room is None else room - _size(text)

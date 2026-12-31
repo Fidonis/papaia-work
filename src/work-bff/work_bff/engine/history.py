@@ -14,7 +14,8 @@ Some model services refuse a question right after a tool result, so an answer th
 calls, without a text, gets a note in place of the text.
 
 A message of the person goes with its files (`engine/attachments.py`), which have a budget of their
-own.
+own. The files of the conversation's project share it: they come after those of the newest
+message that carries files and before those of older ones.
 """
 
 from __future__ import annotations
@@ -56,6 +57,8 @@ class History:
     files: bool
     # The files the model does not get as they are.
     file_notes: list[dict[str, Any]]
+    # The project's files between their marks, for the system message; "" without files.
+    project_block: str = ""
 
 
 async def stored_calls(
@@ -94,10 +97,11 @@ def build(
     send_results: bool,
     files: dict[str, list[attachments.Attached]] | None = None,
     terms: attachments.Terms = attachments.NO_FILES,
+    project_files: list[attachments.Attached] | None = None,
 ) -> History:
     """The newest messages that fit `char_budget`, the last one always, each answer with its
     calls. With `send_results` False (a model without tools) the calls are left out. `files`
-    holds the files of the messages, held to `terms`."""
+    holds the files of the messages, `project_files` those of the project, held to `terms`."""
     files = files or {}
     picked: list[tuple[str, str, list[MessageTool], str]] = []
     used = 0
@@ -121,10 +125,13 @@ def build(
         picked.pop(0)
 
     carried = [files[m] for role, _, _, m in reversed(picked) if role == "user" and m in files]
+    project = project_files or []
+    if project:
+        carried.insert(min(1, len(carried)), project)
     parts = attachments.plan(carried, terms)
     notes = [
         found
-        for group in files.values()
+        for group in [project, *files.values()]
         for file in group
         if (found := attachments.note(file, parts.get(file.id, attachments.Part()), terms))
     ]
@@ -168,7 +175,8 @@ def build(
         elif text:
             context.append({"role": role, "content": text})
     results = any(own for _, _, own, _ in picked)
-    return History(context, results, unsent, bool(files), notes)
+    block = attachments.block(project, parts, terms) if project else ""
+    return History(context, results, unsent, bool(files), notes, block)
 
 
 def named_in(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

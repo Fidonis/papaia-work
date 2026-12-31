@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { useConversation, useMcpServers, useMe, useModels, useSettings } from "../../api/queries";
 import { PresetNote } from "../presets/PresetNote";
+import { ProjectNote } from "../projects/ProjectNote";
 import { Button, IconButton, Notice } from "../../frame/controls";
 import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
@@ -254,6 +255,9 @@ export function ConversationView({
       >
         <div className={compact ? "messages-inner compact" : "messages-inner"}>
           {conversation.data?.preset ? <PresetNote preset={conversation.data.preset} /> : null}
+          {conversation.data?.project ? (
+            <ProjectNote project={conversation.data.project} conversationId={conversationId} />
+          ) : null}
           {note}
           {isEmpty && (empty || suggestions?.length) ? (
             <div className="conv-empty">

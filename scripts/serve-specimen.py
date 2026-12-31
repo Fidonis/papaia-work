@@ -57,7 +57,18 @@ from starlette.types import Message as ASGIMessage
 from work_bff.analysis.dataset import Limits, read_file
 from work_bff.analysis.views import default_view
 from work_bff.config import Settings
-from work_bff.db import Analysis, Conversation, Message, Preset, PresetVersion, new_id, utcnow
+from work_bff.db import (
+    Analysis,
+    Conversation,
+    ConversationProject,
+    Message,
+    Preset,
+    PresetVersion,
+    Project,
+    ProjectFile,
+    new_id,
+    utcnow,
+)
 from work_bff.frame.routes import me_page
 from work_bff.main import create_app
 from work_bff.presets.model import PresetContent
@@ -210,8 +221,8 @@ def own_preset(owner: str) -> tuple[Preset, PresetVersion]:
 
 
 async def seed(state: AppState, folder: Path) -> dict[str, str]:
-    """The person's conversations and analysis and the presets; returns the ids that fill the
-    page paths."""
+    """The person's conversations and analysis, a project and the presets; returns the ids that
+    fill the page paths."""
     owner = state.settings.dev_user_sub
     now = utcnow()
     conversations = [
@@ -224,6 +235,12 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
     table_conversation, table = analysis(owner)
     offered, version = preset()
     own, own_version = own_preset(owner)
+    project = Project(
+        id=new_id(),
+        owner=owner,
+        name="Rechnungsprüfung",
+        instructions="Prüfe Betrag, Datum und Steuersatz jeder Rechnung.",
+    )
     async with state.db.sessionmaker() as db, db.begin():
         db.add_all([*conversations, table_conversation])
         await db.flush()
@@ -238,9 +255,23 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
             for position, (role, content) in enumerate(TURN)
         )
         db.add(table)
-        db.add_all([offered, own])
+        db.add_all([offered, own, project])
         await db.flush()
         db.add_all([version, own_version])
+        db.add(
+            ProjectFile(
+                id=new_id(),
+                project_id=project.id,
+                name="Prüfregeln.txt",
+                media_type="text/plain",
+                size=36,
+                text_chars=36,
+                text="Skonto nur bei Zahlung in 14 Tagen.\n",
+                data=b"Skonto nur bei Zahlung in 14 Tagen.\n",
+            )
+        )
+        # Not the newest conversation, whose page the fixtures compare.
+        db.add(ConversationProject(conversation_id=conversations[1].id, project_id=project.id))
         # Imported at start: enabled, so that the next version of its source waits.
         imported = await db.get_one(Preset, IMPORTED_PRESET)
         imported.state = "enabled"
@@ -249,6 +280,7 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
     return {
         "/c/{id}": newest.id,
         "/analyses/{id}": table.id,
+        "/projects/{id}": project.id,
         # Before the preset's own address: the placeholder is filled by the first prefix.
         "/presets/{id}/edit": own.id,
         "/presets/{id}": offered.id,

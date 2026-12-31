@@ -69,7 +69,8 @@ SEARCH_FILES = FileTool(
     name="search_files",
     title="Dateien durchsuchen",
     description=(
-        "Finds the passages of the files attached to this conversation that match, each with "
+        "Finds the passages of the files attached to this conversation, and of the files of its "
+        "project, that match, each with "
         "its file name and, for a PDF, its page. Use it for a file that is not given to you in "
         "full, and to find where something stands. Search with the words the document is likely "
         "to use; search again with other words if nothing fits."

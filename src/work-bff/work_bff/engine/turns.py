@@ -56,6 +56,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
+from work_bff import projects
 from work_bff.correlation import current_correlation_id
 from work_bff.db import (
     Conversation,
@@ -71,7 +72,13 @@ from work_bff.engine import attachments, history
 from work_bff.engine.classes import HIGHEST, highest, keep_class, stored_class, takes
 from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.engine.memory import marked
-from work_bff.engine.prompts import held_context, hold_context
+from work_bff.engine.prompts import (
+    held_context,
+    held_project,
+    hold_context,
+    hold_project,
+    project_section,
+)
 from work_bff.engine.tools import CALL_KEY, ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
@@ -171,6 +178,9 @@ class PreparedTurn:
     usage: dict[str, int] = field(default_factory=dict)
     # The part of the system message that is a preset of the person's own, "" without one.
     own_section: str = ""
+    # The same for the project of the conversation, and the state of the project it was made of.
+    project_section: str = ""
+    project_stamp: str = ""
     # The name of the model persons read, stored with the answer; "" is `model` itself.
     shown_model: str = ""
     started_at: float = field(default_factory=time.monotonic)
@@ -363,6 +373,7 @@ async def prepare_turn(
     tool_picks: Sequence[dict[str, Any]] = (),
     own_section: str = "",
     shown_model: str = "",
+    locale: str = "de",
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
 
@@ -376,9 +387,10 @@ async def prepare_turn(
     of the model behind it, so it stays right when the alias leads to another model later.
 
     `system` writes the instructions, given what the context holds of earlier tool calls
-    (`results`, `unsent`) and of files (`files`; `engine/history.py`). `data_class` is the class
-    of what this step adds (the person's input, a mailbox); the step carries at least the class
-    the conversation already holds, and the conversation keeps it."""
+    (`results`, `unsent`) and of files (`files`; `engine/history.py`), and, for a conversation
+    of a project, the project's part in `locale` (`project`, `project_files`). `data_class` is
+    the class of what this step adds (the person's input, a mailbox); the step carries at least
+    the class the conversation already holds, and the conversation keeps it."""
     async with sessionmaker() as db, db.begin():
         # A deletion takes no turn lock. On PostgreSQL one of the two waits for this row: a
         # deletion cannot take messages away once the edit is in the erasure journal, and a
@@ -466,6 +478,7 @@ async def prepare_turn(
         await db.flush()
 
         ids = [m.id for m in messages]
+        project = await projects.context(db, conversation_id, owner, chars=file_terms.char_budget)
         earlier = history.build(
             messages,
             await history.stored_calls(db, messages, budget=result_budget if send_results else 0),
@@ -474,8 +487,9 @@ async def prepare_turn(
             send_results=send_results,
             files=await attachments.sent_files(db, ids, chars=file_terms.char_budget),
             terms=file_terms,
+            project_files=project.files if project else None,
         )
-        if earlier.files:
+        if earlier.files or (project and project.files):
             turn_class = await keep_class(
                 db, conversation_id, highest([turn_class, file_terms.data_class])
             )
@@ -489,7 +503,21 @@ async def prepare_turn(
                     .order_by(MessageFile.position)
                 )
             )
-        instructions = system(results=earlier.results, unsent=earlier.unsent, files=earlier.files)
+        section = ""
+        if project:
+            section = project_section(
+                project.name, project.instructions, earlier.project_block, locale
+            )
+        instructions = system(
+            results=earlier.results,
+            unsent=earlier.unsent,
+            files=earlier.files,
+            **(
+                {"project": section, "project_files": bool(earlier.project_block)}
+                if section
+                else {}
+            ),
+        )
         context = [{"role": "system", "content": instructions}, *earlier.messages]
         return PreparedTurn(
             conversation_id=conversation_id,
@@ -505,6 +533,8 @@ async def prepare_turn(
             tool_picks=list(tool_picks),
             own_section=own_section,
             shown_model=shown_model,
+            project_section=section,
+            project_stamp=project.stamp if project and section else "",
         )
 
 
@@ -585,6 +615,9 @@ async def prepare_resume(
         # Deleting a preset takes the conversation's link to it along.
         applies = own_presets and await db.get(ConversationPreset, conversation_id) is not None
         context, own_section = held_context(action.context or [], keep=applies)
+        # The project goes on only in the state the paused step had it.
+        project_stamp = await projects.stamp(db, conversation_id, owner)
+        context, section = held_project(context, project_stamp)
         model = action.model
         if takes_over is not None and (other := takes_over(model)) is not None:
             model, assistant.model = other
@@ -609,6 +642,8 @@ async def prepare_resume(
             tool_picks=assistant.tool_picks or [],
             own_section=own_section,
             shown_model=assistant.model or "",
+            project_section=section,
+            project_stamp=project_stamp if project_stamp and section else "",
         )
 
 
@@ -948,6 +983,12 @@ async def stream_turn(
                         and await db.get(ConversationPreset, turn.conversation_id) is None
                     ):
                         held = held_context(held, keep=False)[0]
+                    held = hold_project(held, turn.project_section, turn.project_stamp)
+                    # The same for a project changed or deleted meanwhile.
+                    if turn.project_section:
+                        now = await projects.stamp(db, turn.conversation_id, turn.owner)
+                        if now != turn.project_stamp:
+                            held = held_project(held, None)[0]
                     action.context = held
                     db.add(action)
                 yield sse("confirm.requested", tool_dict(row, action.id))

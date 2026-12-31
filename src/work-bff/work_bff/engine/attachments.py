@@ -15,6 +15,9 @@ cut at the budget: its opening goes, with the hint to search it (`files/search.p
 A model that sees pictures gets a picture itself (PNG, JPEG or GIF, within a size), the newest
 first; otherwise the text read from it. The message holds a reference to the picture, which
 `resolve_pictures` replaces only for the request that leaves, so a paused step stores none.
+
+The files of a project (`work_bff.projects`) share the budget; their texts stand between the same
+marks in the system message (`block`), and of a picture only the text read from it goes.
 """
 
 from __future__ import annotations
@@ -62,6 +65,8 @@ class Attached:
     total: int
     # The state of its search by meaning (`MessageFile.search_state`).
     search_state: str | None = None
+    # A picture may go as it is; not one of a project, whose files stand in the system message.
+    pictured: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +176,7 @@ def plan(groups: list[list[Attached]], terms: Terms) -> dict[str, Part]:
         for file in group:
             if (
                 terms.vision
+                and file.pictured
                 and file.media_type in PICTURES_SHOWN
                 and file.size <= terms.picture_max_bytes
                 and shown < MAX_PICTURES
@@ -200,7 +206,7 @@ def note(file: Attached, part: Part, terms: Terms) -> dict[str, Any] | None:
     if part.picture:
         return None
     total = file.total
-    if file.media_type in PICTURES:
+    if file.media_type in PICTURES and file.pictured:
         reason = "no_vision" if not terms.vision else "limit"
         state = "picture_text" if part.sent else "picture_none"
         partial = {"sent": part.sent, "total": total} if 0 < part.sent < total else {}
@@ -243,6 +249,15 @@ def message_content(
         return pending + text
     content.append({"type": "text", "text": pending + text})
     return content
+
+
+def block(files: list[Attached], parts: dict[str, Part], terms: Terms) -> str:
+    """The files of a project as they stand in the system message."""
+    framed: list[str] = []
+    for file in files:
+        head, tail = _markers(file, terms.data_class)
+        framed.append(f"{head}\n{_body(file, parts.get(file.id, Part()))}\n{tail}")
+    return "\n\n".join(framed)
 
 
 def _markers(file: Attached, data_class: str) -> tuple[str, str]:

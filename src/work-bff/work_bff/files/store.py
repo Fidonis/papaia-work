@@ -1,9 +1,12 @@
-"""The files of conversations in work-db.
+"""The files of conversations and of projects in work-db.
 
-A file belongs to its conversation, and once sent to the message that carries it, so deleting
+A file of a conversation belongs to it, and once sent to the message that carries it, so deleting
 a conversation, an analysis, a mailbox or a person, an edit that removes the message and the
 replay of the erasure journal remove it with them. A file that was uploaded but never sent is
 swept after a day.
+
+A file of a project belongs to the project and goes with it, or when it is removed from it. Both
+count against the same room of the person.
 """
 
 from __future__ import annotations
@@ -17,8 +20,9 @@ from pathlib import PurePosixPath, PureWindowsPath
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from work_bff.db import Conversation, MessageFile, utcnow
+from work_bff.db import Conversation, MessageFile, Project, ProjectFile, utcnow
 from work_bff.files.extract import Content, FileRefused
+from work_bff.projects import FILES_MAX, touch
 
 # How long an uploaded file waits to be sent.
 PENDING_FOR = timedelta(hours=24)
@@ -51,12 +55,17 @@ async def sweep(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
 
 async def used(db: AsyncSession, owner: str) -> int:
     """What the person's files take: their bytes and the characters of their texts."""
-    total = await db.scalar(
+    of_conversations = await db.scalar(
         select(func.coalesce(func.sum(MessageFile.size + MessageFile.text_chars), 0))
         .join(Conversation, Conversation.id == MessageFile.conversation_id)
         .where(Conversation.owner == owner)
     )
-    return int(total or 0)
+    of_projects = await db.scalar(
+        select(func.coalesce(func.sum(ProjectFile.size + ProjectFile.text_chars), 0))
+        .join(Project, Project.id == ProjectFile.project_id)
+        .where(Project.owner == owner)
+    )
+    return int(of_conversations or 0) + int(of_projects or 0)
 
 
 async def add(
@@ -96,4 +105,52 @@ async def add(
         if await used(db, owner) + row.size + row.text_chars > quota:
             raise FileRefused("storage_full")
         db.add(row)
+    return row
+
+
+async def add_to_project(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    lock: asyncio.Lock,
+    *,
+    owner: str,
+    project_id: str,
+    name: str,
+    data: bytes,
+    content: Content,
+    quota: int,
+) -> ProjectFile:
+    """Keep a file of a project; FileRefused when the person has no room for it or the project
+    holds as many files as it may."""
+    row = ProjectFile(
+        project_id=project_id,
+        name=name,
+        media_type=content.media_type,
+        size=len(data),
+        pages=content.pages,
+        truncated=content.truncated,
+        page_offsets=content.page_offsets,
+        text_chars=len(content.text),
+        text=content.text,
+        data=data,
+    )
+    async with lock, sessionmaker() as db, db.begin():
+        found = await db.scalar(
+            select(Project.id)
+            .where(Project.id == project_id, Project.owner == owner)
+            .with_for_update()
+        )
+        # Deleted while the file was read: nothing is kept.
+        if found is None:
+            raise FileRefused("file_missing")
+        held = await db.scalar(
+            select(func.count())
+            .select_from(ProjectFile)
+            .where(ProjectFile.project_id == project_id)
+        )
+        if int(held or 0) >= FILES_MAX:
+            raise FileRefused("project_full")
+        if await used(db, owner) + row.size + row.text_chars > quota:
+            raise FileRefused("storage_full")
+        db.add(row)
+        await touch(db, project_id)
     return row

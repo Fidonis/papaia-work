@@ -507,6 +507,7 @@ def test_the_navigation_follows_role_and_mail(make_client: Callable[..., TestCli
     plain_client.get("/auth/login", follow_redirects=False)
     assert _nav_rows(_parse(plain_client.get("/").text)) == [
         "/",
+        "/projects",
         "/analyses",
         "/connections",
         "/settings",
@@ -515,6 +516,7 @@ def test_the_navigation_follows_role_and_mail(make_client: Callable[..., TestCli
     full.get("/auth/login", follow_redirects=False)
     assert _nav_rows(_parse(full.get("/").text)) == [
         "/",
+        "/projects",
         "/analyses",
         "/mail",
         "/connections",

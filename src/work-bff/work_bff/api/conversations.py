@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
-from work_bff import paging, preferences, search
+from work_bff import paging, preferences, projects, search
 from work_bff.api.analyses import analysis_context
 from work_bff.api.mail import mail_context, mail_hint
 from work_bff.api.mcp import checked_selection
@@ -40,6 +40,7 @@ from work_bff.api.schemas import (
     MessageOut,
     MessageSend,
     MessageToolOut,
+    ProjectRef,
     Regenerate,
     SearchHit,
     SearchResults,
@@ -53,12 +54,15 @@ from work_bff.config import Settings
 from work_bff.db import (
     Conversation,
     ConversationPreset,
+    ConversationProject,
     McpServer,
     Message,
     MessageFile,
     MessageTool,
     PendingAction,
     Preset,
+    Project,
+    ProjectFile,
     as_utc,
     listed_filter,
     utcnow,
@@ -431,6 +435,17 @@ async def create_conversation(
     )
     async with state.db.sessionmaker() as db, db.begin():
         db.add(conversation)
+        if body.project is not None:
+            # Held, so that the project is not deleted before the chat is in it.
+            found = await db.scalar(
+                select(Project.id)
+                .where(Project.id == body.project, Project.owner == principal.sub)
+                .with_for_update()
+            )
+            if found is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+            await db.flush()
+            db.add(ConversationProject(conversation_id=conversation.id, project_id=found))
         if start is not None:
             await db.flush()
             if start.own:
@@ -502,12 +517,14 @@ async def get_conversation(
                 )
             )
         preset = await offer.kept(db, conversation_id)
+        project = await projects.of_chat(db, conversation_id, principal.sub)
     return ConversationDetail(
         **summary.model_dump(),
         messages=messages,
         data_class=await conversation_class(state, conversation_id),
         preset=_preset_out(preset, own_presets=state.settings.own_presets),
         memory=not conversation.without_memory,
+        project=None if project is None else ProjectRef(id=project.id, name=project.name),
     )
 
 
@@ -914,6 +931,7 @@ async def _run(
             files=files or [],
             tool_picks=picks,
             own_section=preset_section(*texts, locale, own=True) if own and texts else "",
+            locale=locale,
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -1112,8 +1130,8 @@ def _unknown_to_the_gateway(
 
 
 async def _searchable(state: AppState, conversation_id: str, new: Sequence[str]) -> bool:
-    """Whether the conversation holds a file with text to search: a sent one, or one of those
-    the message carries."""
+    """Whether the conversation holds a file with text to search: a sent one, one of those
+    the message carries, or one of its project."""
     async with state.db.sessionmaker() as db:
         found = await db.scalar(
             select(MessageFile.id)
@@ -1124,6 +1142,19 @@ async def _searchable(state: AppState, conversation_id: str, new: Sequence[str])
             )
             .limit(1)
         )
+        if found is None:
+            found = await db.scalar(
+                select(ProjectFile.id)
+                .join(
+                    ConversationProject,
+                    ConversationProject.project_id == ProjectFile.project_id,
+                )
+                .where(
+                    ConversationProject.conversation_id == conversation_id,
+                    ProjectFile.text_chars > 0,
+                )
+                .limit(1)
+            )
     return found is not None
 
 

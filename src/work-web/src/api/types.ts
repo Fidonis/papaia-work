@@ -324,6 +324,41 @@ export interface Conversation extends ConversationSummary {
   preset?: ConversationPreset | null;
   /** The memory of the platform counts here; absent (a new conversation): as it was started. */
   memory?: boolean;
+  /** The project it belongs to; null or absent without one. */
+  project?: ProjectRef | null;
+}
+
+export interface ProjectRef {
+  id: string;
+  name: string;
+}
+
+export interface ProjectSummary extends ProjectRef {
+  chats: number;
+  files: number;
+  updated_at: string;
+}
+
+export interface ProjectList {
+  items: ProjectSummary[];
+  /** The most projects one person has. */
+  limit: number;
+}
+
+export interface ProjectChat {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+
+/** A project with the files and chats in it. */
+export interface Project extends ProjectRef {
+  instructions: string;
+  created_at: string;
+  updated_at: string;
+  files: FileInfo[];
+  chats: ProjectChat[];
+  files_limit: number;
 }
 
 export interface ConversationList {

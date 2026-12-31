@@ -181,15 +181,19 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         # The pages for pk-audit, placeholders filled with the seeded conversation and analysis.
         paths = pages.read_text(encoding="utf-8").splitlines()
         conversation = paths[2].removeprefix("/c/")
-        analysis = paths[6].removeprefix("/analyses/")
-        own = paths[12].removeprefix("/presets/").removesuffix("/edit")
-        preset = paths[13].removeprefix("/presets/")
+        project = paths[7].removeprefix("/projects/")
+        analysis = paths[9].removeprefix("/analyses/")
+        own = paths[15].removeprefix("/presets/").removesuffix("/edit")
+        preset = paths[16].removeprefix("/presets/")
         assert paths == [
             "/",
             "/c",
             f"/c/{conversation}",
             f"/c/{conversation}/rename",
             f"/c/{conversation}/delete",
+            "/projects",
+            "/projects/new",
+            f"/projects/{project}",
             "/analyses",
             f"/analyses/{analysis}",
             f"/analyses/{analysis}/rename",
@@ -215,6 +219,8 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         assert table["row_count"] == 6
         assert client.get(f"/api/v1/presets/{preset}").json()["offered"] is True
         assert client.get(f"/api/v1/own-presets/{own}").json()["title"] == "Mein Wochenbericht"
+        shown_project = client.get(f"/api/v1/projects/{project}").json()
+        assert (len(shown_project["files"]), len(shown_project["chats"])) == (1, 1)
 
 
 def test_the_pages_of_the_administration_get_a_session_with_the_role(tmp_path: Path) -> None:
@@ -237,6 +243,7 @@ def test_the_audit_pages_are_those_without_neighbours() -> None:
     server = _server()
     ids = {
         "/c/{id}": "c1",
+        "/projects/{id}": "j1",
         "/analyses/{id}": "a1",
         "/presets/{id}/edit": "o1",
         "/presets/{id}": "p1",
@@ -246,9 +253,10 @@ def test_the_audit_pages_are_those_without_neighbours() -> None:
     listed = [p for p in part["pages"] if "path" in p and not p["needs_neighbours"]]
     wanted = [p["path"] for p in listed if p["person"] != "admin"]
     filled = [p.replace("c1", "{id}").replace("a1", "{id}") for p in paths]
+    filled = [p.replace("j1", "{id}") for p in filled]
     assert [p.replace("p1", "{id}").replace("o1", "{id}") for p in filled] == wanted
     with pytest.raises(ValueError, match="analyses"):
-        server.audit_pages({"/c/{id}": "c1"})
+        server.audit_pages({"/c/{id}": "c1", "/projects/{id}": "j1"})
     taken = server.audit_pages(ids, elsewhere=frozenset({"/settings", "/profile"}))
     assert taken == [p for p in paths if p not in {"/settings", "/profile"}]
     assert len(taken) == len(paths) - 2

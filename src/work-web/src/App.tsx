@@ -20,6 +20,9 @@ import { OwnPresetEditPage } from "./features/presets/OwnPresetEditPage";
 import { OwnPresetsPage } from "./features/presets/OwnPresetsPage";
 import { PresetPage } from "./features/presets/PresetPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
+import { ProjectNewPage } from "./features/projects/ProjectNewPage";
+import { ProjectPage } from "./features/projects/ProjectPage";
+import { ProjectsPage } from "./features/projects/ProjectsPage";
 import { ConnectionsPage } from "./features/settings/ConnectionsPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { StartPage } from "./features/start/StartPage";
@@ -80,6 +83,9 @@ export function appRoutes({
     { path: "presets/new", element: <OwnPresetEditPage /> },
     { path: "presets/:id", element: <PresetPage /> },
     { path: "presets/:id/edit", element: <OwnPresetEditPage /> },
+    { path: "projects", element: <ProjectsPage /> },
+    { path: "projects/new", element: <ProjectNewPage /> },
+    { path: "projects/:id", element: <ProjectPage /> },
     { path: "admin/presets", element: allowed(admin, <PresetsAdminPage />) },
     { path: "admin/presets/:id", element: allowed(admin, <PresetAdminPage />) },
     { path: "help", element: <HelpPage /> },

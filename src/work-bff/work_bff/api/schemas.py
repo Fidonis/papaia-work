@@ -5,9 +5,10 @@ from __future__ import annotations
 import ipaddress
 import re
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -16,7 +17,7 @@ from pydantic import (
     model_serializer,
 )
 
-from work_bff import paging, search
+from work_bff import paging, projects, search
 from work_bff.analysis.views import ViewResult, ViewSpec
 from work_bff.api.mcp_schemas import SelectionItem
 from work_bff.api.preset_schemas import ConversationPresetOut
@@ -410,6 +411,60 @@ class ConversationSummary(BaseModel):
     delete_after: datetime | None = None
 
 
+class ProjectRef(BaseModel):
+    """The project a conversation belongs to."""
+
+    id: str
+    name: str
+
+
+def _project_name(value: str) -> str:
+    name = projects.clean_project_name(value)
+    if not name:
+        raise ValueError("a project needs a name")
+    return name
+
+
+class ProjectWrite(BaseModel):
+    name: Annotated[str, Field(max_length=200), AfterValidator(_project_name)]
+    instructions: str = Field(default="", max_length=projects.INSTRUCTIONS_MAX)
+
+
+class ProjectSummary(BaseModel):
+    id: str
+    name: str
+    # Its chats and files.
+    chats: int
+    files: int
+    updated_at: datetime
+
+
+class ProjectList(BaseModel):
+    items: list[ProjectSummary]
+    # The most projects one person has.
+    limit: int
+
+
+class ProjectChat(BaseModel):
+    id: str
+    title: str
+    updated_at: datetime
+
+
+class Project(BaseModel):
+    """A project with its files and chats; the text of a file is read by no one here."""
+
+    id: str
+    name: str
+    instructions: str
+    created_at: datetime
+    updated_at: datetime
+    files: list[FileOut]
+    chats: list[ProjectChat]
+    # The most files one project holds.
+    files_limit: int
+
+
 class ConversationDetail(ConversationSummary):
     messages: list[MessageOut]
     # The data class of the conversation's next model request; it never drops.
@@ -418,6 +473,8 @@ class ConversationDetail(ConversationSummary):
     preset: ConversationPresetOut | None = None
     # The memory of the platform counts here, where the installation has one.
     memory: bool = True
+    # The project the conversation belongs to; null without one.
+    project: ProjectRef | None = None
 
 
 class ConversationList(BaseModel):
@@ -467,6 +524,8 @@ class ConversationCreate(BaseModel):
     auto_tools: bool | None = None
     # false: without the memory of the platform.
     memory: bool = True
+    # The project (its id) the new conversation belongs to.
+    project: str | None = Field(default=None, max_length=36)
 
 
 class ConversationPatch(BaseModel):

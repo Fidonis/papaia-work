@@ -149,16 +149,21 @@ export async function api<T>(
  * Uploads a file of a conversation. Reading it takes time (OCR), so work-bff answers with a
  * stream: comments while it reads, then `file.stored` or `file.refused` with the envelope.
  */
-export async function uploadConversationFile(
-  conversationId: string,
-  file: File,
-  signal: AbortSignal,
-): Promise<FileInfo> {
+export function uploadConversationFile(conversationId: string, file: File, signal: AbortSignal): Promise<FileInfo> {
+  return uploadRead(`/api/v1/conversations/${conversationId}/files`, file, signal);
+}
+
+/** Uploads a file of a project: the same stream as for a file of a conversation. */
+export function uploadProjectFile(projectId: string, file: File, signal: AbortSignal): Promise<FileInfo> {
+  return uploadRead(`/api/v1/projects/${encodeURIComponent(projectId)}/files`, file, signal);
+}
+
+async function uploadRead(path: string, file: File, signal: AbortSignal): Promise<FileInfo> {
   const correlationId = newCorrelationId();
   // The name travels in a header, since access logs keep addresses; a lone surrogate, which
   // cannot be encoded, becomes U+FFFD.
   const name = new TextDecoder().decode(new TextEncoder().encode(file.name || "upload"));
-  const response = await fetch(`/api/v1/conversations/${conversationId}/files`, {
+  const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
     headers: {

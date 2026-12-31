@@ -33,6 +33,7 @@ from work_bff.migrations import (
     m0006_add_tool_choice,
     m0007_add_file_search,
     m0008_add_conversation_without_memory,
+    m0009_add_projects,
 )
 from work_bff.migrations.model import (
     VERSION_TABLE,
@@ -65,6 +66,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     m0006_add_tool_choice.MIGRATION,
     m0007_add_file_search.MIGRATION,
     m0008_add_conversation_without_memory.MIGRATION,
+    m0009_add_projects.MIGRATION,
 )
 
 # Key of PostgreSQL's advisory lock of the migration: "work-db\x00" as a 64-bit integer.

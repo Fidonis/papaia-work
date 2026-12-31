@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "papaia.work-export/1",
-  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses, mail accounts, tool calls with their arguments and results, sign-ins to tools, the choice of tools, access requests and the presets of their own, without passwords or tokens. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
+  "description": "Everything the workplace stores about one person: settings, start page, conversations, analyses, mail accounts, tool calls with their arguments and results, sign-ins to tools, the choice of tools, access requests, the presets of their own and their projects, without passwords or tokens. Built on every call, never stored; the exit export of the exposes entry work.me and the file of the workplace's own download.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "exported_at", "person", "settings", "dashboard", "conversations", "analyses", "mail_accounts"],
@@ -332,6 +332,45 @@
               }
             }
           }
+        }
+      }
+    },
+    "projects": {
+      "description": "The person's projects: their instructions and the conversations that belong to them. Their files stand in `project_files`.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "instructions", "conversations", "created_at", "updated_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "instructions": {"type": "string"},
+          "conversations": {"type": "array", "items": {"type": "string"}},
+          "created_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
+    "project_files": {
+      "description": "The files of the person's projects, with the text read from them; `content` and `left_out` as for `files`.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "project_id", "name", "media_type", "size", "pages", "truncated", "text", "content", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "project_id": {"type": "string"},
+          "name": {"type": "string"},
+          "media_type": {"type": "string"},
+          "size": {"type": "integer", "minimum": 0},
+          "pages": {"type": ["integer", "null"]},
+          "truncated": {"type": "boolean"},
+          "text": {"type": ["string", "null"]},
+          "content": {"type": ["string", "null"], "contentEncoding": "base64"},
+          "left_out": {"type": "string", "const": "size_limit"},
+          "created_at": {"type": "string", "format": "date-time"}
         }
       }
     }

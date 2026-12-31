@@ -80,6 +80,10 @@ PAGES: tuple[Page, ...] = (
     Page("/presets/new", "page.own_preset_new"),
     Page("/presets/{id}", "page.preset", primary=NEW),
     Page("/presets/{id}/edit", "page.own_preset_edit"),
+    # The person's projects; "new" before the project's own address, as for the presets.
+    Page("/projects", "page.projects", nav="/projects"),
+    Page("/projects/new", "page.project_new", nav="/projects"),
+    Page("/projects/{id}", "page.project", nav="/projects"),
     Page("/analyses", "page.analyses", nav="/analyses"),
     Page(
         "/analyses/{id}",

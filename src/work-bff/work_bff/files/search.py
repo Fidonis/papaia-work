@@ -1,10 +1,11 @@
-"""The search in the files of one conversation, behind the tool `search_files`.
+"""The search in the files of one conversation, behind the tool `search_files`: the files sent in
+it and the files of its project.
 
-The passages of the sent files (`files/passages.py`) are ranked by the words of the question and,
+The passages of these files (`files/passages.py`) are ranked by the words of the question and,
 where vectors exist and the question has one, by their meaning; the two rankings are merged by the
 places a passage has in them. The conversation and its owner come from the caller, never from the
 arguments of the model. One file's text is held at a time, and the counting and comparing run in a
-worker thread.
+worker thread. The files of a project have no vectors: they are searched by words.
 
 The answer has the shape of a knowledge search (`mcp/knowledge.py`): a hit names the file and,
 where known, the page, so citations and the list of sources are the same.
@@ -23,7 +24,14 @@ from typing import Any, Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from work_bff.db import Conversation, FileVectors, MessageFile
+from work_bff.db import (
+    Conversation,
+    ConversationProject,
+    FileVectors,
+    MessageFile,
+    Project,
+    ProjectFile,
+)
 from work_bff.files import passages
 
 DEFAULT_HITS = 8
@@ -102,10 +110,12 @@ class _File:
     page_offsets: list[int] | None
     state: str | None
     model: str | None
+    # A file of the conversation's project.
+    project: bool = False
 
 
 async def _files(db: AsyncSession, conversation_id: str, owner: str) -> list[_File]:
-    """The sent files with text of the person's own conversation."""
+    """The sent files with text of the person's own conversation, then those of its project."""
     rows = await db.execute(
         select(
             MessageFile.id,
@@ -123,12 +133,26 @@ async def _files(db: AsyncSession, conversation_id: str, owner: str) -> list[_Fi
         )
         .order_by(MessageFile.created_at, MessageFile.position, MessageFile.id)
     )
-    return [_File(*row) for row in rows]
+    files = [_File(*row) for row in rows]
+    of_project = await db.execute(
+        select(ProjectFile.id, ProjectFile.name, ProjectFile.page_offsets)
+        .join(Project, Project.id == ProjectFile.project_id)
+        .join(ConversationProject, ConversationProject.project_id == Project.id)
+        .where(
+            ConversationProject.conversation_id == conversation_id,
+            Project.owner == owner,
+            ProjectFile.text_chars > 0,
+        )
+        .order_by(ProjectFile.created_at, ProjectFile.id)
+    )
+    files += [_File(*row, state=None, model=None, project=True) for row in of_project]
+    return files
 
 
-async def _text(sessionmaker: async_sessionmaker[AsyncSession], file_id: str) -> str:
+async def _text(sessionmaker: async_sessionmaker[AsyncSession], file: _File) -> str:
+    table = ProjectFile if file.project else MessageFile
     async with sessionmaker() as db:
-        return await db.scalar(select(MessageFile.text).where(MessageFile.id == file_id)) or ""
+        return await db.scalar(select(table.text).where(table.id == file.id)) or ""
 
 
 def _counted(
@@ -196,7 +220,7 @@ async def find(
     cut: list[list[passages.Passage]] = []
     counted: list[passages.Counted] = []
     for file in files:
-        text = await _text(sessionmaker, file.id)
+        text = await _text(sessionmaker, file)
         of_file, in_file = await asyncio.to_thread(_counted, file, text, wanted)
         cut.append(of_file)
         counted.append(in_file)
@@ -223,7 +247,7 @@ async def find(
     chosen = [(index, number) for index, number in chosen if number < len(cut[index])]
     pieces: dict[tuple[int, int], str] = {}
     for index in dict.fromkeys(index for index, _ in chosen):
-        text = await _text(sessionmaker, files[index].id)
+        text = await _text(sessionmaker, files[index])
         for key in chosen:
             if key[0] == index:
                 passage = cut[index][key[1]]
