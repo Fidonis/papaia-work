@@ -35,7 +35,7 @@ network. It runs no script.
 - **What no policy governs is removed** by that script before the page is shown: every `link`
   (`preconnect` and `dns-prefetch` resolve names, which can carry data), `meta http-equiv`
   (a refresh navigates), `base`, frames and objects, event attributes, and the addresses of links
-  other than places on the page itself. The workplace's own policy (`default-src 'self'` as
+  (also of MathML elements) other than places on the page itself. The workplace's own policy (`default-src 'self'` as
   `frame-src`) refuses to navigate the frame elsewhere in any case.
 
 The source is copied or saved as the model wrote it. The preview says so: a saved file opened by

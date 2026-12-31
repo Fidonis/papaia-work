@@ -10,6 +10,8 @@
   var REMOVED =
     "script,link,base,meta[http-equiv],iframe,frame,frameset,object,embed,applet,portal,fencedframe,template";
   var ADDRESSES = ["ping", "action", "formaction", "target"];
+  // Some browsers make a link of any element of MathML that carries an address.
+  var MATHML = "http://www.w3.org/1998/Math/MathML";
 
   function clean(page) {
     page.querySelectorAll(REMOVED).forEach(function (element) {
@@ -25,8 +27,8 @@
       Array.from(element.attributes).forEach(function (attribute) {
         var name = attribute.localName.toLowerCase();
         // A link leads nowhere but to a place on the page itself.
-        var link =
-          name === "href" && /^(a|area)$/i.test(element.localName) && attribute.value.charAt(0) !== "#";
+        var linking = element.namespaceURI === MATHML || /^(a|area)$/i.test(element.localName);
+        var link = name === "href" && linking && attribute.value.charAt(0) !== "#";
         if (link || name.indexOf("on") === 0 || ADDRESSES.indexOf(name) >= 0) {
           element.removeAttributeNode(attribute);
         }

@@ -85,6 +85,7 @@ describe("the frame of the preview", () => {
       <template><link rel="preconnect" href="https://t.example.org"></template>
       <svg><a href="https://example.org/s"><set attributeName="href" to="https://example.org/t"/>
       <animate attributeName=" xlink:href " values="https://example.org/u"/><text>s</text></a></svg>
+      <math href="https://example.org/m"><mrow id="row" xlink:href="https://example.org/n"><mi>x</mi></mrow></math>
       <img alt="x" src="nothing" onerror="y()">
       </body></html>`);
 
