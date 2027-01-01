@@ -28,6 +28,8 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # A refused value may hold a secret, and the message goes to the log.
+        hide_input_in_errors=True,
     )
 
     # --- Server -------------------------------------------------------------
@@ -246,6 +248,13 @@ class Settings(BaseSettings):
     audit_cert_file: str | None = None
     audit_key_file: str | None = None
     audit_ca_file: str | None = None
+    # Traces of answers for the platform's telemetry add-on (`work_bff.tracing`): the https address
+    # of its receiver, to which `/v1/traces` is added, and the CA of its certificate. Measurements
+    # only, no content and no person. Empty: off. The secret file holds what the workplace signs in
+    # with there; empty: no sign-in. It is no part of the address, which is logged more easily.
+    traces_url: str = ""
+    traces_ca_file: str | None = None
+    traces_secret_file: str | None = None
     # Hard limit of active tools in a conversation; above the warning the menu says so.
     mcp_max_tools: int = 80
     mcp_warn_tools: int = 40
@@ -462,6 +471,28 @@ class Settings(BaseSettings):
             or parts.fragment
         ):
             raise ValueError("WORK_PREFS_URL must be http(s)://host[:port] without credentials")
+        return value
+
+    @field_validator("traces_url")
+    @classmethod
+    def _check_traces_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value:
+            return value
+        try:
+            parts = urlsplit(value)
+            parts.port  # noqa: B018 - raises on a port that is not a number
+        except ValueError:
+            parts = None
+        if (
+            parts is None
+            or parts.scheme != "https"
+            or not parts.hostname
+            or "@" in parts.netloc
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("WORK_TRACES_URL must be an https address without credentials")
         return value
 
     @field_validator("cookie_domain", mode="before")

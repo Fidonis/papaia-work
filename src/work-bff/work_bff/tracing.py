@@ -1,0 +1,417 @@
+"""Traces of answers for the platform's telemetry add-on (trace contract, version 1).
+
+Off unless `WORK_TRACES_URL` names a receiver. Then each answer is one trace: the span `work.turn`
+with a child `chat` for each model call and `execute_tool` for each tool call the model asked for,
+also one that did not run. They hold times, outcomes, the model, the tool and tokens; no content,
+no person, no conversation. Traces are sent as OTLP over HTTP with JSON.
+
+**An answer waits for nothing here.** A finished span goes into a bounded queue, which a task of its
+own sends. A full queue drops what comes, and a batch the receiver does not take is lost.
+
+**One trace per answer**, also over the confirmation of a write: the step after the decision goes on
+with the trace of the paused one (`Tracer.resume`), and `work.turn` is sent when that ends. So the
+ids and the start stand with the answer (`messages.trace_id`, `trace_span_id`, `trace_started_ns`).
+Spans are held until the answer is stored (`TurnTrace.release`): every trace id that leaves the
+workplace is one it can name again.
+
+**Names come from catalogues only.** A model is named by the alias the operator configured at the
+gateway, a tool where the platform catalogue declares it. Any other tool may be named after a person
+and is sent as `other`, and so are a model nobody configured and a tool name the model made up.
+Which of the names are shown is decided by the receiver. An error is a code of the workplace or the
+name of a class, never its text.
+
+The memory of the platform is not reported: the model gateway adds its entries and does not tell.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import logging
+import re
+import secrets
+import ssl
+import time
+from collections import deque
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+from papaia_kit.halt import HALTED_CODE
+
+from work_bff.engine.llm import GATEWAY_CODES
+
+if TYPE_CHECKING:
+    from work_bff.db import Message
+
+logger = logging.getLogger(__name__)
+
+SERVICE = "work-bff"
+SCOPE = "papaia-work"
+# The name the workplace signs in with at the receiver.
+USER = "work"
+# The only mode so far: measurements without content.
+MODE = "quality"
+# In place of a name that is in no catalogue.
+OTHER = "other"
+
+MAX_QUEUE = 2048
+MAX_BATCH = 256
+# Seconds spans gather before they are sent, one request may take, and the last one may take when
+# the workplace stops.
+GATHER_SECONDS = 1.0
+SEND_SECONDS = 10.0
+CLOSE_SECONDS = 2.0
+
+_SECRET = re.compile(r"[A-Za-z0-9_-]{32,128}")
+_INTERNAL = 1
+_STATUS_OK, _STATUS_ERROR = 1, 2
+_MAX_COUNT = 10**9
+# The contract's code: a technical name, no address, account id or pseudonym.
+_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/+-]*")
+_NO_CODE = re.compile(r"://|[0-9a-fA-F]{16}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+_ERROR_MAX, _MODEL_MAX, _TOOL_MAX = 64, 100, 128
+# Refusals by the platform halt and because of the data class, by the model gateway or here.
+_REFUSALS = frozenset({*GATEWAY_CODES, HALTED_CODE, "PK-CLASS-001"})
+
+
+@dataclass(frozen=True, slots=True)
+class Ending:
+    """How a span ended: the contract's outcome and, unless it is `ok`, the exact code."""
+
+    outcome: str
+    error: str = ""
+
+
+OK = Ending("ok")
+STOPPED = Ending("stopped", "stopped")
+
+
+def refused(code: str) -> Ending:
+    """A person, a limit or the data class did not let it happen."""
+    return Ending("refused", code)
+
+
+def failed(code: str) -> Ending:
+    """It did not succeed; refused where `code` is one of the platform's refusals."""
+    return Ending("refused" if code in _REFUSALS else "failed", code)
+
+
+def interrupted(exc: BaseException) -> Ending:
+    """Ended by the person, or failed by an error nobody expected. The workplace stores both as
+    stopped; the trace tells them apart."""
+    if isinstance(exc, GeneratorExit | asyncio.CancelledError):
+        return STOPPED
+    return Ending("failed", type(exc).__name__)
+
+
+def _code(value: str, longest: int) -> str:
+    fits = len(value) <= longest and _CODE.fullmatch(value) and not _NO_CODE.search(value)
+    return value if fits else OTHER
+
+
+def _otlp(value: str | int) -> dict[str, str]:
+    return {"intValue": str(value)} if isinstance(value, int) else {"stringValue": value}
+
+
+class SecretError(Exception):
+    """The secret file cannot be used. Says nothing of its content."""
+
+
+class Sender:
+    """Sends finished spans to one https address in the background.
+
+    `ca_file` is then the only trust anchor. Neither a proxy of the environment nor a redirect is
+    followed, so spans go to that address or nowhere.
+
+    `secret_file` holds the secret of the sign-in (HTTP Basic). It is read for each request, so a
+    new one needs no restart; while it cannot be read nothing is sent. The secret is in no log:
+    an error is named by its class alone."""
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        ca_file: str | None = None,
+        secret_file: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._secret_file = Path(secret_file) if secret_file else None
+        context = ssl.create_default_context(cafile=ca_file or None)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        if ca_file:
+            # Also an intermediate CA can be the anchor.
+            context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+        self._url = f"{url.rstrip('/')}/v1/traces"
+        self._http = httpx.AsyncClient(
+            verify=context,
+            trust_env=False,
+            follow_redirects=False,
+            timeout=SEND_SECONDS,
+            transport=transport,
+        )
+        self._queue: deque[dict[str, Any]] = deque()
+        self._waiting = asyncio.Event()
+        self._sending = asyncio.Lock()
+        self._task: asyncio.Task[None] | None = None
+        self._down = False
+        self.dropped = 0
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run())
+
+    def add(self, span: dict[str, Any]) -> None:
+        if len(self._queue) >= MAX_QUEUE:
+            self.dropped += 1
+            return
+        self._queue.append(span)
+        self._waiting.set()
+
+    async def _run(self) -> None:
+        while True:
+            await self._waiting.wait()
+            await asyncio.sleep(GATHER_SECONDS)
+            self._waiting.clear()
+            await self.flush()
+            if self._queue:
+                self._waiting.set()
+
+    async def flush(self) -> None:
+        """Sends what is queued, up to the first batch the receiver does not take."""
+        async with self._sending:
+            while self._queue:
+                batch = [self._queue.popleft() for _ in range(min(MAX_BATCH, len(self._queue)))]
+                problem = await self._send(batch)
+                if problem:
+                    self.dropped += len(batch)
+                if bool(problem) != self._down:
+                    # Once per outage, not once per batch.
+                    self._down = bool(problem)
+                    if problem:
+                        logger.warning("traces are not taken and dropped: %s", problem)
+                    else:
+                        logger.info("traces are taken again; %d spans dropped", self.dropped)
+                if problem:
+                    return
+
+    def _sign_in(self) -> dict[str, str]:
+        if self._secret_file is None:
+            return {}
+        try:
+            secret = self._secret_file.read_text(encoding="ascii").strip()
+        except (OSError, ValueError):
+            raise SecretError from None
+        if not _SECRET.fullmatch(secret):
+            raise SecretError
+        token = base64.b64encode(f"{USER}:{secret}".encode("ascii")).decode("ascii")
+        return {"Authorization": f"Basic {token}"}
+
+    async def _send(self, batch: list[dict[str, Any]]) -> str:
+        """Why the batch was not taken, empty when it was. The answer's body is not read."""
+        resource = {"attributes": [{"key": "service.name", "value": _otlp(SERVICE)}]}
+        scopes = [{"scope": {"name": SCOPE}, "spans": batch}]
+        body = {"resourceSpans": [{"resource": resource, "scopeSpans": scopes}]}
+        try:
+            async with (
+                asyncio.timeout(SEND_SECONDS),
+                self._http.stream(
+                    "POST", self._url, json=body, headers=self._sign_in()
+                ) as response,
+            ):
+                return "" if response.is_success else f"status {response.status_code}"
+        except Exception as exc:
+            # Whatever it is, it concerns the add-on alone.
+            if isinstance(exc, SecretError):
+                return "WORK_TRACES_SECRET_FILE cannot be used"
+            return type(exc).__name__
+
+    async def aclose(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(CLOSE_SECONDS):
+                await self.flush()
+        await self._http.aclose()
+
+
+@dataclass(eq=False, slots=True)
+class Call:
+    """A model or tool call that is going on."""
+
+    trace: TurnTrace
+    name: str
+    started_ns: int
+    fields: dict[str, str | int]
+
+    def tokens(self, prompt: object, completion: object) -> None:
+        """What the model service reported of this call so far; the last report counts."""
+        for key, value in (("input", prompt), ("output", completion)):
+            if type(value) is int and 0 <= value <= _MAX_COUNT:
+                self.fields[f"gen_ai.usage.{key}_tokens"] = value
+
+    def end(self, ending: Ending) -> None:
+        self.trace._ended_call(self, ending)
+
+
+@dataclass(eq=False, slots=True)
+class TurnTrace:
+    """The trace of one answer. Without a sender nothing is measured, stored or sent."""
+
+    sender: Sender | None = None
+    trace_id: str = ""
+    span_id: str = ""
+    started_ns: int = 0
+    # The model aliases configured at the gateway.
+    models: Callable[[], Collection[str]] = tuple
+    # Spans that wait for the answer to be stored; None once it is.
+    _held: list[dict[str, Any]] | None = field(default_factory=list)
+    _open: list[Call] = field(default_factory=list)
+    _done: bool = False
+
+    def chat(self, model: str) -> Call:
+        """A model call that starts now."""
+        known = self.sender is not None and model in self.models()
+        name = _code(model, _MODEL_MAX) if known else OTHER
+        return self._call("chat", {"gen_ai.request.model": name})
+
+    def tool(self, name: str) -> Call:
+        """A tool call that starts now; `name` is empty for a tool outside the catalogue."""
+        return self._call("execute_tool", {"gen_ai.tool.name": _code(name, _TOOL_MAX)})
+
+    def _call(self, name: str, fields: dict[str, str | int]) -> Call:
+        call = Call(self, name, time.time_ns(), {"gen_ai.operation.name": name, **fields})
+        self._open.append(call)
+        return call
+
+    def _ended_call(self, call: Call, ending: Ending) -> None:
+        if call in self._open:
+            self._open.remove(call)
+            self._record(
+                call.name, secrets.token_hex(8), call.started_ns, ending, call.fields, self.span_id
+            )
+
+    def end_open(self, ending: Ending) -> None:
+        """Ends the calls that were cut off."""
+        for call in list(self._open):
+            call.end(ending)
+
+    def end(self, ending: Ending) -> None:
+        """The answer has ended, and with it the trace."""
+        if self._done:
+            return
+        self.end_open(ending)
+        self._done = True
+        self._record("work.turn", self.span_id, self.started_ns, ending, {}, "")
+
+    def _record(
+        self,
+        name: str,
+        span_id: str,
+        started_ns: int,
+        ending: Ending,
+        fields: dict[str, str | int],
+        parent: str,
+    ) -> None:
+        if self.sender is None:
+            return
+        values = {"papaia.mode": MODE, "papaia.outcome": ending.outcome, **fields}
+        if ending.error:
+            values["error.type"] = _code(ending.error, _ERROR_MAX)
+        span = {
+            "traceId": self.trace_id,
+            "spanId": span_id,
+            **({"parentSpanId": parent} if parent else {}),
+            "name": name,
+            "kind": _INTERNAL,
+            "startTimeUnixNano": str(started_ns),
+            # The clock may have been set back meanwhile.
+            "endTimeUnixNano": str(max(started_ns, time.time_ns())),
+            "attributes": [{"key": k, "value": _otlp(v)} for k, v in values.items()],
+            "status": {"code": _STATUS_ERROR if ending.outcome == "failed" else _STATUS_OK},
+        }
+        if self._held is not None:
+            self._held.append(span)
+        else:
+            self.sender.add(span)
+
+    def keep(self, answer: Message) -> None:
+        """Puts the ids with the answer, in the transaction that stores it."""
+        if self.sender is not None:
+            answer.trace_id = self.trace_id
+            answer.trace_span_id = self.span_id
+            answer.trace_started_ns = self.started_ns
+
+    def release(self) -> None:
+        """The answer is stored: its spans may leave."""
+        held, self._held = self._held, None
+        if self.sender is not None:
+            for span in held or ():
+                self.sender.add(span)
+
+    def expired(self, paused: Message, tool: str) -> None:
+        """The person went on without deciding on a write of the answer `paused`, which ends its
+        trace. Leaves with the spans of this one."""
+        earlier = Tracer(self.sender).of(paused)
+        if earlier is not None:
+            earlier._held = self._held
+            earlier.tool(tool).end(refused("expired"))
+            earlier.end(OK if paused.status == "complete" else STOPPED)
+
+
+class Tracer:
+    """Starts the traces of this process; without a sender they do nothing."""
+
+    def __init__(
+        self, sender: Sender | None = None, models: Callable[[], Collection[str]] = tuple
+    ) -> None:
+        self.sender = sender
+        self._models = models
+
+    def start(self) -> TurnTrace:
+        """The trace of a new answer. Its id is drawn here and continues nothing."""
+        if self.sender is None:
+            return TurnTrace()
+        ids = secrets.token_hex(16), secrets.token_hex(8)
+        return TurnTrace(self.sender, *ids, time.time_ns(), self._models)
+
+    def of(self, answer: Message) -> TurnTrace | None:
+        """The trace stored with an answer; None without one."""
+        if self.sender is None or not answer.trace_id or not answer.trace_span_id:
+            return None
+        ids = answer.trace_id, answer.trace_span_id
+        started = answer.trace_started_ns or time.time_ns()
+        return TurnTrace(self.sender, *ids, started, self._models)
+
+    def resume(self, paused: Message | None) -> TurnTrace:
+        """The trace of the step after a decision: that of the paused answer."""
+        return (self.of(paused) if paused is not None else None) or self.start()
+
+    async def aclose(self) -> None:
+        if self.sender is not None:
+            await self.sender.aclose()
+
+
+def open_tracer(
+    url: str,
+    ca_file: str | None,
+    secret_file: str | None,
+    models: Callable[[], Collection[str]],
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Tracer:
+    """The tracer of the settings. A CA file that cannot be used switches the traces off and is
+    logged: the workplace never fails to start because of the add-on."""
+    if not url:
+        return Tracer()
+    try:
+        sender = Sender(url, ca_file=ca_file, secret_file=secret_file, transport=transport)
+    except OSError as exc:  # ssl.SSLError is one
+        logger.error("traces off: WORK_TRACES_CA_FILE cannot be used (%s)", type(exc).__name__)
+        return Tracer()
+    sender.start()
+    return Tracer(sender, models)

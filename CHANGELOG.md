@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Traces of answers for a telemetry add-on (`WORK_TRACES_URL`, `WORK_TRACES_CA_FILE`,
+  `WORK_TRACES_SECRET_FILE`; off by default): each answer is one trace with its model calls and tool calls, their times, outcomes and
+  tokens, without content and without a person. An add-on that is away never holds up an answer.
+  Migration 0011 adds the ids of the trace to the answers.
 - A preview of web pages beside the conversation: a page of HTML in an answer is shown there,
   follows the changes asked for and can be copied or downloaded. It runs in a sandboxed frame
   without an origin, with a policy of its own: no script of the page and no access to the

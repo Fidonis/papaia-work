@@ -13,7 +13,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -170,6 +170,11 @@ class LLMClient:
     async def seeing(self) -> list[str]:
         models = await self.models()
         return [m for m in models if m in self._vision]
+
+    @property
+    def configured(self) -> Collection[str]:
+        """Every alias the key listed when the gateway was last asked, whatever its mode."""
+        return self._listed
 
     async def has_model(self, alias: str) -> bool:
         """Whether the key lists `alias`, whatever its mode."""

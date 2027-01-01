@@ -73,6 +73,7 @@ from work_bff.me.access import MeGate
 from work_bff.presets.source import PresetSource
 from work_bff.security import Crypto
 from work_bff.state import AppState
+from work_bff.tracing import open_tracer
 from work_bff.widgets import WidgetService
 
 logger = logging.getLogger("work_bff")
@@ -90,6 +91,7 @@ def create_app(
     me_keys: KeyProvider | None = None,
     prefs_transport: JsonTransport | None = None,
     extract_transport: httpx.AsyncBaseTransport | None = None,
+    traces_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     """The application. `me_keys` replaces the realm keys of papaia Me's tokens and
     `prefs_transport` the calls to the core service prefs (tests)."""
@@ -109,9 +111,6 @@ def create_app(
         web = load_web_assets(settings)
         db = Database(settings.database_url)
         await db.migrate()
-        recovered = await recover_interrupted(db.sessionmaker)
-        if recovered:
-            logger.info("marked %d interrupted answers as stopped", recovered)
         # Files uploaded and never sent.
         await file_store.sweep(db.sessionmaker)
         extractor = Extractor(settings.extract_url, transport=extract_transport)
@@ -134,6 +133,16 @@ def create_app(
             transport=llm_transport,
             names_file=settings.model_names_file,
         )
+        tracer = open_tracer(
+            settings.traces_url,
+            settings.traces_ca_file,
+            settings.traces_secret_file,
+            lambda: llm.configured,
+            transport=traces_transport,
+        )
+        recovered = await recover_interrupted(db.sessionmaker, tracer)
+        if recovered:
+            logger.info("marked %d interrupted answers as stopped", recovered)
         oidc = None
         if settings.auth_mode == "oidc":
             oidc = OIDCClient(
@@ -302,6 +311,7 @@ def create_app(
             erasure=erasure,
             prefs=prefs,
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
+            tracer=tracer,
         )
         try:
             yield
@@ -336,6 +346,7 @@ def create_app(
                 await mail_service.aclose()
             if oidc is not None:
                 await oidc.aclose()
+            await tracer.aclose()
             await db.dispose()
 
     app = FastAPI(

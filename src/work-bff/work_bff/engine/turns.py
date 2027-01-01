@@ -83,7 +83,16 @@ from work_bff.engine.prompts import (
 from work_bff.engine.tools import CALL_KEY, ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
-from work_bff.mcp.directory import takes_up_to
+from work_bff.mcp import directory
+from work_bff.tracing import (
+    OK,
+    STOPPED,
+    Tracer,
+    TurnTrace,
+    failed,
+    interrupted,
+    refused,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +194,8 @@ class PreparedTurn:
     # The name of the model persons read, stored with the answer; "" is `model` itself.
     shown_model: str = ""
     started_at: float = field(default_factory=time.monotonic)
+    # The trace of the answer for the telemetry add-on; does nothing while that is off.
+    trace: TurnTrace = field(default_factory=TurnTrace)
 
 
 def sse(event: str, data: dict[str, Any]) -> bytes:
@@ -378,6 +389,7 @@ async def prepare_turn(
     own_section: str = "",
     shown_model: str = "",
     locale: str = "de",
+    trace: TurnTrace | None = None,
 ) -> PreparedTurn:
     """Store the person's message (or drop the answer to regenerate) and build the context.
 
@@ -394,7 +406,9 @@ async def prepare_turn(
     (`results`, `unsent`) and of files (`files`; `engine/history.py`), and, for a conversation
     of a project, the project's part in `locale` (`project`, `project_files`). `data_class` is
     the class of what this step adds (the person's input, a mailbox); the step carries at least
-    the class the conversation already holds, and the conversation keeps it."""
+    the class the conversation already holds, and the conversation keeps it. The answer keeps the
+    ids of `trace`, whose spans the caller releases once this has returned."""
+    trace = trace or TurnTrace()
     async with sessionmaker() as db, db.begin():
         # A deletion takes no turn lock. On PostgreSQL one of the two waits for this row: a
         # deletion cannot take messages away once the edit is in the erasure journal, and a
@@ -422,6 +436,11 @@ async def prepare_turn(
             row = await db.get(MessageTool, action.message_tool_id)
             if row is not None:
                 row.status = "expired"
+                paused = await db.get(Message, row.message_id)
+                if paused is not None and paused.trace_id:
+                    server = await db.get(McpServer, action.server_id)
+                    declared = directory.is_declared(server, action.tool)
+                    trace.expired(paused, action.tool if declared else "")
             await db.delete(action)
 
         user_message: Message | None = None
@@ -476,6 +495,7 @@ async def prepare_turn(
             model=(shown_model or model)[:200],
             tool_picks=list(tool_picks) or None,
         )
+        trace.keep(assistant)
         db.add(assistant)
         conversation.model = model
         conversation.updated_at = utcnow()
@@ -539,6 +559,7 @@ async def prepare_turn(
             shown_model=shown_model,
             project_section=section,
             project_stamp=project.stamp if project and section else "",
+            trace=trace,
         )
 
 
@@ -552,12 +573,14 @@ async def prepare_resume(
     data_class: str,
     own_presets: bool,
     takes_over: Callable[[str], tuple[str, str] | None] | None = None,
+    tracer: Tracer | None = None,
 ) -> PreparedTurn:
     """The step after the person's decision on a write: a new answer that runs (or skips) the
     write and lets the model go on from where it stopped. The stored context holds the results
     of the paused step, whose classes the conversation already keeps. The instructions of a
     preset of the person's own go on only while it exists and `own_presets` are switched on.
-    `takes_over` names another model, and its shown name, where the paused step's is gone."""
+    `takes_over` names another model, and its shown name, where the paused step's is gone. The
+    trace of the paused answer goes on: with the decision it is one answer (`work_bff.tracing`)."""
     async with sessionmaker() as db, db.begin():
         action = await db.scalar(
             select(PendingAction).where(
@@ -593,6 +616,8 @@ async def prepare_resume(
         assistant.file_notes = paused.file_notes if paused is not None else None
         # And with the servers chosen for its question: the choice is not made again.
         assistant.tool_picks = paused.tool_picks if paused is not None else None
+        trace = (tracer or Tracer()).resume(paused)
+        trace.keep(assistant)
         db.add(assistant)
         conversation.updated_at = utcnow()
         # The server's class as declared now, not as when the write was proposed: it decides
@@ -607,7 +632,10 @@ async def prepare_resume(
             access="write",
             external=row.external,
             max_class=server.max_class if server is not None else row.data_class,
-            input_class=takes_up_to(server, action.tool, "write") if server is not None else "",
+            input_class=directory.takes_up_to(server, action.tool, "write")
+            if server is not None
+            else "",
+            declared=directory.is_declared(server, action.tool),
         )
         resume = Resume(
             message_tool_id=row.id,
@@ -648,6 +676,7 @@ async def prepare_resume(
             shown_model=assistant.model or "",
             project_section=section,
             project_stamp=project_stamp if project_stamp and section else "",
+            trace=trace,
         )
 
 
@@ -679,6 +708,9 @@ async def stream_turn(
     positions = iter(range(1_000))
     # The class of the next model call: never lower than an earlier call of the step.
     request_class = turn.data_class
+    trace = turn.trace
+    # The step waits for the person's decision; its trace goes on with that.
+    paused = False
 
     def answer_text() -> str:
         return "\n\n".join(p for p in [*text_parts, "".join(current)] if p.strip())
@@ -780,7 +812,9 @@ async def stream_turn(
         yield sse("tool.started", tool_dict(row, sources=[] if ref.lists_sources else None))
         if turn.toolbox is None:  # only called with a toolbox
             raise RuntimeError("tool call without a toolbox")
+        tracing = trace.tool(ref.traced)
         outcome = await turn.toolbox.run(ref, arguments, may_repeat=True)
+        tracing.end(failed(outcome.error) if outcome.error else OK)
         await finish_tool(row.id, outcome)
         yield tool_finished(row.id, outcome)
         if outcome.sign_in:
@@ -813,7 +847,6 @@ async def stream_turn(
         used_tools = False
         # Also the calls of earlier answers in the context.
         calls_made = any(m.get("tool_calls") for m in messages)
-        paused = False
         error: LLMError | None = None
         halted = False
 
@@ -827,7 +860,9 @@ async def stream_turn(
             if resume.confirmed and toolbox is not None and not withheld:
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": "confirmed"})
                 running.add(resume.message_tool_id)
+                tracing = trace.tool(resume.ref.traced)
                 outcome = await toolbox.run(resume.ref, resume.arguments, may_repeat=False)
+                tracing.end(failed(outcome.error) if outcome.error else OK)
                 await finish_tool(resume.message_tool_id, outcome)
                 yield tool_finished(resume.message_tool_id, outcome)
                 if outcome.sign_in:
@@ -836,6 +871,7 @@ async def stream_turn(
             else:
                 status = "expired" if resume.confirmed and withheld else "declined"
                 not_run = ToolOutcome("", resume.ref.max_class, tool_text=False)
+                trace.tool(resume.ref.traced).end(refused(status))
                 await finish_tool(resume.message_tool_id, not_run, status=status)
                 yield sse("confirm.resolved", {"id": resume.message_tool_id, "status": status})
                 content = (
@@ -867,6 +903,7 @@ async def stream_turn(
                     halted = True
                     break
             remember = await memory() if memory is not None and not turn.without_memory else {}
+            asking = trace.chat(turn.model)
             try:
                 # Pictures are put in only here: the context of a paused step stores none.
                 sent = await attachments.resolve_pictures(messages, picture, pictures)
@@ -880,6 +917,7 @@ async def stream_turn(
                     **({"memory": remember} if remember else {}),
                 ):
                     locks.renew(turn.conversation_id)
+                    asking.tokens(chunk.prompt_tokens, chunk.completion_tokens)
                     if chunk.prompt_tokens is not None:
                         usage["prompt_tokens"] = used.get("prompt_tokens", 0) + chunk.prompt_tokens
                     if chunk.completion_tokens is not None:
@@ -902,8 +940,10 @@ async def stream_turn(
                         call["name"] += piece.get("name") or ""
                         call["arguments"] += piece.get("arguments") or ""
             except LLMError as exc:
+                asking.end(failed(exc.code))
                 error = exc
                 break
+            asking.end(OK)
             step_text = "".join(current)
             if step_text:
                 text_parts.append(step_text)
@@ -930,23 +970,29 @@ async def stream_turn(
             writes: list[tuple[ToolRef, str, dict[str, Any]]] = []
             for call in tool_calls:
                 call_id = str(call["id"])
+                name = str(call["function"]["name"])
+                ref = toolbox.lookup(name) if toolbox is not None else None
+                traced = ref.traced if ref is not None else ""
                 if calls_left <= 0:
+                    limit = "token_budget" if spent else "tool_call_limit"
+                    trace.tool(traced).end(refused(limit))
                     messages.append(_tool_note(call_id, _limit_note(spent=spent)))
                     continue
                 calls_left -= 1
-                name = str(call["function"]["name"])
-                ref = toolbox.lookup(name) if toolbox is not None else None
                 if ref is None:
+                    trace.tool(traced).end(failed("unknown_tool"))
                     messages.append(_tool_note(call_id, f"There is no tool named {name!r}."))
                     continue
                 # Against the class of the call that asked: the arguments of the other calls
                 # it made were written before any of their results.
                 if not takes(ref.limit, asked):
+                    trace.tool(traced).end(refused("class_exceeded"))
                     messages.append(_tool_note(call_id, _withheld_note(ref, asked)))
                     continue
                 try:
                     arguments = _call_arguments(call["function"]["arguments"])
                 except ValueError:
+                    trace.tool(traced).end(failed("invalid_arguments"))
                     note = "The arguments are not a usable JSON object; not run."
                     messages.append(_tool_note(call_id, note))
                     continue
@@ -966,10 +1012,12 @@ async def stream_turn(
             write: tuple[ToolRef, str, dict[str, Any]] | None = None
             for ref, call_id, arguments in writes:
                 if not takes(ref.limit, request_class):
+                    trace.tool(ref.traced).end(refused("class_exceeded"))
                     messages.append(_tool_note(call_id, _withheld_note(ref, request_class)))
                 elif write is None:
                     write = (ref, call_id, arguments)
                 else:
+                    trace.tool(ref.traced).end(refused("one_write_per_step"))
                     messages.append(
                         _tool_note(
                             call_id,
@@ -1010,8 +1058,8 @@ async def stream_turn(
                             held = held_project(held, None)[0]
                     action.context = held
                     db.add(action)
-                yield sse("confirm.requested", tool_dict(row, action.id))
                 paused = True
+                yield sse("confirm.requested", tool_dict(row, action.id))
                 break
 
         if error is None and not halted and not answer_text() and not used_tools:
@@ -1024,6 +1072,12 @@ async def stream_turn(
             failure = translate(Source.LLM, error.code).code
         message = await persist("failed" if failure else "complete", failure)
         persisted = True
+        if halted:
+            trace.end(refused(HALTED_CODE))
+        elif error is not None:
+            trace.end(failed(error.code))
+        elif not paused:
+            trace.end(OK)
         if failure is not None:
             correlation_id = current_correlation_id()
             if error is not None:
@@ -1057,6 +1111,10 @@ async def stream_turn(
                 "data_class": request_class,
             },
         )
+    except BaseException as exc:
+        if not paused:
+            trace.end(interrupted(exc))
+        raise
     finally:
         if not persisted:
             # Stopped by the person (connection closed) or ended by an unexpected error.
@@ -1172,10 +1230,28 @@ def _tool_note(call_id: str, text: str) -> dict[str, Any]:
     return {"role": "tool", "tool_call_id": call_id, "content": text}
 
 
-async def recover_interrupted(sessionmaker: async_sessionmaker[AsyncSession]) -> int:
-    """Answers still marked as streaming belong to a process that ended; mark them stopped."""
+async def recover_interrupted(
+    sessionmaker: async_sessionmaker[AsyncSession], tracer: Tracer | None = None
+) -> int:
+    """Answers still marked as streaming belong to a process that ended; mark them stopped, and
+    end their traces. When the process ended is not known: a trace ends now."""
+    streaming = Message.status == "streaming"
     async with sessionmaker() as db, db.begin():
-        result = await db.execute(
-            update(Message).where(Message.status == "streaming").values(status="stopped")
+        # A write that waits keeps its trace open.
+        waiting = select(MessageTool.message_id).join(
+            PendingAction, PendingAction.message_tool_id == MessageTool.id
         )
+        cut_off = list(
+            await db.scalars(
+                select(Message).where(
+                    streaming, Message.trace_id.is_not(None), Message.id.not_in(waiting)
+                )
+            )
+        )
+        traces = [tracer.of(answer) for answer in cut_off] if tracer is not None else []
+        result = await db.execute(update(Message).where(streaming).values(status="stopped"))
+    for trace in traces:
+        if trace is not None:
+            trace.end(STOPPED)
+            trace.release()
     return int(getattr(result, "rowcount", 0) or 0)
