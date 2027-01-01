@@ -101,15 +101,15 @@ exposes:
           title: {de: "Gespräche", en: "Conversations"}
           purpose:
             de: >-
-              Gespräche mit dem Modell: Nachrichten, Dateien mit Text und Suchindex,
-              Werkzeugaufrufe mit Ergebnissen, wartende Bestätigungen, Vorlage, Projekt, Wahl
-              zum Gedächtnis, Bewertungen, zum Öffnen und Fortsetzen. Mit Telemetrie-Add-on:
-              Kennungen der Aufzeichnungen dort, Ausnahme vom Debug.
+              Gespräche mit dem Modell zum Öffnen und Fortsetzen: Nachrichten, angehängte und
+              erzeugte Dateien mit Text und Suchindex, Werkzeugaufrufe mit Argumenten und
+              Ergebnissen, wartende Bestätigungen, Vorlage, Projekt, Gedächtniswahl,
+              Bewertungen. Mit Telemetrie: Kennungen zum Löschen dort, Debug-Ausnahme.
             en: >-
-              Conversations with the model: messages, files with text and search index, tool
-              calls with results, pending confirmations, template, project, choice for the
-              memory, ratings, to reopen and continue them. With the telemetry add-on: ids of
-              the records there, left out of debug or not.
+              Conversations with the model, to reopen and continue: messages, attached and
+              produced files with text and search index, tool calls with arguments and results,
+              pending confirmations, template, project, memory choice, ratings. With the
+              telemetry add-on: trace ids for deletion there, left out of debug.
           legal_basis:
             de: >-
               Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die
@@ -338,14 +338,14 @@ exposes:
           purpose:
             de: >-
               Persönliche Einstellungen (Gespräch, Notizen für das Modell wie „Über mich“,
-              Antwortstil) und Aufbau der Startseite. Mit Telemetrie-Add-on: eigenes Debug mit
-              Nummer und Zeiten; als Nachweis, wer Debug aller Gespräche beantragt, freigegeben
-              oder beendet hat, mit Begründung.
+              Antwortstil) und Aufbau der Startseite. Mit Telemetrie-Add-on: eigenes Debug zur
+              Fehlersuche mit Nummer und Zeiten; als Nachweis, wer Debug aller Gespräche
+              beantragt, freigegeben oder beendet hat, mit Begründung.
             en: >-
               Personal settings (conversation, notes for the model such as "About me", answer
-              style) and the layout of the start page. With the telemetry add-on: debug of one's
-              own with number and times; as a record, who asked for, released or ended debug of
-              all conversations, with the reason.
+              style) and start page layout. With the telemetry add-on: own debug for finding
+              errors, with number and times; as a record, who asked for, released or ended debug
+              of all conversations, with the reason.
           legal_basis:
             de: >-
               Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die
