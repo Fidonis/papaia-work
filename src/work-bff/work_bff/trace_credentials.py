@@ -84,7 +84,12 @@ _IN_ADDRESS = frozenset({"key", "code"})
 _NAMES = frozenset("name key field header parameter param feld schlüssel".split())
 # What the names of the columns of a table stand under.
 _HEADS = frozenset("columns column_names columnnames cols headers header fields spalten".split())
+_LISTS_OF_NAMES = (_HEADS - {"headers", "header"}) | frozenset(
+    "required optional keys names properties attributes felder attribute".split()
+)
 _VALUES = frozenset("value content val wert inhalt".split())
+# What holds the value beside such a name; one with a default is the name of a column all the same.
+_GIVEN = _VALUES | {"default"}
 
 # A part of every name above: a text without one is not searched for names.
 _HINT = re.compile(
@@ -261,15 +266,20 @@ def _object(
     )
     named = bool(title)
     columns = _columns_of(pairs, above)
+    rows = any(_is_rows(value) for _, value in pairs)
     found: dict[str, Any] = {}
     for key, value in pairs:
         if columns and (_columns(value) or _is_rows(value)):
-            # The names stay.
-            found[key] = _plain(value) if _columns(value) else _rows(columns, value, packed, values)
+            if not _columns(value):
+                found[key] = _rows(columns, value, packed, values)
+                continue
+            # The names of columns stay, but a list with a name in it can also hold its value.
+            only_names = rows or key.casefold() in _LISTS_OF_NAMES
+            found[key] = _in_turn(value, packed, values, only_names)
             continue
-        if _holds(key, value) or (named and key.casefold() in _VALUES and value is not None):
+        if _holds(key, value) or (named and key.casefold() in _GIVEN and value is not None):
             for leaf in _leaves(value):
-                values.named(leaf, title if named and key.casefold() in _VALUES else key)
+                values.named(leaf, title if named and key.casefold() in _GIVEN else key)
             value = LEFT_OUT
         kept = _text(key, packed, values)
         values.doubt = values.doubt or kept is None
@@ -293,22 +303,33 @@ def _leaves(value: Any) -> Iterator[str]:
         yield str(value)
 
 
+def _in_turn(items: list[Any], packed: int, values: _Found, only_names: bool) -> list[Any]:
+    """A list in which a value can follow its name, as in headers and the arguments of a program.
+    `only_names`: it names columns or fields, so that only what is clearly a value counts."""
+    found = []
+    before: Any = None
+    for item in items:
+        after_name = isinstance(before, str) and _is_name(before) and isinstance(item, str)
+        if after_name and only_names:
+            words = _BETWEEN.split(item)
+            header = _MANY.search(_letters(before)) is not None and " " in item.strip()
+            after_name = before[0] == "-" or "=" in item or header or any(map(_looks_secret, words))
+        if after_name:
+            values.named(item, before)
+        found.append(LEFT_OUT if after_name else _value(item, packed, values))
+        before = None if after_name else item
+    return found
+
+
 def _value(value: Any, packed: int, values: _Found) -> Any:
     if isinstance(value, _Pairs):
         return _object(value, packed, values)
     if isinstance(value, list):
         if _is_rows(value) and isinstance(value[0], list) and (names := _columns(value[0])):
-            return [_plain(value[0]), *_rows(names, value[1:], packed, values)]
-        found = []
-        before: Any = None
-        for item in value:
-            # Headers as a flat list: a name, then its value.
-            after_name = isinstance(before, str) and _is_name(before) and isinstance(item, str)
-            if after_name:
-                values.named(item, before)
-            found.append(LEFT_OUT if after_name else _value(item, packed, values))
-            before = None if after_name else item
-        return found
+            # Two in each row can also be a name and its value.
+            head = _in_turn(value[0], packed, values, only_names=len(value[0]) != 2)
+            return [head, *_rows(names, value[1:], packed, values)]
+        return _in_turn(value, packed, values, only_names=False)
     if isinstance(value, str):
         kept = _text(value, packed, values)
         values.doubt = values.doubt or kept is None

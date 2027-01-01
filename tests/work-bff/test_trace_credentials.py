@@ -206,6 +206,23 @@ def test_tel_20_an_ordinary_word_with_a_name_is_found_again_without_it(
     assert LEFT_OUT in shown[1]
 
 
+@pytest.mark.parametrize(
+    "case",
+    [case for case in SHARED["repeated"] if case["text"][0][0] in "[{"],
+    ids=lambda c: str(c["name"]),
+)
+def test_tel_20_a_value_in_the_arguments_of_a_tool_is_found_again(case: dict[str, Any]) -> None:
+    """There they are values, not a text: a number stays one."""
+    found = Credentials()
+    given = json.loads("".join(case["text"]))
+    given = given if isinstance(given, dict) else {"list": given}
+    again = "".join(case["again"])
+    call = ToolCall(given, "r", "internal", again, "internal", credentials=found)
+    shown = json.dumps(content_of(call).fields, ensure_ascii=False)
+    assert all(word not in shown for word in case["secret"])
+    assert LEFT_OUT in content_of(call).fields[RESULT]
+
+
 @pytest.mark.parametrize("case", SHARED["unharmed"], ids=lambda c: str(c["name"]))
 def test_tel_20_what_is_no_credential_beside_one_stays_elsewhere(case: dict[str, Any]) -> None:
     found = Credentials()
@@ -280,6 +297,44 @@ def test_tel_20_what_looks_like_one_behind_the_value_of_a_header_is_found_again(
     found = Credentials()
     found.clean(f"Cookie: sid=abc sonst {SECRET}")
     assert found.clean(f"Es ist {SECRET}.") == f"Es ist {LEFT_OUT}."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"rawHeaders": ["Host", "example.org", "Cookie", "sid={}; lang=de"]}',
+        '{"rawHeaders": ["Host", "example.org", "X-Api-Key", "{}"]}',
+        '{"headers": ["Authorization", "Bearer {}"]}',
+        '{"args": ["run", "--password", "{}", "--verbose"]}',
+        '{"required": ["--password", "{}"]}',
+        '{"data": {"rawHeaders": ["Cookie", "sid={}"]}, "rows": [["a", "b"]]}',
+        '{"headers": ["Cookie", "sid={}"], "rows": [["a", "b"]]}',
+        '[["Cookie", "sid={}"], ["Host", "example.org"]]',
+        '[["password", "{}"], ["user", "erika"]]',
+        '{"headers": [["Cookie", "sid={}"], ["Host", "example.org"]]}',
+        '{"users": [{"name": "token-service", "password": "{}"}]}',
+        '{"fields": [{"name": "password", "default": "{}"}]}',
+    ],
+)
+def test_tel_20_a_value_that_follows_its_name_in_a_list_is_left_out(text: str) -> None:
+    """In an object as well, where such a list could also name the columns of a table."""
+    found = Credentials()
+    assert WORD not in str(found.clean(text.replace("{}", WORD)))
+    assert found.clean(f"Es ist {WORD}.") == f"Es ist {LEFT_OUT}."
+    assert SECRET not in str(Credentials().clean(text.replace("{}", SECRET)))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"required": ["user", "password", "email"]}',
+        '{"columns": ["user", "password", "last login"]}',
+        '{"headers": ["user", "password", "city"], "rows": [["erika", null, "Passau"]]}',
+        '{"fields": [{"name": "password", "type": "text"}, {"name": "city", "type": "text"}]}',
+    ],
+)
+def test_tel_20_the_names_of_columns_and_fields_stay(text: str) -> None:
+    assert Credentials().clean(text) == text
 
 
 def test_tel_20_a_header_with_too_many_values_leaves_later_texts_in_doubt() -> None:
