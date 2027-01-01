@@ -195,6 +195,43 @@ def test_tel_20_the_cases_hold_for_every_kind_of_value(case: dict[str, Any], kin
         assert value not in str(Credentials().clean(text.replace(SECRET, value)))
 
 
+@pytest.mark.parametrize("case", SHARED["repeated"], ids=lambda c: str(c["name"]))
+def test_tel_20_an_ordinary_word_with_a_name_is_found_again_without_it(
+    case: dict[str, Any],
+) -> None:
+    """Also where the sentence goes on behind it, so that nobody knows where the value ends."""
+    found = Credentials()
+    shown = [str(found.clean("".join(case[part]))) for part in ("text", "again")]
+    assert all(word not in text for word in case["secret"] for text in shown)
+    assert LEFT_OUT in shown[1]
+
+
+@pytest.mark.parametrize(
+    "text", ["Kennwort: {}\nEnde", "password={}, user=erika", "name: password\nvalue: {} # alt"]
+)
+def test_tel_20_the_rest_of_the_sentence_is_still_shown(text: str) -> None:
+    word = "".join(("sonnen", "blume"))
+    found = Credentials()
+    assert word not in str(found.clean(text.replace("{}", word)))
+    assert found.clean(f"Gern, ich nehme {word} dafür.") == f"Gern, ich nehme {LEFT_OUT} dafür."
+
+
+def test_tel_20_ordinary_texts_lose_no_word_elsewhere() -> None:
+    found = Credentials()
+    for text in HARMLESS:
+        found.clean(text)
+    assert not found._forms
+
+
+def test_tel_20_a_header_hides_no_word_of_its_own_elsewhere() -> None:
+    found = Credentials()
+    found.clean(f"Authorization: Bearer {SECRET}\nCookie: session={SECRET}; Path=/")
+    found.clean(json.dumps({"authorization": f"Bearer {SECRET}", "cookie": f"session={SECRET}"}))
+    found.clean(json.dumps({"authorization": f"Negotiate {SECRET}", "auth": f"Digest {SECRET}"}))
+    harmless = "The bearer of this session, a Bearer token. Negotiate the Digest."
+    assert found.clean(harmless) == harmless
+
+
 def test_tel_20_a_value_at_the_start_goes_to_the_end_of_its_line() -> None:
     cleaned = Credentials().clean("password: drei Worte 4711\nport: 5432")
     assert cleaned == f"password: {LEFT_OUT}\nport: 5432"
@@ -612,6 +649,30 @@ def test_tel_20_an_answer_that_repeats_a_credential_is_hidden_as_history(
     fake_llm.queue = [ANSWERS]
     _say(client, other)
     assert texts(calls(client, receiver)[-1], OUTPUT) == ["Fertig."]
+
+
+@pytest.mark.parametrize("where", ["question", "result"])
+@pytest.mark.parametrize("text", ["Kennwort: {}", "Das Passwort lautet {} und gilt ab morgen"])
+def test_tel_20_an_answer_repeats_an_ordinary_word_that_was_named(
+    debugged: Factory,
+    fake_llm: FakeLiteLLM,
+    qdrant: FakeMcpServer,
+    receiver: Receiver,
+    where: str,
+    text: str,
+) -> None:
+    word = "".join(("sonnen", "blume"))
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    repeats = [delta(f"Gern, ich nehme {word} dafür."), USAGE, "[DONE]"]
+    search = [tool_call(SEARCH, {"q": "Zugang"}), USAGE, "[DONE]"]
+    fake_llm.queue = [search, repeats]
+    qdrant.result_text = text.replace("{}", word) if where == "result" else "nichts"
+    _say(client, cid, text.replace("{}", word) if where == "question" else "Such danach")
+    found = calls(client, receiver)
+    assert word not in json.dumps(found)
+    assert texts(found[-1], OUTPUT) == [f"Gern, ich nehme {LEFT_OUT} dafür."]
 
 
 def test_tel_20_a_credential_named_in_a_later_answer_hides_the_earlier_messages(

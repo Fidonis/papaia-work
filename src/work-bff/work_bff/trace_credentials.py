@@ -145,6 +145,17 @@ class _Found(set[str]):
 
     doubt = False
 
+    def named(self, value: str) -> None:
+        """A value behind its name. Where a sentence goes on behind it, nobody knows where it ends:
+        its first word that is none of `_FOLLOWS` counts by itself as well, whatever it looks
+        like."""
+        self.add(value)
+        for word in _BLANKS.split(value, _MOST_WORDS):
+            bare = word.strip(_AROUND)
+            if len(bare) > 1 and bare.casefold() not in _FOLLOWS | _SCHEMES:
+                self.update((bare, _WORD_ENDS.split(bare, 1)[0]))
+                return
+
 
 class _Pairs(list[tuple[str, Any]]):
     """An object of JSON with every pair, also of a name given twice."""
@@ -210,7 +221,8 @@ def _rows(names: list[str], rows: list[Any], packed: int, values: _Found) -> lis
         cells: list[Any] = []
         for index, cell in enumerate(row):
             if index < len(names) and _is_name(names[index]) and _holds(names[index], cell):
-                values.update(_leaves(cell))
+                for leaf in _leaves(cell):
+                    values.named(leaf)
                 cells.append(LEFT_OUT)
             else:
                 cells.append(_value(cell, packed, values))
@@ -238,7 +250,8 @@ def _object(
             found[key] = _plain(value) if _columns(value) else _rows(columns, value, packed, values)
             continue
         if _holds(key, value) or (named and key.casefold() in _VALUES and value is not None):
-            values.update(_leaves(value))
+            for leaf in _leaves(value):
+                values.named(leaf)
             value = LEFT_OUT
         kept = _text(key, packed, values)
         values.doubt = values.doubt or kept is None
@@ -274,7 +287,7 @@ def _value(value: Any, packed: int, values: _Found) -> Any:
             # Headers as a flat list: a name, then its value.
             after_name = isinstance(before, str) and _is_name(before) and isinstance(item, str)
             if after_name:
-                values.add(item)
+                values.named(item)
             found.append(LEFT_OUT if after_name else _value(item, packed, values))
             before = None if after_name else item
         return found
@@ -399,6 +412,12 @@ _FIRST = re.compile(r"\S*+")
 _START = re.compile(r"\S{0,400}+")
 _HARMLESS = re.compile(r"(?:true|false|null|none|nil|undefined|\[\]|\{\}|\"\"|'')(?![\w-])", re.I)
 _VALUE_NEAR = re.compile(r"(?<![\w-])(?:value|content|val|wert|inhalt)(?![\w-])", re.IGNORECASE)
+_BLANKS = re.compile(r"\s+")
+_WORD_ENDS = re.compile(r"[;,<>&\"']")
+# So many words are looked at for the first one that can be a value.
+_MOST_WORDS = 12
+_AROUND = "\\\"'`.,;:!?()[]{}*|„“”"
+_SCHEMES = frozenset("basic bearer digest negotiate token".split())
 _BETWEEN = re.compile(r"[\s;,&<>\"'=\\]+")
 _SPACE = re.compile(r"[ \t]*+")
 _IN_LIST = re.compile(r"\\*[\"']\s{0,20}[,\]]")
@@ -447,7 +466,7 @@ def _without_elements(text: str, values: _Found) -> str:
         if ends < 0:
             raise _Doubt
         kept += [text[at : tag.end()], LEFT_OUT]
-        values.add(text[tag.end() : ends])
+        values.named(text[tag.end() : ends])
         at = ends
     return "".join([*kept, text[at:]])
 
@@ -474,7 +493,7 @@ def _without_columns(text: str, values: _Found) -> str:
                 raise _Doubt  # a delimiter within a cell: nobody knows which cell is which
             for index in hidden:
                 if (cell := row[index].strip()) and not _RULE.fullmatch(cell):
-                    values.add(cell)
+                    values.named(cell)
                     row[index] = row[index].replace(cell, LEFT_OUT)
             lines[at] = delimiter.join(row)
             at += 1
@@ -593,7 +612,7 @@ def _named(text: str, values: _Found) -> str:
             if ends > value:
                 quoted = text[value] in "\"'\\"
                 kept += [text[at:value], f'"{LEFT_OUT}"' if quoted else LEFT_OUT]
-                values.add(text[value:ends])
+                values.named(text[value:ends])
                 at = ends
             continue
         if _OTHERWISE_ASSIGNED.match(text, end):
@@ -618,7 +637,7 @@ def _named(text: str, values: _Found) -> str:
         where = _spoken(text, name, said, signs, verbs) if before not in ('"', "'") else None
         if where is not None:
             kept += [text[at : where[0]], LEFT_OUT]
-            values.add(text[where[0] : where[1]])
+            values.named(text[where[0] : where[1]])
             at = where[1]
             continue
         # Beside it, without anything that says so: in brackets, in the next cell or line.
@@ -640,7 +659,10 @@ def _patterns(text: str, values: _Found) -> str:
         return found[0] if said in _FOLLOWS or said in _BESIDE_BEARER else left_out_after(found, 1)
 
     def of_pair(found: re.Match[str]) -> str:
-        return left_out_after(found, 1) if _is_name(found[2]) else found[0]
+        if not _is_name(found[2]):
+            return found[0]
+        values.named(found[3])
+        return left_out_after(found, 1)
 
     def left_out_after(found: re.Match[str], group: int) -> str:
         values.add(found[0][len(found[group]) :])
