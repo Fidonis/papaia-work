@@ -101,15 +101,15 @@ exposes:
           title: {de: "Gespräche", en: "Conversations"}
           purpose:
             de: >-
-              Gespräche mit dem Modell: Nachrichten, angehängte und erzeugte Dateien mit Text und
-              Suchindex, Werkzeugaufrufe mit ihren Argumenten und Ergebnissen, wartende Bestätigungen, die
-              Vorlage beim Beginn, das Projekt und die Wahl zum Gedächtnis, damit die Person sie wieder
-              öffnen und fortsetzen kann.
+              Gespräche mit dem Modell: Nachrichten, Dateien mit Text und Suchindex,
+              Werkzeugaufrufe mit Ergebnissen, wartende Bestätigungen, Vorlage, Projekt, Wahl
+              zum Gedächtnis, Bewertungen, zum Öffnen und Fortsetzen. Mit Telemetrie-Add-on:
+              Kennungen der Aufzeichnungen dort, Ausnahme vom Debug.
             en: >-
-              Conversations with the model: messages, attached and produced files with text and search index, tool calls
-              with their arguments and results, pending confirmations, the starting
-              template, the project and the choice for the memory, so the person can reopen and continue
-              them.
+              Conversations with the model: messages, files with text and search index, tool
+              calls with results, pending confirmations, template, project, choice for the
+              memory, ratings, to reopen and continue them. With the telemetry add-on: ids of
+              the records there, left out of debug or not.
           legal_basis:
             de: >-
               Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die
@@ -119,7 +119,15 @@ exposes:
               Art. 6(1)(b) GDPR as a template (providing the workplace to the person). The
               operator is the controller: checks § 26 BDSG for employee data and keeps the
               processing in the record of Art. 30 GDPR.
-          retention: {until: deleted_by_person}
+          retention:
+            until: deleted_by_person
+            note:
+              de: >-
+                Mit dem Telemetrie-Add-on bleibt nach dem Gespräch die Kennung ohne Bezug dazu,
+                bis das Add-on die Löschung der Aufzeichnung zweimal bestätigt hat.
+              en: >-
+                With the telemetry add-on the id stays after the conversation, without a link to
+                it, until the add-on has confirmed twice that the record is deleted.
           data_class: professional_secret
           erasure: me_api
         - id: analyses
@@ -329,11 +337,15 @@ exposes:
           title: {de: "Einstellungen und Startseite", en: "Settings and start page"}
           purpose:
             de: >-
-              Persönliche Einstellungen der Person (Gespräch, Notizen für das Modell wie „Über
-              mich“ und Antwortstil) und der Aufbau ihrer Startseite.
+              Persönliche Einstellungen (Gespräch, Notizen für das Modell wie „Über mich“,
+              Antwortstil) und Aufbau der Startseite. Mit Telemetrie-Add-on: eigenes Debug mit
+              Nummer und Zeiten; als Nachweis, wer Debug aller Gespräche beantragt, freigegeben
+              oder beendet hat, mit Begründung.
             en: >-
-              The person's settings (conversation, notes for the model such as "About me" and
-              answer style) and the layout of the start page.
+              Personal settings (conversation, notes for the model such as "About me", answer
+              style) and the layout of the start page. With the telemetry add-on: debug of one's
+              own with number and times; as a record, who asked for, released or ended debug of
+              all conversations, with the reason.
           legal_basis:
             de: >-
               Art. 6 Abs. 1 lit. b DSGVO als Vorlage (Bereitstellung des Arbeitsplatzes für die
@@ -347,11 +359,15 @@ exposes:
             until: account_deleted
             note:
               de: >-
-                Die Person ändert die Werte in papaia Me oder im Arbeitsplatz; gelöscht werden
-                sie mit allen Daten der Person.
+                Bis zur Löschung aller Daten der Person; sie ändert die Werte selbst. Eigenes
+                Debug: 14 Tage nach Ablauf. Debug aller Gespräche: Begründung 90 Tage nach dem
+                Ende; wer beteiligt war, ohne Frist, bis die Daten der Person gelöscht werden.
+                Der Eintrag bleibt dann ohne Person.
               en: >-
-                The person changes the values in papaia Me or in the workplace; they are deleted
-                with all of the person's data.
+                Until all of the person's data is erased; the person changes the values. Debug
+                of one's own: 14 days after it was set to end. Debug of all: the reason 90 days
+                after its end; who took part, without a period, until the person's data is
+                erased. The entry then stays without a person.
           data_class: confidential
           erasure: person_erase
         - id: sessions

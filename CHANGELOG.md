@@ -43,6 +43,9 @@ All notable changes to this project are documented in this file. The format foll
   `WORK_TRACES_CENTRAL_MAX_CLASS`), of an unknown class or from before the release, and asks again
   right before it sends. Migration 0016 adds `messages.data_class` and
   `trace_debug_central.max_class`.
+- The export of a person's data names the ids of the traces of their conversations, which
+  conversations are left out of debug, debug they switched on and what they did about debug of all,
+  each only where there is some. The storage declaration describes them in its existing categories.
 - After a backup of work-db is restored, the traces for the telemetry add-on are off, every debug has
   ended, and the conversations of the backup are left out of debug of all conversations, until an
   administrator switches the traces on again. Nothing changes where the add-on was never used.

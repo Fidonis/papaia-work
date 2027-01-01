@@ -1,0 +1,77 @@
+{
+  "format": "papaia.work-export/1",
+  "exported_at": "2027-01-02T08:00:00+00:00",
+  "person": {
+    "sub": "anna-sub",
+    "name": null,
+    "email": null
+  },
+  "settings": {
+    "locale": "auto",
+    "theme": "system",
+    "default_model": null,
+    "send_on_enter": true,
+    "show_reasoning": false,
+    "auto_tools": true,
+    "notes_enabled": true,
+    "about_me": "",
+    "answer_style": ""
+  },
+  "dashboard": null,
+  "conversations": [
+    {
+      "id": "c-1",
+      "title": "Angebot",
+      "model": null,
+      "analysis_id": null,
+      "data_class": null,
+      "preset": null,
+      "auto_tools": false,
+      "memory": true,
+      "created_at": "2027-01-02T08:00:00+00:00",
+      "updated_at": "2027-01-02T08:00:00+00:00",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Text 0",
+          "reasoning": null,
+          "status": "complete",
+          "model": null,
+          "created_at": "2027-01-02T08:00:00+00:00",
+          "edited_at": null,
+          "tool_picks": []
+        },
+        {
+          "role": "assistant",
+          "content": "Text 1",
+          "reasoning": null,
+          "status": "complete",
+          "model": null,
+          "created_at": "2027-01-02T08:00:01+00:00",
+          "edited_at": null,
+          "tool_picks": []
+        }
+      ]
+    }
+  ],
+  "analyses": [],
+  "mail_accounts": [],
+  "tool_calls": [],
+  "tool_sign_ins": [],
+  "tool_choices": {
+    "defaults": [],
+    "conversations": []
+  },
+  "tool_access": {
+    "requests": [],
+    "grants": []
+  },
+  "presets": [],
+  "projects": [],
+  "files": [
+  ],
+  "project_files": [
+  ],
+  "tool_files": [
+  ]
+}

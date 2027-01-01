@@ -312,7 +312,7 @@ def test_tel_11_the_export_has_the_rating_and_it_goes_with_the_conversation(
     assert list(Draft202012Validator(schema).iter_errors(document)) == []
     (conversation,) = document["conversations"]
     assert [m.get("rating") for m in conversation["messages"]] == [None, "down", None, None]
-    assert str(first.trace_id) not in json.dumps(document)
+    assert conversation["traces"] == sorted([str(first.trace_id), str(second.trace_id)])
     assert client.delete(f"/api/v1/conversations/{cid}").status_code == 204
     assert _stored(client) == []
 
