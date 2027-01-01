@@ -83,6 +83,38 @@ def combined(classes: Iterable[str | None]) -> str | None:
     return max((c for c in found if c is not None), key=class_rank)
 
 
+@dataclass(frozen=True, slots=True)
+class Readable:
+    """Which texts a release shows under the classes the installation has set. The notice of debug
+    is the only place where people are told, so it says this and nothing of its own."""
+
+    # What people type.
+    written: bool
+    # What they say about themselves, templates of their own, the instructions of projects.
+    personal: bool
+    files: bool
+    # Tables of analyses, and projects that hold files.
+    tables: bool
+    mail: bool
+
+
+def readable(limit: str, *, text: str, files: str, mail: str) -> Readable:
+    """As `engine.prompts.system_prompt` and `engine.attachments` judge the same texts; `limit` is
+    the highest class of the release."""
+
+    def shows(*classes: str) -> bool:
+        found = combined(classes)
+        return found is not None and class_rank(found) <= class_rank(limit)
+
+    return Readable(
+        written=shows(text),
+        personal=shows(PERSONAL, text),
+        files=shows(files),
+        tables=shows(PERSONAL, text, files),
+        mail=shows(PERSONAL, mail),
+    )
+
+
 class Origin(NamedTuple):
     """Where a text came from: its class, None where nobody knows it, and the debug release it was
     written under, empty for none."""

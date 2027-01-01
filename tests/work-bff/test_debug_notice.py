@@ -31,7 +31,19 @@ traced, clock = test_traces.traced, test_trace_debug_own.clock
 ready = test_trace_debug_central.ready
 
 NOTICES = "/api/v1/debug"
-NONE = {"central": None, "own": None, "waiting": False}
+NONE = {
+    "central": None,
+    "own": None,
+    # The classes of the tests: text `internal`, files and mail the highest.
+    "own_readable": {
+        "written": True,
+        "personal": True,
+        "files": False,
+        "tables": False,
+        "mail": False,
+    },
+    "waiting": False,
+}
 Factory = Callable[..., TestClient]
 
 

@@ -269,8 +269,10 @@ async def open_deletions(
 
 
 def can_exclude(state: AppState) -> bool:
-    """People may, and what was recorded can be deleted."""
-    return state.tracer.exclusion and state.deletions is not None
+    """People may, and what was recorded can be deleted: nobody is promised that while the secret
+    for it cannot be used."""
+    deletions = state.deletions
+    return state.tracer.exclusion and deletions is not None and not deletions.resting()
 
 
 async def exclude(state: AppState, acting: Acting, conversation_id: str) -> None:
@@ -298,8 +300,7 @@ async def _take_out(state: AppState, acting: Acting, conversation_id: str) -> li
             .values(debug_excluded=True)
             .returning(Conversation.id)
         )
-        if taken.scalar_one_or_none() is None:
-            return []
+        first = taken.scalar_one_or_none() is not None
         own = await db.scalars(
             update(TraceDebugOwn)
             .where(
@@ -310,6 +311,8 @@ async def _take_out(state: AppState, acting: Acting, conversation_id: str) -> li
             .returning(TraceDebugOwn.id)
         )
         ended = list(own)
+        if not first and not ended:
+            return []
         await db.execute(
             update(ConversationTrace)
             .where(ConversationTrace.conversation_id == conversation_id)

@@ -17,7 +17,7 @@ let requests: { method: string; url: string; body: unknown }[];
 let status: number;
 let stored: Telemetry = { mode: "quality" };
 let debug: CentralDebug;
-const NONE: CentralDebug = { available: true, four_eyes: true, may_request: true, may_approve: false, latest: null };
+const NONE: CentralDebug = { available: true, four_eyes: true, may_request: true, may_approve: false, latest: null, readable: { written: true, personal: false, files: false, tables: false, mail: false } };
 const OPEN: NonNullable<CentralDebug["latest"]> = {
   id: "r-1",
   state: "open",
@@ -206,7 +206,7 @@ describe("debug of all conversations", () => {
     stored = { mode: "quality", central_debug: "on" };
     debug = NONE;
     setup(<TelemetryAdminPage />);
-    const text = await screen.findByText(/^Mit der Grenze „intern“ sind nur wenige Antworten lesbar/);
+    const text = await screen.findByText(/^Sind nur wenige Antworten lesbar, ist das kein Fehler/);
     expect(text).not.toBeVisible();
     await userEvent.click(screen.getByText("Was ist das?"));
     expect(text).toBeVisible();

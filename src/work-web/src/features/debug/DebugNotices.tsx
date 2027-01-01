@@ -19,6 +19,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { failureOf, type Failure } from "../../lib/errors";
 import { Exclusion, Failed, MemoryHint, OwnSwitch, useSwitch } from "./ConversationDebug";
 import { useHere } from "./here";
+import { ReadableTexts } from "./ReadableTexts";
 import { DebugNumber, TimeLeft, useTimeLeft } from "./parts";
 import { useShown } from "./shown";
 
@@ -59,12 +60,17 @@ function Area() {
 
   const any = central || showsOwn || active;
   const out = Boolean(debug?.excluded) && !active;
+  // Whether what the person writes can be read under any of the cases that apply.
+  const reads =
+    (central && !debug?.excluded && central.readable.written) ||
+    ((showsOwn || active) && notices.data?.own_readable.written);
+  const line = out ? "debug.line.out" : reads ? "debug.line" : "debug.line.redacted";
   return (
     <div className="debug-notices">
       {/* On the page from the start and empty at first: only then a screen reader says what comes
           up later. Without the time that is left, which would be said each minute. */}
       <div role="status" className="pk-sr-only">
-        {any ? `${t(out ? "debug.line.out" : "debug.line")} ` : ""}
+        {any ? `${t(line)} ` : ""}
         {central ? `${t("debug.case.central")}. ` : ""}
         {showsOwn ? `${t("debug.case.own")}. ` : ""}
         {active ? `${t("debug.case.here")}. ` : ""}
@@ -74,7 +80,7 @@ function Area() {
         <section className="pk-alert debug-on" data-pk-tone="warning" aria-label={t("debug.label")}>
           <Icon name="warning" />
           <div className="pk-message-text">
-            <p>{t(out ? "debug.line.out" : "debug.line")}</p>
+            <p>{t(line)}</p>
             <p>
               <strong>{t("debug.cases")}</strong>{" "}
               {central ? (
@@ -105,17 +111,21 @@ function Area() {
             <div className="debug-details" id={details} hidden={!open}>
               {central ? (
                 <CaseDetails title={t("debug.case.central")} until={central.expires_at} left={centralLeft}>
-                  <p>{t(`debug.central.${central.max_class}`)}</p>
+                  <ReadableTexts readable={central.readable} />
                   <p>{t(central.can_exclude ? "debug.exclude.yes" : "debug.exclude.no")}</p>
                   {here.id && debug ? (
-                    <Exclusion conversationId={here.id} excluded={Boolean(debug.excluded)} allowed={central.can_exclude} />
+                    <Exclusion
+                      conversationId={here.id}
+                      excluded={Boolean(debug.excluded) && !active}
+                      allowed={central.can_exclude}
+                    />
                   ) : null}
                   <Manage />
                 </CaseDetails>
               ) : null}
               {own ? (
                 <CaseDetails title={t("debug.case.own")} until={own.expires_at} left={ownLeft}>
-                  <p>{t("debug.own.reads")}</p>
+                  <OwnReads />
                   <p>{t("debug.own.all.merge")}</p>
                   <EndOwn />
                 </CaseDetails>
@@ -123,7 +133,7 @@ function Area() {
               {here.id && active ? (
                 <CaseDetails title={t("debug.case.here")} until={active.expires_at} left={hereLeft}>
                   <p>{active.number ? <DebugNumber value={active.number} /> : t("debug.number.later")}</p>
-                  {own ? null : <p>{t("debug.own.reads")}</p>}
+                  {own ? null : <OwnReads />}
                   {active.excluded ? <p>{t("debug.excluded.own")}</p> : null}
                   <MemoryHint conversationId={here.id} />
                   <EndHere conversationId={here.id} />
@@ -198,6 +208,18 @@ export function Recorded() {
         {t("debug.about.who")} {t("debug.about.kept")}
       </p>
       {memory ? <p>{t("debug.memory")}</p> : null}
+    </>
+  );
+}
+
+/** What debug of one's own shows, and who can tell whose it is. */
+export function OwnReads() {
+  const { t } = useI18n();
+  const readable = useDebugNotices().data?.own_readable;
+  return (
+    <>
+      {readable ? <ReadableTexts readable={readable} /> : null}
+      <p>{t("debug.own.whose")}</p>
     </>
   );
 }

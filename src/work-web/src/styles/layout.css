@@ -89,6 +89,7 @@
 }
 
 .debug-more {
+  min-height: 1.5rem;
   padding: 0;
   border: 0;
   background: none;
@@ -103,8 +104,9 @@
   overflow-y: auto;
 }
 
+/* The kit wants 8 pixels between two controls (pk-conform --design, target-gap). */
 :is(.debug-details, .debug-off) > * + * {
-  margin-top: var(--space-1);
+  margin-top: var(--space-2);
 }
 
 :is(.debug-details, .debug-off) h2 {

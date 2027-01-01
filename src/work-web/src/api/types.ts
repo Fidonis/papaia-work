@@ -1065,12 +1065,23 @@ export interface DebugNotice {
   seconds_left: number;
 }
 
+/** Which texts a release of debug shows in this installation; the others are redacted. */
+export interface Readable {
+  written: boolean;
+  personal: boolean;
+  files: boolean;
+  tables: boolean;
+  mail: boolean;
+}
+
 /** What every page tells the signed-in person about debug. */
 export interface DebugNotices {
   /** Debug of all conversations of the workplace. */
-  central: (DebugNotice & { max_class: "internal" | "personal"; can_exclude: boolean }) | null;
+  central: (DebugNotice & { max_class: "internal" | "personal"; readable: Readable; can_exclude: boolean }) | null;
   /** Debug of all of the person's own conversations. */
   own: DebugNotice | null;
+  /** What debug of one's own shows, also before it is switched on. */
+  own_readable: Readable;
   /** A request for debug of all conversations waits for this person. */
   waiting: boolean;
 }
@@ -1098,6 +1109,7 @@ export interface CentralDebug {
   four_eyes: boolean;
   may_request: boolean;
   may_approve: boolean;
+  readable: Readable;
   latest: {
     id: string;
     state: "open" | "active" | "declined" | "ended";

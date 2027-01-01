@@ -13,13 +13,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from papaia_kit.authz import Effect
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
-from work_bff import trace_central, trace_deletions, trace_mode
+from work_bff import trace_central, trace_debug, trace_deletions, trace_mode
 from work_bff.api.mcp_admin import Admin
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import as_utc
 from work_bff.guard import require_effect
 from work_bff.state import AppState, get_state
+from work_bff.trace_content import Readable
 from work_bff.tracing import Mode, Problem
 
 router = APIRouter(prefix="/api/v1/admin/telemetry", tags=["telemetry"])
@@ -138,6 +139,8 @@ class CentralDebug(BaseModel):
     may_request: bool
     # The signed-in person may release the request that waits.
     may_approve: bool
+    # What everybody's texts show under the classes of this installation.
+    readable: Readable
     latest: DebugRequestOut | None
 
 
@@ -192,6 +195,7 @@ async def _debug(state: AppState, principal: Principal) -> CentralDebug:
             and shown.state == "open"
             and (not four_eyes and rights.any if own else rights.approve)
         ),
+        readable=trace_debug.readable(state.settings, state.settings.central_max_class),
         latest=shown,
     )
 

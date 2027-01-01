@@ -18,6 +18,7 @@ from work_bff.auth.deps import CurrentPrincipal, WatchingPrincipal
 from work_bff.db import Conversation
 from work_bff.guard import acting_as, require_effect
 from work_bff.state import AppState, get_state
+from work_bff.trace_content import Readable
 from work_bff.trace_debug import Place
 
 router = APIRouter(tags=["telemetry"])
@@ -34,8 +35,9 @@ class Notice(BaseModel):
 
 
 class CentralNotice(Notice):
-    # Up to this class texts can be read; the others are replaced.
+    # Up to this class texts can be read; which those are in this installation says `readable`.
     max_class: Literal["internal", "personal"]
+    readable: Readable
     # A person can take a conversation out of it.
     can_exclude: bool
 
@@ -46,6 +48,8 @@ class Notices(BaseModel):
     # Debug of all conversations of the workplace, and of all of their own.
     central: CentralNotice | None
     own: Notice | None
+    # What debug of one's own shows, also before it is switched on.
+    own_readable: Readable
     # A request for debug of all conversations waits for this person to release it.
     waiting: bool
 
@@ -121,6 +125,7 @@ async def get_notices(principal: WatchingPrincipal, state: State) -> Notices:
             expires_at=datetime.fromtimestamp(central.expires_at, UTC),
             seconds_left=_left(central.expires_at),
             max_class=central.max_class,
+            readable=trace_debug.readable(state.settings, central.max_class),
             can_exclude=trace_deletions.can_exclude(state),
         )
         if central is not None
@@ -132,6 +137,7 @@ async def get_notices(principal: WatchingPrincipal, state: State) -> Notices:
         )
         if own is not None and own.notice is not None and own.expires_at is not None
         else None,
+        own_readable=trace_debug.readable(state.settings),
         waiting=await trace_central.waits_for(state, principal),
     )
 
@@ -197,9 +203,10 @@ async def delete_one(place: OwnConversation, principal: CurrentPrincipal, state:
 @router.post("/api/v1/conversations/{conversation_id}/debug/exclusion", response_model=OwnDebug)
 async def exclude(place: OwnConversation, principal: CurrentPrincipal, state: State) -> OwnDebug:
     """Takes the conversation out of debug of all, for good. What was recorded of it is deleted in
-    the background. Also while the platform is halted, and again without effect."""
+    the background. Also while the platform is halted."""
     found = await trace_debug.look(state, place)
-    if not found.excluded:
+    # Again, where the person had switched debug on for it since.
+    if not found.excluded or found.notice is not None:
         if not trace_deletions.can_exclude(state):
             raise HTTPException(status.HTTP_409_CONFLICT, detail="exclusion_off")
         acting = await acting_as(state, principal, "exclude_from_debug", Effect.WRITE)

@@ -14,7 +14,7 @@ import { ConfirmDialog } from "../../frame/dialog";
 import { useI18n } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { MEMORY_SWITCH } from "../chat/MemoryChoice";
-import { Recorded } from "./DebugNotices";
+import { OwnReads, Recorded } from "./DebugNotices";
 import { openDetails } from "./here";
 import { DebugNumber } from "./parts";
 
@@ -164,7 +164,7 @@ export function OwnSwitch({ conversationId, debug }: { conversationId: string; d
           <h2>{t(debug.ended ? "debug.again" : "debug.offer")}</h2>
           {debug.excluded ? <p>{t("debug.excluded.again")}</p> : null}
           <p>{t("debug.own.about.start")}</p>
-          <p>{t("debug.own.reads")}</p>
+          <OwnReads />
           {alone ? null : (
             <fieldset>
               <legend>{t("debug.scope")}</legend>

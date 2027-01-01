@@ -26,12 +26,13 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from work_bff import trace_central, tracing
+from work_bff import trace_central, trace_content, tracing
 from work_bff.audit import operation_event
 from work_bff.config import Settings
 from work_bff.db import Conversation, TraceDebugCentral, TraceDebugOwn, as_utc, new_id
 from work_bff.guard import Acting
 from work_bff.state import AppState
+from work_bff.trace_content import Readable
 from work_bff.tracing import Kept, Release, Tracer, TurnTrace
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,16 @@ NOTICE_HEADER = "X-Papaia-Debug-Notice"
 def delivered(settings: Settings) -> bool:
     """Whether an installation has it: one with a receiver, once the notice exists."""
     return NOTICE_SHOWN and bool(settings.traces_url)
+
+
+def readable(settings: Settings, limit: str = trace_content.PERSONAL) -> Readable:
+    """What a release with this highest class shows; by default debug of one's own."""
+    return trace_content.readable(
+        limit,
+        text=settings.text_class,
+        files=settings.file_class,
+        mail=settings.mail_data_class,
+    )
 
 
 def there(settings: Settings) -> bool:

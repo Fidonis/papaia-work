@@ -898,6 +898,63 @@ def test_tel_05_tel_15_what_ends_debug_of_all_counts_at_once(
     assert chat["papaia.redaction.reason"] == reason
 
 
+# --- what people are told ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("limit", ["internal", "personal"])
+@pytest.mark.parametrize(
+    "classes",
+    [
+        {},
+        {"file_data_class": "internal"},
+        {"file_data_class": "", "input_data_class": "internal"},
+        {"file_data_class": "", "input_data_class": "personal"},
+        {"text_data_class": "personal", "file_data_class": "employee"},
+        {"text_data_class": "confidential", "file_data_class": "personal"},
+    ],
+)
+def test_tel_16_the_notice_names_what_is_redacted_in_this_installation(
+    traced: Factory,
+    receiver: Receiver,
+    fake_llm: FakeLiteLLM,
+    limit: str,
+    classes: dict[str, str],
+) -> None:
+    """What the API says of each source is what arrives of it."""
+    fake_llm.answer = ANSWERS
+    client = traced(traces_central_max_class=limit, **classes)
+    release_all(client)
+    readable = client.get("/api/v1/debug").json()["central"]["readable"]
+    assert client.get("/api/v1/admin/telemetry/debug").json()["readable"] == readable
+
+    def arrives(source: str) -> bool:
+        receiver.requests.clear()
+        body: dict[str, Any] = {}
+        if source == "personal":
+            client.patch("/api/v1/me/settings", json={"about_me": MARKER})
+        if source == "tables":
+            project = {"name": "Angebote", "instructions": MARKER}
+            body["project"] = client.post("/api/v1/projects", json=project).json()["id"]
+            client.post(
+                f"/api/v1/projects/{body['project']}/files",
+                content=b"Text",
+                headers={"Content-Type": "application/octet-stream", "X-File-Name": "a.txt"},
+            )
+        cid = str(client.post("/api/v1/conversations", json=body).json()["id"])
+        if source == "files":
+            _upload(client, cid)
+        else:
+            _say(client, cid, MARKER if source == "written" else "Hallo")
+        flush(client)
+        client.patch("/api/v1/me/settings", json={"about_me": ""})
+        return MARKER in receiver.text()
+
+    for source in ("written", "personal", "files", "tables"):
+        assert arrives(source) is readable[source], source
+    # Mail has the highest class here, above either limit.
+    assert readable["mail"] is False
+
+
 # --- the choice of tool servers ----------------------------------------------------------------
 
 

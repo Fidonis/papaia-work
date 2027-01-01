@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 
 import { DEFAULT_SETTINGS, keys, NOTICES_MS } from "@/api/queries";
-import type { Conversation, DebugNotices as Notices, Me, OwnDebug } from "@/api/types";
+import type { Conversation, DebugNotices as Notices, Me, OwnDebug, Readable } from "@/api/types";
 import { ConversationView } from "@/features/chat/ConversationView";
 import { TurnProvider } from "@/features/chat/turns";
 import { DebugNotices } from "@/features/debug/DebugNotices";
@@ -15,12 +15,15 @@ import { NOTICE_HEADER, shownNotices } from "@/features/debug/shown";
 import { I18nProvider, type Locale } from "@/i18n";
 
 const DAY = 24 * 3600;
-const NONE: Notices = { central: null, own: null, waiting: false };
+const BY_DEFAULT: Readable = { written: true, personal: false, files: false, tables: false, mail: false };
+const OWN: Readable = { ...BY_DEFAULT, personal: true };
+const NONE: Notices = { central: null, own: null, own_readable: OWN, waiting: false };
 const CENTRAL: NonNullable<Notices["central"]> = {
   id: "c-1",
   expires_at: "2027-01-08T14:00:00Z",
   seconds_left: 3 * DAY,
   max_class: "internal",
+  readable: BY_DEFAULT,
   can_exclude: false,
 };
 const OFF: OwnDebug = {
@@ -140,7 +143,7 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     // What is in view without a click: what it means, whom it concerns and until when.
     expect(screen.getByText("Was Sie schreiben, wird aufgezeichnet und ist für Zuständige lesbar.")).toBeVisible();
     expect(central()).toHaveTextContent("alle Nutzer bis 08.01.2027, 15:00");
-    const details = within(area).getByText(/Dateien, E-Mails und Ihre persönlichen Angaben werden geschwärzt/);
+    const details = within(area).getByText(/^Lesbar sind: was Sie schreiben \(auch Persönliches\)\./);
     expect(details).not.toBeVisible();
     expect(within(area).getAllByRole("button").map((b) => b.textContent)).toEqual(["Einzelheiten"]);
     await unfold();
@@ -248,12 +251,12 @@ describe("TEL-16: the notice of debug of all conversations", () => {
   });
 
   it("is there in English and says what taking out is possible", async () => {
-    notices = { ...NONE, central: { ...CENTRAL, can_exclude: true, max_class: "personal" } };
+    notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
     show({ locale: "en" });
     expect(await screen.findByText("What you write is recorded and can be read by those in charge.")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByText("You can leave out single conversations.")).toBeVisible();
-    expect(screen.getByText(/personal data can be read/)).toBeVisible();
+    expect(screen.getByText(/^Can be read: what you write \(personal things too\)\./)).toBeVisible();
   });
 });
 
@@ -287,6 +290,39 @@ describe("TEL-16: what people are told is all there is", () => {
     for (const text of words[locale]) expect(offer.closest("details")).toHaveTextContent(text);
   });
 
+  // What is redacted follows from the classes of the installation; the page adds nothing.
+  it.each([
+    [
+      BY_DEFAULT,
+      "Lesbar sind: was Sie schreiben (auch Persönliches). Geschwärzt werden, bevor sie den Arbeitsplatz verlassen: persönliche Angaben, eigene Vorlagen und Projektanweisungen, Texte aus Dateien, Tabellen und Projekte mit Dateien, E-Mails.",
+      "Can be read: what you write (personal things too). Redacted before they leave the workplace: personal details, own templates and project instructions, texts from files, tables and projects with files, emails.",
+    ],
+    [
+      { ...BY_DEFAULT, files: true },
+      "Lesbar sind: was Sie schreiben (auch Persönliches), Texte aus Dateien. Geschwärzt werden, bevor sie den Arbeitsplatz verlassen: persönliche Angaben, eigene Vorlagen und Projektanweisungen, Tabellen und Projekte mit Dateien, E-Mails.",
+      "Can be read: what you write (personal things too), texts from files. Redacted before they leave the workplace: personal details, own templates and project instructions, tables and projects with files, emails.",
+    ],
+    [
+      { written: true, personal: true, files: true, tables: true, mail: true },
+      "Lesbar sind: was Sie schreiben (auch Persönliches), persönliche Angaben, eigene Vorlagen und Projektanweisungen, Texte aus Dateien, Tabellen und Projekte mit Dateien, E-Mails.",
+      "Can be read: what you write (personal things too), personal details, own templates and project instructions, texts from files, tables and projects with files, emails.",
+    ],
+  ])("names what work-bff redacts and nothing else (%#)", async (readable, german, english) => {
+    notices = { ...NONE, central: { ...CENTRAL, readable } };
+    const first = show();
+    expect(await screen.findByText(german)).toBeInTheDocument();
+    first.unmount();
+    show({ locale: "en" });
+    expect(await screen.findByText(english)).toBeInTheDocument();
+  });
+
+  it("does not say that what people write can be read where it is redacted", async () => {
+    notices = { ...NONE, central: { ...CENTRAL, readable: { ...BY_DEFAULT, written: false } } };
+    show();
+    expect(await screen.findByText("Gespräche werden aufgezeichnet. Was Sie schreiben, wird dabei geschwärzt.")).toBeVisible();
+    expect(screen.queryByText(/ist für Zuständige lesbar/)).not.toBeInTheDocument();
+  });
+
   it("says that debug of all goes on where one's own has ended", async () => {
     notices = { ...NONE, central: CENTRAL };
     own = { ...OFF, ended: "off", number: "12345678" };
@@ -318,7 +354,7 @@ describe("TEL-15: the second person", () => {
   });
 
   it("is not led to the page that is open", async () => {
-    notices = { central: CENTRAL, own: null, waiting: true };
+    notices = { ...NONE, central: CENTRAL, waiting: true };
     show({ me: { telemetry: true }, path: "/admin/telemetry" });
     await waitFor(() => expect(central()).toBeInTheDocument());
     expect(screen.queryByRole("region", { name: "Antrag auf Debug" })).not.toBeInTheDocument();
@@ -466,10 +502,15 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/conversations/k1/debug"]);
   });
 
-  it("says that it is recorded again once the person switched that on", async () => {
+  it("can be taken out again after the person switched debug on for it", async () => {
     notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
     own = { ...ON, excluded: true };
     show();
-    expect(await screen.findByText(/wieder aufgezeichnet, weil Sie Debug dafür eingeschaltet haben/)).toBeInTheDocument();
+    await unfold();
+    expect(await screen.findByText(/wieder aufgezeichnet, weil Sie Debug dafür eingeschaltet haben/)).toBeVisible();
+    await userEvent.click(button()!);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ausnehmen" }));
+    expect(await screen.findByText("Dieses Gespräch ist vom Debug ausgenommen.", { selector: "#debug-excluded" })).toHaveFocus();
+    expect(shownNotices()).toEqual(["c-1"]);
   });
 });

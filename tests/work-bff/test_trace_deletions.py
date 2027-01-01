@@ -322,6 +322,51 @@ def test_tel_21_taken_out_it_is_recorded_again_only_on_purpose(
     assert not receiver.knows(MARKER)
 
 
+def test_tel_21_taken_out_a_second_time_after_debug_of_ones_own(
+    deleting: Factory, receiver: Receiver
+) -> None:
+    client = deleting()
+    cid = _new_conversation(client)
+    exclude(client, cid)
+    on(client, one(cid))
+    _say(client, cid, MARKER)
+    flush(client)
+    assert receiver.knows(MARKER)
+    state = exclude(client, cid).json()
+    assert (state["active"], state["excluded"]) == (False, True)
+    work(client)
+    assert receiver.held == {}
+    _say(client, cid, MARKER)
+    flush(client)
+    assert receiver.held and not receiver.knows(MARKER)
+    # A third time there is nothing to end: no further audit row.
+    exclude(client, cid)
+    taken = [r for r in audit_rows(client) if r["operation"] == "exclude_from_debug"]
+    assert len(taken) == 2
+
+
+def test_tel_21_nobody_is_promised_a_deletion_while_the_secret_is_unusable(
+    deleting: Factory, receiver: Receiver, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = deleting()
+    before, cid = _new_conversation(client), _new_conversation(client)
+    _say(client, before, MARKER)
+    flush(client)
+    exclude(client, before)
+    file = tmp_path / "deletions-secret"
+    secret = file.read_text(encoding="ascii")
+    file.write_text("short", encoding="ascii")
+    assert client.get("/api/v1/debug").json()["central"]["can_exclude"] is False
+    assert exclude(client, cid).status_code == 409
+    # What was taken out before stays to be deleted, and the log says why it is not.
+    assert not work(client)
+    assert receiver.knows(MARKER)
+    assert "WORK_DELETIONS_SECRET_FILE cannot be used" in caplog.text
+    file.write_text(secret, encoding="ascii")
+    assert work(client)
+    assert receiver.held == {}
+
+
 def test_tel_21_taken_out_debug_of_ones_own_stays_off_over_a_restart(
     deleting: Factory, receiver: Receiver, tmp_path: Path
 ) -> None:
