@@ -40,6 +40,8 @@ async def _change(state: AppState, acting: Acting, mode: Mode) -> None:
             await db.merge(row)
             await state.audit.record(db, event)
         await state.tracer.switch(mode, period)
+        if state.ratings is not None:
+            await state.ratings.discard()
 
 
 async def change(state: AppState, acting: Acting, mode: Mode) -> None:

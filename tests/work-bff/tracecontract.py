@@ -1,6 +1,6 @@
 """The trace contract, version 1, for the tests of `work_bff.tracing`.
 
-`fixtures/trace-contract/` holds its schema (without `$id` and `title`), its rules for content
+`fixtures/trace-contract/` holds its schemas (without `$id` and `title`), its rules for content
 (without `format`) and two of its examples, otherwise unchanged. The functions are the contract's
 reference rule: what the receiver of the telemetry add-on passes on of a request (`filtered`). A
 trace that conforms passes unchanged.
@@ -26,7 +26,7 @@ def load(name: str) -> Any:
 CONTENT = load("content.json")
 CLASSES: list[str] = CONTENT["data_classes"]
 CONTENT_FIELDS: list[str] = CONTENT["content_fields"]
-SCHEMAS = {"trace": load("trace.schema.json")}
+SCHEMAS = {"trace": load("trace.schema.json"), "rating": load("rating.schema.json")}
 VALIDATORS = {name: Draft202012Validator(schema) for name, schema in SCHEMAS.items()}
 DEFS = SCHEMAS["trace"]["$defs"]
 ATTRIBUTES: dict[str, Any] = DEFS["attributes"]["properties"]

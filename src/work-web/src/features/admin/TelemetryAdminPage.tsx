@@ -67,6 +67,7 @@ function ModeCard({ stored }: { stored: Telemetry }) {
       {stored.resting ? (
         <Notice tone="warning">{t(`telemetry.resting.${stored.resting}` as MessageKey)}</Notice>
       ) : null}
+      {stored.ratings_resting ? <Notice tone="warning">{t("telemetry.ratingsResting")}</Notice> : null}
       <form className="pk-card" onSubmit={(event) => void save(event)}>
         <Field label={t("telemetry.mode")}>
           {(control) => (

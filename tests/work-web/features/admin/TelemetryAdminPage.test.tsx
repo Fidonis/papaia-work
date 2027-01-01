@@ -115,6 +115,13 @@ describe("the mode of the traces", () => {
     expect(await screen.findByText(/^Es wird nichts gesendet: .*WORK_TRACES_SECRET_FILE/)).toBeVisible();
   });
 
+  it("says that ratings are kept back, and only then", async () => {
+    stored = { mode: "quality", ratings_resting: true };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/^Bewertungen .*WORK_RATINGS_SECRET_FILE/)).toBeVisible();
+    expect(screen.queryByText(/WORK_TRACES_SECRET_FILE/)).not.toBeInTheDocument();
+  });
+
   it("is explained on request only", async () => {
     setup(<TelemetryAdminPage />, { locale: "en" });
     const text = await screen.findByText(/^Quality: for each answer/);

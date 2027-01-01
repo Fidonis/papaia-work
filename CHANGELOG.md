@@ -8,6 +8,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Thumbs up and down on finished answers, only with a receiver of traces that also takes ratings
+  (`WORK_RATINGS_SECRET_FILE`, a secret of its own; off by default). A rating can be changed and
+  taken back. The receiver gets the id of the trace and the rating, nothing about the person; the
+  workplace keeps the rating with the answer for the person's own view and export. *Verwaltung ›
+  Telemetrie* says when the secret cannot be used. Migration 0015 adds the empty column
+  `messages.rating`.
 - *Verwaltung › Telemetrie* (`/admin/telemetry`), only with a receiver of traces: administrators
   choose for the installation between "Qualität" (the default) and "Aus". "Aus" also ends the
   traces of answers that are being written or wait for a confirmation. Each change is an audit row.

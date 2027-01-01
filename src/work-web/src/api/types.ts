@@ -223,7 +223,13 @@ export interface Message {
   file_notes?: FileNote[];
   /** Of an answer: the tool servers chosen for its question. */
   tool_picks?: ToolPick[];
+  /** Of an answer: the person can rate it now, and how they did. */
+  rateable?: boolean;
+  rating?: Thumb | null;
 }
+
+/** How a person rated an answer. */
+export type Thumb = "up" | "down";
 
 /** A tool server chosen automatically for a question. */
 export interface ToolPick {
@@ -1038,6 +1044,8 @@ export interface Telemetry {
   mode: "off" | "quality";
   /** The file that cannot be used, while nothing is sent for that reason. */
   resting?: "ca_file" | "secret_file";
+  /** Ratings of answers are not passed on: the file with their secret cannot be used. */
+  ratings_resting?: boolean;
   /** There is debug of all conversations. */
   central_debug?: boolean;
 }

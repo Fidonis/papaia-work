@@ -34,6 +34,8 @@ class TelemetryMode(BaseModel):
 class Telemetry(TelemetryMode):
     # The file that cannot be used, while nothing is sent for that reason.
     resting: Problem | None = None
+    # Ratings of answers are not passed on, because the file with their secret cannot be used.
+    ratings_resting: bool | None = None
     # There is debug of all conversations (`…/debug`).
     central_debug: bool | None = None
 
@@ -54,6 +56,7 @@ def _telemetry(state: AppState) -> Telemetry:
     return Telemetry(
         mode=state.tracer.mode,
         resting=state.tracer.resting(),
+        ratings_resting=(state.ratings is not None and state.ratings.resting()) or None,
         central_debug=trace_central.NOTICE_SHOWN or None,
     )
 

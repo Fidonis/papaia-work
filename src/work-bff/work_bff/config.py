@@ -258,6 +258,9 @@ class Settings(BaseSettings):
     traces_url: str = ""
     traces_ca_file: str | None = None
     traces_secret_file: str | None = None
+    # The secret of the sign-in for ratings of answers (`work_bff.ratings`) at the same receiver,
+    # another one than that of the traces. Empty: answers cannot be rated.
+    ratings_secret_file: str | None = None
     # Hard limit of active tools in a conversation; above the warning the menu says so.
     mcp_max_tools: int = 80
     mcp_warn_tools: int = 40

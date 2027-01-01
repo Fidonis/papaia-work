@@ -123,6 +123,9 @@ class Message(Base):
     trace_period: Mapped[int | None] = mapped_column(Integer, default=None)
     # The debug release the answer began under (`work_bff.trace_debug`; migration 0013).
     trace_debug_id: Mapped[str | None] = mapped_column(String(36), default=None)
+    # Of an answer: how the person rated it, for their own view (`work_bff.ratings`; migration
+    # 0015). None: not rated, or taken back.
+    rating: Mapped[str | None] = mapped_column(String(8), default=None)  # up | down
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 

@@ -446,7 +446,7 @@ work-bff checks its own calls against the CA files it is given. Under `kritis`:
 | Identity provider (sign-in, token exchange, the realm keys of the module API) | `WORK_OIDC_CA_FILE` | the CA of the identity provider's certificate; in the papaia stack the Keycloak CA `<PAPAIA_CONFIG_DIR>/certs/local-ca.crt`, not the platform CA |
 | MCP servers of the installation | `WORK_MCP_CA_FILE` | the platform CA bundle, `ca.crt` beside work-bff's certificate |
 | papaia-audit | `WORK_AUDIT_CA_FILE` | the CA of the audit ingest; its client certificate comes from `papaia-ctl audit cert`, not from the platform PKI |
-| The receiver of the traces | `WORK_TRACES_CA_FILE` | the CA of the receiver's certificate; it is then the only one trusted there |
+| The receiver of the traces and ratings | `WORK_TRACES_CA_FILE` | the CA of the receiver's certificate; it is then the only one trusted there |
 | Mail servers | `WORK_MAIL_CA_FILE` | the CA of a mail server with a certificate of a private CA |
 
 ## Checks
