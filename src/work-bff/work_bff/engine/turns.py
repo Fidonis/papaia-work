@@ -781,9 +781,7 @@ async def stream_turn(
     # The class of the next model call: never lower than an earlier call of the step.
     request_class = turn.data_class
     trace = turn.trace
-    said = Transcript(
-        list(turn.context), list(turn.marks), trace.debug_id, trace.credentials
-    )
+    said = Transcript(list(turn.context), list(turn.marks), trace.debug_id, trace.credentials)
     # The class of the answer as it is kept: of everything its model calls saw so far.
     answer_class = combined([turn.data_class])
     # The step waits for the person's decision; its trace goes on with that.
@@ -1029,7 +1027,8 @@ async def stream_turn(
             seen = None if remember else combined([asked, said.seen()])
             answer_class = combined([answer_class, seen])
             asking = trace.chat(turn.model)
-            asking.says(ModelCall(said.copy(), seen, named_in_trace, current, calls))
+            asked_model = ModelCall(said.copy(), seen, named_in_trace, current, calls)
+            asking.says(asked_model)
             try:
                 # Pictures are put in only here: the context of a paused step stores none.
                 sent = await attachments.resolve_pictures(messages, picture, pictures)
@@ -1069,6 +1068,8 @@ async def stream_turn(
                 asking.end(failed(exc.code))
                 error = exc
                 break
+            if trace.debug_id:
+                await asked_model.look()
             asking.end(OK)
             step_text = "".join(current)
             if step_text:

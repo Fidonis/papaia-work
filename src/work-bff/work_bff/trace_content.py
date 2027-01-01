@@ -29,6 +29,7 @@ is logged, and no error here reaches an answer.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -221,16 +222,20 @@ def _without_data(text: str) -> str:
     return _ENCODED.sub(DATA_LEFT_OUT, "".join([*kept, text[done:]]))
 
 
+def _start_of(text: str) -> tuple[str, bool]:
+    """As much of a text as a field can hold, without halves of characters, and whether there is
+    more."""
+    start = text[: _between(text, LIMIT)] if len(text) > LIMIT else text
+    cut = len(start) < len(text)
+    return start.replace("\x00", "").encode("utf-8", "replace").decode("utf-8"), cut
+
+
 def _clean(text: str, credentials: Credentials) -> str | None:
     """`text` without credentials, embedded data and halves of characters; None where a credential
     is suspected that cannot be told from the rest. Of a very long one only the start is looked at,
     as much as a field takes at most, and the rest counts as cut."""
-    whole_length = len(text)
-    if whole_length > LIMIT:
-        text = text[: _between(text, LIMIT)]
-    cut = len(text) < whole_length
-    text = text.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
-    found = credentials.clean(text)
+    start, cut = _start_of(text)
+    found = credentials.clean(start)
     return None if found is None else _without_data(found) + (SHORTENED if cut else "")
 
 
@@ -463,6 +468,12 @@ class Transcript:
             self._looked += 1
             self.marks[index] = self._judged(self.messages[index], self.marks[index])
             await asyncio.sleep(0)
+        # Now all are known: what a span shows is made ready here, one message after the other.
+        for index in range(max(0, len(self.messages) - MOST_MESSAGES), len(self.messages)):
+            with contextlib.suppress(Exception):  # it is tried again for the span
+                for text, _ in _pieces(_content(self.messages[index]), self.marks[index], ""):
+                    self.credentials.clean(_start_of(text)[0])
+            await asyncio.sleep(0)
 
     def _judged(self, message: dict[str, Any], mark: Mark) -> Mark:
         pieces = _pieces(_content(message), mark, self.release)
@@ -515,11 +526,23 @@ class ModelCall:
     text: list[str] = field(default_factory=list)
     calls: dict[int, dict[str, Any]] = field(default_factory=dict)
 
+    def _written(self) -> list[str]:
+        return ["".join(self.text), *(str(call["arguments"]) for call in self.calls.values())]
+
+    async def look(self) -> None:
+        """Looks for credentials in what the model wrote, before its span is made: other work goes
+        on in between. Without it `content` does the same at once."""
+        for text in self._written():
+            certain(text, self.got.credentials)
+            await asyncio.sleep(0)
+            with contextlib.suppress(Exception):
+                self.got.credentials.clean(_start_of(text)[0])
+            await asyncio.sleep(0)
+
     def content(self, release: Limits) -> Content | None:
         # What the model wrote may name a credential that stands in the messages without a name.
-        certain("".join(self.text), self.got.credentials)
-        for call in self.calls.values():
-            certain(str(call["arguments"]), self.got.credentials)
+        for text in self._written():
+            certain(text, self.got.credentials)
         judge = _Judge(release, self.got.credentials)
         ids: dict[str, str] = {}
         said = []
@@ -597,7 +620,9 @@ def _content(message: dict[str, Any]) -> str:
 def certain(text: str, credentials: Credentials) -> bool:
     """Whether every credential suspected in `text` was found. An error says nothing of the text."""
     try:
-        return credentials.look(text)
+        start, cut = _start_of(text)
+        found = credentials.look(start)
+        return credentials.look(text[max(len(start) - 200, 0) :]) and found if cut else found
     except Exception as exc:
         logger.warning("credentials not looked for in a text of debug: %s", type(exc).__name__)
         return False

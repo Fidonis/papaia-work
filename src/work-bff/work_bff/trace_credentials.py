@@ -24,6 +24,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import pairwise
 from typing import Any
 from urllib.parse import quote
 
@@ -42,11 +43,12 @@ _STRONG = re.compile(
     r"passwor[dt]|passwört|passwoert|kennwort|kennwört|kennwoert|passphrase|passwd|pwd"
     r"|credential|zugangsdaten|anmeldedaten|zugangsschlüssel|zugriffsschlüssel|apikey|apischlüssel"
     r"|secret(?!ar)|geheimnis|privatekey|accesskey|signingkey|encryptionkey|authorization"
-    r"|sessionid|sessionkey|setcookie|securitytoken"
+    r"|sessionid|sessionkey|setcookie|securitytoken|passcode|zugangscode|accountkey|sharedkey"
 )
 # Whole words of a name.
 _WORDS = frozenset(
-    "pass pin auth csrf xsrf sig signature cookie cookies jwt otp schlüssel sid bearer".split()
+    "pass pw psk pin auth csrf xsrf sig signature cookie cookies jwt otp sid bearer "
+    "schlüssel".split()
 )
 _TOKENS = frozenset({"token", "tokens"})
 # With one of these a token is counted or described, not given.
@@ -60,6 +62,15 @@ _PLACEHOLDERS = frozenset(
 _IN_ADDRESS = frozenset({"key", "code"})
 _NAMES = frozenset("name key field header parameter param feld schlüssel".split())
 _VALUES = frozenset("value content val wert inhalt".split())
+
+# A part of every name above: a text without one is not searched for names.
+_HINT = re.compile(
+    "pass|kennw|pwd|pw|psk|credential|zugang|zugriff|anmelde|key|code|schlüssel|secret|geheimnis|auth"
+    "|session|cookie|token|pin|csrf|xsrf|sig|jwt|otp|sid|bearer",
+    re.IGNORECASE,
+)
+# No name and value fit into a shorter text.
+_LEAST = 5
 
 _WORD = re.compile(r"[A-ZÄÖÜ]+(?![a-zäöüß])|[A-ZÄÖÜ]?[a-zäöüß]+")
 _NAME_MAX = 80
@@ -90,6 +101,17 @@ def _looks_secret(word: str) -> bool:
     if re.fullmatch(r"[\d.:/,-]+", word):
         return len(word) >= 6 and word.isdigit()
     return len(word) >= 4 and any(c.isdigit() or c in "!$%#*^~=+@&" for c in word)
+
+
+def _is_mixed(word: str) -> bool:
+    """Letters with digits, as long as a credential: no name of a file, a norm or a date."""
+    word = word.strip("\"'`.,;:!?()[]{}*|„“”")
+    return (
+        len(word) >= 8
+        and "." not in word
+        and any(c.isdigit() for c in word)
+        and any(c.isalpha() for c in word)
+    )
 
 
 # --- JSON -------------------------------------------------------------------------------------
@@ -186,18 +208,22 @@ _ALONE = re.compile(
 )
 _USER_IN_ADDRESS = re.compile(r"(?<=://)[^\s/?#@\"'<>]{1,400}+(?=@)")
 _USER_OPTION = re.compile(r"(?<!\S)((?:-u|--user)[ =])[^\s:]{1,200}+:\S++")
+_IN_SQL = re.compile(
+    r"(\bidentified[ \t]{1,5}by[ \t]{1,5})(?:'[^'\n]*+'?|\"[^\"\n]*+\"?)", re.IGNORECASE
+)
 _SCHEME = re.compile(
     r"(?<![\w-])((?:bearer|basic|digest)[ \t]{1,20})(?=[^\s\"']{0,200}[\d=])[^\s\"',;<>]{8,}+",
     re.IGNORECASE,
 )
 _HEADER = re.compile(
-    r"(?<![\w-])((?:proxy-)?authorization|(?:set-)?cookie)([ \t]*[:=：][ \t]*)(?![\"'\\])[^\n]++",
+    r"(?<![\w-])((?:proxy-)?authorization|(?:set-)?cookie)"
+    r"([ \t]*[:=\uff1a][ \t]*)(?![\"'\\])[^\n]++",
     re.IGNORECASE,
 )
 _TAG = re.compile(r"<([\w.-]{1,80}+(?::[\w.-]{1,80}+)?)(?:\s[^<>]*+)?>")
 _IDENTIFIER = re.compile(r"[\w.-]++")
 # What may stand between a name and its value.
-_ASSIGNED = re.compile(r"(\\*+[\"']?)[^\S\n]*+(?:=>|[:=：＝])[^\S\n]*+")
+_ASSIGNED = re.compile(r"(\\*+[\"']?)[^\S\n]*+(?:=>|[:=\uff1a\uff1d])[^\S\n]*+")
 _OTHERWISE_ASSIGNED = re.compile(r"(?:%|&gt;|&quot;|&#)", re.IGNORECASE)
 _SAID = re.compile(r"[^\S\n]+(?:ist|lautet|lauten|sind|war|heißt|heisst|is|are|was)\b[ :]*")
 _WITH_WORDS = re.compile(r"(?:[ \t][^\W\d_]{1,20}){1,5}[ \t]?[:=](?!//)")
@@ -213,6 +239,8 @@ _FIRST = re.compile(r"\S*+")
 _START = re.compile(r"\S{0,400}+")
 _HARMLESS = re.compile(r"(?:true|false|null|none|nil|undefined|\[\]|\{\}|\"\"|'')(?![\w-])", re.I)
 _VALUE_NEAR = re.compile(r"(?<![\w-])(?:value|content|val|wert|inhalt)(?![\w-])", re.IGNORECASE)
+_BETWEEN = re.compile(r"[\s;,&<>\"'=\\]+")
+_DIGIT = re.compile(r"\d")
 _DELIMITERS = ";\t|,"
 _BEFORE_VALUE = re.compile(r"[:=]\s{0,20}\\{0,40}[\"']$")
 
@@ -256,8 +284,8 @@ def _without_elements(text: str, values: set[str]) -> str:
 def _table(text: str) -> bool:
     """Rows with a column of credentials, as CSV has them."""
     lines = text.split("\n")
-    for head, row in zip(lines, lines[1:], strict=False):
-        if len(head) > 2_000:
+    for head, row in pairwise(lines):
+        if len(head) > 2_000 or not _HINT.search(head):
             continue
         for delimiter in _DELIMITERS:
             if 0 < head.count(delimiter) == row.count(delimiter):
@@ -287,7 +315,7 @@ def _ends(text: str, at: int, name: re.Match[str], escapes: str, kind: str) -> i
     if text[at] in "[{\\%&":
         raise _Doubt
     before = text[name.start() - 1] if name.start() else ""
-    if before in "?&":
+    if before in ("?", "&"):
         return _end_of(_PARAMETER, text, at)
     if kind == "token":
         word = text[at : _end_of(_START, text, at)]
@@ -335,7 +363,7 @@ def _named(text: str, values: set[str]) -> str:
         if before in ('"', "'"):
             # The name may itself be a value: of a pair of name and value.
             close = _BEFORE_VALUE.search(text[max(name.start() - 64, 0) : name.start()])
-            if close and _VALUE_NEAR.search(text[max(name.start() - 300, 0) : end + 300]):
+            if close and _VALUE_NEAR.search(text[max(name.start() - 120, 0) : end + 120]):
                 raise _Doubt
         if said.startswith("-") and text[end : end + 1] == " ":
             ends = _end_of(_FIRST, text, end + 1)
@@ -359,6 +387,11 @@ def _named(text: str, values: set[str]) -> str:
                 kept += [text[at:value], f" {LEFT_OUT}"]
                 at = _end_of(_LINE, text, value)
                 values.add(text[value:at])
+                continue
+        # Beside it, without anything that says so: in brackets, in the next cell or line.
+        beside = text[end : end + 120]
+        if _DIGIT.search(beside) and any(map(_is_mixed, _BETWEEN.split(beside)[:4])):
+            raise _Doubt
     return "".join([*kept, text[at:]])
 
 
@@ -373,14 +406,18 @@ def _patterns(text: str, values: set[str]) -> str:
     if _AWS.search(text):
         raise _Doubt  # the secret part beside it has no form of its own
     text = _without_keys(text, values)
-    for pattern in (_ALONE, _USER_IN_ADDRESS, _USER_OPTION, _HEADER, _SCHEME):
+    for pattern in (_ALONE, _USER_IN_ADDRESS, _USER_OPTION, _IN_SQL, _HEADER, _SCHEME):
         text = pattern.sub(left_out, text)
+    if not _HINT.search(text):
+        return text
     if _table(text):
         raise _Doubt
     return _named(_without_elements(text, values), values)
 
 
 def _text(text: str, packed: int, values: set[str]) -> str | None:
+    if len(text) < _LEAST:
+        return text
     start = text.lstrip()[:1]
     if start and start in '{["':
         try:
@@ -405,9 +442,6 @@ def _text(text: str, packed: int, values: set[str]) -> str | None:
         return None
 
 
-_BETWEEN = re.compile(r"[\s;,&<>\"'=\\]+")
-
-
 def _forms(value: str) -> Iterator[str]:
     """How a value that was left out can stand elsewhere: whole, and where it had more than one word
     each word of it that looks like a credential; as it is, in JSON and in an address."""
@@ -427,28 +461,45 @@ class Credentials:
 
     _forms: set[str] = field(default_factory=set, repr=False)
     _too_many: bool = False
+    # The forms, the longest first, and what became of a text, with the number of forms known then:
+    # the history goes along with every call.
+    _sorted: list[str] = field(default_factory=list, repr=False)
+    _read: dict[str, str | None] = field(default_factory=dict, repr=False)
+    _cleaned: dict[str, tuple[int, str]] = field(default_factory=dict, repr=False)
 
     def _keep(self, values: set[str]) -> None:
         for value in values:
+            if len(self._forms) > 3 * MOST_VALUES:
+                self._too_many = True
+                break
             self._forms.update(_forms(value))
-        self._too_many = self._too_many or len(self._forms) > 3 * MOST_VALUES
+        if len(self._sorted) != len(self._forms):
+            self._sorted = sorted(self._forms, key=len, reverse=True)
+
+    def _find(self, text: str) -> str | None:
+        if text not in self._read:
+            values: set[str] = set()
+            self._read[text] = _text(text, 0, values)
+            self._keep(values)
+        return self._read[text]
 
     def clean(self, text: str) -> str | None:
         """`text` with `LEFT_OUT` in place of each credential, also of those found before; None
         where one is suspected that cannot be told from the rest."""
-        values: set[str] = set()
-        found = _text(text, 0, values)
-        self._keep(values)
+        found = self._find(text)
         if found is None or self._too_many:
             return None
-        for form in sorted(self._forms, key=len, reverse=True):
-            found = found.replace(form, LEFT_OUT)
-        return found
+        known, cleaned = self._cleaned.get(text, (-1, ""))
+        if known != len(self._sorted):
+            cleaned = found
+            for form in self._sorted:
+                cleaned = cleaned.replace(form, LEFT_OUT)
+            self._cleaned[text] = len(self._sorted), cleaned
+        return cleaned
 
     def look(self, text: str) -> bool:
         """Finds the credentials of a text of any length. False where one is suspected that cannot
         be told from the rest: what saw this text may then repeat it unnoticed."""
-        values: set[str] = set()
         certain, at = True, 0
         while at < len(text):
             end = min(at + _PIECE, len(text))
@@ -456,7 +507,6 @@ class Credentials:
                 # Between two words, if there are any.
                 space = max(text.rfind(c, end - 1_000, end) for c in " \n")
                 end = space + 1 if space >= 0 else end
-            certain = _text(text[at:end], 0, values) is not None and certain
+            certain = self._find(text[at:end]) is not None and certain
             at = end
-        self._keep(values)
         return certain and not self._too_many

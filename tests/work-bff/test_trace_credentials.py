@@ -28,6 +28,7 @@ from work_bff.trace_content import (
     ModelCall,
     ToolCall,
     Transcript,
+    certain,
     notice,
 )
 from work_bff.trace_credentials import LEFT_OUT, Credentials
@@ -38,7 +39,6 @@ mcp_client, receiver = test_trace_content.mcp_client, test_trace_content.receive
 papaia_chat, traced = test_trace_content.papaia_chat, test_trace_content.traced
 debugged = test_trace_content.debugged
 logs, _any_route = test_trace_content.logs, test_trace_content._any_route
-_notice = test_trace_content._notice
 
 FIXTURE = Path(__file__).parent / "fixtures" / "credential_cases.json"
 CASES: list[dict[str, Any]] = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
@@ -106,9 +106,40 @@ def test_tel_20_harmless_text_stays_as_it_is(text: str) -> None:
     assert Credentials().clean(text) == text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Passwort: {}, mit Leerzeichen dahinter {}",
+        "password => {}",
+        "- Passwort: **{}**",
+        "Passwort `{}`",
+        "Benutzer erika / Passwort {}",
+        "pw: {}",
+        "set PASSWORD {}",
+        "| Passwort | {} |",
+        "Passwort\n{}",
+        "AccountKey={};EndpointSuffix=x",
+        "{{'password': '{}'}}",
+        '<input type="password" value="{}">',
+        "CREATE USER erika IDENTIFIED BY '{}'",
+        "SECRET_KEY = os.environ.get('X', '{}')",
+        "https://example.org/?a=1#access_token={}",
+        "WLAN-Schlüssel: {}",
+    ],
+)
+def test_tel_20_other_notations_hide_it_as_well(text: str) -> None:
+    assert SECRET not in str(Credentials().clean(text.replace("{}", SECRET)))
+
+
+def test_tel_20_a_value_at_the_start_goes_to_the_end_of_its_line() -> None:
+    cleaned = Credentials().clean("password: drei Worte 4711\nport: 5432")
+    assert cleaned == f"password: {LEFT_OUT}\nport: 5432"
+
+
 def test_tel_20_json_keeps_its_form_and_a_name_given_twice_hides_nothing() -> None:
     assert Credentials().clean('{"a": 1.10,  "b": [1]}') == '{"a": 1.10,  "b": [1]}'
     assert SECRET not in str(Credentials().clean(f'{{"password": "{SECRET}", "password": ""}}'))
+    assert "rot" not in str(Credentials().clean('{"password": "rot", "password": ""}'))
     cleaned = Credentials().clean(f'{{"password": "{SECRET}", "b": "\\ud83d"}}')
     assert cleaned is not None and cleaned.encode("utf-8")
 
@@ -231,5 +262,42 @@ def test_tel_07_texts_are_looked_at_in_debug_alone_and_an_error_costs_the_conten
 def test_tel_20_a_value_beyond_what_a_field_takes_is_known_all_the_same() -> None:
     filler = "Ein Satz über die Lieferung. " * 5_000
     found = Credentials()
-    assert found.look(f"{filler}\npassword: {SECRET}\n{filler}") is True
+    assert certain(f"{filler}\npassword: {SECRET}\n{filler}", found) is True
     assert found.clean(f"Es ist {SECRET}.") == f"Es ist {LEFT_OUT}."
+
+
+TABLE = f"user;password\nerika;{SECRET}\n"
+
+
+async def test_tel_20_a_doubt_beyond_what_a_field_takes_counts_all_the_same() -> None:
+    got = Transcript([], [], "r")
+    got.add({"role": "user", "content": "Ein Satz. " * 10_000 + "\n" + TABLE}, "internal")
+    got.add({"role": "user", "content": "Frage"}, "internal")
+    await got.look()
+    assert got.seen() is None
+    assert SECRET not in json.dumps(content_of(ModelCall(got, got.seen(), text=["Ja."])).fields)
+
+
+def test_tel_20_a_question_with_a_suspected_credential_makes_the_answer_unknown(
+    debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver
+) -> None:
+    client = debugged()
+    cid = _new_conversation(client)
+    on(client, cid)
+    fake_llm.queue = [[delta(f"Gemeint ist {SECRET}"), USAGE, "[DONE]"]]
+    _say(client, cid, TABLE)
+    (chat,) = calls(client, receiver)
+    assert SECRET not in json.dumps(chat)
+    assert chat[OUTPUT] == notice(None)
+
+
+def test_tel_07_a_text_that_could_not_be_looked_at_is_in_doubt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_: Any) -> None:
+        raise RuntimeError
+
+    monkeypatch.setattr(trace_credentials, "_text", broken)
+    call = ToolCall({"q": "x"}, "r", "internal")
+    assert call.judge_arguments() is None
+    assert call.returned("harmlos", "internal") is None
