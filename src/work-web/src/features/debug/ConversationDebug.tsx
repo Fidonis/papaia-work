@@ -161,24 +161,28 @@ function MemoryHint({ conversationId }: { conversationId: string }) {
   );
 }
 
-/** While debug of all conversations is on: the way to take this one out of it, or that it is out. */
+/** While debug of all conversations is on: the way to take this one out. And that it is out, also
+ * under debug of all of the person's own, which does not cover it any more. */
 export function ConversationExclusion({ conversationId }: { conversationId: string }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
-  const central = useDebugNotices().data?.central;
+  const notices = useDebugNotices().data;
+  const central = notices?.central;
   const data = useConversationDebug(conversationId).data;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const id = `exclusion-${conversationId}`;
-  if (!central || !data || (!data.excluded && !central.can_exclude)) return null;
+  if (!data) return null;
   if (data.excluded) {
+    if (!central && !notices?.own && !data.active) return null;
     return (
       <p className="debug-off" id={id} tabIndex={-1}>
         {t(data.active ? "debug.excluded.own" : "debug.excluded")}
       </p>
     );
   }
+  if (!central?.can_exclude) return null;
   const exclude = async () => {
     setBusy(true);
     setFailure(null);
@@ -235,13 +239,14 @@ export function ConversationDebugOff({ conversationId }: { conversationId: strin
         </p>
       ) : null}
       {data.ended && notices?.central && !data.excluded ? <p>{t("debug.central.also")}</p> : null}
-      {data.ended && all ? <p>{t("debug.ended.once")}</p> : null}
+      {data.ended && all && !data.excluded ? <p>{t("debug.ended.once")}</p> : null}
       {data.available ? (
         <details>
           <summary>{t(data.ended ? "debug.again" : "debug.offer")}</summary>
+          {data.excluded ? <p>{t("debug.excluded.again")}</p> : null}
           <p>{t("debug.own.about.start")}</p>
           <Recorded upTo="personal" who="debug.own.about.who" />
-          {all ? null : (
+          {all || data.excluded ? null : (
             <fieldset>
               <legend>{t("debug.scope")}</legend>
               {(["one", "all"] as const).map((value) => (
@@ -259,7 +264,7 @@ export function ConversationDebugOff({ conversationId }: { conversationId: strin
               {scope === "all" ? <p id={`${group}-merge`}>{t("debug.own.all.merge")}</p> : null}
             </fieldset>
           )}
-          <Button size="sm" busy={busy} onClick={() => void send("PUT", all ? "one" : scope)}>
+          <Button size="sm" busy={busy} onClick={() => void send("PUT", all || data.excluded ? "one" : scope)}>
             {t("debug.start")}
           </Button>
           <Failed failure={failure} />

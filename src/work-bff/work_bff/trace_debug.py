@@ -99,7 +99,15 @@ async def _find(db: AsyncSession, tracer: Tracer, place: Place) -> _Found:
     every = next((r for r in rows if r.conversation_id is None and _stands(tracer, r)), None)
     if every is not None and any(r.all_id == every.id for r in of_place):
         every = None  # it had its turn under "all", or the person took it out
+    if every is not None and await _excluded(db, place.conversation_id):
+        # Taken out of debug of all: only the switch for this very conversation records it again.
+        every = None
     return _Found(row, every)
+
+
+async def _excluded(db: AsyncSession, conversation_id: str | None) -> bool:
+    query = select(Conversation.debug_excluded).where(Conversation.id == conversation_id)
+    return bool(conversation_id and await db.scalar(query))
 
 
 async def _draw(db: AsyncSession) -> str:
@@ -373,12 +381,7 @@ class State:
 async def look(state: AppState, place: Place) -> State:
     tracer = state.tracer
     async with state.db.sessionmaker() as db:
-        excluded = bool(
-            place.conversation_id
-            and await db.scalar(
-                select(Conversation.debug_excluded).where(Conversation.id == place.conversation_id)
-            )
-        )
+        excluded = await _excluded(db, place.conversation_id)
         found = await _find(db, tracer, place)
         on = found.row or found.covered
         number = found.row.number if found.row is not None else None

@@ -17,7 +17,9 @@ Without a receiver, or without the secret for deletions, the rows wait.
 
 **Taken out** (`exclude`): a conversation stays out of debug of all for good. What was recorded of
 it is deleted, and from then on its content is replaced (`excluded`). It cannot be taken back,
-because later answers would show the history again.
+because later answers would show the history again. Debug of one's own ends for it too, and "all"
+does not cover it any more (`trace_debug._find`): the person can only switch it on again for this
+very conversation, and then nothing from before shows.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff import tracing
 from work_bff.audit import operation_event
-from work_bff.db import Conversation, ConversationTrace, Message
+from work_bff.db import Conversation, ConversationTrace, Message, TraceDebugOwn
 from work_bff.tracing import USER, SecretError, Tracer, open_client, read_secret
 
 if TYPE_CHECKING:
@@ -255,6 +257,17 @@ async def exclude(state: AppState, acting: Acting, conversation_id: str) -> None
 
 
 async def _exclude(state: AppState, acting: Acting, conversation_id: str) -> None:
+    async with state.trace_mode_lock:
+        ended = await _take_out(state, acting, conversation_id)
+        for release_id in ended:
+            state.tracer.releases.pop(release_id, None)
+        await state.tracer.recheck()
+    if state.deletions is not None:
+        state.deletions.wake()
+
+
+async def _take_out(state: AppState, acting: Acting, conversation_id: str) -> list[str]:
+    """Stores it with all that follows; returns the releases of one's own that ended with it."""
     async with state.db.sessionmaker() as db, db.begin():
         taken = await db.execute(
             update(Conversation)
@@ -263,7 +276,17 @@ async def _exclude(state: AppState, acting: Acting, conversation_id: str) -> Non
             .returning(Conversation.id)
         )
         if taken.scalar_one_or_none() is None:
-            return
+            return []
+        own = await db.scalars(
+            update(TraceDebugOwn)
+            .where(
+                TraceDebugOwn.conversation_id == conversation_id,
+                TraceDebugOwn.ended_at.is_(None),
+            )
+            .values(ended_at=tracing.moment())
+            .returning(TraceDebugOwn.id)
+        )
+        ended = list(own)
         await db.execute(
             update(ConversationTrace)
             .where(ConversationTrace.conversation_id == conversation_id)
@@ -280,6 +303,4 @@ async def _exclude(state: AppState, acting: Acting, conversation_id: str) -> Non
         await state.audit.record(
             db, operation_event(acting.principal, acting.request, object_ref=ref)
         )
-    await state.tracer.recheck()
-    if state.deletions is not None:
-        state.deletions.wake()
+    return ended

@@ -25,7 +25,7 @@ from test_ratings import rate
 from test_trace_content import _database
 from test_trace_debug_central import PATH as CENTRAL
 from test_trace_debug_central import REASON, as_, switch
-from test_trace_debug_own import Clock, halt_platform, on, one
+from test_trace_debug_own import ALL, Clock, halt_platform, on, one
 from test_traces import (
     ANSWERS,
     DELETES,
@@ -265,21 +265,51 @@ def test_tel_21_only_ones_own_conversation_also_while_the_platform_is_halted(
     assert exclude(client, cid).json()["excluded"] is True
 
 
-def test_tel_21_debug_of_ones_own_still_shows_a_conversation_taken_out(
-    deleting: Factory, receiver: Receiver
+@pytest.mark.parametrize("scope", ["one", "all", "all, later"])
+def test_tel_21_debug_of_ones_own_ends_with_it(
+    deleting: Factory, receiver: Receiver, scope: str
 ) -> None:
-    """The person decides that for themselves, and it shows nothing from before."""
     client = deleting()
-    cid = _new_conversation(client)
+    cid, other = _new_conversation(client), _new_conversation(client)
+    if scope != "all, later":
+        on(client, ALL if scope == "all" else one(cid))
     _say(client, cid, MARKER)
+    flush(client)
+    assert receiver.knows(MARKER)
     exclude(client, cid)
     work(client)
-    on(client, one(cid))
-    _say(client, cid, "Danach")
+    assert receiver.held == {}
+    if scope == "all, later":
+        on(client, ALL)
+    state = client.get(one(cid)).json()
+    assert (state["active"], state["excluded"]) == (False, True)
+    _say(client, cid, MARKER)
     flush(client)
-    assert receiver.knows("Danach")
-    (text,) = receiver.held.values()
-    assert text.count(MARKER) == 1  # the new answer itself
+    assert receiver.held and not receiver.knows(MARKER)
+    # The others stay under "all".
+    assert client.get(one(other)).json()["active"] is (scope != "one")
+
+
+def test_tel_21_taken_out_it_is_recorded_again_only_on_purpose(
+    deleting: Factory, receiver: Receiver, fake_llm: FakeLiteLLM
+) -> None:
+    """And nothing from before shows then, neither from before the exclusion nor after it."""
+    client = deleting()
+    fake_llm.answer = ANSWERS
+    cid = _new_conversation(client)
+    on(client, one(cid))
+    _say(client, cid, f"{MARKER} davor")
+    exclude(client, cid)
+    _say(client, cid, f"{MARKER} danach")
+    work(client)
+    flush(client)
+    receiver.held.clear()
+    state = on(client, one(cid))
+    assert state["excluded"] is True
+    _say(client, cid, "Wieder")
+    flush(client)
+    assert receiver.knows("Wieder") and receiver.knows("no_release")
+    assert not receiver.knows(MARKER)
 
 
 # --- deleted in the workplace -------------------------------------------------------------------

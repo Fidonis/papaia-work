@@ -62,7 +62,7 @@ function answer(url: string, init?: RequestInit): Response {
   }
   if (url.endsWith("/debug/exclusion")) {
     if (down) return json({}, down);
-    own = { ...own, excluded: true };
+    own = { ...OFF, excluded: true };
     return json(own);
   }
   if (url.endsWith("/debug")) {
@@ -375,7 +375,7 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     expect(dialog).toHaveTextContent("lässt sich nicht zurücknehmen");
     expect(requests.some((r) => r.method === "POST")).toBe(false);
     await userEvent.click(within(dialog).getByRole("button", { name: "Ausnehmen" }));
-    expect(await screen.findByText(/ist vom Debug aller Gespräche ausgenommen/)).toHaveFocus();
+    expect(await screen.findByText(/ist vom Debug ausgenommen/)).toHaveFocus();
     expect(button()).not.toBeInTheDocument();
     expect(requests.filter((r) => r.method === "POST").map((r) => r.url)).toEqual([
       "/api/v1/conversations/k1/debug/exclusion",
@@ -396,10 +396,26 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     expect(button()).not.toBeInTheDocument();
   });
 
-  it("says that one's own debug still records it", async () => {
+  it("can be recorded again only by itself, and the switch says that it was out", async () => {
+    notices = {
+      ...NONE,
+      central: { ...CENTRAL, can_exclude: true },
+      own: { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY },
+    };
+    own = { ...OFF, ended: "off", excluded: true };
+    show();
+    await userEvent.click(await screen.findByText("Debug wieder einschalten"));
+    expect(screen.getByText(/war ausgenommen. Mit dem Einschalten wird es wieder aufgezeichnet/)).toBeVisible();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByText(/gehört nur einmal dazu/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Einschalten" }));
+    expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/conversations/k1/debug"]);
+  });
+
+  it("says that it is recorded again once the person switched that on", async () => {
     notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
     own = { ...ON, excluded: true };
     show();
-    expect(await screen.findByText(/Ihr eigenes Debug zeichnet es weiter auf/)).toBeInTheDocument();
+    expect(await screen.findByText(/wieder aufgezeichnet, weil Sie Debug dafür eingeschaltet haben/)).toBeInTheDocument();
   });
 });
