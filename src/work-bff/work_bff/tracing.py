@@ -78,6 +78,8 @@ Mode = Literal["off", "quality"]
 Problem = Literal["ca_file", "secret_file"]
 OFF: Mode = "off"
 QUALITY: Mode = "quality"
+# The period while nobody has changed the mode.
+FIRST_PERIOD = 1
 # In place of a name that is in no catalogue.
 OTHER = "other"
 
@@ -684,7 +686,7 @@ class Tracer:
         # The model aliases configured at the gateway.
         self.models = models
         self.mode: Mode = QUALITY
-        self.period = 1
+        self.period = FIRST_PERIOD
         # The debug releases in effect, by id.
         self.releases: dict[str, Release] = {}
         # What ended a release, as `standing` found it, until it is written down.

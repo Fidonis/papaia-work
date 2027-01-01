@@ -98,6 +98,17 @@ describe("the mode of the traces", () => {
     toasts.remove();
   });
 
+  it("says that a restored backup switched it off, until a mode is chosen", async () => {
+    stored = { mode: "off", restored_at: "2027-01-02T08:00:00Z" };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/weil eine Sicherung des Arbeitsplatzes eingespielt wurde/)).toHaveTextContent(
+      /2027.*jedes Debug beendet.*neu eingeschaltet werden/,
+    );
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Modus" }), "Qualität");
+    await userEvent.click(screen.getByRole("button", { name: "Speichern" }));
+    await waitFor(() => expect(screen.queryByText(/eine Sicherung des Arbeitsplatzes/)).not.toBeInTheDocument());
+  });
+
   it("keeps the choice and says so when it is refused", async () => {
     setup(<TelemetryAdminPage />);
     const mode = await screen.findByRole("combobox", { name: "Modus" });

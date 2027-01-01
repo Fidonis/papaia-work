@@ -33,6 +33,8 @@ class TelemetryMode(BaseModel):
 
 
 class Telemetry(TelemetryMode):
+    # Off since then, because a backup of work-db was restored.
+    restored_at: AwareDatetime | None = None
     # The file that cannot be used, while nothing is sent for that reason.
     resting: Problem | None = None
     # Ratings of answers are not passed on, because the file with their secret cannot be used.
@@ -66,6 +68,7 @@ async def _telemetry(state: AppState) -> Telemetry:
         central = "on" if trace_central.has_role(state.settings) else "no_role"
     return Telemetry(
         mode=state.tracer.mode,
+        restored_at=await trace_mode.restored_at(state.db.sessionmaker),
         resting=state.tracer.resting(),
         ratings_resting=(state.ratings is not None and state.ratings.resting()) or None,
         deletions_open=await trace_deletions.count_open(state.db.sessionmaker) or None,

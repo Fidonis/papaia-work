@@ -9,6 +9,7 @@ import { api } from "../../api/client";
 import { keys, useMe, useTelemetry } from "../../api/queries";
 import type { Telemetry } from "../../api/types";
 import { Button, Check, Field, Notice } from "../../frame/controls";
+import { Moment } from "../../frame/formats";
 import { ErrorMessage, Loading } from "../../frame/states";
 import { useToast } from "../../frame/toasts";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -110,6 +111,11 @@ function ModeCard({ stored }: { stored: Telemetry }) {
 
   return (
     <>
+      {stored.restored_at ? (
+        <Notice tone="warning">
+          {t("telemetry.restored")} <Moment value={stored.restored_at} />. {t("telemetry.restored.why")}
+        </Notice>
+      ) : null}
       {stored.resting ? (
         <Notice tone="warning">{t(`telemetry.resting.${stored.resting}` as MessageKey)}</Notice>
       ) : null}

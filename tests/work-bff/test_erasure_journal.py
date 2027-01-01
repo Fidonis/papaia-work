@@ -725,12 +725,16 @@ def test_the_lifecycle_endpoint_serves_the_core_over_mtls(
             "tls_key_file": str(pki["server"].key),
             "lifecycle_port": port,
             "lifecycle_client_ca_file": str(pki["server"].ca),
+            # The telemetry add-on is in use; nothing is sent in this test.
+            "traces_url": "https://traces.invalid",
         }
     )
     with _app(settings, fake_llm) as client:
+        assert _state(client).tracer.mode == "quality"
         status, body = _post(port, pki, "lifecycle", b'{"action": "post-restore"}')
         assert status == 200, body
         assert body == {"action": "post-restore", "module": MODULE, "counts": {"sessions": 0}}
+        assert _state(client).tracer.mode == "off"
         status, body = _post(port, pki, "lifecycle", b'{"action": "erasure-replay"}')
         assert (status, body["applied"], body["ready"]) == (200, 0, True)
         # Another service of the platform is not served, nor a body the handler does not know.

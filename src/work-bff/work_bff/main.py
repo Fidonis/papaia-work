@@ -238,6 +238,7 @@ def create_app(
                 sessionmaker=db.sessionmaker,
                 audit=audit,
                 forget=mail_service.forget if mail_service is not None else None,
+                stop_traces=lambda: trace_mode.stop(app.state.work),
             )
             await erasure.open()
             watch = asyncio.create_task(erasure.watch(stop_watch))

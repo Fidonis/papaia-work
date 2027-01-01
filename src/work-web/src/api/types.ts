@@ -1044,6 +1044,8 @@ export interface OwnPresetDraft {
 /** What the installation records for the telemetry add-on. */
 export interface Telemetry {
   mode: "off" | "quality";
+  /** Off since then, because a backup was restored. */
+  restored_at?: string;
   /** The file that cannot be used, while nothing is sent for that reason. */
   resting?: "ca_file" | "secret_file";
   /** Ratings of answers are not passed on: the file with their secret cannot be used. */

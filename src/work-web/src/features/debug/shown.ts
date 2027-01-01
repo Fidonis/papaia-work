@@ -81,7 +81,8 @@ function look(line: Line): void {
 }
 
 /** The notices that count for a message sent now: read, and still on the page. Something may lie over
- * them by then, as the keyboard; what was taken off the page does not count. */
+ * them by then, as the keyboard; what was taken off the page does not count. A notice that is hidden
+ * by style alone after it was read still counts. */
 export function shownNotices(): string[] {
   for (const line of lines) look(line);
   const there = [...lines].filter((line) => line.read && line.elements.every((element) => element.isConnected));
