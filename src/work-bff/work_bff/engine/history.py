@@ -32,7 +32,7 @@ from work_bff.db import Message, MessageTool
 from work_bff.engine import attachments
 from work_bff.engine.classes import HIGHEST
 from work_bff.engine.tools import ToolRef, frame
-from work_bff.trace_content import Mark, Origin, Part, combined, whole
+from work_bff.trace_content import UNKNOWN, Mark, Origin, Part, combined, whole
 
 LEFT_OUT = (
     "The result of this call was left out of the context. If you need it, call the tool again, "
@@ -63,6 +63,8 @@ class History:
     project_block: str = ""
     # Where the texts of `messages` came from, for the traces of debug.
     marks: list[Mark] = field(default_factory=list)
+    # The message of the conversation each of `messages` stands for.
+    ids: list[str] = field(default_factory=list)
 
 
 async def stored_calls(
@@ -150,6 +152,7 @@ def build(
     ids = {call.id: f"prev{n:05d}" for n, call in enumerate(replayed, 1)}
     context: list[dict[str, Any]] = []
     marks: list[Mark] = []
+    sources: list[str] = []
     by_id = {message.id: message for message in messages}
     for role, text, own, message_id in picked:
         origin = _origin(by_id[message_id], floor)
@@ -192,9 +195,10 @@ def build(
         elif text:
             context.append({"role": role, "content": text})
             marks.append(whole(*origin))
+        sources += [message_id] * (len(context) - len(sources))
     results = any(own for _, _, own, _ in picked)
     block = attachments.block(project, parts, terms) if project else ""
-    return History(context, results, unsent, bool(files), notes, block, marks)
+    return History(context, results, unsent, bool(files), notes, block, marks, sources)
 
 
 def _origin(message: Message, floor: str) -> Origin:
@@ -215,7 +219,8 @@ def _with_files(
     it was edited under."""
     if not isinstance(content, str):
         content = "".join(part["text"] for part in content if part["type"] == "text")
-    files = Origin(terms.data_class, "" if message.edited_at is not None else origin.release)
+    level = UNKNOWN if origin.data_class == UNKNOWN else terms.data_class
+    files = Origin(level, "" if message.edited_at is not None else origin.release)
     return (Part(len(content) - len(text), files), Part(None, origin))
 
 

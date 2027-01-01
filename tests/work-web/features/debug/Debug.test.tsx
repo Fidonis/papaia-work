@@ -417,12 +417,14 @@ describe("TEL-16: the notice of debug of all conversations", () => {
 describe("TEL-16: what people are told is all there is", () => {
   const words: Record<Locale, RegExp[]> = {
     de: [
+      /Kennwörter und Schlüssel werden entfernt, soweit sie erkennbar sind\..*gelingt das nicht immer/,
       /eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/,
       /kann sie lesen/,
       /spätestens nach 14 Tagen gelöscht, in Sicherungen erst mit deren Ablauf/,
       /erst mit der Nummer erkennbar, außer es steht im Text/,
     ],
     en: [
+      /Passwords and keys are removed where they can be recognised\..*does not always work/,
       /own details, project instructions, tables, and texts from files and emails/,
       /can read them/,
       /deleted after 14 days at the latest, in backups only when they expire/,

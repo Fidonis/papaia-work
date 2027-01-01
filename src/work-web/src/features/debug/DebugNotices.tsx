@@ -233,6 +233,7 @@ export function Recorded() {
   return (
     <>
       <p>{t("debug.about.what")}</p>
+      <p>{t("debug.about.credentials")}</p>
       <p>
         {t("debug.about.who")} {t("debug.about.kept")}
       </p>

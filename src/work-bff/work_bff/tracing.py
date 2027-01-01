@@ -63,6 +63,7 @@ from papaia_kit.halt import HALTED_CODE
 
 from work_bff import trace_content
 from work_bff.engine.llm import GATEWAY_CODES
+from work_bff.trace_credentials import Credentials, Room
 
 if TYPE_CHECKING:
     from work_bff.db import Message
@@ -525,9 +526,14 @@ class TurnTrace:
     # The debug release the answer began under; empty for none.
     debug_id: str = ""
     conversation_id: str = ""
+    # Those found in the texts of the answer so far: in memory alone, for as long as this is.
+    credentials: Credentials = field(default_factory=Credentials, repr=False)
     # Spans that wait for the answer to be stored; None once it is.
     _held: list[Outgoing] | None = field(default_factory=list)
     _open: list[Call] = field(default_factory=list)
+    # Spans whose content is made when the answer ends or waits: a credential may get its name only
+    # in a later call, and is then left out of the earlier ones as well.
+    _unsettled: list[tuple[Outgoing, trace_content.Source, Release]] = field(default_factory=list)
     _done: bool = False
 
     @property
@@ -583,6 +589,8 @@ class TurnTrace:
         if self._done:
             return
         self.end_open(ending)
+        self.settle_now()
+        self.credentials.close()
         self._done = True
         self._record("work.turn", self.span_id, self.started_ns, ending, {}, "")
 
@@ -619,18 +627,45 @@ class TurnTrace:
             "attributes": [{"key": k, "value": _otlp(v)} for k, v in values.items()],
             "status": {"code": _STATUS_ERROR if ending.outcome == "failed" else _STATUS_OK},
         }
-        content = None
+        item = Outgoing(span, None, self.debug_id, self.conversation_id)
         if release is not None and source is not None and self.may_record_content():
-            try:
-                content = source.content(release)
-            except Exception as exc:
-                # An answer never fails with the telemetry: the span goes without content.
-                logger.warning("a span of debug goes without content: %s", type(exc).__name__)
-        item = Outgoing(span, content, self.debug_id, self.conversation_id)
+            self._unsettled.append((item, source, release))
+        else:
+            self._pass_on(item)
+
+    def _pass_on(self, item: Outgoing) -> None:
+        sender = self._sender
         if self._held is not None:
             self._held.append(item)
-        else:
+        elif sender is not None:
             sender.add(item)
+
+    def _settle_first(self) -> None:
+        item, source, release = self._unsettled.pop(0)
+        try:
+            item.content = source.content(release)
+        except Exception as exc:
+            # An answer never fails with the telemetry: the span shows the notice alone.
+            item.content = source.failed(exc)
+        self._pass_on(item)
+
+    def settle_now(self) -> None:
+        """Makes the content of the spans so far and lets them go."""
+        while self._unsettled:
+            self._settle_first()
+
+    def rest(self) -> None:
+        """The answer has ended or waits for a decision: what is left goes, and nothing is held."""
+        self.settle_now()
+        self.credentials.close()
+
+    async def settle(self) -> None:
+        """The same, with room for other work in between. All texts are looked through first."""
+        for _, source, _ in list(self._unsettled):
+            await source.look()
+        while self._unsettled:
+            self._settle_first()
+            await asyncio.sleep(0)
 
     def keep(self, answer: Message) -> None:
         """Puts the ids with the answer, in the transaction that stores it."""
@@ -656,7 +691,11 @@ class TurnTrace:
         if earlier is not None:
             earlier._held = self._held
             call = earlier.tool(tool)
-            call.says(trace_content.ToolCall(arguments, earlier.debug_id, paused.data_class))
+            call.says(
+                trace_content.ToolCall(
+                    arguments, earlier.debug_id, paused.data_class, credentials=self.credentials
+                )
+            )
             call.end(refused("expired"))
             earlier.end(OK if paused.status == "complete" else STOPPED)
 
@@ -691,6 +730,8 @@ class Tracer:
         self.held = False
         # The debug releases in effect, by id.
         self.releases: dict[str, Release] = {}
+        # What the texts of all answers under way take in debug.
+        self.room = Room()
         # What ended a release, as `standing` found it, until it is written down.
         self.ended: dict[str, str] = {}
         # People may take a conversation out of debug of all.
@@ -784,7 +825,8 @@ class Tracer:
         if not self.records(self.period):
             return TurnTrace()
         ids = secrets.token_hex(16), secrets.token_hex(8)
-        return TurnTrace(self, *ids, time.time_ns(), self.period)
+        credentials = Credentials(self.room)
+        return TurnTrace(self, *ids, time.time_ns(), self.period, credentials=credentials)
 
     def of(self, answer: Message) -> TurnTrace | None:
         """The trace stored with an answer; None without one and once its period has ended."""
@@ -793,7 +835,10 @@ class Tracer:
         ids = answer.trace_id, answer.trace_span_id
         started = answer.trace_started_ns or time.time_ns()
         debug = answer.trace_debug_id or ""
-        return TurnTrace(self, *ids, started, self.period, debug, answer.conversation_id)
+        credentials = Credentials(self.room)
+        return TurnTrace(
+            self, *ids, started, self.period, debug, answer.conversation_id, credentials
+        )
 
     def resume(self, paused: Message | None) -> TurnTrace:
         """The trace of the step after a decision: that of the paused answer. Without one the step

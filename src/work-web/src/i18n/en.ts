@@ -1055,6 +1055,7 @@ export const en: Record<MessageKey, string> = {
   "debug.exclude.yes": "You can leave out single conversations.",
   "debug.about": "What is recorded?",
   "debug.about.what": "Your questions, the answers, calls and results of tools, and everything the model gets as an instruction: your own details, project instructions, tables, and texts from files and emails.",
+  "debug.about.credentials": "Passwords and keys are removed where they can be recognised. In an ordinary sentence that does not always work, so please do not write any credentials into the conversation.",
   "debug.about.kept": "The recording is deleted after 14 days at the latest, in backups only when they expire.",
   "debug.own.about.start": "Recording begins when you switch it on and lasts 24 hours at most.",
   "debug.central.also": "The recording of all conversations goes on, also for this one.",

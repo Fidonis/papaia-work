@@ -87,6 +87,7 @@ from work_bff.files.extract import FileRefused
 from work_bff.mcp import directory
 from work_bff.trace_content import (
     PERSONAL,
+    UNKNOWN,
     Mark,
     ModelCall,
     Origin,
@@ -212,6 +213,8 @@ class PreparedTurn:
     # Where the texts of `context` came from, in the same order (`work_bff.trace_content`). Without
     # it nobody knows: the answer then has no known class, and a trace shows none of it.
     marks: list[Mark] = field(default_factory=list)
+    # The message of the conversation each of `context` stands for, empty for the instructions.
+    sources: list[str] = field(default_factory=list)
     # The answer keeps its class: where there is a receiver of traces.
     keeps_class: bool = False
 
@@ -623,6 +626,7 @@ async def prepare_turn(
             project_stamp=project.stamp if project and section else "",
             trace=trace,
             marks=[instructed, *earlier.marks],
+            sources=["", *earlier.ids],
             keeps_class=text_class is not None,
         )
 
@@ -711,7 +715,7 @@ async def prepare_resume(
         )
         # Deleting a preset takes the conversation's link to it along.
         applies = own_presets and await db.get(ConversationPreset, conversation_id) is not None
-        context, marks = trace_content.held(action.context or [])
+        context, marks, sources = trace_content.held(action.context or [])
         if marks is None:
             # The class of the paused answer covers what it saw.
             seen = paused.data_class if paused is not None else None
@@ -748,6 +752,7 @@ async def prepare_resume(
             project_stamp=project_stamp if project_stamp and section else "",
             trace=trace,
             marks=marks,
+            sources=sources,
             keeps_class=keeps_class,
         )
 
@@ -781,7 +786,16 @@ async def stream_turn(
     # The class of the next model call: never lower than an earlier call of the step.
     request_class = turn.data_class
     trace = turn.trace
-    said = Transcript(list(turn.context), list(turn.marks), trace.debug_id)
+    said = Transcript(
+        list(turn.context),
+        list(turn.marks),
+        trace.debug_id,
+        list(turn.sources),
+        turn.assistant_id,
+        trace.credentials,
+    )
+    # The messages to be kept as of an unknown class, see `Transcript.relying`.
+    relying: set[str] = set()
     # The class of the answer as it is kept: of everything its model calls saw so far.
     answer_class = combined([turn.data_class])
     # The step waits for the person's decision; its trace goes on with that.
@@ -801,6 +815,15 @@ async def stream_turn(
             message.error = error
             if turn.keeps_class:
                 message.data_class = answer_class
+                if relying:
+                    await db.execute(
+                        update(Message)
+                        .where(
+                            Message.id.in_(relying),
+                            Message.conversation_id == turn.conversation_id,
+                        )
+                        .values(data_class=UNKNOWN)
+                    )
             message.prompt_tokens = usage.get("prompt_tokens")
             message.completion_tokens = usage.get("completion_tokens")
             for row_id in running:
@@ -887,7 +910,9 @@ async def stream_turn(
         them. Returns what ends it, given how and with which outcome, and says the class of what
         the model gets of it: at least that of the arguments, which the result may repeat."""
         call = trace.tool(name)
-        content = trace_content.ToolCall(arguments, trace.debug_id, asked_class)
+        content = trace_content.ToolCall(
+            arguments, trace.debug_id, asked_class, credentials=trace.credentials
+        )
         call.says(content)
 
         def end(ending: Ending, outcome: ToolOutcome | None = None) -> str | None:
@@ -924,6 +949,17 @@ async def stream_turn(
             {"role": "tool", "tool_call_id": call_id, "content": _content(ref, outcome)},
             result_class,
         )
+
+    async def settle() -> None:
+        """Makes the content of the spans so far. Only debug looks for credentials: a text with one
+        that cannot be told from the rest leaves the answer without a known class."""
+        nonlocal answer_class, relying
+        if trace.debug_id:
+            await said.look()
+            answer_class = combined([answer_class, said.seen()])
+        await trace.settle()
+        if trace.debug_id:
+            relying = await said.relying(answer_text())
 
     def named_in_trace(name: str) -> str:
         """A tool in the messages, as a trace may name it."""
@@ -1015,11 +1051,14 @@ async def stream_turn(
                     halted = True
                     break
             remember = await memory() if memory is not None and not turn.without_memory else {}
+            if trace.debug_id:
+                await said.look()
             # Of what the model writes now. The gateway does not tell what it adds of the memory.
             seen = None if remember else combined([asked, said.seen()])
             answer_class = combined([answer_class, seen])
             asking = trace.chat(turn.model)
-            asking.says(ModelCall(said.copy(), seen, named_in_trace, current, calls))
+            asked_model = ModelCall(said.copy(), seen, named_in_trace, current, calls)
+            asking.says(asked_model)
             try:
                 # Pictures are put in only here: the context of a paused step stores none.
                 sent = await attachments.resolve_pictures(messages, picture, pictures)
@@ -1059,6 +1098,8 @@ async def stream_turn(
                 asking.end(failed(exc.code))
                 error = exc
                 break
+            if trace.debug_id:
+                await asked_model.look()
             asking.end(OK)
             step_text = "".join(current)
             if step_text:
@@ -1172,7 +1213,7 @@ async def stream_turn(
                         if now != turn.project_stamp:
                             held = held_project(held, None)[0]
                     if trace.debug_id:
-                        held = trace_content.hold(held, said.marks)
+                        held = trace_content.hold(held, said.marks, said.ids)
                     action.context = held
                     db.add(action)
                 paused = True
@@ -1187,6 +1228,7 @@ async def stream_turn(
             failure = HALTED_CODE
         elif error is not None:
             failure = translate(Source.LLM, error.code).code
+        await settle()
         message = await persist("failed" if failure else "complete", failure)
         persisted = True
         if halted:
@@ -1229,6 +1271,8 @@ async def stream_turn(
             },
         )
     except BaseException as exc:
+        with anyio.CancelScope(shield=True):
+            await settle()
         if not paused:
             trace.end(interrupted(exc))
         raise
@@ -1241,6 +1285,7 @@ async def stream_turn(
                     await persist("stopped", None)
                 except Exception:
                     logger.exception("could not store the stopped answer")
+        trace.rest()
         locks.release(turn.conversation_id)
 
 

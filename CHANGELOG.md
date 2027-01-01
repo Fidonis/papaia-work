@@ -43,6 +43,9 @@ All notable changes to this project are documented in this file. The format foll
   `WORK_TRACES_CENTRAL_MAX_CLASS`), of an unknown class or from before the release, and asks again
   right before it sends. Migration 0016 adds `messages.data_class` and
   `trace_debug_central.max_class`.
+- Credentials are left out of the content of traces whatever its class: passwords, tokens, keys and
+  cookies, by the names of fields and by patterns, and wherever they come back in the same answer.
+  A password in an ordinary sentence is not always recognised.
 - The export of a person's data names the ids of the traces of their conversations, which
   conversations are left out of debug, debug they switched on and what they did about debug of all,
   each only where there is some. The storage declaration describes them in its existing categories.

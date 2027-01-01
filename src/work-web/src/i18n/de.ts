@@ -1054,6 +1054,7 @@ export const de = {
   "debug.exclude.yes": "Sie können einzelne Gespräche ausnehmen.",
   "debug.about": "Was wird aufgezeichnet?",
   "debug.about.what": "Ihre Fragen, die Antworten, Aufrufe und Ergebnisse von Werkzeugen und alles, was das Modell als Anweisung bekommt: Ihre eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails.",
+  "debug.about.credentials": "Kennwörter und Schlüssel werden entfernt, soweit sie erkennbar sind. In einem gewöhnlichen Satz gelingt das nicht immer. Schreiben Sie deshalb keine Zugangsdaten ins Gespräch.",
   "debug.about.kept": "Die Aufzeichnung wird spätestens nach 14 Tagen gelöscht, in Sicherungen erst mit deren Ablauf.",
   "debug.own.about.start": "Aufgezeichnet wird ab dem Einschalten, höchstens 24 Stunden lang.",
   "debug.central.also": "Die Aufzeichnung aller Gespräche läuft weiter, auch für dieses.",
