@@ -49,6 +49,7 @@ from work_bff.db import (
     Preference,
     Preset,
     Project,
+    TraceDebugOwn,
     WebSession,
     as_utc,
 )
@@ -201,6 +202,7 @@ OWN_SUBJECT_COLUMNS: tuple[Any, ...] = (
     PendingAction.owner,
     Preset.owner,
     Project.owner,
+    TraceDebugOwn.owner,
     WebSession.sub,
     MeRequest.sub,
     MeReceipt.sub,
@@ -422,6 +424,9 @@ async def erase_person(db: AsyncSession, sub: str) -> Erased:
     # The person's projects; their files and the chats' membership go with them.
     result = await db.execute(delete(Project).where(Project.owner == sub))
     erased.add("projects", _rows(result))
+    # Debug of their own conversations.
+    result = await db.execute(delete(TraceDebugOwn).where(TraceDebugOwn.owner == sub))
+    erased.add("settings", _rows(result))
     for column in (McpServer.approved_by, McpTool.approved_by, McpAccessRequest.decided_by):
         await db.execute(update(column.class_).where(column == sub).values({column.key: None}))
     await db.execute(

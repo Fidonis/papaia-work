@@ -121,6 +121,8 @@ class Message(Base):
     trace_span_id: Mapped[str | None] = mapped_column(String(16), default=None)
     trace_started_ns: Mapped[int | None] = mapped_column(BigInteger, default=None)
     trace_period: Mapped[int | None] = mapped_column(Integer, default=None)
+    # The debug release the answer began under (`work_bff.trace_debug`; migration 0013).
+    trace_debug_id: Mapped[str | None] = mapped_column(String(36), default=None)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
@@ -818,6 +820,34 @@ class TraceSetting(Base):
     # which it began.
     period: Mapped[int] = mapped_column(Integer)
     changed_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class TraceDebugOwn(Base):
+    """Debug a person switched on for own conversations (`work_bff.trace_debug`): for one, or with a
+    row without a conversation for all, which then has a row for each conversation that came up.
+    Rows stay for a while after their end, so that the person can still pass the number on."""
+
+    __tablename__ = "trace_debug_own"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True, default=None
+    )
+    # Of a conversation that came up under "all": the row of that.
+    all_id: Mapped[str | None] = mapped_column(
+        ForeignKey("trace_debug_own.id", ondelete="CASCADE"), index=True, default=None
+    )
+    # Drawn at random for each conversation and each time it is switched on; None for "all", and
+    # for a conversation taken out of it before it had one.
+    number: Mapped[str | None] = mapped_column(String(8), unique=True, default=None)
+    # The period of the trace mode it belongs to: a change of the mode ends it.
+    period: Mapped[int] = mapped_column(Integer)
+    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # Seconds since 1970, as the spans say it. Set once, never moved.
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    # When the person ended it; None: not by hand.
+    ended_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class Database:

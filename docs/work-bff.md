@@ -94,7 +94,8 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/presets` · `GET /api/v1/presets/{id}` | the [presets](#presets) the person may start with; one of them with what the conversation would get and what is left out |
 | `GET`, `POST /api/v1/admin/presets` · `GET`, `PUT /api/v1/admin/presets/{id}` · `GET …/options` | administration of the [presets](#presets) (`WORK_ADMIN_ROLE`): list, create, read, change; the tool servers and models a preset can name |
 | `PUT /api/v1/admin/presets/{id}/enabled` · `POST …/{id}/new-version` | enable or disable; take the new version of the source that waits, or keep the current one |
-| `GET`, `PUT /api/v1/admin/telemetry` | the mode of the [traces](development.md#traces-of-answers) for the installation (`WORK_ADMIN_ROLE`): `{"mode": "off" \| "quality"}`; 404 without `WORK_TRACES_URL` |
+| `GET`, `PUT /api/v1/admin/telemetry` | the mode of the [traces](development.md#traces-of-answers) for the installation (`WORK_ADMIN_ROLE`): `{"mode": "off" \| "quality"}`; the answer also has `resting` (`ca_file`, `secret_file`) while that file cannot be used and nothing is sent; 404 without `WORK_TRACES_URL` |
+| `GET`, `PUT`, `DELETE /api/v1/me/debug` · `/api/v1/conversations/{id}/debug` | [debug](development.md#debug-of-ones-own-conversations) of all of the person's own conversations, or of one: read, switch on, switch off. Without a body; each answers `{available, active, expires_at, number}`. `PK-CONFLICT-001` while the mode is `off`; 404 without `WORK_TRACES_URL` and for another person's conversation |
 | `GET`, `POST /api/v1/own-presets` · `GET`, `PUT`, `DELETE …/{id}` | the person's [own presets](#own-presets): list, create, read, change, delete |
 | `GET /api/v1/own-presets/options` · `GET …/draft?copy=…\|conversation=…` | the tool servers and models the person may put into a preset; what a new one starts from, without storing it |
 | `GET /api/v1/conversations/{id}` | conversation with its messages |

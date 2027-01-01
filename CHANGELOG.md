@@ -12,6 +12,13 @@ All notable changes to this project are documented in this file. The format foll
   choose for the installation between "Qualität" (the default) and "Aus". "Aus" also ends the
   traces of answers that are being written or wait for a confirmation. Each change is an audit row.
   Migration 0012 adds the table `trace_settings` and the column `messages.trace_period`.
+- Debug of one's own conversations, only with a receiver of traces and for now only in the API
+  (`/api/v1/me/debug`, `/api/v1/conversations/{id}/debug`): for one or all, until switched off and
+  for 24 hours at most, with a random number per conversation to pass on. The traces name the
+  release; content is not recorded yet. Migration 0013 adds the table `trace_debug_own` and the
+  column `messages.trace_debug_id`.
+- *Verwaltung › Telemetrie* says when nothing is sent because the CA file or the secret file cannot
+  be used.
 - Traces of answers for a telemetry add-on (`WORK_TRACES_URL`, `WORK_TRACES_CA_FILE`,
   `WORK_TRACES_SECRET_FILE`; off by default): each answer is one trace with its model calls and
   tool calls, their times, outcomes and tokens, without content and without a person. An add-on
@@ -39,6 +46,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- work-bff always runs with one worker process, also when `WEB_CONCURRENCY` is set: running answers
+  are held in its memory.
 - The message about a setting the workplace refuses at its start names the setting and the reason,
   and no longer repeats the value, which may hold a secret.
 

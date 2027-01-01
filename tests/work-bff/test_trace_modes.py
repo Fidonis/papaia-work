@@ -331,3 +331,17 @@ def test_a_receiver_without_a_secret_is_logged_at_the_start(
     assert asyncio.run(opened(URL, None)) == [warning]
     assert asyncio.run(opened(URL, "/run/secrets/traces")) == []
     assert asyncio.run(opened("", None)) == []
+
+
+def test_tel_10_the_page_is_told_which_file_keeps_the_traces_back(
+    traced: Callable[..., TestClient], receiver: Receiver, tmp_path: Path
+) -> None:
+    client = traced(traces_ca_file=str(tmp_path / "missing.crt"))
+    assert client.get(PATH).json() == {"mode": "quality", "resting": "ca_file"}
+    secret = tmp_path / "secret"
+    client = traced(traces_secret_file=str(secret))
+    assert client.get(PATH).json() == {"mode": "quality", "resting": "secret_file"}
+    # It is read for each request: putting it right is enough.
+    secret.write_text("s" * 32, encoding="ascii")
+    assert client.get(PATH).json() == {"mode": "quality"}
+    assert client.put(PATH, json={"mode": "off", "resting": None}).status_code == 422

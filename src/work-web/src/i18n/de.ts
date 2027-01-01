@@ -1005,6 +1005,8 @@ export const de = {
   "telemetry.about": "Was wird aufgezeichnet?",
   "telemetry.about.off": "Aus: nichts, auch nicht von Antworten, die gerade laufen oder auf eine Bestätigung warten. Was schon gesendet wurde, bleibt beim Empfänger. Wird wieder eingeschaltet, gilt das nur für neue Antworten.",
   "telemetry.about.quality": "Qualität: von jeder Antwort Zeiten, Ergebnis, Modell, Werkzeuge, Tokens und Fehlercodes. Keine Inhalte und keine Personen.",
+  "telemetry.resting.ca_file": "Es wird nichts gesendet: Die CA-Datei (WORK_TRACES_CA_FILE) ist nicht verwendbar. Nach der Korrektur den Arbeitsplatz neu starten.",
+  "telemetry.resting.secret_file": "Es wird nichts gesendet: Die Datei mit dem Geheimnis (WORK_TRACES_SECRET_FILE) ist nicht verwendbar.",
   "telemetry.save": "Speichern",
   "telemetry.saved": "Gespeichert.",
   "presets.manage": "Vorlagen verwalten",

@@ -15,6 +15,7 @@ import { FRAME } from "../../frame/fixture";
 
 let requests: { method: string; url: string; body: unknown }[];
 let status: number;
+let stored: Telemetry = { mode: "quality" };
 
 function setup(element: React.ReactNode, { telemetry = true, locale = "de" as "de" | "en" } = {}) {
   requests = [];
@@ -24,7 +25,7 @@ function setup(element: React.ReactNode, { telemetry = true, locale = "de" as "d
     vi.fn((url: string, init: RequestInit) => {
       const body = init.body ? (JSON.parse(String(init.body)) as Telemetry) : undefined;
       requests.push({ method: init.method ?? "GET", url, body });
-      const answer = url === "/api/v1/admin/telemetry" ? (body ?? { mode: "quality" }) : { items: [], credentials: true };
+      const answer = url === "/api/v1/admin/telemetry" ? (body ?? stored) : { items: [], credentials: true };
       return Promise.resolve(
         new Response(JSON.stringify(status === 200 ? answer : {}), {
           status,
@@ -51,11 +52,16 @@ function setup(element: React.ReactNode, { telemetry = true, locale = "de" as "d
 const written = () => requests.filter((r) => r.method !== "GET");
 
 afterEach(() => {
+  stored = { mode: "quality" };
   vi.unstubAllGlobals();
 });
 
 describe("the mode of the traces", () => {
   it("is changed with the button, and only then", async () => {
+    const toasts = document.createElement("div");
+    toasts.id = "pk-toasts";
+    toasts.innerHTML = '<div role="status"></div>';
+    document.body.append(toasts);
     setup(<TelemetryAdminPage />);
     const mode = await screen.findByRole("combobox", { name: "Modus" });
     const save = screen.getByRole("button", { name: "Speichern" });
@@ -63,11 +69,13 @@ describe("the mode of the traces", () => {
     expect(save).toBeDisabled();
     await userEvent.selectOptions(mode, "Aus");
     expect(written()).toEqual([]);
+    expect(screen.queryByText(/nichts gesendet/)).not.toBeInTheDocument();
     await userEvent.click(save);
     await waitFor(() => expect(screen.getByText("Gespeichert.")).toBeInTheDocument());
     expect(written()).toEqual([{ method: "PUT", url: "/api/v1/admin/telemetry", body: { mode: "off" } }]);
     expect(mode).toHaveValue("off");
     expect(save).toBeDisabled();
+    toasts.remove();
   });
 
   it("keeps the choice and says so when it is refused", async () => {
@@ -79,6 +87,12 @@ describe("the mode of the traces", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(mode).toHaveValue("off");
     expect(screen.getByRole("button", { name: "Speichern" })).toBeEnabled();
+  });
+
+  it("says which file keeps the traces back, and only then", async () => {
+    stored = { mode: "quality", resting: "secret_file" };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/^Es wird nichts gesendet: .*WORK_TRACES_SECRET_FILE/)).toBeVisible();
   });
 
   it("is explained on request only", async () => {

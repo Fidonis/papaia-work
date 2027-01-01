@@ -20,6 +20,12 @@ belongs to the period it was started in (`messages.trace_period`). So switching 
 traces of answers that are going on or wait for a decision, and switching on again does not bring
 them back.
 
+**Debug** is a release beside the mode, with an end (`work_bff.trace_debug`). `Tracer.releases`
+holds those in effect, and an answer belongs to the one it began under
+(`messages.trace_debug_id`). Each span asks again whether that still stands; after its end the rest
+of the answer is measured as in `quality`. The spans name the release. Content is not recorded yet,
+so they hold none.
+
 **Names come from catalogues only.** A model is named by the alias the operator configured at the
 gateway, a tool where the platform catalogue declares it. Any other tool may be named after a person
 and is sent as `other`, and so are a model nobody configured and a tool name the model made up.
@@ -61,6 +67,7 @@ SCOPE = "papaia-work"
 USER = "work"
 # What the installation records: nothing, or measurements without content.
 Mode = Literal["off", "quality"]
+Problem = Literal["ca_file", "secret_file"]
 OFF: Mode = "off"
 QUALITY: Mode = "quality"
 # In place of a name that is in no catalogue.
@@ -114,6 +121,32 @@ def interrupted(exc: BaseException) -> Ending:
     if isinstance(exc, GeneratorExit | asyncio.CancelledError):
         return STOPPED
     return Ending("failed", type(exc).__name__)
+
+
+def clock() -> int:
+    """Now, in seconds: what the end of a release is measured against."""
+    return int(time.time())
+
+
+@dataclass(frozen=True, slots=True)
+class Release:
+    """A debug release in effect: until when it stands and up to which class content may show. Its
+    end is set once, when it begins."""
+
+    id: str
+    scope: Literal["own"]
+    expires_at: int
+    max_class: Literal["internal", "personal"]
+    # Of one conversation: what the person passes on to have the trace found.
+    number: str
+
+    def fields(self) -> dict[str, str | int]:
+        return {
+            "papaia.debug.scope": self.scope,
+            "papaia.debug.expires_at": self.expires_at,
+            "papaia.debug.max_class": self.max_class,
+            "papaia.debug.number": self.number,
+        }
 
 
 def _code(value: str, longest: int) -> str:
@@ -232,6 +265,14 @@ class Sender:
         token = base64.b64encode(f"{USER}:{secret}".encode("ascii")).decode("ascii")
         return {"Authorization": f"Basic {token}"}
 
+    def can_sign_in(self) -> bool:
+        """False while the secret file cannot be used: nothing is sent then."""
+        try:
+            self._sign_in()
+        except SecretError:
+            return False
+        return True
+
     async def _send(self, batch: list[dict[str, Any]]) -> str:
         """Why the batch was not taken, empty when it was. The answer's body is not read."""
         resource = {"attributes": [{"key": "service.name", "value": _otlp(SERVICE)}]}
@@ -291,7 +332,8 @@ class TurnTrace:
     span_id: str = ""
     started_ns: int = 0
     period: int = 0
-    mode: Mode = QUALITY
+    # The debug release the answer began under; empty for none.
+    debug_id: str = ""
     # Spans that wait for the answer to be stored; None once it is.
     _held: list[dict[str, Any]] | None = field(default_factory=list)
     _open: list[Call] = field(default_factory=list)
@@ -350,7 +392,11 @@ class TurnTrace:
         sender = self._sender
         if sender is None:
             return
-        values = {"papaia.mode": self.mode, "papaia.outcome": ending.outcome, **fields}
+        release = self.tracer.standing(self.debug_id) if self.tracer is not None else None
+        mode: dict[str, str | int] = {"papaia.mode": QUALITY}
+        if release is not None:
+            mode = {"papaia.mode": "debug", **release.fields()}
+        values = {**mode, "papaia.outcome": ending.outcome, **fields}
         if ending.error:
             values["error.type"] = _code(ending.error, _ERROR_MAX)
         span = {
@@ -377,6 +423,7 @@ class TurnTrace:
             answer.trace_span_id = self.span_id
             answer.trace_started_ns = self.started_ns
             answer.trace_period = self.period
+            answer.trace_debug_id = self.debug_id or None
 
     def release(self) -> None:
         """The answer is stored: its spans may leave."""
@@ -409,23 +456,43 @@ class Tracer:
         self.models = models
         self.mode: Mode = QUALITY
         self.period = 1
+        # The debug releases in effect, by id.
+        self.releases: dict[str, Release] = {}
+        # Why nothing can be sent although a receiver is configured.
+        self.problem: Problem | None = None
 
     def records(self, period: int | None) -> bool:
         """Whether a trace started in `period` still goes on."""
         return self.sender is not None and self.mode != OFF and period == self.period
 
     async def switch(self, mode: Mode, period: int) -> None:
-        """The mode from now on. Once this returns, nothing of an earlier period leaves."""
+        """The mode from now on. Once this returns, nothing of an earlier period leaves. Its debug
+        releases end with it."""
         self.mode, self.period = mode, period
+        self.releases.clear()
         if self.sender is not None:
             await self.sender.discard()
+
+    def standing(self, release_id: str) -> Release | None:
+        """The release while it stands; one whose end has come is gone for good."""
+        release = self.releases.get(release_id)
+        if release is not None and release.expires_at <= clock():
+            del self.releases[release_id]
+            return None
+        return release
+
+    def resting(self) -> Problem | None:
+        """The file that keeps the traces from being sent, if there is one."""
+        if self.problem is None and self.sender is not None and not self.sender.can_sign_in():
+            return "secret_file"
+        return self.problem
 
     def start(self) -> TurnTrace:
         """The trace of a new answer. Its id is drawn here and continues nothing."""
         if not self.records(self.period):
             return TurnTrace()
         ids = secrets.token_hex(16), secrets.token_hex(8)
-        return TurnTrace(self, *ids, time.time_ns(), self.period, self.mode)
+        return TurnTrace(self, *ids, time.time_ns(), self.period)
 
     def of(self, answer: Message) -> TurnTrace | None:
         """The trace stored with an answer; None without one and once its period has ended."""
@@ -433,7 +500,7 @@ class Tracer:
             return None
         ids = answer.trace_id, answer.trace_span_id
         started = answer.trace_started_ns or time.time_ns()
-        return TurnTrace(self, *ids, started, self.period, self.mode)
+        return TurnTrace(self, *ids, started, self.period, answer.trace_debug_id or "")
 
     def resume(self, paused: Message | None) -> TurnTrace:
         """The trace of the step after a decision: that of the paused answer. Without one the step
@@ -461,7 +528,9 @@ def open_tracer(
         sender = Sender(url, ca_file=ca_file, secret_file=secret_file, transport=transport)
     except OSError as exc:  # ssl.SSLError is one
         logger.error("traces off: WORK_TRACES_CA_FILE cannot be used (%s)", type(exc).__name__)
-        return Tracer()
+        resting = Tracer()
+        resting.problem = "ca_file"
+        return resting
     if not secret_file:
         logger.warning("traces are sent without a sign-in: WORK_TRACES_SECRET_FILE is not set")
     sender.start()

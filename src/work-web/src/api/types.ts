@@ -1036,4 +1036,6 @@ export interface OwnPresetDraft {
 /** What the installation records for the telemetry add-on. */
 export interface Telemetry {
   mode: "off" | "quality";
+  /** The file that cannot be used, while nothing is sent for that reason. */
+  resting?: "ca_file" | "secret_file";
 }

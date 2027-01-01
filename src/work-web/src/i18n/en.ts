@@ -1006,6 +1006,8 @@ export const en: Record<MessageKey, string> = {
   "telemetry.about": "What is recorded?",
   "telemetry.about.off": "Off: nothing, not even of answers that are being written or wait for a confirmation. What was already sent stays at the receiver. Switching on again applies to new answers only.",
   "telemetry.about.quality": "Quality: for each answer its times, outcome, model, tools, tokens and error codes. No content and no person.",
+  "telemetry.resting.ca_file": "Nothing is sent: the CA file (WORK_TRACES_CA_FILE) cannot be used. Restart the workplace after correcting it.",
+  "telemetry.resting.secret_file": "Nothing is sent: the file with the secret (WORK_TRACES_SECRET_FILE) cannot be used.",
   "telemetry.save": "Save",
   "telemetry.saved": "Saved.",
   "presets.manage": "Manage templates",

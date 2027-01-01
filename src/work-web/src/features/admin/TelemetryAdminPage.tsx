@@ -7,7 +7,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { keys, useTelemetry } from "../../api/queries";
 import type { Telemetry } from "../../api/types";
-import { Button, Field } from "../../frame/controls";
+import { Button, Field, Notice } from "../../frame/controls";
 import { ErrorMessage, Loading } from "../../frame/states";
 import { useToast } from "../../frame/toasts";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -49,6 +49,9 @@ export function TelemetryAdminPage() {
   return (
     <section className="page">
       <div className="page-inner narrow">
+        {telemetry.data.resting ? (
+          <Notice tone="warning">{t(`telemetry.resting.${telemetry.data.resting}` as MessageKey)}</Notice>
+        ) : null}
         <form className="pk-card" onSubmit={(event) => void save(event)}>
           <Field label={t("telemetry.mode")}>
             {(control) => (

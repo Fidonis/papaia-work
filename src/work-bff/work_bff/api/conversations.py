@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
-from work_bff import paging, preferences, projects, search
+from work_bff import paging, preferences, projects, search, trace_debug
 from work_bff.api.analyses import analysis_context
 from work_bff.api.mail import mail_context, mail_hint
 from work_bff.api.mcp import checked_selection
@@ -848,8 +848,8 @@ async def _run(
     model = await _resolve_model(state, requested_model, conversation.model, personal.default_model)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
-    trace = state.tracer.start()
     try:
+        trace = await trace_debug.start(state, trace_debug.Place(principal.sub, conversation_id))
         if edit is not None:
             await check_edit(state.db.sessionmaker, conversation_id, edit)
         extra = await analysis_context(state, principal.sub, conversation_id, locale)
