@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from work_bff.mcp.model import DATA_CLASSES
+from work_bff.trace_content import INSTRUCTIONS, own_words, project_with_files
+
 _WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
 _DE = """Sie sind {name}, der Gesprächspartner im papaia-Arbeitsplatz. Sie arbeiten mit der \
@@ -359,6 +362,33 @@ def held_project(
     return [system, *context[1:]], section
 
 
+@dataclass(frozen=True, slots=True)
+class Classes:
+    """The data classes of what may stand in the instructions: of what people type, of files, and of
+    the context of an analysis or a mailbox."""
+
+    text: str = DATA_CLASSES[-1]
+    files: str = DATA_CLASSES[-1]
+    extra: str | None = DATA_CLASSES[-1]
+
+
+class Instructions(str):
+    """The instructions of a step, and the class of each part for the traces of debug alone
+    (`work_bff.trace_content`): its length and class, None where nobody knows it. The class a model
+    request names does not follow from it."""
+
+    parts: tuple[tuple[int, str | None], ...] = ()
+
+    @classmethod
+    def of(cls, parts: list[tuple[str, str | None]]) -> Instructions:
+        texts = [f"\n\n{text}" if index else text for index, (text, _) in enumerate(parts)]
+        found = cls("".join(texts))
+        found.parts = tuple(
+            (len(text), data_class) for text, (_, data_class) in zip(texts, parts, strict=True)
+        )
+        return found
+
+
 def system_prompt(
     *,
     name: str,
@@ -382,7 +412,8 @@ def system_prompt(
     project_files: bool = False,
     html_preview: bool = False,
     sandbox: bool = False,
-) -> str:
+    classes: Classes | None = None,
+) -> Instructions:
     """`tools`: tools are offered in this step; `servers`: the approved instructions of the
     servers switched on, as (title, text) (concept W2 D27). `results`: the context holds results
     of earlier calls; `unsent`: there are some this model does not get. `web_search`: the web
@@ -393,7 +424,11 @@ def system_prompt(
     never replace them. `own_preset`: the person wrote it, not the organisation. `project`: the
     part of the conversation's project (`project_section`); `project_files`: it holds files.
     `html_preview`: the page of the conversation shows a page of HTML beside it. `sandbox`: the
-    tools that run code are offered."""
+    tools that run code are offered. `classes`: for the traces of debug, see `Instructions`.
+
+    What the organisation wrote counts as internal there: the rules with the date, the operator's
+    own, its templates and the approved notes of servers. What a person wrote about themselves or
+    for their own work counts as personal at least: notes, a template of their own, a project."""
     english = locale.startswith("en")
     parts = [override or _base(name, locale, today, tools)]
     if override and tools:
@@ -420,15 +455,21 @@ def system_prompt(
         parts.append(_SANDBOX_EN if english else _SANDBOX_DE)
     if html_preview:
         parts.append(_PREVIEW_EN if english else _PREVIEW_DE)
+    levels = classes or Classes()
+    written = own_words(levels.text)
+    judged: list[tuple[str, str | None]] = [("\n\n".join(parts), INSTRUCTIONS)]
     if preset is not None:
-        parts.append(preset_section(*preset, locale, own=own_preset))
+        section = preset_section(*preset, locale, own=own_preset)
+        judged.append((section, written if own_preset else INSTRUCTIONS))
     if project:
-        parts.append(project)
+        judged.append(
+            (project, project_with_files(levels.text, levels.files) if project_files else written)
+        )
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
-        parts.append(_servers(instructions, locale))
+        judged.append((_servers(instructions, locale), INSTRUCTIONS))
     if notes:
-        parts.append(_notes(notes, locale))
+        judged.append((_notes(notes, locale), written))
     if extra:
-        parts.append(extra)
-    return "\n\n".join(parts)
+        judged.append((extra, levels.extra))
+    return Instructions.of(judged)

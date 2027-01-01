@@ -8,6 +8,7 @@ import { errorFrom, headers, newCorrelationId, signIn, uploadConversationFile } 
 import { keys, withConversation } from "../../api/queries";
 import { readEvents } from "../../api/sse";
 import type { Conversation, ConversationList, FileNote, Message, ToolLine, ToolPick } from "../../api/types";
+import { NOTICE_HEADER, shownNotices } from "../debug/shown";
 import { NETWORK, failureOf, storedFailure, type Failure } from "../../lib/errors";
 import { shownName, type Attachment } from "./files";
 
@@ -65,6 +66,8 @@ export interface StartTurn {
   /** Sends `content` as the new text of an own message; `lastMessageId` is the newest
    * message the person saw. */
   edit?: { messageId: string; lastMessageId: string };
+  /** The notices of debug on the page when the person sent it; those of now without it. */
+  notices?: string[];
 }
 
 export interface Decide {
@@ -142,7 +145,17 @@ export class TurnStore {
     this.update(conversationId, { restore: null });
   }
 
-  async start({ conversationId, content, model, locale, extra, edit, files = [] }: StartTurn): Promise<void> {
+  async start({
+    conversationId,
+    content,
+    model,
+    locale,
+    extra,
+    edit,
+    files = [],
+    // Now and not once the files are uploaded: a notice that comes up meanwhile was not seen.
+    notices = shownNotices(),
+  }: StartTurn): Promise<void> {
     if (this.isRunning(conversationId)) return;
     const regenerate = content === undefined;
     const now = new Date().toISOString();
@@ -195,6 +208,7 @@ export class TurnStore {
       edit ? { ...body, last_message_id: edit.lastMessageId } : body,
       controller,
       attachments.length ? { text: content ?? "", files: attachments } : undefined,
+      notices,
     );
   }
 
@@ -261,6 +275,7 @@ export class TurnStore {
     body: unknown,
     controller: AbortController,
     draft?: Omit<Draft, "nonce">,
+    notices: string[] = [],
   ): Promise<void> {
     let finished = false;
     const correlationId = newCorrelationId();
@@ -268,7 +283,11 @@ export class TurnStore {
       const response = await fetch(`/api/v1/conversations/${conversationId}/${path}`, {
         method: "POST",
         credentials: "same-origin",
-        headers: { ...headers("POST", true, correlationId), Accept: "text/event-stream" },
+        headers: {
+          ...headers("POST", true, correlationId),
+          Accept: "text/event-stream",
+          ...(notices.length ? { [NOTICE_HEADER]: notices.join(",") } : {}),
+        },
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -435,6 +454,8 @@ export class TurnStore {
     await Promise.all([
       this.queryClient.invalidateQueries({ queryKey: keys.conversation(conversationId) }),
       this.queryClient.invalidateQueries({ queryKey: keys.conversations }),
+      // Under debug of all own conversations the first answer draws the number.
+      this.queryClient.invalidateQueries({ queryKey: keys.conversationDebug(conversationId) }),
     ]);
     if (!this.isRunning(conversationId)) this.set(undefined, conversationId);
   }

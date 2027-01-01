@@ -100,10 +100,10 @@ class SessionStore:
             db.add(row)
         return cookie
 
-    async def resolve(self, cookie: str | None) -> Principal | None:
+    async def resolve(self, cookie: str | None, *, touch: bool = True) -> Principal | None:
         if not cookie:
             return None
-        return await self.load(hash_token(cookie), touch=True)
+        return await self.load(hash_token(cookie), touch=touch)
 
     async def load(self, id_hash: str, *, touch: bool = False) -> Principal | None:
         """The session with this hash while it is valid; an expired one is deleted."""

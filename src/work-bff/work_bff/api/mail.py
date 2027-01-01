@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import RedirectResponse
 from papaia_kit.authz import Effect
 
-from work_bff import preferences
+from work_bff import preferences, trace_debug
 from work_bff.api.schemas import (
     DeletedCount,
     MailAccountIn,
@@ -277,6 +277,7 @@ async def delete_account(
         correlation_id=request_correlation_id(request),
     )
     await service.remove(principal.sub, account.id, journal_seq=journal_seq)
+    await trace_debug.drop_deleted(state)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -297,7 +298,9 @@ async def delete_all_accounts(
             principal.sub,
             correlation_id=request_correlation_id(request),
         )
-    return DeletedCount(deleted=await service.remove_all(principal.sub, journal_seq=journal_seq))
+    deleted = await service.remove_all(principal.sub, journal_seq=journal_seq)
+    await trace_debug.drop_deleted(state)
+    return DeletedCount(deleted=deleted)
 
 
 # --- outlook.com ----------------------------------------------------------------------------

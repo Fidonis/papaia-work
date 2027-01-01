@@ -2,7 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type Infi
 import { useCallback } from "react";
 
 import { useI18n } from "../i18n";
-import { api, setCsrfToken } from "./client";
+import { api, quietly, setCsrfToken } from "./client";
 import type {
   AccessRequest,
   AdminPreset,
@@ -14,10 +14,12 @@ import type {
   CatalogWidgetData,
   CatalogWidgetInfo,
   CatalogWidgetList,
+  CentralDebug,
   Conversation,
   ConversationList,
   ConversationSummary,
   Dashboard,
+  DebugNotices,
   Frame,
   MailAccountList,
   MailFolderList,
@@ -27,6 +29,7 @@ import type {
   McpServerList,
   Me,
   ModelList,
+  OwnDebug,
   OwnPreset,
   OwnPresetDraft,
   OwnPresetList,
@@ -40,6 +43,7 @@ import type {
   Profile,
   SearchResults,
   Selection,
+  Telemetry,
 } from "./types";
 
 export const keys = {
@@ -64,6 +68,10 @@ export const keys = {
   adminPresets: ["admin-presets"] as const,
   adminPreset: (id: string) => ["admin-presets", id] as const,
   presetOptions: ["admin-preset-options"] as const,
+  telemetry: ["admin-telemetry"] as const,
+  centralDebug: ["admin-telemetry", "debug"] as const,
+  debugNotices: ["debug"] as const,
+  conversationDebug: (id: string) => ["conversation-debug", id] as const,
   ownPresets: ["own-presets"] as const,
   ownPreset: (id: string) => ["own-presets", "preset", id] as const,
   ownPresetOptions: ["own-presets", "options"] as const,
@@ -513,6 +521,54 @@ export function useAdminPreset(id: string | undefined) {
     queryKey: keys.adminPreset(id ?? ""),
     queryFn: () => api<AdminPreset>(`/api/v1/admin/presets/${encodeURIComponent(id ?? "")}`),
     enabled: Boolean(id),
+  });
+}
+
+export function useTelemetry(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.telemetry,
+    queryFn: () => api<Telemetry>("/api/v1/admin/telemetry"),
+    enabled,
+  });
+}
+
+/** How often an open page looks whether debug has begun or ended. */
+export const NOTICES_MS = 30_000;
+
+/**
+ * The notices of debug. Read again every 30 seconds while the page is visible, and as soon as it
+ * is visible again. What was read last stands while work-bff does not answer.
+ */
+export function useDebugNotices() {
+  const there = Boolean(useMe().data?.debug);
+  return useQuery({
+    queryKey: keys.debugNotices,
+    queryFn: () => quietly<DebugNotices>("/api/v1/debug"),
+    enabled: there,
+    staleTime: 0,
+    refetchInterval: NOTICES_MS,
+    refetchOnWindowFocus: "always",
+  });
+}
+
+export function useConversationDebug(id: string | null) {
+  const there = Boolean(useMe().data?.debug);
+  return useQuery({
+    queryKey: keys.conversationDebug(id ?? ""),
+    queryFn: () => quietly<OwnDebug>(`/api/v1/conversations/${id}/debug`),
+    enabled: there && id !== null,
+    staleTime: 0,
+    // It may be switched on, and end, in another window.
+    refetchInterval: NOTICES_MS,
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
+}
+
+export function useCentralDebug() {
+  return useQuery({
+    queryKey: keys.centralDebug,
+    queryFn: () => api<CentralDebug>("/api/v1/admin/telemetry/debug"),
   });
 }
 
