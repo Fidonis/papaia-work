@@ -87,6 +87,7 @@ from work_bff.files.extract import FileRefused
 from work_bff.mcp import directory
 from work_bff.trace_content import (
     PERSONAL,
+    UNKNOWN,
     Mark,
     ModelCall,
     Origin,
@@ -212,6 +213,8 @@ class PreparedTurn:
     # Where the texts of `context` came from, in the same order (`work_bff.trace_content`). Without
     # it nobody knows: the answer then has no known class, and a trace shows none of it.
     marks: list[Mark] = field(default_factory=list)
+    # The message of the conversation each of `context` stands for, empty for the instructions.
+    sources: list[str] = field(default_factory=list)
     # The answer keeps its class: where there is a receiver of traces.
     keeps_class: bool = False
 
@@ -623,6 +626,7 @@ async def prepare_turn(
             project_stamp=project.stamp if project and section else "",
             trace=trace,
             marks=[instructed, *earlier.marks],
+            sources=["", *earlier.ids],
             keeps_class=text_class is not None,
         )
 
@@ -711,7 +715,7 @@ async def prepare_resume(
         )
         # Deleting a preset takes the conversation's link to it along.
         applies = own_presets and await db.get(ConversationPreset, conversation_id) is not None
-        context, marks = trace_content.held(action.context or [])
+        context, marks, sources = trace_content.held(action.context or [])
         if marks is None:
             # The class of the paused answer covers what it saw.
             seen = paused.data_class if paused is not None else None
@@ -748,6 +752,7 @@ async def prepare_resume(
             project_stamp=project_stamp if project_stamp and section else "",
             trace=trace,
             marks=marks,
+            sources=sources,
             keeps_class=keeps_class,
         )
 
@@ -781,7 +786,16 @@ async def stream_turn(
     # The class of the next model call: never lower than an earlier call of the step.
     request_class = turn.data_class
     trace = turn.trace
-    said = Transcript(list(turn.context), list(turn.marks), trace.debug_id, trace.credentials)
+    said = Transcript(
+        list(turn.context),
+        list(turn.marks),
+        trace.debug_id,
+        list(turn.sources),
+        turn.assistant_id,
+        trace.credentials,
+    )
+    # The messages to be kept as of an unknown class, see `Transcript.relying`.
+    relying: set[str] = set()
     # The class of the answer as it is kept: of everything its model calls saw so far.
     answer_class = combined([turn.data_class])
     # The step waits for the person's decision; its trace goes on with that.
@@ -801,6 +815,15 @@ async def stream_turn(
             message.error = error
             if turn.keeps_class:
                 message.data_class = answer_class
+                if relying:
+                    await db.execute(
+                        update(Message)
+                        .where(
+                            Message.id.in_(relying),
+                            Message.conversation_id == turn.conversation_id,
+                        )
+                        .values(data_class=UNKNOWN)
+                    )
             message.prompt_tokens = usage.get("prompt_tokens")
             message.completion_tokens = usage.get("completion_tokens")
             for row_id in running:
@@ -930,11 +953,13 @@ async def stream_turn(
     async def settle() -> None:
         """Makes the content of the spans so far. Only debug looks for credentials: a text with one
         that cannot be told from the rest leaves the answer without a known class."""
-        nonlocal answer_class
+        nonlocal answer_class, relying
         if trace.debug_id:
             await said.look()
             answer_class = combined([answer_class, said.seen()])
         await trace.settle()
+        if trace.debug_id:
+            relying = await said.relying(answer_text())
 
     def named_in_trace(name: str) -> str:
         """A tool in the messages, as a trace may name it."""
@@ -1188,7 +1213,7 @@ async def stream_turn(
                         if now != turn.project_stamp:
                             held = held_project(held, None)[0]
                     if trace.debug_id:
-                        held = trace_content.hold(held, said.marks)
+                        held = trace_content.hold(held, said.marks, said.ids)
                     action.context = held
                     db.add(action)
                 paused = True

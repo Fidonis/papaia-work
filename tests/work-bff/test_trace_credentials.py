@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 import test_trace_content
 from conftest import FakeLiteLLM, delta
@@ -21,6 +22,7 @@ from test_mcp import _new_conversation, _say
 from test_trace_content import OWN, SEARCH, asked, calls, content_of, logged, on, texts
 from test_traces import ANSWERS, DELETES, URL, USAGE, Receiver, _decide, _started, transport
 from work_bff import trace_content, trace_credentials
+from work_bff.db import Message
 from work_bff.trace_content import (
     ARGUMENTS,
     INPUT,
@@ -45,7 +47,8 @@ logs, _any_route = test_trace_content.logs, test_trace_content._any_route
 FIXTURE = Path(__file__).parent / "fixtures" / "credential_cases.json"
 SHARED: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
 CASES: list[dict[str, Any]] = SHARED["cases"]
-SECRET = "Geheim-4711-Nordwind"
+# In parts, so that no scan for credentials takes it for one.
+SECRET = "-".join(("Geheim", "4711", "Nordwind"))
 # Suspected, and not to be told from the rest.
 DOUBT = f"Passwort:\n{SECRET}\n"
 Factory = Callable[..., TestClient]
@@ -91,6 +94,13 @@ def test_tel_20_credentials_are_left_out_wherever_they_stand(
         assert word not in shown and _in_json(word) not in shown
     for word in case.get("kept", []):
         assert word in shown or _in_json(word) in shown
+
+
+def test_tel_20_words_that_follow_a_name_in_a_sentence_stay() -> None:
+    for word in SHARED["followers"]:
+        for text in (f"Passwort {word}", f"password {word}", f"| Passwort | {word} |"):
+            assert Credentials().clean(text) == text
+    assert set(SHARED["followers"]) == trace_credentials._FOLLOWS
 
 
 HARMLESS = [
@@ -318,8 +328,9 @@ def test_tel_20_the_model_repeats_a_credential_without_a_name(
     receiver: Receiver,
     logs: pytest.LogCaptureFixture,
 ) -> None:
-    """In the same answer and in the next one, where the result is history. The class of the answer
-    stays, so the rest of it shows; the model gets everything as it is."""
+    """In the same answer and in the next one. The class of the first stays, so the rest of it
+    shows; as history it is of an unknown class, because what names the credential may no longer go
+    along then. The model gets everything as it is."""
     client = debugged()
     cid = _started(client)
     on(client, cid)
@@ -334,8 +345,9 @@ def test_tel_20_the_model_repeats_a_credential_without_a_name(
     second = calls(client, receiver)
     assert SECRET not in json.dumps([first, second])
     assert texts(first[-1], OUTPUT) == [f"Der Wert lautet so: {LEFT_OUT}."]
-    assert texts(second[-1], OUTPUT) == [f"Noch einmal: {LEFT_OUT}"]
-    for attributes in (*first, *second):
+    assert second[-1][OUTPUT] == notice(None)
+    assert texts(second[-1], INPUT)[-1] == "Und noch einmal?"
+    for attributes in first:
         assert attributes["papaia.data_class"] == "internal"
         assert "papaia.redaction.reason" not in attributes
     assert "erika" in first[1][RESULT]
@@ -522,6 +534,153 @@ async def test_tel_20_what_can_no_longer_be_looked_through_makes_the_answer_unkn
     assert got.seen() is None
     call = ModelCall(got, got.seen(), text=[f"Es ist {SECRET}"])
     assert content_of(call).fields[OUTPUT] == notice(None)
+
+
+# --- what stays in the history without its name ------------------------------------------------
+
+
+def _classes(client: TestClient) -> list[str | None]:
+    async def read() -> list[str | None]:
+        async with client.app.state.work.db.sessionmaker() as db:  # type: ignore[attr-defined]
+            return list(await db.scalars(select(Message.data_class).order_by(Message.created_at)))
+
+    return client.portal.call(read)  # type: ignore[union-attr,no-any-return]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("way", ["stays", "too long", "pushed out", "question gone", "no tools"])
+def test_tel_20_an_answer_that_repeats_a_credential_is_hidden_as_history(
+    debugged: Factory,
+    fake_llm: FakeLiteLLM,
+    qdrant: FakeMcpServer,
+    receiver: Receiver,
+    logs: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    way: str,
+    restart: bool,
+) -> None:
+    """Whether what named it still goes along or not, also after a restart."""
+    settings: dict[str, Any] = {"database_url": f"sqlite+aiosqlite:///{tmp_path / 'history.db'}"}
+    if way in ("too long", "pushed out"):
+        settings |= {"mcp_result_chars": 300, "context_result_chars": 300}
+    if way == "question gone":
+        settings["context_char_budget"] = 160
+    client = debugged(**settings)
+    cid = _started(client)
+    on(client, cid)
+    named = json.dumps({"password": SECRET})
+    repeats = [delta(f"Es lautet so: {SECRET}"), USAGE, "[DONE]"]
+    search = [tool_call(SEARCH, {"q": "Zugang"}), USAGE, "[DONE]"]
+    if way == "question gone":
+        fake_llm.queue = [ANSWERS, repeats]
+        _say(client, cid, f"{named} {'x' * (125 - len(named))}")
+        calls(client, receiver)
+        _say(client, cid, "Wie lautet es?")
+    else:
+        qdrant.result_text = named + (" Ende" * 70 if way == "too long" else "")
+        fake_llm.queue = [search, repeats]
+        _say(client, cid)
+    first = calls(client, receiver)
+    assert SECRET not in json.dumps(first) and LEFT_OUT in json.dumps(first)
+    assert _classes(client)[-1] == "unknown"
+    gateway = fake_llm.classes[-1]
+    if way == "pushed out":
+        qdrant.result_text = "Anderes " * 36
+        fake_llm.queue = [[tool_call(SEARCH, {"q": "a"}, "call_2"), USAGE, "[DONE]"], ANSWERS]
+        _say(client, cid, "Und sonst?")
+        calls(client, receiver)
+    if way == "no tools":
+        for entry in fake_llm.model_info:
+            entry["model_info"]["supports_function_calling"] = False
+    if restart or way == "no tools":
+        client = debugged(**settings)
+    fake_llm.queue = [repeats]
+    _say(client, cid, "Noch einmal?")
+    asked_with = json.dumps(fake_llm.requests[-1]["messages"])
+    assert SECRET in asked_with, "the model got it"
+    assert ("password" in asked_with.replace("passwords", "")) == (way == "stays")
+    second = calls(client, receiver)
+    assert SECRET not in json.dumps(second)
+    assert second[-1][OUTPUT] == notice(None)
+    assert texts(second[-1], INPUT)[-1] == "Noch einmal?"
+    # The class the model gateway is asked with does not follow from it.
+    assert fake_llm.classes[-1] == gateway == "internal"
+    assert SECRET not in logged(logs)
+    # Another conversation is as before.
+    other = _new_conversation(client)
+    on(client, other)
+    fake_llm.queue = [ANSWERS]
+    _say(client, other)
+    assert texts(calls(client, receiver)[-1], OUTPUT) == ["Fertig."]
+
+
+def test_tel_20_a_credential_named_in_a_later_answer_hides_the_earlier_messages(
+    debugged: Factory, fake_llm: FakeLiteLLM, qdrant: FakeMcpServer, receiver: Receiver
+) -> None:
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    fake_llm.queue = [[delta(f"Gemeint ist {SECRET}"), USAGE, "[DONE]"]]
+    _say(client, cid, f"Wozu gehört {SECRET} ?")
+    assert _classes(client) == ["internal", "internal"]
+    qdrant.result_text = json.dumps({"password": SECRET})
+    fake_llm.queue = [[tool_call(SEARCH, {"q": "Zugang"}), USAGE, "[DONE]"], ANSWERS]
+    _say(client, cid, "Such danach")
+    assert _classes(client)[:2] == ["unknown", "unknown"]
+    assert _classes(client)[2:] == ["internal", "internal"]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_tel_20_a_credential_named_after_a_decision_hides_the_answer_that_waited(
+    debugged: Factory,
+    fake_llm: FakeLiteLLM,
+    qdrant: FakeMcpServer,
+    receiver: Receiver,
+    tmp_path: Path,
+    restart: bool,
+) -> None:
+    settings = {"database_url": f"sqlite+aiosqlite:///{tmp_path / 'decided.db'}"}
+    client = debugged(**settings)
+    cid = _started(client)
+    on(client, cid)
+    fake_llm.queue = [[delta(f"Ich nehme {SECRET}."), *DELETES], ANSWERS, ANSWERS]
+    events = _say(client, cid, "Lösche es")
+    if restart:
+        client = debugged(**settings)
+    qdrant.result_text = json.dumps({"password": SECRET})
+    _decide(client, cid, events, "confirm")
+    assert _classes(client) == ["internal", "unknown", "internal"]
+    calls(client, receiver)
+    _say(client, cid, "Danke")
+    last = calls(client, receiver)[-1]
+    assert SECRET not in json.dumps(last) and last[OUTPUT] == notice(None)
+
+
+def test_tel_20_a_text_that_names_its_credential_itself_stays_as_it_is(
+    debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver
+) -> None:
+    """It is found again in it, whatever else goes along."""
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    fake_llm.queue = [[delta(f"password: {SECRET}\nAlso {SECRET}."), USAGE, "[DONE]"], ANSWERS]
+    _say(client, cid)
+    _say(client, cid, "Danke")
+    assert _classes(client) == ["internal"] * 4
+    last = calls(client, receiver)[-1]
+    assert texts(last, OUTPUT) == ["Fertig."] and SECRET not in json.dumps(last)
+
+
+async def test_tel_07_what_could_not_be_looked_at_counts_as_repeating_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_: Any) -> None:
+        raise RuntimeError
+
+    monkeypatch.setattr(Credentials, "relies", broken)
+    got = Transcript([], [], "r", own="answer")
+    got.add({"role": "assistant", "content": "harmlos"}, "internal")
+    assert await got.relying("harmlos") == {"answer"}
 
 
 # --- what the answers under way hold together --------------------------------------------------

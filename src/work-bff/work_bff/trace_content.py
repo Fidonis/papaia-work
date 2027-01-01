@@ -58,6 +58,7 @@ NOTICE = (
     "Hier ist etwas passiert. Der Inhalt wird wegen der Vertraulichkeitsstufe „{level}“ nicht "
     "angezeigt."
 )
+# Also what `messages.data_class` holds for a text that repeats a credential without its name.
 UNKNOWN = "unknown"
 LEVELS = {
     "public": "öffentlich",
@@ -459,6 +460,10 @@ class Transcript:
     marks: list[Mark]
     # The release the step runs under, empty for none: what is added now was written under it.
     release: str = ""
+    # The messages of the conversation the texts stand in, in the same order; empty for the
+    # instructions. What is added now belongs to the answer `own`.
+    ids: list[str] = field(default_factory=list)
+    own: str = ""
     # Of the whole answer, also of its other calls.
     credentials: Credentials = field(default_factory=Credentials)
     _looked: int = 0
@@ -511,6 +516,34 @@ class Transcript:
     def add(self, message: dict[str, Any], data_class: str | None) -> None:
         self.messages.append(message)
         self.marks.append(whole(data_class, self.release))
+        # Of messages nobody named a place for, the place is not known.
+        self.ids += [""] * (len(self.messages) - 1 - len(self.ids))
+        self.ids.append(self.own)
+
+    async def relying(self, answer: str) -> set[str]:
+        """The messages that hold a credential without what names it, `answer` being the text of the
+        answer itself: once the naming one no longer goes along as history, nobody would find it. So
+        they are kept as of an unknown class; the credential itself is kept nowhere."""
+        found: set[str] = set()
+        placed = list(zip(self.messages, self.ids, strict=False))
+        texts = [(_content(message), name) for message, name in placed]
+        texts += [
+            (str(call["function"]["arguments"] or ""), name)
+            for message, name in placed
+            for call in message.get("tool_calls") or []
+        ]
+        for text, name in [*texts, (answer, self.own)]:
+            if name and name not in found:
+                try:
+                    relies = self.credentials.relies(text)
+                except Exception as exc:
+                    # An answer never fails with the telemetry; what was not looked at is unknown.
+                    logger.warning("a text of debug counts as unknown: %s", type(exc).__name__)
+                    relies = True
+                if relies:
+                    found.add(name)
+            await asyncio.sleep(0)
+        return found
 
     def seen(self) -> str | None:
         """The class of everything in it, also of what a trace does not show."""
@@ -527,7 +560,9 @@ class Transcript:
         return None
 
     def copy(self) -> Transcript:
-        return Transcript(list(self.messages), list(self.marks), self.release, self.credentials)
+        return Transcript(
+            list(self.messages), list(self.marks), self.release, credentials=self.credentials
+        )
 
 
 @dataclass(slots=True)
@@ -721,22 +756,28 @@ class ToolCall:
 # --- a step that waits for a decision ---------------------------------------------------------
 
 
-def hold(messages: list[dict[str, Any]], marks: Sequence[Mark]) -> list[dict[str, Any]]:
+def hold(
+    messages: list[dict[str, Any]], marks: Sequence[Mark], ids: Sequence[str]
+) -> list[dict[str, Any]]:
     """The messages of a paused step as they are kept, with the origins of their texts."""
     if not messages:
         return messages
     kept = [[[size, *origin] for size, origin in mark] for mark in marks]
-    return [{**messages[0], _HELD: kept}, *messages[1:]]
+    return [{**messages[0], _HELD: {"marks": kept, "ids": list(ids)}}, *messages[1:]]
 
 
-def held(context: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[Mark] | None]:
+def held(
+    context: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[Mark] | None, list[str]]:
     """Kept messages as a model request takes them, and the origins; None where none were kept."""
     if not context or _HELD not in context[0]:
-        return context, None
+        return context, None, []
     first = dict(context[0])
     kept = first.pop(_HELD)
+    if not isinstance(kept, dict):
+        return [first, *context[1:]], None, []
     marks = [
         tuple(Part(size, Origin(data_class, release)) for size, data_class, release in mark)
-        for mark in kept
+        for mark in kept["marks"]
     ]
-    return [first, *context[1:]], marks
+    return [first, *context[1:]], marks, [str(name) for name in kept["ids"]]

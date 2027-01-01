@@ -68,8 +68,8 @@ _CODES = frozenset("pin puk tan otp".split())
 # "fa" is what is left of "2fa" without its digit.
 _CODE_NAMES = re.compile(
     r"(?:einmal|bestätigungs|sicherheits|verifizierungs|anmelde|login|zugangs|zugriffs|verification"
-    r"|security|onetime|confirmation|auth|access|backup|recovery|wiederherstellungs|pass|mfa|(?<![a-z])fa)"
-    r"codes?$"
+    r"|security|onetime|confirmation|auth|access|backup|recovery|wiederherstellungs"
+    r"|pass|mfa|(?<![a-z])fa)codes?$"
 )
 _TOKENS = frozenset({"token", "tokens"})
 # With one of these a token is counted or described, not given.
@@ -845,6 +845,21 @@ class Credentials:
     def reads(self, text: str) -> bool:
         """The same for a text in one piece."""
         return self._find(text)[1] and not self._too_many
+
+    def relies(self, text: str) -> bool:
+        """Whether a credential stands in `text` that was found only by what another text says. By
+        itself it says nothing of it: once the other one no longer goes along, nobody finds it."""
+        at = 0
+        while at < len(text):
+            end = min(at + _PIECE, len(text)) if len(text) > 2 * _PIECE else len(text)
+            piece = text[at:end]
+            found, _ = self._find(piece)
+            if found is not None and any(form in found for form in self._sorted):
+                alone = Credentials()
+                if any(form in (alone.clean(piece) or "") for form in self._sorted):
+                    return True
+            at = end - _OVERLAP if end < len(text) else end
+        return False
 
     def look(self, text: str) -> bool:
         """The same at once."""
