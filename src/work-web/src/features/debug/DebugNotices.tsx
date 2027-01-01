@@ -17,7 +17,7 @@ import { Moment } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
 import { failureOf, type Failure } from "../../lib/errors";
-import { Exclusion, Failed, MemoryHint, OwnSwitch, useSwitch } from "./ConversationDebug";
+import { Exclusion, Failed, MemoryHint, OwnSwitch, RecordedSince, useSwitch } from "./ConversationDebug";
 import { useHere } from "./here";
 import { ReadableTexts } from "./ReadableTexts";
 import { DebugNumber, TimeLeft, useTimeLeft } from "./parts";
@@ -113,11 +113,10 @@ function Area() {
                 <CaseDetails title={t("debug.case.central")} until={central.expires_at} left={centralLeft}>
                   <ReadableTexts readable={central.readable} />
                   <p>{t(central.can_exclude ? "debug.exclude.yes" : "debug.exclude.no")}</p>
-                  {debug?.recorded_since && !active ? <p>{t("debug.excluded.since")}</p> : null}
-                  {here.id && debug ? (
+                  {here.id && debug && !debug.recorded_since ? (
                     <Exclusion
                       conversationId={here.id}
-                      excluded={Boolean(debug.excluded) && !active && !debug.recorded_since}
+                      excluded={Boolean(debug.excluded) && !active}
                       allowed={central.can_exclude}
                     />
                   ) : null}
@@ -143,6 +142,7 @@ function Area() {
               <h2>{t("debug.about")}</h2>
               <Recorded />
               <p>{t("debug.about.from")}</p>
+              {here.id && debug ? <RecordedSince conversationId={here.id} debug={debug} /> : null}
               {here.id && debug && !active ? <OwnSwitch conversationId={here.id} debug={debug} /> : null}
             </div>
           </div>

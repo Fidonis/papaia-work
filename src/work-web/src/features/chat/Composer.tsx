@@ -298,7 +298,7 @@ export function Composer({
           </Button>
         ) : (
           <Button icon="send" variant="primary" type="submit" data-pk-composer-send="" disabled={!text.trim() || blocked}>
-            {t("chat.send")}
+            <span className="send-words">{t("chat.send")}</span>
           </Button>
         )}
       </div>

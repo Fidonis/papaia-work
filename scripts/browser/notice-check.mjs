@@ -29,6 +29,8 @@ const HARD = [
 ];
 // No model service runs beside the test server: the choice of the model needs two.
 const MODELS = { models: ["model-a", "model-b"], default: "model-a", names: { "model-a": "Modell A", "model-b": "Modell B" } };
+// A case counts after two seconds in view (features/debug/shown.ts), with some time to load.
+const READ_MS = 3000;
 // The share of the window the messages keep, whatever its size.
 const LEAST_MESSAGES = 1 / 3;
 const TOOLS = new URL("../../.pk/", import.meta.url);
@@ -38,12 +40,15 @@ const TOOLS = new URL("../../.pk/", import.meta.url);
 function measure(leastMessages) {
   const findings = [];
   const inView = (element) => {
-    const box = element.getBoundingClientRect();
-    if (!box.width || !box.height) return false;
-    return [box.top + 2, box.bottom - 2].every((y) => {
-      const hit = document.elementFromPoint(box.left + Math.min(10, box.width / 2), y);
-      return hit !== null && (element.contains(hit) || hit.contains(element));
-    });
+    // Each row of it: words that wrap do not fill the box around them.
+    const rows = [...element.getClientRects()].filter((row) => row.width && row.height);
+    if (!rows.length) return false;
+    return rows.every((row) =>
+      [row.top + 2, row.bottom - 2].every((y) => {
+        const hit = document.elementFromPoint(row.left + row.width / 2, y);
+        return hit !== null && (element.contains(hit) || hit.contains(element));
+      }),
+    );
   };
   const cases = [...document.querySelectorAll("[data-debug-case]")];
   if (cases.length < 2) findings.push(`only ${cases.length} cases in the notice`);
@@ -113,6 +118,9 @@ async function main(argv) {
   const open = async (viewport, path, { sent = [], debug = true, letters } = {}) => {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
+      // A phone has larger controls, which take height from the conversation.
+      hasTouch: viewport.width < 768,
+      isMobile: viewport.width < 768,
       locale: "de",
       reducedMotion: "reduce",
       storageState: values["storage-state"],
@@ -154,11 +162,28 @@ async function main(argv) {
         if (values.pictures) await page.screenshot({ path: join(values.pictures, `notices-${name}.png`) });
         const { findings, heights } = await page.evaluate(measure, LEAST_MESSAGES);
         if (path === conversation) {
+          // At once after loading nobody has read the notice; the message goes all the same.
+          await write(page);
+          if (sent[0]?.length !== 0) findings.push(`named too early: ${JSON.stringify(sent[0])}`);
+          sent.length = 0;
+          await page.waitForTimeout(READ_MS);
           const cases = await page.$$eval("[data-debug-case]", (all) => all.map((line) => line.dataset.debugCase));
           await write(page);
           if (JSON.stringify(sent.map((ids) => ids.sort())) !== JSON.stringify([cases.sort()])) {
             findings.push(`the message named ${JSON.stringify(sent)}, in view were ${JSON.stringify(cases)}`);
           }
+          const field = page.locator("textarea");
+          const before = (await field.boundingBox()).height;
+          await field.fill("Zeile\nZeile\nZeile\nZeile");
+          const after = (await field.boundingBox()).height;
+          if (after < before + 40) findings.push(`the field does not grow: ${before} to ${after}`);
+          await field.fill("");
+          const send = await page.locator("[data-pk-composer-send]").boundingBox();
+          if (viewport.width < 768 && Math.min(send.width, send.height) < 44) {
+            findings.push(`the button to send has ${send.width} x ${send.height}`);
+          }
+          const label = await page.locator("[data-pk-composer-send]").innerText();
+          if (!label.trim()) findings.push("the button to send has no name");
           await page.locator(".debug-more").click();
           if (values.pictures) await page.screenshot({ path: join(values.pictures, `notices-${name}-open.png`) });
         }
@@ -170,6 +195,7 @@ async function main(argv) {
       const sent = [];
       const { page, close } = await open(situation, conversation, { sent, letters: situation.letters });
       const findings = [];
+      await page.waitForTimeout(READ_MS);
       try {
         await write(page);
         if (sent.length !== 1) findings.push("nothing was sent");
@@ -178,6 +204,63 @@ async function main(argv) {
       }
       if (values.pictures) await page.screenshot({ path: join(values.pictures, `notices-${situation.name}.png`) });
       report(situation.name, findings, { named: sent[0]?.length });
+      await close();
+    }
+    // Against the check itself and against the page: what nobody can read is found here and is
+    // not named, and the person writes all the same.
+    const HIDDEN = {
+      "behind a dialog": () => {
+        const dialog = document.createElement("dialog");
+        dialog.id = "over";
+        Object.assign(dialog.style, { position: "fixed", inset: "0 0 auto 0", margin: "0", height: "45vh", zIndex: "9999" });
+        document.body.append(dialog);
+        dialog.show();
+      },
+      "behind a menu": () => {
+        const line = document.querySelector("[data-debug-case]").getBoundingClientRect();
+        const menu = document.createElement("div");
+        menu.id = "over";
+        menu.setAttribute("role", "menu");
+        Object.assign(menu.style, {
+          position: "fixed",
+          top: `${line.top - 4}px`,
+          right: "0",
+          width: "60vw",
+          height: "80px",
+          background: "white",
+          zIndex: "9999",
+        });
+        document.body.append(menu);
+      },
+      "cut off": () => {
+        // A rule in a style sheet of the page: the policy allows none written into the document.
+        document.adoptedStyleSheets = [new CSSStyleSheet()];
+        document.adoptedStyleSheets[0].replaceSync(".debug-on { height: 3.2rem; overflow: hidden; }");
+      },
+    };
+    for (const [how, hide] of Object.entries(HIDDEN)) {
+      const sent = [];
+      const { page, close } = await open(SIZES[1], conversation, { sent });
+      const findings = [];
+      await page.evaluate(hide);
+      await page.waitForTimeout(READ_MS);
+      const wrong = await page.evaluate(measure, 0);
+      if (!wrong.findings.some((finding) => finding.endsWith("is not in view"))) {
+        findings.push("this check takes it for in view");
+      }
+      const all = await page.locator("[data-debug-case]").count();
+      await write(page);
+      if (sent.length !== 1 || sent[0].length >= all) findings.push(`the message named ${JSON.stringify(sent)}`);
+      await page.evaluate(() => {
+        document.getElementById("over")?.remove();
+        document.adoptedStyleSheets = [];
+      });
+      await write(page);
+      if (sent[1]?.length >= all) findings.push("named at once after it was uncovered");
+      await page.waitForTimeout(READ_MS);
+      await write(page);
+      if (sent[2]?.length !== all) findings.push(`uncovered, the message named ${JSON.stringify(sent[2])}`);
+      report(how, findings);
       await close();
     }
     // Without debug no rule of it applies: the page is as in an installation that has none.

@@ -43,6 +43,7 @@ NONE = {
         "tables": False,
         "mail": False,
     },
+    "can_exclude": False,
     "waiting": False,
 }
 Factory = Callable[..., TestClient]

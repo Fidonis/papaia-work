@@ -11,13 +11,13 @@ import type { Conversation, DebugNotices as Notices, Me, OwnDebug, Readable } fr
 import { ConversationView } from "@/features/chat/ConversationView";
 import { TurnProvider } from "@/features/chat/turns";
 import { DebugNotices } from "@/features/debug/DebugNotices";
-import { NOTICE_HEADER, shownNotices } from "@/features/debug/shown";
+import { LOOK_MS, NOTICE_HEADER, READ_MS, shownNotices } from "@/features/debug/shown";
 import { I18nProvider, type Locale } from "@/i18n";
 
 const DAY = 24 * 3600;
 const BY_DEFAULT: Readable = { written: true, personal: false, files: false, projects_with_files: false, tables: false, mail: false };
 const OWN: Readable = { ...BY_DEFAULT, personal: true };
-const NONE: Notices = { central: null, own: null, own_readable: OWN, waiting: false };
+const NONE: Notices = { central: null, own: null, own_readable: OWN, can_exclude: false, waiting: false };
 const CENTRAL: NonNullable<Notices["central"]> = {
   id: "c-1",
   expires_at: "2027-01-08T14:00:00Z",
@@ -115,6 +115,24 @@ function show({ me, locale = "de", conversation, path = "/c/k1" }: Options = {})
   );
 }
 
+// jsdom has no layout: every element has one row in view, with nothing over it, unless a test says
+// otherwise. The point that is asked for belongs to the element whose rows were read last.
+const ROW = { left: 10, top: 10, width: 100, height: 20 };
+function layout({ rows = [ROW], over = null }: { rows?: (typeof ROW)[]; over?: Element | null } = {}): () => void {
+  let asked: Element | null = null;
+  const boxes = rows.map((row) => ({ ...row, right: row.left + row.width, bottom: row.top + row.height }));
+  const ask = (element: Element) => void (asked = element);
+  HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+    ask(this);
+    return boxes as unknown as DOMRectList;
+  };
+  document.elementFromPoint = () => over ?? asked;
+  return () => void layout();
+}
+const clientRects = HTMLElement.prototype.getClientRects;
+/** Until the notices on the page count. */
+const read = (ids: string[]) => waitFor(() => expect(shownNotices().sort()).toEqual(ids), { timeout: READ_MS + 1500 });
+
 const central = () => document.querySelector<HTMLElement>('[data-debug-case="c-1"]');
 const notice = () => screen.findByRole("region", { name: "Debug" });
 const unfold = async () => userEvent.click(await screen.findByRole("button", { name: "Einzelheiten" }));
@@ -128,9 +146,12 @@ beforeEach(() => {
   notices = NONE;
   own = OFF;
   down = 0;
+  layout();
 });
 
 afterEach(() => {
+  HTMLElement.prototype.getClientRects = clientRects;
+  Reflect.deleteProperty(document, "elementFromPoint");
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -149,38 +170,73 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     await unfold();
     expect(details).toBeVisible();
     expect(screen.getByText("Einzelne Gespräche lassen sich derzeit nicht ausnehmen.")).toBeVisible();
+    await read(["c-1"]);
     await write("Hallo");
     await waitFor(() => expect(named()).toEqual(["c-1"]));
   });
 
-  it("counts a case only once its words were completely in view", async () => {
-    let tell: IntersectionObserverCallback = () => undefined;
-    const observed: Element[] = [];
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(callback: IntersectionObserverCallback) {
-          tell = callback;
-        }
-        observe(line: Element) {
-          observed.push(line);
-        }
-        disconnect() {}
-      },
-    );
-    const seen = (intersectionRatio: number) =>
-      act(() => tell([{ isIntersecting: true, intersectionRatio } as IntersectionObserverEntry], {} as IntersectionObserver));
-    notices = { ...NONE, central: CENTRAL };
-    show();
-    await waitFor(() => expect(observed).toEqual([central()]));
-    expect(shownNotices()).toEqual([]);
-    seen(0.5);
-    expect(shownNotices()).toEqual([]);
-    // The person writes all the same; the message names no notice, so nothing is recorded.
-    await write("Hallo");
-    await waitFor(() => expect(named()).toEqual([undefined]));
-    seen(1);
-    expect(shownNotices()).toEqual(["c-1"]);
+  describe("counts for a message only what could be read", () => {
+    beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const shown = async () => {
+      notices = { ...NONE, central: CENTRAL };
+      show();
+      await waitFor(() => expect(central()).toBeInTheDocument());
+    };
+
+    it("after two seconds, not before, and the person sends at once all the same", async () => {
+      await shown();
+      await pass(READ_MS - 600);
+      expect(shownNotices()).toEqual([]);
+      await write("Hallo");
+      await waitFor(() => expect(named()).toEqual([undefined]));
+      await pass(READ_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+    });
+
+    it.each<[string, () => () => void]>([
+      ["something lies over it", () => layout({ over: document.createElement("dialog") })],
+      ["a part of it is cut off", () => layout({ rows: [ROW, { ...ROW, top: window.innerHeight - 5 }] })],
+      [
+        "the keyboard of a phone takes its place",
+        () => {
+          vi.stubGlobal("visualViewport", { offsetLeft: 0, offsetTop: 200, width: 320, height: 300 });
+          return () => vi.stubGlobal("visualViewport", undefined);
+        },
+      ],
+      [
+        "the tab is not shown",
+        () => {
+          const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+          return () => state.mockRestore();
+        },
+      ],
+    ])("not while %s, and the time begins anew", async (_, disturb) => {
+      await shown();
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+      const end = disturb();
+      // What counts is the moment of sending: no look has passed yet.
+      expect(shownNotices()).toEqual([]);
+      await pass(READ_MS);
+      expect(shownNotices()).toEqual([]);
+      end();
+      await pass(READ_MS - 600);
+      expect(shownNotices()).toEqual([]);
+      await pass(600 + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+    });
+
+    it("anew for another release", async () => {
+      await shown();
+      await pass(READ_MS + LOOK_MS);
+      notices = { ...NONE, central: { ...CENTRAL, id: "c-2" } };
+      await pass(NOTICES_MS - READ_MS);
+      await waitFor(() => expect(document.querySelector('[data-debug-case="c-2"]')).toBeInTheDocument());
+      expect(shownNotices()).toEqual([]);
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-2"]);
+    });
   });
 
   it("is one notice for all cases that apply", async () => {
@@ -190,7 +246,7 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     const area = await notice();
     await waitFor(() => expect(area).toHaveTextContent("Debug: alle Nutzer bis 08.01.2027, 15:00, dieses Gespräch."));
     expect(screen.getAllByRole("region")).toEqual([area]);
-    expect(shownNotices().sort()).toEqual(["c-1", "o-1"]);
+    await read(["c-1", "o-1"]);
   });
 
   it("comes up in a page that is open, and only then a message names it", async () => {
@@ -202,6 +258,7 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     expect(shownNotices()).toEqual([]);
     await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS + 100));
     expect(central()).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(READ_MS + LOOK_MS));
     expect(shownNotices()).toEqual(["c-1"]);
     // Ended by hand: gone with the next look.
     notices = NONE;
@@ -377,6 +434,7 @@ describe("TEL-19: debug of one's own conversations", () => {
     expect(within(area).getByText("1234 5678")).toBeVisible();
     expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/conversations/k1/debug"]);
     await waitFor(() => expect(screen.getByRole("button", { name: "Einzelheiten" })).toHaveFocus());
+    await read(["o-1"]);
     await write("Hallo");
     await waitFor(() => expect(named()).toEqual(["o-1"]));
   });
@@ -511,14 +569,15 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     await userEvent.click(button()!);
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ausnehmen" }));
     expect(await screen.findByText("Dieses Gespräch ist vom Debug ausgenommen.", { selector: "#debug-excluded" })).toHaveFocus();
-    expect(shownNotices()).toEqual(["c-1"]);
+    await read(["c-1"]);
   });
 
-  it("offers to delete what was recorded since, also after debug was switched off by hand", async () => {
-    notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
+  it.each([true, false])("offers to delete what was recorded since (debug of all on: %s)", async (on) => {
+    notices = { ...NONE, can_exclude: true, central: on ? { ...CENTRAL, can_exclude: true } : null };
     own = { ...OFF, excluded: true, recorded_since: true, ended: "off", number: "12345678" };
     show();
-    await unfold();
+    if (on) await unfold();
+    else await userEvent.click(await screen.findByText(/ist ausgeschaltet/, { selector: "summary" }));
     expect(await screen.findByText(/löschen Sie, indem Sie es erneut ausnehmen/)).toBeVisible();
     await userEvent.click(button()!);
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ausnehmen" }));

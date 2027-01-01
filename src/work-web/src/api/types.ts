@@ -1083,6 +1083,8 @@ export interface DebugNotices {
   own: DebugNotice | null;
   /** What debug of one's own shows, also before it is switched on. */
   own_readable: Readable;
+  /** People may take a conversation out, also after debug of all has ended. */
+  can_exclude: boolean;
   /** A request for debug of all conversations waits for this person. */
   waiting: boolean;
 }

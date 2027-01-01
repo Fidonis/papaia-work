@@ -145,6 +145,20 @@ export function Exclusion({
 
 const EXCLUDED = "debug-excluded";
 
+/** What debug of one's own has recorded since the conversation was taken out: taking it out again
+ * deletes that, whether any debug is still on or not. */
+export function RecordedSince({ conversationId, debug }: { conversationId: string; debug: OwnDebug }) {
+  const { t } = useI18n();
+  const allowed = Boolean(useDebugNotices().data?.can_exclude);
+  if (!debug.recorded_since || !allowed) return null;
+  return (
+    <>
+      <p>{t("debug.excluded.since")}</p>
+      <Exclusion conversationId={conversationId} excluded={false} allowed />
+    </>
+  );
+}
+
 /** Why it ended, with the number, and the switch. */
 export function OwnSwitch({ conversationId, debug }: { conversationId: string; debug: OwnDebug }) {
   const { t } = useI18n();
@@ -208,10 +222,11 @@ export function ConversationDebugOff({ conversationId }: { conversationId: strin
   const notices = useDebugNotices().data;
   const debug = useConversationDebug(conversationId).data;
   if (!debug || debug.active || notices?.central || notices?.own) return null;
-  if (!debug.available && !debug.ended) return null;
+  if (!debug.available && !debug.ended && !debug.recorded_since) return null;
   return (
     <details className="debug-off">
       <summary>{t(debug.ended ? `debug.ended.${debug.ended}` : "debug.offer")}</summary>
+      <RecordedSince conversationId={conversationId} debug={debug} />
       <OwnSwitch conversationId={conversationId} debug={debug} />
       {debug.available ? (
         <>

@@ -335,6 +335,9 @@ def test_tel_21_taken_out_a_second_time_after_debug_of_ones_own(
     assert receiver.knows(MARKER)
     if by_hand:
         off(client, one(cid))
+        # Also after debug of all has ended.
+        assert client.delete(CENTRAL).status_code == 200
+        assert client.get("/api/v1/debug").json()["can_exclude"] is True
     assert client.get(one(cid)).json()["recorded_since"] is True
     state = exclude(client, cid).json()
     assert (state["active"], state["excluded"]) == (False, True)

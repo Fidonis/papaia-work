@@ -50,6 +50,8 @@ class Notices(BaseModel):
     own: Notice | None
     # What debug of one's own shows, also before it is switched on.
     own_readable: Readable
+    # People may take a conversation out, also after debug of all has ended.
+    can_exclude: bool
     # A request for debug of all conversations waits for this person to release it.
     waiting: bool
 
@@ -140,6 +142,7 @@ async def get_notices(principal: WatchingPrincipal, state: State) -> Notices:
         if own is not None and own.notice is not None and own.expires_at is not None
         else None,
         own_readable=trace_debug.readable(state.settings),
+        can_exclude=trace_deletions.can_exclude(state),
         waiting=await trace_central.waits_for(state, principal),
     )
 
