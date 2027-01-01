@@ -4,14 +4,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter } from "react-router";
 
 import { DEFAULT_SETTINGS, keys, NOTICES_MS } from "@/api/queries";
 import type { Conversation, DebugNotices as Notices, Me, OwnDebug, Readable } from "@/api/types";
 import { ConversationView } from "@/features/chat/ConversationView";
 import { TurnProvider } from "@/features/chat/turns";
 import { DebugNotices } from "@/features/debug/DebugNotices";
-import { LOOK_MS, NOTICE_HEADER, READ_MS, shownNotices } from "@/features/debug/shown";
+import { AWAY_MS, LOOK_MS, NOTICE_HEADER, READ_MS, shownNotices } from "@/features/debug/shown";
 import { I18nProvider, type Locale } from "@/i18n";
 
 const DAY = 24 * 3600;
@@ -108,6 +108,7 @@ function show({ me, locale = "de", conversation, path = "/c/k1" }: Options = {})
           <TurnProvider>
             <DebugNotices />
             <ConversationView conversationId="k1" />
+            <Link to="/c/k2">Anderes Gespräch</Link>
           </TurnProvider>
         </MemoryRouter>
       </I18nProvider>
@@ -230,17 +231,96 @@ describe("TEL-16: the notice of debug of all conversations", () => {
       ],
     ])("not while %s, and the time begins anew", async (_, disturb) => {
       await shown();
-      await pass(READ_MS + LOOK_MS);
-      expect(shownNotices()).toEqual(["c-1"]);
+      await pass(READ_MS - 600);
       const end = disturb();
-      // What counts is the moment of sending: no look has passed yet.
-      expect(shownNotices()).toEqual([]);
-      await pass(READ_MS);
+      await pass(2 * READ_MS);
       expect(shownNotices()).toEqual([]);
       end();
       await pass(READ_MS - 600);
       expect(shownNotices()).toEqual([]);
       await pass(600 + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+      // Read once, it may go behind the keyboard while the person writes.
+      const endAgain = disturb();
+      await pass(10 * READ_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+      endAgain();
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "another case comes up",
+        () => void (own = ON),
+      ],
+      [
+        "what the person writes can be read now",
+        () => void (notices = { ...NONE, central: { ...CENTRAL, readable: { ...BY_DEFAULT, written: true } } }),
+      ],
+    ])("anew when %s", async (_, change) => {
+      notices = { ...NONE, central: { ...CENTRAL, readable: { ...BY_DEFAULT, written: false } } };
+      show();
+      await waitFor(() => expect(central()).toBeInTheDocument());
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+      const before = document.querySelector(".debug-on")!.textContent;
+      change();
+      await pass(NOTICES_MS - READ_MS);
+      await waitFor(() => expect(document.querySelector(".debug-on")!.textContent).not.toBe(before));
+      expect(shownNotices()).toEqual([]);
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toContain("c-1");
+    });
+
+    it("no longer once it was taken off the page", async () => {
+      await shown();
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+      central()!.remove();
+      expect(shownNotices()).toEqual([]);
+    });
+
+    it("by the clock: a device that slept for half an hour begins anew", async () => {
+      await shown();
+      await pass(READ_MS + LOOK_MS);
+      // No timer ran and the page's own time stood still.
+      vi.setSystemTime(Date.now() + AWAY_MS);
+      expect(shownNotices()).toEqual([]);
+    });
+
+    it("anew where the notice says something else", async () => {
+      await shown();
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+      notices = { ...NONE, central: { ...CENTRAL, readable: { ...BY_DEFAULT, files: true } } };
+      await pass(NOTICES_MS - READ_MS);
+      await waitFor(() => expect(screen.getByText(/^Lesbar sind: was Sie schreiben \(auch Persönliches\), Texte aus Dateien\./)).toBeInTheDocument());
+      expect(shownNotices()).toEqual([]);
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+    });
+
+    it("anew after half an hour in the background, not after a short while", async () => {
+      await shown();
+      await pass(READ_MS + LOOK_MS);
+      const state = vi.spyOn(document, "visibilityState", "get");
+      state.mockReturnValue("hidden");
+      await pass(AWAY_MS - 60_000);
+      state.mockReturnValue("visible");
+      expect(shownNotices()).toEqual(["c-1"]);
+      state.mockReturnValue("hidden");
+      await pass(AWAY_MS + 1000);
+      state.mockReturnValue("visible");
+      expect(shownNotices()).toEqual([]);
+      state.mockRestore();
+    });
+
+    it("anew beside another conversation", async () => {
+      await shown();
+      await pass(READ_MS + LOOK_MS);
+      expect(shownNotices()).toEqual(["c-1"]);
+      await userEvent.click(screen.getByRole("link", { name: "Anderes Gespräch" }));
+      expect(shownNotices()).toEqual([]);
+      await pass(READ_MS + LOOK_MS);
       expect(shownNotices()).toEqual(["c-1"]);
     });
 
@@ -339,13 +419,13 @@ describe("TEL-16: what people are told is all there is", () => {
     de: [
       /eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/,
       /kann sie lesen/,
-      /spätestens nach 14 Tagen gelöscht/,
+      /spätestens nach 14 Tagen gelöscht, in Sicherungen erst mit deren Ablauf/,
       /erst mit der Nummer erkennbar, außer es steht im Text/,
     ],
     en: [
       /own details, project instructions, tables, and texts from files and emails/,
       /can read them/,
-      /deleted after 14 days at the latest/,
+      /deleted after 14 days at the latest, in backups only when they expire/,
       /only with the number, unless a text says it/,
     ],
   };

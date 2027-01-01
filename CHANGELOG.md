@@ -27,12 +27,12 @@ All notable changes to this project are documented in this file. The format foll
   `trace_debug_own` and the column `messages.trace_debug_id`.
 - One notice of debug above every page, without a way to close it: that what people write is
   recorded and can be read, and for whom debug is on, with the details on request. An answer comes
-  under debug only when the words of its case were in view as the message was sent. People switch
+  under debug only when the words of its case were in view for two seconds before. People switch
   debug on for one or all of their own conversations and get a number to pass on. Who releases
   debug of all conversations is told of a request that waits.
 - A conversation can be taken out of debug of all conversations, for good: what was recorded of it is
-  deleted, and its later content is replaced. Administrators can switch that off; then the notice
-  says so.
+  deleted, in backups only when they expire, and its later content is replaced. Administrators can
+  switch that off; then the notice says so.
 - The traces of a deleted conversation are deleted at the receiver (`WORK_DELETIONS_SECRET_FILE`, a
   secret of its own), also after an erasure of a person or the retention period. A receiver that is
   away never holds up a deletion. Migration 0017 adds the table `conversation_traces` and the
