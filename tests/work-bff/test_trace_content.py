@@ -29,8 +29,8 @@ from mcpfakes import FakeMcpServer, tool_call
 from test_calculation_tools import CALCULATE
 from test_mail_api import add_account
 from test_mcp import _new_conversation, _say, approve, write_catalogue
-from test_trace_debug_own import one
 from test_trace_debug_central import four_eyes, switch
+from test_trace_debug_own import one
 from test_traces import ANSWERS, DELETES, URL, USAGE, Receiver, _decide, _started, flush, transport
 from work_bff import guard, trace_central, trace_content, trace_debug, tracing
 from work_bff.db import (

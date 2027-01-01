@@ -59,6 +59,7 @@ function ModeCard({ stored }: { stored: Telemetry }) {
       queryClient.setQueryData(keys.telemetry, next);
       // The mode decides whether debug is there, and ends it.
       void queryClient.invalidateQueries({ queryKey: keys.centralDebug });
+      void queryClient.invalidateQueries({ queryKey: keys.debugNotices });
       setChosen(null);
       toast("success", t("telemetry.saved"));
     } catch (error) {

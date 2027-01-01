@@ -423,6 +423,16 @@ async def _end(
         await state.tracer.recheck()
 
 
+async def waits_for(state: AppState, principal: Principal) -> bool:
+    """A request waits that this person can release as the second one."""
+    if not rights(state, principal).approve:
+        return False
+    row = await latest(state)
+    if row is None or row.ended_at is not None or row.expires_at is not None:
+        return False
+    return row.requested_by is not None and row.requested_by != principal.sub
+
+
 async def latest(state: AppState) -> TraceDebugCentral | None:
     """The newest request, whatever became of it."""
     await tidy(state)

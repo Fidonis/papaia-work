@@ -2,7 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type Infi
 import { useCallback } from "react";
 
 import { useI18n } from "../i18n";
-import { api, setCsrfToken } from "./client";
+import { api, quietly, setCsrfToken } from "./client";
 import type {
   AccessRequest,
   AdminPreset,
@@ -19,6 +19,7 @@ import type {
   ConversationList,
   ConversationSummary,
   Dashboard,
+  DebugNotices,
   Frame,
   MailAccountList,
   MailFolderList,
@@ -28,6 +29,7 @@ import type {
   McpServerList,
   Me,
   ModelList,
+  OwnDebug,
   OwnPreset,
   OwnPresetDraft,
   OwnPresetList,
@@ -68,6 +70,8 @@ export const keys = {
   presetOptions: ["admin-preset-options"] as const,
   telemetry: ["admin-telemetry"] as const,
   centralDebug: ["admin-telemetry", "debug"] as const,
+  debugNotices: ["debug"] as const,
+  conversationDebug: (id: string) => ["conversation-debug", id] as const,
   ownPresets: ["own-presets"] as const,
   ownPreset: (id: string) => ["own-presets", "preset", id] as const,
   ownPresetOptions: ["own-presets", "options"] as const,
@@ -525,6 +529,38 @@ export function useTelemetry(enabled: boolean) {
     queryKey: keys.telemetry,
     queryFn: () => api<Telemetry>("/api/v1/admin/telemetry"),
     enabled,
+  });
+}
+
+/** How often an open page looks whether debug has begun or ended. */
+export const NOTICES_MS = 30_000;
+
+/**
+ * The notices of debug. Read again every 30 seconds while the page is visible, and as soon as it
+ * is visible again. What was read last stands while work-bff does not answer.
+ */
+export function useDebugNotices() {
+  const there = Boolean(useMe().data?.debug);
+  return useQuery({
+    queryKey: keys.debugNotices,
+    queryFn: () => quietly<DebugNotices>("/api/v1/debug"),
+    enabled: there,
+    staleTime: 0,
+    refetchInterval: NOTICES_MS,
+    refetchOnWindowFocus: "always",
+  });
+}
+
+export function useConversationDebug(id: string) {
+  const there = Boolean(useMe().data?.debug);
+  return useQuery({
+    queryKey: keys.conversationDebug(id),
+    queryFn: () => quietly<OwnDebug>(`/api/v1/conversations/${id}/debug`),
+    enabled: there,
+    staleTime: 0,
+    // While it is on: it may end in another window or with the mode of the installation.
+    refetchInterval: (query) => (query.state.data?.active ? NOTICES_MS : false),
+    retry: false,
   });
 }
 

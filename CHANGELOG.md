@@ -27,6 +27,10 @@ All notable changes to this project are documented in this file. The format foll
   and for 24 hours at most, with a random number per conversation to pass on. It stays hidden until
   the workplace shows the person a notice. Migration 0013 adds the table `trace_debug_own` and the
   column `messages.trace_debug_id`.
+- The notices of debug: of all conversations above every page for everybody, without a way to close
+  it, and of one's own with the number, the time that is left and the switch. An answer comes under
+  debug only when its notice was on the page as the message was sent. Who releases debug of all
+  conversations is told of a request that waits.
 - Content in the traces of debug: what went into a model call and came out of it, and the arguments
   and results of tool calls. The workplace replaces every text above the class of the release
   (`personal` for one's own conversations; for all `internal`, or `personal` with

@@ -67,6 +67,8 @@ export function CentralDebugCard() {
     try {
       queryClient.setQueryData(keys.centralDebug, await api<CentralDebug>(path, { method, body }));
       setReason("");
+      // The notice for everybody comes up, or goes, on this page at once.
+      void queryClient.invalidateQueries({ queryKey: keys.debugNotices });
     } catch (error) {
       setFailure(failureOf(error));
       // Somebody else may have decided meanwhile.

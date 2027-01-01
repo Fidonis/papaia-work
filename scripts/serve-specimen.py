@@ -55,6 +55,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.types import Message as ASGIMessage
 
+from work_bff import trace_central, trace_debug
 from work_bff.analysis.dataset import Limits, read_file
 from work_bff.analysis.views import default_view
 from work_bff.config import Settings
@@ -67,6 +68,8 @@ from work_bff.db import (
     PresetVersion,
     Project,
     ProjectFile,
+    TraceDebugCentral,
+    TraceDebugOwn,
     new_id,
     utcnow,
 )
@@ -238,6 +241,36 @@ def trace(state: AppState) -> dict[str, Any]:
     }
 
 
+def debug(owner: str, conversation_id: str, period: int) -> list[Any]:
+    """Debug of all conversations of the workplace, of all of the person's own and of the one
+    `/c/{id}` shows, so that the checked pages carry every notice at once."""
+    now = int(time.time())
+    every = TraceDebugOwn(id=new_id(), owner=owner, period=period, expires_at=now + 24 * 3600)
+    return [
+        TraceDebugCentral(
+            id=new_id(),
+            reason="Antworten brechen bei vielen ab.",
+            requested_by="specimen-admin",
+            requested_by_name="Bea Beispiel",
+            approved_by="specimen-confirm",
+            approved_by_name="Carl Beispiel",
+            approved_at=utcnow(),
+            period=period,
+            expires_at=now + 3 * 24 * 3600,
+        ),
+        every,
+        TraceDebugOwn(
+            id=new_id(),
+            owner=owner,
+            conversation_id=conversation_id,
+            all_id=every.id,
+            number="40718236",
+            period=period,
+            expires_at=every.expires_at,
+        ),
+    ]
+
+
 async def seed(state: AppState, folder: Path) -> dict[str, str]:
     """The person's conversations and analysis, a project and the presets; returns the ids that
     fill the page paths."""
@@ -291,11 +324,17 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
         )
         # Not the newest conversation, whose page the fixtures compare.
         db.add(ConversationProject(conversation_id=conversations[1].id, project_id=project.id))
+        central, every, here = debug(owner, newest.id, state.tracer.period)
+        db.add_all([central, every])
+        await db.flush()
+        db.add(here)
         # Imported at start: enabled, so that the next version of its source waits.
         imported = await db.get_one(Preset, IMPORTED_PRESET)
         imported.state = "enabled"
     write_presets(folder, "2", "Prüfe Betrag, Datum und Steuersatz jeder Rechnung.")
     await state.presets.refresh()
+    await trace_debug.restore(state.db.sessionmaker, state.tracer)
+    await trace_central.restore(state.db.sessionmaker, state.tracer, state.catalog, state.settings)
     return {
         "/c/{id}": newest.id,
         "/analyses/{id}": table.id,

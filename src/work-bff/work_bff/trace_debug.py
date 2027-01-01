@@ -48,11 +48,18 @@ LASTS_SECONDS = 24 * 3600
 # How long a number is kept after the end: as long as the receiver may keep content.
 KEPT_SECONDS = 14 * 24 * 3600
 WATCH_SECONDS = 60.0
+# The request of a new answer names here the notices of debug on the page, by their ids.
+NOTICE_HEADER = "X-Papaia-Debug-Notice"
 
 
 def delivered(settings: Settings) -> bool:
     """Whether an installation has it: one with a receiver, once the notice exists."""
     return NOTICE_SHOWN and bool(settings.traces_url)
+
+
+def there(settings: Settings) -> bool:
+    """Whether an installation has debug of any kind, and its pages ask for the notices."""
+    return delivered(settings) or trace_central.usable(settings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,15 +240,23 @@ async def watch(state: AppState) -> None:
     await tracing.repeat(once, WATCH_SECONDS, "debug of own conversations")
 
 
-async def start(state: AppState, place: Place) -> TurnTrace:
+def notices(header: str | None) -> frozenset[str]:
+    """The notices of debug the page showed when the person sent their message (`NOTICE_HEADER`)."""
+    return frozenset(part.strip() for part in (header or "")[:400].split(",") if part.strip())
+
+
+async def start(state: AppState, place: Place, shown: frozenset[str]) -> TurnTrace:
     """The trace of a new answer, under the debug that applies to its conversation: the person's
-    own goes before that of all, because only its traces hold the number they pass on."""
+    own goes before that of all, because only its traces hold the number they pass on.
+
+    Only under debug whose notice is among `shown`: a page that was opened before, or does not show
+    it for any other reason, gets an answer that is measured as in `quality`."""
     tracer = state.tracer
     trace = tracer.start()
     if trace.tracer is None:
         return trace
     try:
-        trace.debug_id = await _applying(state, place)
+        trace.debug_id = await _applying(state, place, shown)
         trace.conversation_id = place.conversation_id or ""
     except Exception as exc:
         # An answer never waits for the telemetry or fails with it: it is measured without debug.
@@ -249,7 +264,7 @@ async def start(state: AppState, place: Place) -> TurnTrace:
     return trace
 
 
-async def _applying(state: AppState, place: Place) -> str:
+async def _applying(state: AppState, place: Place, shown: frozenset[str]) -> str:
     """The id of the release for a new answer; empty for none."""
     tracer = state.tracer
     row = None
@@ -257,10 +272,15 @@ async def _applying(state: AppState, place: Place) -> str:
         async with state.db.sessionmaker() as db:
             found = await _find(db, tracer, place)
         row = found.row
-        if row is None and found.covered is not None:
+        if row is None and found.covered is not None and found.covered.id in shown:
             row = await _whole(_first_answer(state, place))
-    release = row or trace_central.standing(tracer)
-    return release.id if release is not None else ""
+        # One that came up under "all" is told by the notice of that too.
+        if row is not None and shown.isdisjoint({row.id, row.all_id or row.id}):
+            row = None
+    if row is not None:
+        return row.id
+    central = trace_central.standing(tracer)
+    return central.id if central is not None and central.id in shown else ""
 
 
 async def _first_answer(state: AppState, place: Place) -> TraceDebugOwn | None:
@@ -335,9 +355,10 @@ Ended = Literal["expired", "off"]
 @dataclass(frozen=True, slots=True)
 class State:
     """What the person sees: `expires_at` while it is on, else why it ended, if it ever was on; and
-    the number, which stays readable after the end."""
+    the number, which stays readable after the end. `notice` names it in `NOTICE_HEADER`."""
 
     available: bool
+    notice: str | None
     expires_at: int | None
     number: str | None
     ended: Ended | None
@@ -363,7 +384,9 @@ async def look(state: AppState, place: Place) -> State:
             number = next((row.number for row in rows if row.number is not None), None)
             ended = _why(rows[0]) if rows else None
     available = tracer.records(tracer.period)
-    return State(available, on.expires_at if on is not None else None, number, ended)
+    if on is None:
+        return State(available, None, None, number, ended)
+    return State(available, on.id, on.expires_at, number, None)
 
 
 def _why(row: TraceDebugOwn) -> Ended:

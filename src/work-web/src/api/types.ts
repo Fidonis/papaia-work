@@ -65,6 +65,8 @@ export interface Me {
   admin?: boolean;
   /** The page Verwaltung > Telemetrie is there for the person. */
   telemetry?: boolean;
+  /** There can be debug: the page asks for its notices. */
+  debug?: boolean;
   mcp?: McpInfo | null;
   files?: FilesInfo;
   voice?: VoiceInfo;
@@ -1048,6 +1050,37 @@ export interface Telemetry {
   ratings_resting?: boolean;
   /** There is debug of all conversations, or would be if the second person had a role of their own. */
   central_debug?: "on" | "no_role";
+}
+
+/** Debug that is on. A page that shows it names `id` with each message it sends. */
+export interface DebugNotice {
+  id: string;
+  expires_at: string;
+  /** The same end for a browser whose clock is wrong. */
+  seconds_left: number;
+}
+
+/** What every page tells the signed-in person about debug. */
+export interface DebugNotices {
+  /** Debug of all conversations of the workplace. */
+  central: (DebugNotice & { max_class: "internal" | "personal"; can_exclude: boolean }) | null;
+  /** Debug of all of the person's own conversations. */
+  own: DebugNotice | null;
+  /** A request for debug of all conversations waits for this person. */
+  waiting: boolean;
+}
+
+/** Debug of one's own conversations: of one, or of all. */
+export interface OwnDebug {
+  /** False while the installation records nothing. */
+  available: boolean;
+  active: boolean;
+  notice: string | null;
+  expires_at: string | null;
+  seconds_left: number | null;
+  /** Of one conversation: what the person passes on; still there after the end. */
+  number: string | null;
+  ended: "expired" | "off" | null;
 }
 
 /** Debug of all conversations: the newest request and what the signed-in person may do. */

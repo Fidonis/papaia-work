@@ -36,6 +36,7 @@ from test_traces import (
 from work_bff import trace_debug, tracing
 from work_bff.db import TraceDebugOwn
 from work_bff.erasure.person import erase_person
+from work_bff.trace_debug import NOTICE_HEADER
 
 issuer, qdrant, router = test_traces.issuer, test_traces.qdrant, test_traces.router
 services_file, mcp_client = test_traces.services_file, test_traces.mcp_client
@@ -44,7 +45,15 @@ traced = test_traces.traced
 
 ALL = "/api/v1/me/debug"
 DAY = 24 * 3600
-NEVER = {"available": True, "active": False, "expires_at": None, "number": None, "ended": None}
+NEVER = {
+    "available": True,
+    "active": False,
+    "notice": None,
+    "expires_at": None,
+    "seconds_left": None,
+    "number": None,
+    "ended": None,
+}
 
 
 class Clock:
@@ -221,7 +230,7 @@ def test_tel_05_debug_ends_after_24_hours_and_is_never_prolonged(
     state = on(client, one(cid))
     clock.now = end_of(state) - 1
     # Switching on again changes neither the end nor the number.
-    assert on(client, one(cid)) == state
+    assert on(client, one(cid)) == {**state, "seconds_left": 1}
     _say(client, cid)
     assert sent(client, receiver) == [released(state["number"])] * 2
     clock.now += 1
@@ -293,9 +302,12 @@ def test_tel_05_tel_19_all_own_conversations_each_with_its_number(
     client = traced()
     fake_llm.answer = ANSWERS
     before = _new_conversation(client)
-    assert on(client, ALL) == {
+    every = on(client, ALL)
+    assert every == {
         **NEVER,
         "active": True,
+        "notice": every["notice"],
+        "seconds_left": DAY,
         "expires_at": "2027-01-16T08:00:00Z",
     }
     last = clock.now + DAY
@@ -555,7 +567,7 @@ def test_tel_05_debug_outlives_a_restart_with_the_same_end(
 
     clock.now += 3600
     client = traced(database_url=database)
-    assert client.get(one(cid)).json() == state
+    assert client.get(one(cid)).json() == {**state, "seconds_left": DAY - 3600}
     _decide(client, cid, events, "confirm")
     assert sent(client, receiver) == [want] * 3
     clock.now += DAY
@@ -681,7 +693,9 @@ def test_tel_07_an_error_of_debug_does_not_stop_an_answer(
     client = traced()
     fake_llm.answer = ANSWERS
     cid = _new_conversation(client)
-    on(client, one(cid))
+    # The page has shown the notice already.
+    client.event_hooks["request"].clear()
+    client.headers[NOTICE_HEADER] = on(client, one(cid))["notice"]
 
     async def broken(*_: Any) -> None:
         raise RuntimeError(MARKER)

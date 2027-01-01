@@ -784,6 +784,7 @@ async def post_message(
         body.mail,
         files=body.files,
         gone=request.is_disconnected,
+        notices=trace_debug.notices(request.headers.get(trace_debug.NOTICE_HEADER)),
     )
 
 
@@ -825,6 +826,7 @@ async def edit_message(
         body.mail,
         edit,
         gone=request.is_disconnected,
+        notices=trace_debug.notices(request.headers.get(trace_debug.NOTICE_HEADER)),
     )
 
 
@@ -845,6 +847,7 @@ async def regenerate(
         None,
         body.mail,
         gone=request.is_disconnected,
+        notices=trace_debug.notices(request.headers.get(trace_debug.NOTICE_HEADER)),
     )
 
 
@@ -860,6 +863,7 @@ async def _run(
     files: list[str] | None = None,
     *,
     gone: Callable[[], Awaitable[bool]],
+    notices: frozenset[str],
 ) -> StreamingResponse:
     conversation = await _owned(state, principal, conversation_id)
     acting: Acting | None = None
@@ -872,7 +876,9 @@ async def _run(
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
-        trace = await trace_debug.start(state, trace_debug.Place(principal.sub, conversation_id))
+        trace = await trace_debug.start(
+            state, trace_debug.Place(principal.sub, conversation_id), notices
+        )
         if edit is not None:
             await check_edit(state.db.sessionmaker, conversation_id, edit)
         extra = await analysis_context(state, principal.sub, conversation_id, locale)

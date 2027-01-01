@@ -350,6 +350,17 @@ These come from papaia-kit ([kit-integration.md](kit-integration.md) §8).
 
 `tests/work-bff/test_traces.py` checks every trace against the schema of the trace contract and its reference rule (`tests/work-bff/tracecontract.py`).
 
+#### The notices of debug
+
+`api/debug.py`, `features/debug/`. **Debug begins for an answer only where its notice was on the page when the person sent the message.** So nothing is recorded that was not announced before.
+
+- **The proof.** Each notice has the id of its release. While it is on the page (`features/debug/shown.ts`), a new message, an edit and a new answer name it in the header `X-Papaia-Debug-Notice`, several with commas. The ids are taken when the person sends, not once the files are uploaded. `trace_debug.start` begins debug only under a release that is named; any other answer is measured as in `quality`. That holds for a page opened before, an older version of the page, and a second window. The header is no secret and gives no right: it only lets debug begin that is on anyway. A step that goes on after a decision belongs to the answer it began with.
+- **Debug of all conversations**: above every page, for everybody, before the first input, and without a way to close it. It says what is recorded, until when, and whether single conversations can be left out (`can_exclude`, always `false` for now).
+- **Debug of one's own**: of all own conversations above every page, of one above its composer, with the number, the time that is left and the way to end it. The switch stands folded below the composer, for this conversation unless the person chooses all. After the end it says why it ended.
+- **Open pages** ask `GET /api/v1/debug` every 30 s while they are visible, and at once when they become visible again. So a notice comes up, and goes after an end by hand, within 30 s plus the answer; one that ends by time goes to the second, by the time left that work-bff names and not by the clock of the browser. Until it comes up, the page names nothing and nothing is recorded. While work-bff does not answer, the last state stays until its end.
+- **Reading them is no activity of the person**: it does not prolong the session, and an ended session does not take the page to the sign-in.
+- **The second person** gets a line above every page while a request waits for them, with a link to *Verwaltung › Telemetrie*. The workplace sends no message: they see it when they open it.
+
 #### Content in debug
 
 `work_bff/trace_content.py`. Under a release of debug, `chat` holds the messages a model call got and what came out of it (`gen_ai.input.messages`, `gen_ai.output.messages`), and `execute_tool` the arguments and the result (`gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`). The workplace judges every text before it leaves. One that may not be shown is replaced by the notice of the contract, which names its level; the rest of the span stays. `papaia.data_class` is the highest class of what is still shown, or, with nothing left, of what was replaced, and `papaia.redaction.reason` says why.

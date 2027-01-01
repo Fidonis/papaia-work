@@ -126,6 +126,18 @@ export async function errorFrom(response: Response, sentId: string): Promise<Api
   }
 }
 
+/** A GET the page makes by itself: a session that has ended does not take the person, who may be
+ * writing, to the sign-in. Their next own request does. */
+export async function quietly<T>(path: string): Promise<T> {
+  const correlationId = newCorrelationId();
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    headers: headers("GET", false, correlationId),
+  });
+  if (!response.ok) throw await errorFrom(response, correlationId);
+  return (await response.json()) as T;
+}
+
 export async function api<T>(
   path: string,
   init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
