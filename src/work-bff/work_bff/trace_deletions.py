@@ -1,0 +1,285 @@
+"""Deletes traces at the receiver of the telemetry add-on (trace contract, version 1), and takes a
+conversation out of debug of all.
+
+**What is to be deleted** stands in `conversation_traces`: a row for each trace, written with its
+answer. When the conversation goes, the database itself empties `conversation_id`, in the same
+transaction and whoever deletes it: the person, the erasure of a person, the retention period, the
+mail module or a command of the core. So no id is lost, and a deletion in the workplace neither
+waits for the receiver nor fails with it. Nothing of such a trace leaves any more, neither spans
+nor a rating (`wanted`), also of an answer that is still being written.
+
+**Two times.** As the contract wants it, each deletion is sent until the answer is 200, and some
+minutes later once more in the same way, for a receiver that was killed while a batch was on its
+way. Only then the row goes. The step stands in work-db and outlives a restart.
+
+**The mode** of the traces does not matter here: what was sent before `off` is still deleted.
+Without a receiver, or without the secret for deletions, the rows wait.
+
+**Taken out** (`exclude`): a conversation stays out of debug of all for good. What was recorded of
+it is deleted, and from then on its content is replaced (`excluded`). It cannot be taken back,
+because later answers would show the history again.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Collection
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import httpx
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from work_bff import tracing
+from work_bff.audit import operation_event
+from work_bff.db import Conversation, ConversationTrace, Message
+from work_bff.tracing import USER, SecretError, Tracer, open_client, read_secret
+
+if TYPE_CHECKING:
+    from work_bff.guard import Acting
+    from work_bff.state import AppState
+
+logger = logging.getLogger(__name__)
+
+# Trace ids in one message, by the contract.
+MAX_IDS = 1000
+# Seconds until the second time, and that one request may take: the receiver waits for what is on
+# its way.
+SECOND_AFTER = 300
+DELETE_SECONDS = 90.0
+# Seconds between two looks for conversations that other processes deleted, and until a receiver
+# that is away is asked again; that pause doubles up to the longest.
+LOOK_SECONDS = 30.0
+FIRST_PAUSE = 1.0
+LONGEST_PAUSE = 300.0
+# Of a deletion that stays pending, smaller and smaller parts are sent after so many times, so that
+# one trace the receiver cannot delete does not hold up the others.
+WHOLE_TRIES = 3
+
+Sessions = async_sessionmaker[AsyncSession]
+
+
+async def wanted(sessionmaker: Sessions, trace_ids: Collection[str]) -> set[str]:
+    """Those of the traces that belong to a conversation that exists, and were not taken back."""
+    async with sessionmaker() as db:
+        query = select(ConversationTrace.trace_id).where(
+            ConversationTrace.trace_id.in_(trace_ids),
+            ConversationTrace.conversation_id.is_not(None),
+        )
+        return set(await db.scalars(query))
+
+
+async def count_open(sessionmaker: Sessions) -> int:
+    """The traces that are still to be deleted, also for the second time."""
+    async with sessionmaker() as db:
+        query = select(func.count()).select_from(ConversationTrace)
+        return int(await db.scalar(query.where(ConversationTrace.conversation_id.is_(None))) or 0)
+
+
+class DeletionSender:
+    """Sends the deletions of work-db one after the other."""
+
+    def __init__(
+        self,
+        sessionmaker: Sessions,
+        url: str,
+        secret_file: str,
+        *,
+        ca_file: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._sessionmaker = sessionmaker
+        self._url = f"{url.rstrip('/')}/v1/deletions"
+        self._secret_file = Path(secret_file)
+        self._http = open_client(ca_file, transport)
+        self._new = asyncio.Event()
+        self._sending = asyncio.Lock()
+        self._task: asyncio.Task[None] | None = None
+        self._down = False
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run())
+
+    def wake(self) -> None:
+        """There is something to delete; otherwise it is found within `LOOK_SECONDS`."""
+        self._new.set()
+
+    def resting(self) -> bool:
+        """The secret cannot be used: nothing is sent."""
+        try:
+            read_secret(self._secret_file)
+        except SecretError:
+            return True
+        return False
+
+    async def _run(self) -> None:
+        pause = FIRST_PAUSE
+        while True:
+            self._new.clear()
+            try:
+                taken = await self.flush()
+            except Exception as exc:
+                logger.warning("deletions of traces wait for work-db: %s", type(exc).__name__)
+                taken = False
+            if taken:
+                pause = FIRST_PAUSE
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(LOOK_SECONDS if taken else pause):
+                    await self._new.wait()
+            if not taken:
+                pause = min(pause * 2, LONGEST_PAUSE)
+
+    async def flush(self) -> bool:
+        """Sends what is due; False once the receiver cannot be asked for now."""
+        async with self._sending:
+            while batch := await self._due():
+                step, tries, trace_ids = batch
+                problem = await self._send(trace_ids)
+                if bool(problem) != self._down:
+                    # Once per outage, and never which traces.
+                    self._down = bool(problem)
+                    if problem:
+                        logger.warning("traces are not deleted at the receiver: %s", problem)
+                    else:
+                        logger.info("traces are deleted at the receiver again")
+                if problem and problem != _PENDING:
+                    return False
+                await self._note(step, tries, trace_ids, done=not problem)
+        return True
+
+    async def _due(self) -> tuple[int, int, list[str]] | None:
+        """The next message: traces at the same step that were pending equally often."""
+        row = ConversationTrace
+        due = (row.conversation_id.is_(None), row.due_at <= tracing.clock())
+        async with self._sessionmaker() as db:
+            first = (
+                await db.execute(
+                    select(row.step, row.tries).where(*due).order_by(row.tries, row.due_at).limit(1)
+                )
+            ).first()
+            if first is None:
+                return None
+            step, tries = first
+            size = max(1, MAX_IDS >> max(0, tries - WHOLE_TRIES + 1))
+            query = select(row.trace_id).where(*due, row.step == step, row.tries == tries)
+            found = await db.scalars(query.order_by(row.due_at, row.trace_id).limit(size))
+            return step, tries, list(found)
+
+    async def _note(self, step: int, tries: int, trace_ids: list[str], *, done: bool) -> None:
+        row = ConversationTrace
+        these = (row.trace_id.in_(trace_ids), row.step == step)
+        now = tracing.clock()
+        async with self._sessionmaker() as db, db.begin():
+            if not done:
+                later = now + int(min(FIRST_PAUSE * 2 ** min(tries, 10), LONGEST_PAUSE))
+                await db.execute(update(row).where(*these).values(tries=tries + 1, due_at=later))
+            elif step == 1:
+                again = now + SECOND_AFTER
+                await db.execute(update(row).where(*these).values(step=2, tries=0, due_at=again))
+            else:
+                await db.execute(delete(row).where(*these))
+
+    async def _send(self, trace_ids: list[str]) -> str:
+        """Why the traces are not deleted, empty once they are. The answer's body is not read."""
+        try:
+            auth = httpx.BasicAuth(USER, read_secret(self._secret_file))
+            async with asyncio.timeout(DELETE_SECONDS):
+                async with self._http.stream(
+                    "POST",
+                    self._url,
+                    json={"trace_ids": trace_ids},
+                    auth=auth,
+                    timeout=DELETE_SECONDS,
+                ) as response:
+                    # 200 alone says that they are gone.
+                    return "" if response.status_code == 200 else f"status {response.status_code}"
+        except SecretError:
+            return "WORK_DELETIONS_SECRET_FILE cannot be used"
+        except Exception as exc:
+            return type(exc).__name__
+
+    async def aclose(self) -> None:
+        """Waits for nothing: what is not done stands in work-db."""
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+        await self._http.aclose()
+
+
+_PENDING = "status 503"
+
+
+async def open_deletions(
+    sessionmaker: Sessions,
+    tracer: Tracer,
+    url: str,
+    ca_file: str | None,
+    secret_file: str | None,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> DeletionSender | None:
+    """The sender of the settings. Without traces or without the secret there is none; traces that
+    are still to be deleted then stay in work-db, and the log says so."""
+    if tracer.sender is None or not secret_file:
+        left = await count_open(sessionmaker)
+        if left:
+            logger.error(
+                "%d traces are still to be deleted at the receiver: they wait until "
+                "WORK_TRACES_URL and WORK_DELETIONS_SECRET_FILE can be used",
+                left,
+            )
+        elif tracer.sender is not None:
+            logger.warning("traces cannot be deleted: WORK_DELETIONS_SECRET_FILE is not set")
+        return None
+    sender = DeletionSender(sessionmaker, url, secret_file, ca_file=ca_file, transport=transport)
+    sender.start()
+    return sender
+
+
+# --- taking a conversation out of debug of all ---------------------------------------------------
+
+
+def can_exclude(state: AppState) -> bool:
+    """People may, and what was recorded can be deleted."""
+    return state.tracer.exclusion and state.deletions is not None
+
+
+async def exclude(state: AppState, acting: Acting, conversation_id: str) -> None:
+    """Takes the conversation out of debug of all. Runs to its end, also when the request is given
+    up; the deletion itself goes on in the background."""
+    await asyncio.shield(asyncio.create_task(_exclude(state, acting, conversation_id)))
+
+
+async def _exclude(state: AppState, acting: Acting, conversation_id: str) -> None:
+    async with state.db.sessionmaker() as db, db.begin():
+        taken = await db.execute(
+            update(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.debug_excluded.is_(False))
+            .values(debug_excluded=True)
+            .returning(Conversation.id)
+        )
+        if taken.scalar_one_or_none() is None:
+            return
+        await db.execute(
+            update(ConversationTrace)
+            .where(ConversationTrace.conversation_id == conversation_id)
+            .values(conversation_id=None)
+        )
+        # An answer that waits for a decision does not go on with a deleted trace, and none of the
+        # others is rated any more.
+        await db.execute(
+            update(Message)
+            .where(Message.conversation_id == conversation_id, Message.trace_id.is_not(None))
+            .values(trace_id=None, trace_span_id=None, trace_started_ns=None, trace_period=None)
+        )
+        ref = {"type": "conversation", "id": conversation_id}
+        await state.audit.record(
+            db, operation_event(acting.principal, acting.request, object_ref=ref)
+        )
+    await state.tracer.recheck()
+    if state.deletions is not None:
+        state.deletions.wake()

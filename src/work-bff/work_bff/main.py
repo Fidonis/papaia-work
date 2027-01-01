@@ -17,7 +17,7 @@ from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
-from work_bff import __version__, retention, trace_central, trace_debug, trace_mode
+from work_bff import __version__, retention, trace_central, trace_debug, trace_deletions, trace_mode
 from work_bff.api import (
     analyses,
     catalog_widgets,
@@ -159,6 +159,19 @@ def create_app(
             settings.traces_url,
             settings.traces_ca_file,
             settings.ratings_secret_file,
+            transport=traces_transport,
+        )
+        wanted_traces = partial(trace_deletions.wanted, db.sessionmaker)
+        if tracer.sender is not None:
+            tracer.sender.wanted = wanted_traces
+        if ratings is not None:
+            ratings.wanted = wanted_traces
+        deletions = await trace_deletions.open_deletions(
+            db.sessionmaker,
+            tracer,
+            settings.traces_url,
+            settings.traces_ca_file,
+            settings.deletions_secret_file,
             transport=traces_transport,
         )
         recovered = await recover_interrupted(db.sessionmaker, tracer)
@@ -330,6 +343,7 @@ def create_app(
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
             tracer=tracer,
             ratings=ratings,
+            deletions=deletions,
         )
         watching = [asyncio.create_task(trace_debug.watch(app.state.work))]
         if trace_central.usable(settings):
@@ -374,6 +388,8 @@ def create_app(
                 await oidc.aclose()
             if ratings is not None:
                 await ratings.aclose()
+            if deletions is not None:
+                await deletions.aclose()
             await tracer.aclose()
             await db.dispose()
 

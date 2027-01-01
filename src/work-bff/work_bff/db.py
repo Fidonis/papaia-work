@@ -73,6 +73,8 @@ class Conversation(Base):
     tools_own: Mapped[bool] = mapped_column(Boolean, default=False, server_default=true())
     # The person holds the memory of the platform out of it (`engine/memory.py`).
     without_memory: Mapped[bool] = mapped_column(server_default=false())
+    # Taken out of debug of all conversations (`work_bff.trace_deletions`; migration 0017).
+    debug_excluded: Mapped[bool] = mapped_column(server_default=false())
 
     messages: Mapped[list[Message]] = relationship(
         back_populates="conversation",
@@ -828,6 +830,27 @@ class TraceSetting(Base):
     # which it began.
     period: Mapped[int] = mapped_column(Integer)
     changed_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # People may take a conversation out of debug of all (migration 0017).
+    exclusion: Mapped[bool] = mapped_column(server_default=true(), default=True)
+
+
+class ConversationTrace(Base):
+    """A trace of a conversation, until the receiver has deleted it (`work_bff.trace_deletions`).
+    It stands from the start of the answer on, also for answers that were removed. The database
+    itself empties `conversation_id` when the conversation goes, whoever deletes it: from then on
+    the trace is to be deleted at the receiver."""
+
+    __tablename__ = "conversation_traces"
+
+    trace_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="SET NULL"), index=True, default=None
+    )
+    # Which of the two deletions of the contract is next, how often it was pending, and the second
+    # since 1970 from which on it is sent.
+    step: Mapped[int] = mapped_column(Integer, default=1)
+    tries: Mapped[int] = mapped_column(Integer, default=0)
+    due_at: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class TraceDebugOwn(Base):

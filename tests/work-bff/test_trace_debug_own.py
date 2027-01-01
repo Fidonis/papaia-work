@@ -48,6 +48,7 @@ DAY = 24 * 3600
 NEVER = {
     "available": True,
     "active": False,
+    "excluded": False,
     "notice": None,
     "expires_at": None,
     "seconds_left": None,

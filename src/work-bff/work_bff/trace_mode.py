@@ -26,6 +26,7 @@ async def restore(sessionmaker: async_sessionmaker[AsyncSession], tracer: Tracer
     if row is not None:
         # A mode this version does not know records nothing.
         await tracer.switch(QUALITY if row.mode == QUALITY else OFF, row.period)
+        tracer.exclusion = row.exclusion
 
 
 async def _change(state: AppState, acting: Acting, mode: Mode) -> None:
@@ -33,7 +34,9 @@ async def _change(state: AppState, acting: Acting, mode: Mode) -> None:
         if mode == state.tracer.mode:
             return
         period = state.tracer.period + 1
-        row = TraceSetting(id=_ROW, mode=mode, period=period, changed_at=utcnow())
+        row = TraceSetting(
+            id=_ROW, mode=mode, period=period, changed_at=utcnow(), exclusion=state.tracer.exclusion
+        )
         setting = {"type": "setting", "id": "trace_mode"}
         event = operation_event(acting.principal, acting.request, object_ref=setting)
         async with state.db.sessionmaker() as db, db.begin():
@@ -48,3 +51,26 @@ async def change(state: AppState, acting: Acting, mode: Mode) -> None:
     """Stores the mode with its audit row and puts it into effect. A request that is given up does
     not part the two."""
     await asyncio.shield(asyncio.create_task(_change(state, acting, mode)))
+
+
+async def allow_exclusion(state: AppState, acting: Acting, allowed: bool) -> None:
+    """Whether people may take a conversation out of debug of all. What they took out stays out."""
+    await asyncio.shield(asyncio.create_task(_allow_exclusion(state, acting, allowed)))
+
+
+async def _allow_exclusion(state: AppState, acting: Acting, allowed: bool) -> None:
+    async with state.trace_mode_lock:
+        tracer = state.tracer
+        row = TraceSetting(
+            id=_ROW,
+            mode=tracer.mode,
+            period=tracer.period,
+            changed_at=utcnow(),
+            exclusion=allowed,
+        )
+        setting = {"type": "setting", "id": "debug_exclusion"}
+        event = operation_event(acting.principal, acting.request, object_ref=setting)
+        async with state.db.sessionmaker() as db, db.begin():
+            await db.merge(row)
+            await state.audit.record(db, event)
+        tracer.exclusion = allowed

@@ -29,6 +29,13 @@ All notable changes to this project are documented in this file. The format foll
   it, and of one's own with the number, the time that is left and the switch. An answer comes under
   debug only when its notice was on the page as the message was sent. Who releases debug of all
   conversations is told of a request that waits.
+- A conversation can be taken out of debug of all conversations, for good: what was recorded of it is
+  deleted, and its later content is replaced. Administrators can switch that off; then the notice
+  says so.
+- The traces of a deleted conversation are deleted at the receiver (`WORK_DELETIONS_SECRET_FILE`, a
+  secret of its own), also after an erasure of a person or the retention period. A receiver that is
+  away never holds up a deletion. Migration 0017 adds the table `conversation_traces` and the
+  columns `conversations.debug_excluded` and `trace_settings.exclusion`.
 - Content in the traces of debug: what went into a model call and came out of it, and the arguments
   and results of tool calls. The workplace replaces every text above the class of the release
   (`personal` for one's own conversations; for all `internal`, or `personal` with

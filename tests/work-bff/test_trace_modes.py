@@ -57,6 +57,10 @@ def telemetry(response: httpx.Response) -> dict[str, Any]:
     """Without the word that there is debug of all conversations, which has its own tests."""
     found: dict[str, Any] = response.json()
     assert found.pop("central_debug") == "on"
+    assert found.pop("exclusion") is True
+    # And without what is said of deletions while the secret for them is not set.
+    assert found.pop("deletions_resting") is True
+    found.pop("deletions_open", None)
     return found
 
 

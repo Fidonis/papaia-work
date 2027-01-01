@@ -13,7 +13,7 @@ from papaia_kit.authz import Effect
 from pydantic import AwareDatetime, BaseModel
 from sqlalchemy import select
 
-from work_bff import trace_central, trace_debug, tracing
+from work_bff import trace_central, trace_debug, trace_deletions, tracing
 from work_bff.auth.deps import CurrentPrincipal, WatchingPrincipal
 from work_bff.db import Conversation
 from work_bff.guard import acting_as, require_effect
@@ -37,7 +37,7 @@ class CentralNotice(Notice):
     # Up to this class texts can be read; the others are replaced.
     max_class: Literal["internal", "personal"]
     # A person can take a conversation out of it.
-    can_exclude: bool = False
+    can_exclude: bool
 
 
 class Notices(BaseModel):
@@ -54,6 +54,8 @@ class OwnDebug(BaseModel):
     # False while the installation records nothing: then it cannot be switched on.
     available: bool
     active: bool
+    # The conversation was taken out of debug of all.
+    excluded: bool
     # What a page that shows this names with each message (`NOTICE_HEADER`).
     notice: str | None
     expires_at: AwareDatetime | None
@@ -119,6 +121,7 @@ async def get_notices(principal: WatchingPrincipal, state: State) -> Notices:
             expires_at=datetime.fromtimestamp(central.expires_at, UTC),
             seconds_left=_left(central.expires_at),
             max_class=central.max_class,
+            can_exclude=trace_deletions.can_exclude(state),
         )
         if central is not None
         else None,
@@ -139,6 +142,7 @@ async def _state(state: AppState, place: Place) -> OwnDebug:
     return OwnDebug(
         available=found.available,
         active=ends is not None,
+        excluded=found.excluded,
         notice=found.notice,
         expires_at=datetime.fromtimestamp(ends, UTC) if ends is not None else None,
         seconds_left=_left(ends) if ends is not None else None,
@@ -188,3 +192,16 @@ async def put_one(place: OwnConversation, principal: CurrentPrincipal, state: St
 @router.delete("/api/v1/conversations/{conversation_id}/debug", response_model=OwnDebug)
 async def delete_one(place: OwnConversation, principal: CurrentPrincipal, state: State) -> OwnDebug:
     return await _off(state, principal, place)
+
+
+@router.post("/api/v1/conversations/{conversation_id}/debug/exclusion", response_model=OwnDebug)
+async def exclude(place: OwnConversation, principal: CurrentPrincipal, state: State) -> OwnDebug:
+    """Takes the conversation out of debug of all, for good. What was recorded of it is deleted in
+    the background. Also while the platform is halted, and again without effect."""
+    found = await trace_debug.look(state, place)
+    if not found.excluded:
+        if not trace_deletions.can_exclude(state):
+            raise HTTPException(status.HTTP_409_CONFLICT, detail="exclusion_off")
+        acting = await acting_as(state, principal, "exclude_from_debug", Effect.WRITE)
+        await trace_deletions.exclude(state, acting, str(place.conversation_id))
+    return await _state(state, place)

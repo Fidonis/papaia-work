@@ -10,6 +10,7 @@ import { api } from "../../api/client";
 import { keys, useConversation, useConversationDebug, useDebugNotices, useMe } from "../../api/queries";
 import type { OwnDebug } from "../../api/types";
 import { Button } from "../../frame/controls";
+import { ConfirmDialog } from "../../frame/dialog";
 import { Moment } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
@@ -160,6 +161,62 @@ function MemoryHint({ conversationId }: { conversationId: string }) {
   );
 }
 
+/** While debug of all conversations is on: the way to take this one out of it, or that it is out. */
+export function ConversationExclusion({ conversationId }: { conversationId: string }) {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const central = useDebugNotices().data?.central;
+  const data = useConversationDebug(conversationId).data;
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const id = `exclusion-${conversationId}`;
+  if (!central || !data || (!data.excluded && !central.can_exclude)) return null;
+  if (data.excluded) {
+    return (
+      <p className="debug-off" id={id} tabIndex={-1}>
+        {t(data.active ? "debug.excluded.own" : "debug.excluded")}
+      </p>
+    );
+  }
+  const exclude = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const next = await api<OwnDebug>(`/api/v1/conversations/${conversationId}/debug/exclusion`, { method: "POST" });
+      queryClient.setQueryData(keys.conversationDebug(conversationId), next);
+      // Its answers have no trace any more that could be rated.
+      void queryClient.invalidateQueries({ queryKey: keys.conversation(conversationId) });
+      setAsking(false);
+      setTimeout(() => document.getElementById(id)?.focus());
+    } catch (error) {
+      setFailure(failureOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="debug-off">
+      <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
+        {t("debug.exclude")}
+      </Button>
+      {asking ? (
+        <ConfirmDialog
+          id="debug-exclude"
+          title={t("debug.exclude.title")}
+          text={t("debug.exclude.text")}
+          confirm={t("debug.exclude.confirm")}
+          danger={false}
+          busy={busy}
+          failure={<Failed failure={failure} />}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => void exclude()}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 /** The switch, and what became of the last time, below the composer. */
 export function ConversationDebugOff({ conversationId }: { conversationId: string }) {
   const { t } = useI18n();
@@ -177,7 +234,7 @@ export function ConversationDebugOff({ conversationId }: { conversationId: strin
           {t(`debug.ended.${data.ended}`)} {data.number ? <DebugNumber value={data.number} /> : null}
         </p>
       ) : null}
-      {data.ended && notices?.central ? <p>{t("debug.central.also")}</p> : null}
+      {data.ended && notices?.central && !data.excluded ? <p>{t("debug.central.also")}</p> : null}
       {data.ended && all ? <p>{t("debug.ended.once")}</p> : null}
       {data.available ? (
         <details>

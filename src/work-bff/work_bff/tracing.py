@@ -252,6 +252,10 @@ async def _unclear(items: Sequence[Outgoing]) -> None:
         item.redact(trace_content.NO_RELEASE)
 
 
+async def _all_wanted(trace_ids: Collection[str]) -> Collection[str]:
+    return trace_ids
+
+
 class SecretError(Exception):
     """The secret file cannot be used. Says nothing of its content."""
 
@@ -313,6 +317,8 @@ class Sender:
         self._content = 0
         # Replaces the content that may not be sent any more (`Tracer.clear`).
         self.clear: Callable[[Sequence[Outgoing]], Awaitable[None]] = _unclear
+        # Which of these traces may still leave: not one that is being deleted at the receiver.
+        self.wanted: Callable[[Collection[str]], Awaitable[Collection[str]]] = _all_wanted
         self._waiting = asyncio.Event()
         self._sending = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
@@ -361,11 +367,14 @@ class Sender:
             while self._queue:
                 self._current = batch = self._batch()
                 try:
+                    batch = await self._still_wanted(batch)
                     with_content = [item for item in batch if item.content is not None]
                     if with_content:
                         await self.clear(with_content)
                     if self._cut:
                         return
+                    if not batch:
+                        continue
                     # Nothing comes between the check and this.
                     problem = await self._send([item.wire() for item in batch])
                 finally:
@@ -383,6 +392,16 @@ class Sender:
                         logger.info("traces are taken again; %d spans dropped", self.dropped)
                 if problem:
                     return
+
+    async def _still_wanted(self, batch: list[Outgoing]) -> list[Outgoing]:
+        """Without the spans of traces that are deleted. What cannot be told does not leave."""
+        try:
+            async with asyncio.timeout(CHECK_SECONDS):
+                wanted = await self.wanted({item.span["traceId"] for item in batch})
+        except Exception as exc:
+            logger.warning("spans dropped, unchecked: %s", type(exc).__name__)
+            return []
+        return [item for item in batch if item.span["traceId"] in wanted]
 
     async def discard(self) -> None:
         """Drops what waits and cuts off the request under way. Once this returns, nothing that
@@ -632,11 +651,11 @@ class TurnTrace:
             earlier.end(OK if paused.status == "complete" else STOPPED)
 
 
-Kept = tuple[set[str], set[str]]
+Kept = tuple[set[str], set[str], set[str]]
 
 
 async def _nothing_kept(releases: Collection[str], conversations: Collection[str]) -> Kept:
-    return set(), set()
+    return set(), set(), set()
 
 
 class Tracer:
@@ -662,6 +681,8 @@ class Tracer:
         self.releases: dict[str, Release] = {}
         # What ended a release, as `standing` found it, until it is written down.
         self.ended: dict[str, str] = {}
+        # People may take a conversation out of debug of all.
+        self.exclusion = True
         # Why nothing can be sent although a receiver is configured.
         self.problem: Problem | None = None
 
@@ -683,13 +704,13 @@ class Tracer:
         speaks against it."""
         try:
             async with asyncio.timeout(CHECK_SECONDS):
-                releases, conversations = await self.kept(
+                releases, conversations, excluded = await self.kept(
                     {i.release_id for i in items}, {i.conversation_id for i in items}
                 )
             known = True
         except Exception as exc:
             logger.warning("content of debug is not sent, unchecked: %s", type(exc).__name__)
-            releases, conversations, known = set(), set(), False
+            releases, conversations, excluded, known = set(), set(), set(), False
         # Nothing is waited for from here on.
         standing = {r for r in releases if self._stands_now(r)}
         try:
@@ -697,7 +718,11 @@ class Tracer:
         except Exception:
             halted = True
         for item in items:
-            if known and item.conversation_id not in conversations:
+            central = (release := self.releases.get(item.release_id)) and release.scope == "central"
+            if known and (
+                item.conversation_id not in conversations
+                or (central and item.conversation_id in excluded)
+            ):
                 item.redact(trace_content.EXCLUDED)
             elif halted:
                 item.redact(trace_content.HALTED)

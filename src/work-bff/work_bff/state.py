@@ -29,6 +29,7 @@ from work_bff.me.access import MeGate
 from work_bff.presets.source import PresetSource
 from work_bff.ratings import RatingSender
 from work_bff.security import Crypto
+from work_bff.trace_deletions import DeletionSender
 from work_bff.tracing import Tracer
 from work_bff.widgets import WidgetService
 
@@ -83,6 +84,8 @@ class AppState:
     tracer: Tracer = field(default_factory=Tracer)
     # Passes the ratings of answers on; None without a receiver for them (WORK_RATINGS_SECRET_FILE).
     ratings: RatingSender | None = None
+    # Deletes traces at the receiver; None without a secret for it (WORK_DELETIONS_SECRET_FILE).
+    deletions: DeletionSender | None = None
     # Two ratings of one answer are stored and passed on in the same order.
     ratings_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # One change of its mode at a time (`work_bff.trace_mode`).

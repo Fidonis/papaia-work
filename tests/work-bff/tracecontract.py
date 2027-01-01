@@ -35,7 +35,11 @@ def own_expiry(span: dict[str, Any]) -> int:
 
 CLASSES: list[str] = CONTENT["data_classes"]
 CONTENT_FIELDS: list[str] = CONTENT["content_fields"]
-SCHEMAS = {"trace": load("trace.schema.json"), "rating": load("rating.schema.json")}
+SCHEMAS = {
+    "trace": load("trace.schema.json"),
+    "rating": load("rating.schema.json"),
+    "deletion": load("deletion.schema.json"),
+}
 VALIDATORS = {name: Draft202012Validator(schema) for name, schema in SCHEMAS.items()}
 DEFS = SCHEMAS["trace"]["$defs"]
 ATTRIBUTES: dict[str, Any] = DEFS["attributes"]["properties"]

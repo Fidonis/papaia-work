@@ -60,6 +60,11 @@ function answer(url: string, init?: RequestInit): Response {
     own = method === "PUT" ? { ...ON, notice: "a-1", number: null } : { ...OFF, ended: "off" };
     return json(own);
   }
+  if (url.endsWith("/debug/exclusion")) {
+    if (down) return json({}, down);
+    own = { ...own, excluded: true };
+    return json(own);
+  }
   if (url.endsWith("/debug")) {
     if (method === "PUT") own = ON;
     if (method === "DELETE") own = { ...OFF, number: ON.number, ended: "off" };
@@ -208,12 +213,12 @@ describe("TEL-16: what people are told is all there is", () => {
   const words: Record<Locale, [string, RegExp[], RegExp]> = {
     de: [
       "Was wird aufgezeichnet?",
-      [/eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/, /nach 14 Tagen gelöscht/, /kann sie lesen/],
+      [/eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/, /spätestens nach 14 Tagen gelöscht/, /kann sie lesen/],
       /erst mit der Nummer erkennbar, außer es steht im Text/,
     ],
     en: [
       "What is recorded?",
-      [/own details, project instructions, tables, and texts from files and mails/, /deleted after 14 days/, /can read them/],
+      [/own details, project instructions, tables, and texts from files and emails/, /deleted after 14 days at the latest/, /can read them/],
       /only with the number, unless a text says it/,
     ],
   };
@@ -353,5 +358,48 @@ describe("TEL-19: debug of one's own conversations", () => {
     show();
     expect(await screen.findByText(/ist ausgeschaltet/)).toBeInTheDocument();
     expect(screen.queryByText("Debug wieder einschalten")).not.toBeInTheDocument();
+  });
+});
+
+describe("TEL-21: a conversation taken out of debug of all", () => {
+  const button = () => screen.queryByRole("button", { name: "Dieses Gespräch ausnehmen" });
+
+  it("is taken out after a question, by keyboard, and says so", async () => {
+    notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
+    show();
+    expect(await screen.findByText(/Sie können einzelne Gespräche ausnehmen/)).toBeInTheDocument();
+    act(() => button()!.focus());
+    await userEvent.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("wird gelöscht");
+    expect(dialog).toHaveTextContent("lässt sich nicht zurücknehmen");
+    expect(requests.some((r) => r.method === "POST")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Ausnehmen" }));
+    expect(await screen.findByText(/ist vom Debug aller Gespräche ausgenommen/)).toHaveFocus();
+    expect(button()).not.toBeInTheDocument();
+    expect(requests.filter((r) => r.method === "POST").map((r) => r.url)).toEqual([
+      "/api/v1/conversations/k1/debug/exclusion",
+    ]);
+  });
+
+  it("is not offered where the administration does not allow it, and the notice says so", async () => {
+    notices = { ...NONE, central: CENTRAL };
+    show();
+    expect(await screen.findByText(/lassen sich derzeit nicht ausnehmen/)).toBeInTheDocument();
+    await screen.findByText("Problem melden: Debug einschalten");
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it("is not offered while there is no debug of all", async () => {
+    show();
+    await screen.findByText("Problem melden: Debug einschalten");
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it("says that one's own debug still records it", async () => {
+    notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
+    own = { ...ON, excluded: true };
+    show();
+    expect(await screen.findByText(/Ihr eigenes Debug zeichnet es weiter auf/)).toBeInTheDocument();
   });
 });

@@ -1048,6 +1048,11 @@ export interface Telemetry {
   resting?: "ca_file" | "secret_file";
   /** Ratings of answers are not passed on: the file with their secret cannot be used. */
   ratings_resting?: boolean;
+  /** Traces still to be deleted at the receiver, and that it is not asked: no usable secret. */
+  deletions_open?: number;
+  deletions_resting?: boolean;
+  /** People may take a conversation out of debug of all. */
+  exclusion?: boolean;
   /** There is debug of all conversations, or would be if the second person had a role of their own. */
   central_debug?: "on" | "no_role";
 }
@@ -1075,6 +1080,8 @@ export interface OwnDebug {
   /** False while the installation records nothing. */
   available: boolean;
   active: boolean;
+  /** The conversation was taken out of debug of all. */
+  excluded?: boolean;
   notice: string | null;
   expires_at: string | null;
   seconds_left: number | null;

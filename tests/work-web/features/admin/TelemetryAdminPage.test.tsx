@@ -122,6 +122,25 @@ describe("the mode of the traces", () => {
     expect(screen.queryByText(/WORK_TRACES_SECRET_FILE/)).not.toBeInTheDocument();
   });
 
+  it("lets the administration decide whether conversations can be left out", async () => {
+    stored = { mode: "quality", central_debug: "on", exclusion: true };
+    setup(<TelemetryAdminPage />);
+    const check = await screen.findByRole("checkbox", { name: /vom zentralen Debug ausnehmen/ });
+    expect(check).toBeChecked();
+    await userEvent.click(check);
+    expect(written()).toEqual([
+      { method: "PUT", url: "/api/v1/admin/telemetry/exclusion", body: { allowed: false } },
+    ]);
+  });
+
+  it("says that nothing is deleted at the receiver, and how much waits", async () => {
+    stored = { mode: "quality", deletions_resting: true, deletions_open: 3 };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/WORK_DELETIONS_SECRET_FILE/)).toBeVisible();
+    expect(screen.getByText(/noch zu löschen sind: 3/)).toBeVisible();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   it("is explained on request only", async () => {
     setup(<TelemetryAdminPage />, { locale: "en" });
     const text = await screen.findByText(/^Quality: for each answer/);

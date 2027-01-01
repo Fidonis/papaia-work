@@ -61,6 +61,7 @@ from work_bff.correlation import current_correlation_id
 from work_bff.db import (
     Conversation,
     ConversationPreset,
+    ConversationTrace,
     McpServer,
     Message,
     MessageFile,
@@ -510,6 +511,8 @@ async def prepare_turn(
         )
         trace.keep(assistant)
         db.add(assistant)
+        if assistant.trace_id is not None:
+            db.add(ConversationTrace(trace_id=assistant.trace_id, conversation_id=conversation_id))
         conversation.model = model
         conversation.updated_at = utcnow()
         await db.flush()

@@ -172,16 +172,20 @@ async def kept(
     conversations: Collection[str],
 ) -> Kept:
     """Those of the releases and conversations that work-db still holds, whatever process removed
-    the others: asked before content is sent (`Tracer.clear`)."""
+    the others, and the conversations that were taken out of debug of all: asked before content is
+    sent (`Tracer.clear`)."""
     async with sessionmaker() as db:
-        found = set(
-            await db.scalars(select(Conversation.id).where(Conversation.id.in_(conversations)))
+        rows = await db.execute(
+            select(Conversation.id, Conversation.debug_excluded).where(
+                Conversation.id.in_(conversations)
+            )
         )
+        found = {row.id: row.debug_excluded for row in rows}
         standing: set[str] = set()
         for table in (TraceDebugOwn, TraceDebugCentral):
             query = select(table.id).where(table.id.in_(releases), table.ended_at.is_(None))
             standing |= set(await db.scalars(query))
-    return standing, found
+    return standing, set(found), {key for key, excluded in found.items() if excluded}
 
 
 async def drop_deleted(state: AppState) -> None:
@@ -193,6 +197,8 @@ async def drop_deleted(state: AppState) -> None:
         async with state.trace_mode_lock, state.db.sessionmaker() as db:
             await _drop_deleted(db, state.tracer)
         await state.tracer.recheck()
+        if state.deletions is not None:
+            state.deletions.wake()
     except Exception as exc:
         logger.warning("debug of deleted conversations ends later: %s", type(exc).__name__)
 
@@ -356,6 +362,8 @@ class State:
     the number, which stays readable after the end. `notice` names it in `NOTICE_HEADER`."""
 
     available: bool
+    # The conversation was taken out of debug of all.
+    excluded: bool
     notice: str | None
     expires_at: int | None
     number: str | None
@@ -365,6 +373,12 @@ class State:
 async def look(state: AppState, place: Place) -> State:
     tracer = state.tracer
     async with state.db.sessionmaker() as db:
+        excluded = bool(
+            place.conversation_id
+            and await db.scalar(
+                select(Conversation.debug_excluded).where(Conversation.id == place.conversation_id)
+            )
+        )
         found = await _find(db, tracer, place)
         on = found.row or found.covered
         number = found.row.number if found.row is not None else None
@@ -383,8 +397,8 @@ async def look(state: AppState, place: Place) -> State:
             ended = _why(rows[0]) if rows else None
     available = tracer.records(tracer.period)
     if on is None:
-        return State(available, None, None, number, ended)
-    return State(available, on.id, on.expires_at, number, None)
+        return State(available, excluded, None, None, number, ended)
+    return State(available, excluded, on.id, on.expires_at, number, None)
 
 
 def _why(row: TraceDebugOwn) -> Ended:
