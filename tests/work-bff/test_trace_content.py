@@ -10,6 +10,7 @@ import asyncio
 import base64
 import json
 import logging
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -143,7 +144,8 @@ def _question(client: TestClient, level: str, **_: Any) -> str:
 
 def _notes(client: TestClient, level: str, **_: Any) -> str:
     """The person's own notes stand in the instructions of every step."""
-    client.patch("/api/v1/me/settings", json={"about_me": MARKER})
+    response = client.patch("/api/v1/me/settings", json={"about_me": MARKER})
+    assert response.status_code == 200, response.text
     cid = _new_conversation(client)
     on(client, cid)
     _say(client, cid)
@@ -753,6 +755,107 @@ def test_tel_05_any_other_limit_of_debug_of_all_is_internal_and_logged(
     assert chat["papaia.debug.max_class"] == ("personal" if value == "personal" else "internal")
     wrong = value in ("confidential", "Personal")
     assert ("WORK_TRACES_CENTRAL_MAX_CLASS" in logs.text) == wrong
+
+
+def _preset(client: TestClient, *tools: str) -> str:
+    body = {
+        "language": "de",
+        "title": "Mein Angebot",
+        "description": "Schreibt Angebote",
+        "instructions": f"Beachte {MARKER}.",
+        "tools": list(tools),
+        "model": None,
+        "examples": [],
+    }
+    created = client.post("/api/v1/own-presets", json=body)
+    assert created.status_code == 201, created.text
+    started = client.post("/api/v1/conversations", json={"preset": created.json()["id"]})
+    assert started.status_code == 201, started.text
+    return str(started.json()["id"])
+
+
+def _own_settings(client: TestClient, field: str) -> str:
+    response = client.patch("/api/v1/me/settings", json={field: MARKER})
+    assert response.status_code == 200, response.text
+    return _new_conversation(client)
+
+
+def _own_project(client: TestClient, field: str) -> str:
+    body = {"name": "Angebote", "instructions": "Kurz.", field: MARKER}
+    project = client.post("/api/v1/projects", json=body)
+    assert project.status_code == 201, project.text
+    started = client.post("/api/v1/conversations", json={"project": project.json()["id"]})
+    return str(started.json()["id"])
+
+
+PARTS: dict[str, Callable[[TestClient], str]] = {
+    "about me": lambda client: _own_settings(client, "about_me"),
+    "answer style": lambda client: _own_settings(client, "answer_style"),
+    "own template": _preset,
+    "project name": lambda client: _own_project(client, "name"),
+    "project instructions": lambda client: _own_project(client, "instructions"),
+    "mail": lambda client: _mail(client, "internal"),
+    "operator": _new_conversation,
+}
+
+
+@pytest.mark.parametrize("part", list(PARTS))
+def test_tel_06_tel_20_debug_of_all_shows_of_the_instructions_what_the_organisation_wrote(
+    debugged: Factory,
+    fake_llm: FakeLiteLLM,
+    receiver: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    part: str,
+) -> None:
+    """What a person wrote about themselves or for their own work is personal there, and so is the
+    answer that saw it. The model gateway is asked with the same class as ever."""
+    settings: dict[str, Any] = {"mail_credentials_key": MAIL_KEY, "mail_data_class": "internal"}
+    if part == "operator":
+        settings["system_prompt"] = f"Sie helfen bei {MARKER}."
+    client = debugged(**settings)
+    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", part == "mail")
+    cid = PARTS[part](client) if part != "mail" else ""
+    release_all(client)
+    if part == "mail":
+        monkeypatch.setattr(sys.modules[__name__], "on", lambda *_: None)
+        _mail(client, "internal")
+    else:
+        _say(client, cid, "Wie geht das?")
+    assert MARKER in fake_llm.requests[-1]["messages"][0]["content"]
+    assert fake_llm.classes == ["internal"]
+    (chat,) = calls(client, receiver)
+    operator = part == "operator"
+    assert (MARKER in json.dumps(chat)) == operator
+    assert texts(chat, OUTPUT) == ["Fertig."] if operator else [notice("personal")]
+    # The rules and the question are internal and show in any case.
+    assert "Heute ist" in chat[INPUT] or operator
+    assert texts(chat, INPUT)[-1] in ("Wie geht das?", "Was ist neu?")
+    assert chat["papaia.data_class"] == "internal"
+
+
+def test_tel_20_instructions_that_changed_while_a_step_waited_are_hidden(
+    debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver
+) -> None:
+    """A deleted template is taken out of the kept instructions: the parts are then not where they
+    were, and none is taken for another."""
+    client = debugged()
+    approve(client, "qdrant", ["search", "delete_collection"], default_on=True)
+    response = client.patch("/api/v1/me/settings", json={"about_me": "Kennwort Nordwind"})
+    assert response.status_code == 200, response.text
+    cid = _preset(client, "qdrant")
+    release_all(client)
+    fake_llm.queue = [DELETES, ANSWERS]
+    events = _say(client, cid)
+    calls(client, receiver)
+    own = client.get("/api/v1/own-presets").json()
+    (kept,) = own["items"] if isinstance(own, dict) else own
+    assert client.delete(f"/api/v1/own-presets/{kept['id']}").is_success
+    _decide(client, cid, events, "decline")
+    last = calls(client, receiver)[-1]
+    assert "Kennwort Nordwind" in fake_llm.requests[-1]["messages"][0]["content"]
+    assert MARKER not in fake_llm.requests[-1]["messages"][0]["content"]
+    assert "Nordwind" not in json.dumps(last)
+    assert texts(last, INPUT)[0] == notice(None)
 
 
 @pytest.mark.parametrize("change", ["four eyes", "unreadable", "deleted", "ended"])

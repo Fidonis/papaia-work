@@ -422,12 +422,14 @@ def test_tel_06_no_person_and_no_content_leaves_the_workplace(
     receiver: Receiver,
 ) -> None:
     client = traced()
-    client.patch("/api/v1/me/settings", json={"about_me": MARKER})
+    about = client.patch("/api/v1/me/settings", json={"about_me": MARKER})
+    assert about.json()["about_me"] == MARKER, about.text
     cid = _started(client)
     qdrant.result_text = MARKER
     answer = [delta(MARKER, reasoning=MARKER), USAGE, "[DONE]"]
     fake_llm.queue = [SEARCHES, DELETES, answer]
     _decide(client, cid, _say(client, cid, f"{MARKER}?"), "confirm")
+    assert MARKER in fake_llm.requests[0]["messages"][0]["content"]
     flush(client)
     assert len(receiver.spans()) == 6
 

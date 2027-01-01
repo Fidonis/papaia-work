@@ -84,7 +84,16 @@ from work_bff.engine.tools import CALL_KEY, ToolBox, ToolOutcome, ToolRef, frame
 from work_bff.errors import Path, Source, class_of, shown_code, translate
 from work_bff.files.extract import FileRefused
 from work_bff.mcp import directory
-from work_bff.trace_content import INSTRUCTIONS, Mark, ModelCall, Transcript, combined, whole
+from work_bff.trace_content import (
+    PERSONAL,
+    Mark,
+    ModelCall,
+    Origin,
+    Part,
+    Transcript,
+    combined,
+    whole,
+)
 from work_bff.tracing import (
     OK,
     STOPPED,
@@ -557,9 +566,12 @@ async def prepare_turn(
             ),
         )
         context = [{"role": "system", "content": instructions}, *earlier.messages]
-        # Notes, a project, files, a mailbox or a table may be part of the instructions: they
-        # have the class of the step, which counts all of them.
-        instructed = whole(combined([INSTRUCTIONS, turn_class]), trace.debug_id)
+        # For the traces alone: the class of each part of the instructions. Instructions that do
+        # not say it may hold anything of the step.
+        parts = getattr(instructions, "parts", None) or (
+            (len(instructions), combined([PERSONAL, turn_class])),
+        )
+        instructed = tuple(Part(n, Origin(level, trace.debug_id)) for n, level in parts)
         return PreparedTurn(
             conversation_id=conversation_id,
             assistant_id=assistant.id,
