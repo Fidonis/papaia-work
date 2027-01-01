@@ -551,7 +551,11 @@ def test_a_page_without_a_row_marks_none(signed_in: TestClient) -> None:
 def test_every_page_of_the_route_table_is_a_document(
     make_client: Callable[..., TestClient],
 ) -> None:
-    client = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
+    client = make_client(
+        dev_user_roles="work-admin",
+        mail_credentials_key=MAIL_KEY,
+        traces_url="https://telemetry.test",
+    )
     client.get("/auth/login", follow_redirects=False)
     texts = frame_texts("de")
     for page in PAGES:
@@ -1011,7 +1015,11 @@ def test_the_front_end_gets_the_route_table_of_the_frame(
 def test_the_route_table_has_every_page_and_the_language_of_the_page(
     make_client: Callable[..., TestClient],
 ) -> None:
-    client = make_client(dev_user_roles="work-admin", mail_credentials_key=MAIL_KEY)
+    client = make_client(
+        dev_user_roles="work-admin",
+        mail_credentials_key=MAIL_KEY,
+        traces_url="https://telemetry.test",
+    )
     client.get("/auth/login", follow_redirects=False)
     body = client.get("/api/v1/frame", headers={"Accept-Language": "en"}).json()
     assert body["lang"] == "en"
