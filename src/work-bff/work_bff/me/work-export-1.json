@@ -104,6 +104,10 @@
                   "type": "array",
                   "items": {"type": "string"}
                 },
+                "rating": {
+                  "description": "Of an answer: how the person rated it. Absent: not rated, or taken back.",
+                  "enum": ["up", "down"]
+                },
                 "tools_not_offered": {
                   "description": "Of an answer, with the knowledge map bound: the notes on tool servers that were not offered. `title` is empty for a note about the map as a whole (`map_unreachable`, `map_refused`) and about further servers (`more`, with `count`).",
                   "type": "array",

@@ -63,6 +63,8 @@ export interface Me {
   mail: MailInfo;
   /** The person may approve MCP servers (Verwaltung > Anbindungen freischalten). */
   admin?: boolean;
+  /** The page Verwaltung > Telemetrie is there for the person. */
+  telemetry?: boolean;
   mcp?: McpInfo | null;
   files?: FilesInfo;
   voice?: VoiceInfo;
@@ -221,7 +223,13 @@ export interface Message {
   file_notes?: FileNote[];
   /** Of an answer: the tool servers chosen for its question. */
   tool_picks?: ToolPick[];
+  /** Of an answer: the person can rate it now, and how they did. */
+  rateable?: boolean;
+  rating?: Thumb | null;
 }
+
+/** How a person rated an answer. */
+export type Thumb = "up" | "down";
 
 /** A tool server chosen automatically for a question. */
 export interface ToolPick {
@@ -1029,4 +1037,38 @@ export interface OwnPresetDraft {
   left_out_other: number;
   model_left_out: string | null;
   whole_servers: boolean;
+}
+
+/** What the installation records for the telemetry add-on. */
+export interface Telemetry {
+  mode: "off" | "quality";
+  /** The file that cannot be used, while nothing is sent for that reason. */
+  resting?: "ca_file" | "secret_file";
+  /** Ratings of answers are not passed on: the file with their secret cannot be used. */
+  ratings_resting?: boolean;
+  /** There is debug of all conversations, or would be if the second person had a role of their own. */
+  central_debug?: "on" | "no_role";
+}
+
+/** Debug of all conversations: the newest request and what the signed-in person may do. */
+export interface CentralDebug {
+  /** False while nothing is recorded. */
+  available: boolean;
+  /** A second person has to release it. */
+  four_eyes: boolean;
+  may_request: boolean;
+  may_approve: boolean;
+  latest: {
+    id: string;
+    state: "open" | "active" | "declined" | "ended";
+    reason: string | null;
+    requested_by: string | null;
+    requested_at: string;
+    approved_by: string | null;
+    approved_at: string | null;
+    self_approved: boolean;
+    expires_at: string | null;
+    ended_at: string | null;
+    ended: "declined" | "lapsed" | "hand" | "expired" | "four_eyes" | "unreadable" | "mode" | null;
+  } | null;
 }
