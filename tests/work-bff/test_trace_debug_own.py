@@ -64,12 +64,6 @@ class Clock:
         return self.now
 
 
-@pytest.fixture(autouse=True)
-def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As once the workplace has the switch and the notice."""
-    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", True)
-
-
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     found = Clock()
@@ -194,9 +188,7 @@ def test_tel_16_without_the_notice_there_is_no_debug_of_ones_own(
     cid = _new_conversation(client)
     on(client, one(cid))
     on(client, ALL)
-    monkeypatch.undo()
-    assert trace_debug.NOTICE_SHOWN is False
-    monkeypatch.setattr(tracing, "clock", clock)
+    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", False)
     client = traced(database_url=database)
     fake_llm.answer = ANSWERS
     _say(client, cid, MARKER)

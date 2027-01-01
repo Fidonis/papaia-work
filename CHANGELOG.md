@@ -18,15 +18,13 @@ All notable changes to this project are documented in this file. The format foll
   choose for the installation between "Qualität" (the default) and "Aus". "Aus" also ends the
   traces of answers that are being written or wait for a confirmation. Each change is an audit row.
   Migration 0012 adds the table `trace_settings` and the column `messages.trace_period`.
-- Debug of all conversations, prepared and not in use yet: an administrator asks for it with a
-  reason, a second person with the role `papaia-confirm` (`WORK_CONFIRM_ROLE`) releases it, or the
-  administrator alone while the platform's `approvals.four_eyes` is off. It ends after 7 days at
-  most. It stays hidden until the workplace shows a notice to everybody. Migration 0014 adds the
-  table `trace_debug_central`.
-- Debug of one's own conversations, prepared and not in use yet, for one or all: until switched off
-  and for 24 hours at most, with a random number per conversation to pass on. It stays hidden until
-  the workplace shows the person a notice. Migration 0013 adds the table `trace_debug_own` and the
-  column `messages.trace_debug_id`.
+- Debug of all conversations: an administrator asks for it with a reason, a second person with
+  the role `papaia-confirm` (`WORK_CONFIRM_ROLE`) releases it, or the administrator alone while
+  the platform's `approvals.four_eyes` is off. It ends after 7 days at most. Migration 0014 adds
+  the table `trace_debug_central`.
+- Debug of one's own conversations, for one or all: until switched off and for 24 hours at most,
+  with a random number per conversation to pass on. Migration 0013 adds the table
+  `trace_debug_own` and the column `messages.trace_debug_id`.
 - The notices of debug: of all conversations above every page for everybody, without a way to close
   it, and of one's own with the number, the time that is left and the switch. An answer comes under
   debug only when its notice was on the page as the message was sent. Who releases debug of all

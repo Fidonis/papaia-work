@@ -41,13 +41,6 @@ ADMIN = ("work-user", "work-admin")
 CONFIRM = ("work-user", "papaia-confirm")
 
 
-@pytest.fixture(autouse=True)
-def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As once the workplace shows everybody the notice."""
-    monkeypatch.setattr(trace_central, "NOTICE_SHOWN", True)
-    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", True)
-
-
 def as_(client: TestClient, sub: str, roles: tuple[str, ...] = ADMIN) -> None:
     state = client.app.state.work  # type: ignore[attr-defined]
     tokens = {"access_token": FakeIssuer().person_token(), "access_expires_at": time.time() + 300}
@@ -612,8 +605,7 @@ def test_tel_05_without_the_notice_for_everybody_it_cannot_be_used(
     client = ready("off")
     assert client.get("/api/v1/admin/telemetry").json()["central_debug"] == "on"
     ask(client)
-    monkeypatch.undo()  # as the workplace is delivered
-    assert trace_central.NOTICE_SHOWN is False
+    monkeypatch.setattr(trace_central, "NOTICE_SHOWN", False)
     database = client.app.state.work.settings.database_url  # type: ignore[attr-defined]
     client = ready("off", database_url=database)
     _hidden(client)

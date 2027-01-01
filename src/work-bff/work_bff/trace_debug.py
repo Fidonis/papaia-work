@@ -11,8 +11,6 @@ The end is not in the spans: all conversations of a person may share it, and it 
 row of the switch. What they say instead comes from the end of the span (`tracing._shown_until`).
 
 work-db holds the state; `Tracer.releases` those in effect, for the spans of answers under way.
-
-**Not in use yet**: see `NOTICE_SHOWN`.
 """
 
 from __future__ import annotations
@@ -38,11 +36,11 @@ from work_bff.tracing import Kept, Release, Tracer, TurnTrace
 
 logger = logging.getLogger(__name__)
 
-# The traces of debug hold content, and a person has to be told before the first is recorded. The
-# workplace has neither the switch nor the notice yet, so this has no API and no effect, also where
-# work-db holds a release. Not a setting, so that no installation switches it on by itself; the
-# change that adds the notice sets it to True.
-NOTICE_SHOWN: bool = False
+# The workplace tells the person that debug is on before the first content is recorded
+# (`work_bff.api.debug`, `features/debug` of the front end). Without that debug must not run: with
+# False it has no API, no page and no effect, also where work-db holds a release. Not a setting, so
+# that no installation changes it.
+NOTICE_SHOWN: bool = True
 
 LASTS_SECONDS = 24 * 3600
 # How long a number is kept after the end: as long as the receiver may keep content.

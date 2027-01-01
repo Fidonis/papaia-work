@@ -53,9 +53,17 @@ PATH = "/api/v1/admin/telemetry"
 PAGE = "/admin/telemetry"
 
 
+def telemetry(response: httpx.Response) -> dict[str, Any]:
+    """Without the word that there is debug of all conversations, which has its own tests."""
+    found: dict[str, Any] = response.json()
+    assert found.pop("central_debug") == "on"
+    return found
+
+
 def switch(client: TestClient, mode: str) -> None:
     response = client.put(PATH, json={"mode": mode})
-    assert (response.status_code, response.json()) == (200, {"mode": mode}), response.text
+    assert response.status_code == 200, response.text
+    assert telemetry(response) == {"mode": mode}
 
 
 def _marked_answer(client: TestClient, fake_llm: FakeLiteLLM, qdrant: FakeMcpServer) -> None:
@@ -84,7 +92,7 @@ def test_tel_04_in_quality_the_marker_is_nowhere(
     receiver: Receiver,
 ) -> None:
     client = traced(file_data_class="internal")
-    assert client.get(PATH).json() == {"mode": "quality"}
+    assert telemetry(client.get(PATH)) == {"mode": "quality"}
     _marked_answer(client, fake_llm, qdrant)
     flush(client)
     spans = receiver.spans()
@@ -253,10 +261,10 @@ def test_tel_10_the_mode_outlives_a_restart(
     switch(client, "off")
 
     client = traced(database_url=database)
-    assert client.get(PATH).json() == {"mode": "off"}
+    assert telemetry(client.get(PATH)) == {"mode": "off"}
     switch(client, "quality")
     client = traced(database_url=database)
-    assert client.get(PATH).json() == {"mode": "quality"}
+    assert telemetry(client.get(PATH)) == {"mode": "quality"}
     _decide(client, cid, events, "confirm")
     flush(client)
     assert receiver.requests == []
@@ -302,7 +310,7 @@ def test_tel_04_only_administrators_see_and_change_it(traced: Callable[..., Test
     sign_in(client, admin=False)
     assert _seen(client) == (403, 403, 404, False, False)
     sign_in(client)
-    assert client.get(PATH).json() == {"mode": "quality"}
+    assert telemetry(client.get(PATH)) == {"mode": "quality"}
     del client.headers["X-CSRF-Token"]
     assert client.put(PATH, json={"mode": "off"}).status_code == 409  # as for every change
 
@@ -337,11 +345,11 @@ def test_tel_10_the_page_is_told_which_file_keeps_the_traces_back(
     traced: Callable[..., TestClient], receiver: Receiver, tmp_path: Path
 ) -> None:
     client = traced(traces_ca_file=str(tmp_path / "missing.crt"))
-    assert client.get(PATH).json() == {"mode": "quality", "resting": "ca_file"}
+    assert telemetry(client.get(PATH)) == {"mode": "quality", "resting": "ca_file"}
     secret = tmp_path / "secret"
     client = traced(traces_secret_file=str(secret))
-    assert client.get(PATH).json() == {"mode": "quality", "resting": "secret_file"}
+    assert telemetry(client.get(PATH)) == {"mode": "quality", "resting": "secret_file"}
     # It is read for each request: putting it right is enough.
     secret.write_text("s" * 32, encoding="ascii")
-    assert client.get(PATH).json() == {"mode": "quality"}
+    assert telemetry(client.get(PATH)) == {"mode": "quality"}
     assert client.put(PATH, json={"mode": "off", "resting": None}).status_code == 422

@@ -23,7 +23,7 @@ from mefakes import EXPORT_SCHEMA_FILE
 from test_audit_halt import _halt
 from test_conversations import _session_for
 from test_mcp import _new_conversation, _say, sign_in
-from test_trace_modes import PATH, switch
+from test_trace_modes import PATH, switch, telemetry
 from test_traces import ANSWERS, DELETES, MARKER, URL, _decide, _started, _stored, flush
 from work_bff import ratings, tracing
 from work_bff.ratings import RatingSender, open_ratings
@@ -480,13 +480,13 @@ def test_tel_11_the_page_is_told_that_ratings_are_kept_back(
 ) -> None:
     secret = tmp_path / "other-secret"
     client = rated(ratings_secret_file=str(secret))
-    assert client.get(PATH).json() == {"mode": "quality", "ratings_resting": True}
+    assert telemetry(client.get(PATH)) == {"mode": "quality", "ratings_resting": True}
     secret.write_text("too short", encoding="ascii")
-    assert client.get(PATH).json() == {"mode": "quality", "ratings_resting": True}
+    assert telemetry(client.get(PATH)) == {"mode": "quality", "ratings_resting": True}
     secret.write_text(SECRET, encoding="ascii")
-    assert client.get(PATH).json() == {"mode": "quality"}
+    assert telemetry(client.get(PATH)) == {"mode": "quality"}
     # Without the setting there is nothing to tell.
-    assert traced().get(PATH).json() == {"mode": "quality"}
+    assert telemetry(traced().get(PATH)) == {"mode": "quality"}
 
 
 async def test_tel_11_switching_off_drops_what_waits_and_cuts_off_the_request(

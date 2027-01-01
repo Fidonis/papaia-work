@@ -32,7 +32,7 @@ from test_mcp import _new_conversation, _say, approve, write_catalogue
 from test_trace_debug_central import four_eyes, switch
 from test_trace_debug_own import one
 from test_traces import ANSWERS, DELETES, URL, USAGE, Receiver, _decide, _started, flush, transport
-from work_bff import guard, trace_central, trace_content, trace_debug, tracing
+from work_bff import guard, trace_content, trace_debug, tracing
 from work_bff.db import (
     Conversation,
     Message,
@@ -64,13 +64,6 @@ MARKER = test_traces.MARKER
 ALLOWED, TOO_HIGH, UNKNOWN = "personal", "confidential", "off-the-scale"
 SEARCH = "qdrant__search"
 Factory = Callable[..., TestClient]
-
-
-@pytest.fixture(autouse=True)
-def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As once the workplace tells people that debug is on."""
-    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", True)
-    monkeypatch.setattr(trace_central, "NOTICE_SHOWN", True)
 
 
 @pytest.fixture(autouse=True)

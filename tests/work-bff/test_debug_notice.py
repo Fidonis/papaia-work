@@ -28,7 +28,7 @@ issuer, qdrant, router = test_traces.issuer, test_traces.qdrant, test_traces.rou
 services_file, mcp_client = test_traces.services_file, test_traces.mcp_client
 receiver, papaia_chat = test_traces.receiver, test_traces.papaia_chat
 traced, clock = test_traces.traced, test_trace_debug_own.clock
-ready, _notice = test_trace_debug_central.ready, test_trace_debug_central._notice
+ready = test_trace_debug_central.ready
 
 NOTICES = "/api/v1/debug"
 NONE = {"central": None, "own": None, "waiting": False}

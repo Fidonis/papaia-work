@@ -8,8 +8,6 @@ audit row marks. What one person released alone ends once the setting is on.
 
 It ends by hand, after 7 days (3 when the workplace was just installed), or with a change of the
 trace mode; `off` allows none. Only answers that begin after the release belong to it.
-
-**Not in use yet**: see `NOTICE_SHOWN`.
 """
 
 from __future__ import annotations
@@ -41,10 +39,11 @@ from work_bff.tracing import Release, Tracer
 
 logger = logging.getLogger(__name__)
 
-# The workplace does not yet tell everybody in it that debug is on, and without that it must not
-# run: it has no API, no page and no effect, also where work-db holds a release. Not a setting, so
-# that no installation switches it on by itself; the change that adds the notice sets it to True.
-NOTICE_SHOWN: bool = False
+# The workplace tells everybody in it that debug is on before the first content is recorded
+# (`work_bff.api.debug`, `features/debug` of the front end). Without that debug must not run: with
+# False it has no API, no page and no effect, also where work-db holds a release. Not a setting, so
+# that no installation changes it.
+NOTICE_SHOWN: bool = True
 
 LASTS = timedelta(days=7)
 # How long the workplace counts as just installed, and how long debug lasts that begins then.
