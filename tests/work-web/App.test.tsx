@@ -28,7 +28,7 @@ function sources(dir: string): string[] {
 }
 
 describe("the pages of the front end", () => {
-  const routes = appRoutes({ admin: true, mail: true });
+  const routes = appRoutes({ admin: true, mail: true, telemetry: true });
 
   it("are the pages of ui/pages.yaml", () => {
     const listed = listedPaths();
@@ -75,7 +75,7 @@ describe("the pages of the front end", () => {
 
   it("are not found without their right, as work-bff answers them", () => {
     const limited = appRoutes({ admin: false, mail: false });
-    for (const path of ["/admin/integrations", "/admin/integrations/x", "/admin/presets", "/admin/presets/x", "/mail/a/b"]) {
+    for (const path of ["/admin/integrations", "/admin/integrations/x", "/admin/presets", "/admin/presets/x", "/admin/telemetry", "/mail/a/b"]) {
       const element = matchRoutes(limited, path)?.at(-1)?.route.element as { type?: unknown } | undefined;
       expect(element?.type, path).toBe(NotFound);
     }

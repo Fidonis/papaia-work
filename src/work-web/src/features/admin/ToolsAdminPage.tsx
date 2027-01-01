@@ -183,6 +183,11 @@ export function ToolsAdminPage() {
           <Link to="/admin/presets" className="pk-btn" data-pk-variant="secondary" data-pk-size="sm">
             {t("presets.manage")}
           </Link>
+          {me.data.telemetry ? (
+            <Link to="/admin/telemetry" className="pk-btn" data-pk-variant="secondary" data-pk-size="sm">
+              {t("telemetry.manage")}
+            </Link>
+          ) : null}
         </div>
         {servers.data && !servers.data.credentials ? (
           <Notice tone="info">{t("admin.noCredentials")}</Notice>

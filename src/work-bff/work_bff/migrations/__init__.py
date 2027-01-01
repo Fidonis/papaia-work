@@ -35,6 +35,13 @@ from work_bff.migrations import (
     m0008_add_conversation_without_memory,
     m0009_add_projects,
     m0010_add_message_tool_files,
+    m0011_add_message_trace,
+    m0012_add_trace_settings,
+    m0013_add_own_trace_debug,
+    m0014_add_central_trace_debug,
+    m0015_add_message_rating,
+    m0016_add_content_classes,
+    m0017_add_trace_deletions,
 )
 from work_bff.migrations.model import (
     VERSION_TABLE,
@@ -69,6 +76,13 @@ MIGRATIONS: tuple[Migration, ...] = (
     m0008_add_conversation_without_memory.MIGRATION,
     m0009_add_projects.MIGRATION,
     m0010_add_message_tool_files.MIGRATION,
+    m0011_add_message_trace.MIGRATION,
+    m0012_add_trace_settings.MIGRATION,
+    m0013_add_own_trace_debug.MIGRATION,
+    m0014_add_central_trace_debug.MIGRATION,
+    m0015_add_message_rating.MIGRATION,
+    m0016_add_content_classes.MIGRATION,
+    m0017_add_trace_deletions.MIGRATION,
 )
 
 # Key of PostgreSQL's advisory lock of the migration: "work-db\x00" as a 64-bit integer.

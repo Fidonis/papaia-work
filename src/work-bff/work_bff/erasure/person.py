@@ -49,6 +49,8 @@ from work_bff.db import (
     Preference,
     Preset,
     Project,
+    TraceDebugCentral,
+    TraceDebugOwn,
     WebSession,
     as_utc,
 )
@@ -201,6 +203,7 @@ OWN_SUBJECT_COLUMNS: tuple[Any, ...] = (
     PendingAction.owner,
     Preset.owner,
     Project.owner,
+    TraceDebugOwn.owner,
     WebSession.sub,
     MeRequest.sub,
     MeReceipt.sub,
@@ -210,6 +213,9 @@ ADMIN_SUBJECT_COLUMNS: tuple[Any, ...] = (
     McpTool.approved_by,
     McpAccessGrant.granted_by,
     McpAccessRequest.decided_by,
+    TraceDebugCentral.requested_by,
+    TraceDebugCentral.approved_by,
+    TraceDebugCentral.ended_by,
 )
 
 
@@ -422,7 +428,25 @@ async def erase_person(db: AsyncSession, sub: str) -> Erased:
     # The person's projects; their files and the chats' membership go with them.
     result = await db.execute(delete(Project).where(Project.owner == sub))
     erased.add("projects", _rows(result))
-    for column in (McpServer.approved_by, McpTool.approved_by, McpAccessRequest.decided_by):
+    # Debug of their own conversations.
+    result = await db.execute(delete(TraceDebugOwn).where(TraceDebugOwn.owner == sub))
+    erased.add("settings", _rows(result))
+    await db.execute(
+        update(TraceDebugCentral).where(TraceDebugCentral.requested_by == sub).values(reason=None)
+    )
+    for named, name in (
+        (TraceDebugCentral.requested_by, TraceDebugCentral.requested_by_name),
+        (TraceDebugCentral.approved_by, TraceDebugCentral.approved_by_name),
+    ):
+        await db.execute(update(TraceDebugCentral).where(named == sub).values({name.key: None}))
+    for column in (
+        McpServer.approved_by,
+        McpTool.approved_by,
+        McpAccessRequest.decided_by,
+        TraceDebugCentral.requested_by,
+        TraceDebugCentral.approved_by,
+        TraceDebugCentral.ended_by,
+    ):
         await db.execute(update(column.class_).where(column == sub).values({column.key: None}))
     await db.execute(
         update(McpAccessGrant).where(McpAccessGrant.granted_by == sub).values(granted_by="")

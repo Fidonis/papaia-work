@@ -3,8 +3,9 @@
 work-bff keeps its internal codes (`HTTPException` details of its routes, `MailError`, `McpError`,
 `LLMError`, `TurnError`, `DatasetError`). They and the details that come with them, such as a mail
 server's reply or a model service's error text, go to the log with the correlation id and never
-into an answer. `TABLE` translates an internal code, per source and path, into the code and
-status of the envelope; the browser rebuilds the texts from code and class.
+into an answer; with a receiver of traces not even to the log what a model service or a tool server
+says of an error (`LLMClient`, `McpToolBox`). `TABLE` translates an internal code, per source and
+path, into the code and status of the envelope; the browser rebuilds the texts from code and class.
 
 Some codes mean different things depending on where they arise (a mail connection that fails
 while an account is saved or while it is used, a model failing on the list or on a call). They are
@@ -202,6 +203,12 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "preset_changed", _A): _CONFLICT,
     (Source.HTTP, "preset_limit", _A): _CONFLICT,
     (Source.HTTP, "own_presets_off", _A): _FORBIDDEN,
+    # --- telemetry ------------------------------------------------------------------------------
+    (Source.HTTP, "traces_off", _A): _CONFLICT,
+    (Source.HTTP, "traces_held", _A): _CONFLICT,
+    (Source.HTTP, "exclusion_off", _A): _CONFLICT,
+    (Source.HTTP, "debug_pending", _A): _CONFLICT,
+    (Source.HTTP, "debug_decided", _A): _CONFLICT,
     # --- projects -------------------------------------------------------------------------------
     (Source.HTTP, "project_limit", _A): _CONFLICT,
     (Source.FILE, "project_full", _A): _CONFLICT,

@@ -28,6 +28,8 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # A refused value may hold a secret, and the message goes to the log.
+        hide_input_in_errors=True,
     )
 
     # --- Server -------------------------------------------------------------
@@ -66,6 +68,9 @@ class Settings(BaseSettings):
     user_role: str = "work-user"
     # Realm role for *Verwaltung*: the approval of MCP servers and their tools.
     admin_role: str = "work-admin"
+    # Realm role of the second person who releases debug of all conversations: the platform's role
+    # "Bestätigung", which the core puts into the workplace's tokens.
+    confirm_role: str = "papaia-confirm"
 
     dev_user_sub: str = "dev-user"
     dev_user_name: str = "Dev User"
@@ -246,6 +251,24 @@ class Settings(BaseSettings):
     audit_cert_file: str | None = None
     audit_key_file: str | None = None
     audit_ca_file: str | None = None
+    # Traces of answers for the platform's telemetry add-on (`work_bff.tracing`): the https address
+    # of its receiver, to which `/v1/traces` is added, and the CA of its certificate. Measurements
+    # only, no content and no person. Empty: off. The secret file holds what the workplace signs in
+    # with there; empty: no sign-in. It is no part of the address, which is logged more easily.
+    traces_url: str = ""
+    traces_ca_file: str | None = None
+    traces_secret_file: str | None = None
+    # The highest data class debug of all conversations shows in the traces: `internal`, or
+    # `personal` where the organisation has settled that with its data protection. The receiver has
+    # a limit of its own; content shows only where both allow it. Read `central_max_class`: any
+    # other value counts as `internal`, which the start logs.
+    traces_central_max_class: str = "internal"
+    # The secret of the sign-in for ratings of answers (`work_bff.ratings`) at the same receiver,
+    # another one than that of the traces. Empty: answers cannot be rated.
+    ratings_secret_file: str | None = None
+    # The secret for deletions of traces there (`work_bff.trace_deletions`), again one of its own.
+    # Empty: traces are not deleted, and no conversation can be taken out of debug of all.
+    deletions_secret_file: str | None = None
     # Hard limit of active tools in a conversation; above the warning the menu says so.
     mcp_max_tools: int = 80
     mcp_warn_tools: int = 40
@@ -464,6 +487,28 @@ class Settings(BaseSettings):
             raise ValueError("WORK_PREFS_URL must be http(s)://host[:port] without credentials")
         return value
 
+    @field_validator("traces_url")
+    @classmethod
+    def _check_traces_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value:
+            return value
+        try:
+            parts = urlsplit(value)
+            parts.port  # noqa: B018 - raises on a port that is not a number
+        except ValueError:
+            parts = None
+        if (
+            parts is None
+            or parts.scheme != "https"
+            or not parts.hostname
+            or "@" in parts.netloc
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("WORK_TRACES_URL must be an https address without credentials")
+        return value
+
     @field_validator("cookie_domain", mode="before")
     @classmethod
     def _check_cookie_domain(cls, value: object) -> object:
@@ -580,6 +625,11 @@ class Settings(BaseSettings):
     def file_class(self) -> str:
         """The class of uploaded files and tables."""
         return self.file_data_class or self.input_data_class or DATA_CLASSES[-1]
+
+    @property
+    def central_max_class(self) -> Literal["internal", "personal"]:
+        """The highest class debug of all conversations shows."""
+        return "personal" if self.traces_central_max_class.strip() == "personal" else "internal"
 
     @property
     def former_input_class(self) -> str:

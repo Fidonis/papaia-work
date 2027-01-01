@@ -259,19 +259,32 @@ def test_the_state_not_found_has_the_kits_title() -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "admin", "mail", "allowed"),
+    ("path", "admin", "mail", "traces", "allowed"),
     [
-        ("/admin/integrations", False, True, False),
-        ("/admin/integrations/x", True, False, True),
-        ("/mail/a", True, False, False),
-        ("/mail/a", False, True, True),
-        ("/c/x", False, False, True),
+        ("/admin/integrations", False, True, True, False),
+        ("/admin/integrations/x", True, False, False, True),
+        ("/admin/telemetry", True, False, False, False),
+        ("/admin/telemetry", False, False, True, False),
+        ("/admin/telemetry", True, False, True, True),
+        ("/mail/a", True, False, False, False),
+        ("/mail/a", False, True, False, True),
+        ("/c/x", False, False, False, True),
     ],
 )
-def test_pages_need_their_right(path: str, admin: bool, mail: bool, allowed: bool) -> None:
+def test_pages_need_their_right(
+    path: str, admin: bool, mail: bool, traces: bool, allowed: bool
+) -> None:
     found = pages.match(path)
     assert found is not None
-    assert found.allowed(admin=admin, mail=mail) is allowed
+    assert found.allowed(admin=admin, mail=mail, traces=traces) is allowed
+
+
+@pytest.mark.parametrize("path", ["/admin/telemetry", "/admin/presets"])
+def test_who_releases_debug_gets_the_page_of_the_telemetry_alone(path: str) -> None:
+    found = pages.match(path)
+    assert found is not None
+    allowed = found.allowed(admin=False, mail=True, traces=True, confirm=True)
+    assert allowed is (path == "/admin/telemetry")
 
 
 def test_the_panel_row_of_a_conversation_page() -> None:

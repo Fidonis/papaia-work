@@ -277,6 +277,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
         me_keys: KeyProvider | None = None,
         prefs_transport: JsonTransport | None = None,
         extract_transport: httpx.AsyncBaseTransport | None = None,
+        traces_transport: httpx.AsyncBaseTransport | None = None,
         raise_server_exceptions: bool = True,
         **overrides: Any,
     ) -> TestClient:
@@ -291,6 +292,7 @@ def make_client(settings: Settings, fake_llm: FakeLiteLLM) -> Iterator[Callable[
             me_keys=me_keys,
             prefs_transport=prefs_transport,
             extract_transport=extract_transport,
+            traces_transport=traces_transport,
         )
         client = TestClient(app, raise_server_exceptions=raise_server_exceptions)
         client.__enter__()

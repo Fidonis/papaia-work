@@ -65,6 +65,23 @@ async def current_principal(
 CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
 
 
+async def watching_principal(
+    request: Request, state: Annotated[AppState, Depends(get_state)]
+) -> Principal:
+    """For what an open page reads again and again by itself. That is no activity of the person: it
+    neither prolongs the session here nor the one at the identity provider."""
+    cookie = request.cookies.get(state.settings.session_cookie_name)
+    principal = await state.sessions.resolve(cookie, touch=False)
+    if principal is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="not_signed_in")
+    if state.settings.user_role not in principal.roles:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="missing_role")
+    return principal
+
+
+WatchingPrincipal = Annotated[Principal, Depends(watching_principal)]
+
+
 @dataclass(frozen=True, slots=True)
 class FormPost:
     """A form of the frame: who sent it and its fields without `pk_csrf`, each at most once."""
