@@ -1191,6 +1191,7 @@ async def test_tel_07_content_that_waits_is_bounded_and_sent_in_parts(
         call = trace.chat("m")
         call.says(asked(("user", "wort " * 20_000)))
         call.end(tracing.OK)
+    await trace.settle()
     await sender.flush()
     spans = receiver.spans()
     assert len(spans) == 10

@@ -34,7 +34,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
 
@@ -441,7 +441,10 @@ def _fitted(said: list[tuple[dict[str, Any], list[_Text]]], skipped: int) -> str
 
 
 class Source(Protocol):
-    """Content of a call, judged when its span ends."""
+    """Content of a call, judged when the answer ends or waits."""
+
+    async def look(self) -> None:
+        """Looks through its texts, with room for other work; `content` needs it not."""
 
     def content(self, release: Limits) -> Content | None: ...
 
@@ -457,6 +460,7 @@ class Transcript:
     # Of the whole answer, also of its other calls.
     credentials: Credentials = field(default_factory=Credentials)
     _looked: int = 0
+    _in_doubt: bool = False
     _chars: int = 0
 
     async def look(self) -> None:
@@ -466,8 +470,17 @@ class Transcript:
         while self._looked < min(len(self.messages), len(self.marks)):
             index = self._looked
             self._looked += 1
-            self.marks[index] = self._judged(self.messages[index], self.marks[index])
-            await asyncio.sleep(0)
+            message = self.messages[index]
+            mark = await self._judged(message, self.marks[index])
+            if message["role"] == "tool":
+                # A result may repeat what could not be told from the rest of its arguments.
+                if self._in_doubt:
+                    mark = tuple(Part(p.size, Origin(None, p.origin.release)) for p in mark)
+            else:
+                self._in_doubt = bool(message.get("tool_calls")) and any(
+                    part.origin.data_class is None for part in mark
+                )
+            self.marks[index] = mark
         # Now all are known: what a span shows is made ready here, one message after the other.
         for index in range(max(0, len(self.messages) - MOST_MESSAGES), len(self.messages)):
             with contextlib.suppress(Exception):  # it is tried again for the span
@@ -475,23 +488,23 @@ class Transcript:
                     self.credentials.clean(_start_of(text)[0])
             await asyncio.sleep(0)
 
-    def _judged(self, message: dict[str, Any], mark: Mark) -> Mark:
+    async def _judged(self, message: dict[str, Any], mark: Mark) -> Mark:
         pieces = _pieces(_content(message), mark, self.release)
         if [origin for _, origin in pieces] != [part.origin for part in mark]:
             # A part without text, or a mark that does not fit: looked at as one text.
             pieces = [(_content(message), part.origin) for part in mark]
-        known = [self._certain(text) for text, _ in pieces]
-        calls = message.get("tool_calls") or []
-        if not all([self._certain(str(c["function"]["arguments"] or "")) for c in calls]):
-            known = [False] * len(mark)
+        known = [await self._certain(text) for text, _ in pieces]
+        for call in message.get("tool_calls") or []:
+            if not await self._certain(str(call["function"]["arguments"] or "")):
+                known = [False] * len(mark)
         return tuple(
             part if certain else Part(part.size, Origin(None, part.origin.release))
             for part, certain in zip(mark, known, strict=True)
         )
 
-    def _certain(self, text: str) -> bool:
+    async def _certain(self, text: str) -> bool:
         self._chars += len(text)
-        return self._chars <= MOST_LOOKED and certain(text, self.credentials)
+        return self._chars <= MOST_LOOKED and await certain(text, self.credentials)
 
     def add(self, message: dict[str, Any], data_class: str | None) -> None:
         self.messages.append(message)
@@ -533,8 +546,7 @@ class ModelCall:
         """Looks for credentials in what the model wrote, before its span is made: other work goes
         on in between. Without it `content` does the same at once."""
         for text in self._written():
-            certain(text, self.got.credentials)
-            await asyncio.sleep(0)
+            await certain(text, self.got.credentials)
             with contextlib.suppress(Exception):
                 self.got.credentials.clean(_start_of(text)[0])
             await asyncio.sleep(0)
@@ -542,7 +554,7 @@ class ModelCall:
     def content(self, release: Limits) -> Content | None:
         # What the model wrote may name a credential that stands in the messages without a name.
         for text in self._written():
-            certain(text, self.got.credentials)
+            all([*_looked(text, self.got.credentials)])
         judge = _Judge(release, self.got.credentials)
         ids: dict[str, str] = {}
         said = []
@@ -617,15 +629,27 @@ def _content(message: dict[str, Any]) -> str:
     return str(content or "")
 
 
-def certain(text: str, credentials: Credentials) -> bool:
-    """Whether every credential suspected in `text` was found. An error says nothing of the text."""
+def _looked(text: str, credentials: Credentials) -> Iterator[bool]:
+    """Whether every credential suspected in `text` was found, for each piece of it. An error says
+    nothing of the text."""
     try:
         start, cut = _start_of(text)
-        found = credentials.look(start)
-        return credentials.look(text[max(len(start) - 200, 0) :]) and found if cut else found
+        # What a field can hold is read as a whole: a table of JSON is one only then.
+        yield credentials.reads(start)
+        if cut:
+            yield from credentials.pieces(text[max(len(start) - 400, 0) :])
     except Exception as exc:
         logger.warning("credentials not looked for in a text of debug: %s", type(exc).__name__)
-        return False
+        yield False
+
+
+async def certain(text: str, credentials: Credentials) -> bool:
+    """Whether every credential suspected in `text` was found. Other work goes on in between."""
+    found = True
+    for piece in _looked(text, credentials):
+        found = piece and found
+        await asyncio.sleep(0)
+    return found
 
 
 def _chars(message: dict[str, Any]) -> int:
@@ -673,24 +697,22 @@ class ToolCall:
         given = self.arguments
         return given if isinstance(given, str) else json.dumps(given, ensure_ascii=False)
 
-    def judge_arguments(self) -> str | None:
-        """Their class, after a look for credentials in them."""
-        if not certain(self._given(), self.credentials):
-            self.data_class = None
-        return self.data_class
-
-    def returned(self, text: str, data_class: str | None) -> str | None:
-        """The result; returns its class, after a look for credentials in it."""
-        self.result = text
-        self.result_class = data_class if certain(text, self.credentials) else None
-        return self.result_class
+    async def look(self) -> None:
+        for text in (self._given(), self.result or ""):
+            await certain(text, self.credentials)
 
     def content(self, release: Limits) -> Content | None:
-        judge = _Judge(release, self.credentials)
         text = self._given()
-        judge.plain(ARGUMENTS, text or "{}", Origin(self.data_class, self.release))
+        # The result may repeat what could not be told from the rest of the arguments.
+        known = all([*_looked(text, self.credentials)])
+        certain_result = known and all([*_looked(self.result or "", self.credentials)])
+        judge = _Judge(release, self.credentials)
+        judge.plain(
+            ARGUMENTS, text or "{}", Origin(self.data_class if known else None, self.release)
+        )
         if self.result is not None:
-            judge.plain(RESULT, self.result, Origin(self.result_class, self.release))
+            data_class = self.result_class if certain_result else None
+            judge.plain(RESULT, self.result, Origin(data_class, self.release))
         return judge.content()
 
 

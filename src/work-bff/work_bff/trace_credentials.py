@@ -24,7 +24,6 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
-from itertools import pairwise
 from typing import Any
 from urllib.parse import quote
 
@@ -35,8 +34,10 @@ _PACKED = 6
 SHORTEST = 6
 # So many values at most; with more nobody can say that none comes back.
 MOST_VALUES = 200
-# A long text is looked through in pieces of this length.
-_PIECE = 65_536
+# A long text is looked through in pieces of this length, each of which begins so many characters
+# within the one before.
+_PIECE = 32_768
+_OVERLAP = 400
 
 # Parts of a name that say it wherever they stand in it, without separators.
 _STRONG = re.compile(
@@ -44,11 +45,22 @@ _STRONG = re.compile(
     r"|credential|zugangsdaten|anmeldedaten|zugangsschlüssel|zugriffsschlüssel|apikey|apischlüssel"
     r"|secret(?!ar)|geheimnis|privatekey|accesskey|signingkey|encryptionkey|authorization"
     r"|sessionid|sessionkey|setcookie|securitytoken|passcode|zugangscode|accountkey|sharedkey"
+    r"|wiederherstellungs|recovery(?:key|code)|backupcode"
 )
 # Whole words of a name.
 _WORDS = frozenset(
-    "pass pw psk pin auth csrf xsrf sig signature cookie cookies jwt otp sid bearer "
+    "pass pw psk pin puk tan auth csrf xsrf sig signature cookie cookies jwt otp sid bearer "
     "schlüssel".split()
+)
+# Names people say with the value right behind them, and those of short codes of digits.
+_SPOKEN = re.compile(
+    r"(?:passwor[dt]|kennwort|passphrase|passwd|pwd|pw|psk|passcode|geheimnis|code)$"
+)
+_CODES = frozenset("pin puk tan otp".split())
+_CODE_NAMES = re.compile(
+    r"(?:einmal|bestätigungs|sicherheits|verifizierungs|anmelde|login|zugangs|zugriffs|verification"
+    r"|security|onetime|confirmation|auth|access|backup|recovery|wiederherstellungs|pass|2fa|mfa)"
+    r"codes?$"
 )
 _TOKENS = frozenset({"token", "tokens"})
 # With one of these a token is counted or described, not given.
@@ -61,12 +73,15 @@ _PLACEHOLDERS = frozenset(
 # Said of an address only: elsewhere they name other things.
 _IN_ADDRESS = frozenset({"key", "code"})
 _NAMES = frozenset("name key field header parameter param feld schlüssel".split())
+# What the names of the columns of a table stand under.
+_HEADS = frozenset("columns column_names columnnames cols headers header fields spalten".split())
 _VALUES = frozenset("value content val wert inhalt".split())
 
 # A part of every name above: a text without one is not searched for names.
 _HINT = re.compile(
-    "pass|kennw|pwd|pw|psk|credential|zugang|zugriff|anmelde|key|code|schlüssel|secret|geheimnis|auth"
-    "|session|cookie|token|pin|csrf|xsrf|sig|jwt|otp|sid|bearer",
+    "otp|pass|paß|kennw|pwd|pw|psk|puk|tan|wiederherst|recover|backup|credential|zugang"
+    "|zugriff|anmelde|key|code|schlüssel|secret|geheimnis|auth|session|cookie|token|pin|csrf"
+    "|xsrf|sig|jwt|otp|sid|bearer",
     re.IGNORECASE,
 )
 # No name and value fit into a shorter text.
@@ -76,11 +91,16 @@ _WORD = re.compile(r"[A-ZÄÖÜ]+(?![a-zäöüß])|[A-ZÄÖÜ]?[a-zäöüß]+")
 _NAME_MAX = 80
 
 
+def _letters(name: str) -> str:
+    return "".join(c for c in name.casefold() if c.isalpha())
+
+
 @lru_cache(maxsize=4096)
 def _kind(name: str) -> str:
     """`secret` for the name of a credential, `token` for one that can also be a number of tokens,
     else empty."""
-    if _STRONG.search("".join(c for c in name.casefold() if c.isalpha())):
+    letters = _letters(name)
+    if _STRONG.search(letters) or _CODE_NAMES.search(letters) or letters.endswith("pw"):
         return "secret"
     words = {word.casefold() for word in _WORD.findall(name)}
     if words & _WORDS:
@@ -92,29 +112,29 @@ def _is_name(text: str) -> bool:
     return len(text) <= _NAME_MAX and not any(c.isspace() for c in text) and bool(_kind(text))
 
 
+_NUMBERS = re.compile(r"[\d.:/,()%+-]+")
+# An address of a mailbox, the name of a file, a version.
+_NO_SECRET = re.compile(r"[^@]+@[\w-]+(?:\.[\w-]+)+|[\w-]+(?:\.[a-z]{2,4})+|v\d+(?:\.\d+)*")
+
+
 def _looks_secret(word: str) -> bool:
     """A word nobody would write in a sentence: with a digit or a special character, and neither a
     date nor a short number."""
-    word = word.strip("\"'.,;:!?()[]")
-    if "://" in word:
+    word = word.strip("\"'`.,;:!?()[]{}*|„“”")
+    if "://" in word or _NO_SECRET.fullmatch(word):
         return False
-    if re.fullmatch(r"[\d.:/,-]+", word):
+    if _NUMBERS.fullmatch(word):
         return len(word) >= 6 and word.isdigit()
     return len(word) >= 4 and any(c.isdigit() or c in "!$%#*^~=+@&" for c in word)
 
 
-def _is_mixed(word: str) -> bool:
-    """Letters with digits, as long as a credential: no name of a file, a norm or a date."""
-    word = word.strip("\"'`.,;:!?()[]{}*|„“”")
-    return (
-        len(word) >= 8
-        and "." not in word
-        and any(c.isdigit() for c in word)
-        and any(c.isalpha() for c in word)
-    )
-
-
 # --- JSON -------------------------------------------------------------------------------------
+
+
+class _Found(set[str]):
+    """The values found in a text, and whether one in it could not be told from the rest."""
+
+    doubt = False
 
 
 class _Pairs(list[tuple[str, Any]]):
@@ -126,22 +146,98 @@ def _holds(name: str, value: Any) -> bool:
     if value is None or isinstance(value, bool) or value in ("", [], {}):
         return False
     kind = _kind(name[-_NAME_MAX:])
-    number = isinstance(value, int | float) or (isinstance(value, str) and value.isdigit())
+    number = isinstance(value, int | float) or (
+        # A number of tokens, not one of digits.
+        isinstance(value, str)
+        and value.isdigit()
+        and len(value) < SHORTEST
+        and _letters(name).endswith("tokens")
+    )
     return kind == "secret" or (kind == "token" and not number)
 
 
-def _object(pairs: _Pairs, packed: int, values: set[str]) -> dict[str, Any]:
+def _listed(value: Any) -> list[str] | None:
+    """The names in a list of texts or of objects with a name; None for anything else."""
+    if not isinstance(value, list) or not value:
+        return None
+    names = []
+    for item in value:
+        if isinstance(item, _Pairs):
+            if any(key.casefold() in _VALUES for key, _ in item):
+                return None  # a list of names with their values
+            item = next((v for k, v in item if k.casefold() in _NAMES), None)
+        if not isinstance(item, str):
+            return None
+        names.append(item)
+    return names
+
+
+def _columns(value: Any) -> list[str] | None:
+    """The same where one of them is that of a credential: the columns of a table."""
+    names = _listed(value)
+    return names if names is not None and any(map(_is_name, names)) else None
+
+
+def _columns_of(pairs: _Pairs, above: list[str] | None) -> list[str] | None:
+    """The columns of the rows in an object. Its own count first, also where they are harmless;
+    then those an object in it names, then those of the object around it."""
+    own = [value for _, value in pairs]
+    if (names := next(filter(None, map(_columns, own)), None)) is not None:
+        return names
+    for key, value in pairs:
+        if key.casefold() in _HEADS and (names := _listed(value)) is not None:
+            return names
+    inner = [value for item in own if isinstance(item, _Pairs) for _, value in item]
+    return next(filter(None, map(_columns, inner)), above)
+
+
+def _rows(names: list[str], rows: list[Any], packed: int, values: _Found) -> list[Any]:
+    """The rows of a table without its columns of credentials."""
+    found: list[Any] = []
+    for row in rows:
+        if not isinstance(row, list):
+            found.append(_value(row, packed, values))
+            continue
+        cells: list[Any] = []
+        for index, cell in enumerate(row):
+            if index < len(names) and _is_name(names[index]) and _holds(names[index], cell):
+                values.update(_leaves(cell))
+                cells.append(LEFT_OUT)
+            else:
+                cells.append(_value(cell, packed, values))
+        found.append(cells)
+    return found
+
+
+def _is_rows(value: Any) -> bool:
+    return isinstance(value, list) and any(isinstance(row, list) for row in value)
+
+
+def _object(
+    pairs: _Pairs, packed: int, values: _Found, above: list[str] | None = None
+) -> dict[str, Any]:
+    """`above`: the columns an object around this one names."""
     named = any(
         key.casefold() in _NAMES and isinstance(value, str) and _is_name(value)
         for key, value in pairs
     )
+    columns = _columns_of(pairs, above)
     found: dict[str, Any] = {}
     for key, value in pairs:
+        if columns and (_columns(value) or _is_rows(value)):
+            # The names stay.
+            found[key] = _plain(value) if _columns(value) else _rows(columns, value, packed, values)
+            continue
         if _holds(key, value) or (named and key.casefold() in _VALUES and value is not None):
             values.update(_leaves(value))
             value = LEFT_OUT
         kept = _text(key, packed, values)
-        found[LEFT_OUT if kept is None else kept] = _value(value, packed, values)
+        values.doubt = values.doubt or kept is None
+        name = LEFT_OUT if kept is None else kept
+        if isinstance(value, _Pairs):
+            found[name] = _object(value, packed, values, columns)
+        else:
+            found[name] = _value(value, packed, values)
     return found
 
 
@@ -157,10 +253,12 @@ def _leaves(value: Any) -> Iterator[str]:
         yield str(value)
 
 
-def _value(value: Any, packed: int, values: set[str]) -> Any:
+def _value(value: Any, packed: int, values: _Found) -> Any:
     if isinstance(value, _Pairs):
         return _object(value, packed, values)
     if isinstance(value, list):
+        if _is_rows(value) and isinstance(value[0], list) and (names := _columns(value[0])):
+            return [_plain(value[0]), *_rows(names, value[1:], packed, values)]
         found = []
         before: Any = None
         for item in value:
@@ -173,6 +271,7 @@ def _value(value: Any, packed: int, values: set[str]) -> Any:
         return found
     if isinstance(value, str):
         kept = _text(value, packed, values)
+        values.doubt = values.doubt or kept is None
         return LEFT_OUT if kept is None else kept
     return value
 
@@ -208,12 +307,35 @@ _ALONE = re.compile(
 )
 _USER_IN_ADDRESS = re.compile(r"(?<=://)[^\s/?#@\"'<>]{1,400}+(?=@)")
 _USER_OPTION = re.compile(r"(?<!\S)((?:-u|--user)[ =])[^\s:]{1,200}+:\S++")
+# Programs whose option -p takes a password, and addresses that are one themselves.
+_OPTION_P = re.compile(
+    r"(\b(?:sshpass|login\b[^\n]{0,200}?)[ \t]{1,5}-p[ \t=]{0,5})\S++"
+    r"|(\b(?:mysql|mariadb)[\w-]{0,20}\b[^\n]{0,200}?[ \t]-p)\S++"
+    r"|((?<!\S)-p)(?=\S{0,100}\d)(?=\S{0,100}[A-Za-z])[^\s:]{4,}+(?![:\w])"
+)
+_WEBHOOK = re.compile(
+    r"((?:hooks\.slack\.com/(?:services|workflows)/|discord(?:app)?\.com/api/webhooks/"
+    r"|office\.com/webhook(?:b2)?/|api\.telegram\.org/(?:file/)?bot))[^\s\"'<>]++"
+)
+# A code of digits that is named in two words.
+_CODE_IN_TEXT = re.compile(
+    r"(\b(?:verification|security|confirmation|one-time|login|access|authentication|backup|recovery)"
+    r"[ -]codes?\b[^\d\n]{0,30})\d[\d -]{2,9}\d(?!\d)",
+    re.IGNORECASE,
+)
 _IN_SQL = re.compile(
     r"(\bidentified[ \t]{1,5}by[ \t]{1,5})(?:'[^'\n]*+'?|\"[^\"\n]*+\"?)", re.IGNORECASE
 )
 _SCHEME = re.compile(
-    r"(?<![\w-])((?:bearer|basic|digest)[ \t]{1,20})(?=[^\s\"']{0,200}[\d=])[^\s\"',;<>]{8,}+",
+    r"(?<![\w-])(basic[ \t]{1,20})(?=[^\s\"']{0,200}[\d=])[^\s\"',;<>]{8,}+",
     re.IGNORECASE,
+)
+_BEARER = re.compile(r"(?<![\w-])(bearer[ \t]{1,20})([^\s\"',;<>]{4,}+)", re.IGNORECASE)
+_DIGEST = re.compile(r"(?<![\w-])(digest[ \t]{1,20})(?=[\w-]{1,20}=)[^\n]++", re.IGNORECASE)
+# A pair of name and value in YAML.
+_PAIR = re.compile(
+    r"(\b(?:name|key|header)[ \t]*:[ \t]*[\"']?([\w.-]{1,80}+)[\"']?[ \t]*\n"
+    r"[ \t-]*(?:value|content|wert)[ \t]*:[ \t]*)([^\n]++)"
 )
 _HEADER = re.compile(
     r"(?<![\w-])((?:proxy-)?authorization|(?:set-)?cookie)"
@@ -225,7 +347,36 @@ _IDENTIFIER = re.compile(r"[\w.-]++")
 # What may stand between a name and its value.
 _ASSIGNED = re.compile(r"(\\*+[\"']?)[^\S\n]*+(?:=>|[:=\uff1a\uff1d])[^\S\n]*+")
 _OTHERWISE_ASSIGNED = re.compile(r"(?:%|&gt;|&quot;|&#)", re.IGNORECASE)
-_SAID = re.compile(r"[^\S\n]+(?:ist|lautet|lauten|sind|war|heißt|heisst|is|are|was)\b[ :]*")
+# Words that follow a name in a sentence where no value does.
+_FOLLOWS = frozenset(
+    "a ab abgelaufen ablaufen aendern again alle als am an and anfordern anlegen anzeigen are as "
+    "at auf aufgerufen aus authentication be beantragen before bei beim bitte box but by can "
+    "cannot change changed check correct darf das deaktivieren dem den der des die dient does "
+    "durch ein eine einer eines eingeben eingegeben einrichten entry erforderlich ergänzen "
+    "erhalten erneuern erneut erstellen erzeugen es expired expires falsch false fehlt festlegen "
+    "field file for form from funktioniert für gab ganz geheim gehört gelten gesetzt gespeichert "
+    "gesperrt geändert gibt gilt habe haben has hash hashing hat hatte have hint hinterlegen "
+    "hinterlegt ich if ihr im immer in incorrect input ins into invalid is ist it ja kann kein "
+    "keine kommt konnte korrekt laut lautet leer leider length liegt login lässt manager may mehr "
+    "mein missing mit mitteilen muss must nach needs nein neu nicht nie no noch none not notieren "
+    "notwendig null nur nötig ob oder of ohne on only optional or pflicht pflichtfeld policies "
+    "policy prompt protected protection prüfen recovery required requirements reset resets "
+    "richtig rules schicken security sein seit selbst senden setting settings setzen should sich "
+    "sicher sie siehe sind so soll sollte speichern steht stimmt str strength string teilen "
+    "testen that the then this to too true um unbekannt und ungültig unter until using vergeben "
+    "vergessen verloren verwenden via vom von vor war was wechseln weitergeben wenn werden when "
+    "where which wichtig wie wieder will wird with without wo works wrong wurde yes you your zu "
+    "zum zur zurückgesetzt zurücksetzen ändern über".split()
+)
+_BESIDE_BEARER = frozenset(
+    "token tokens bond bonds auth authentication authorization scheme type share shares".split()
+)
+_OPENS = {"(": ")", "[": "]", "`": "`", '"': '"', "'": "'", "„": "“", "“": "”", "*": "*", "|": "|"}
+_VERB = re.compile(r"\b(?:ist|lautet|lauten|sind|war|heißt|heisst|is|are|was)\b")
+_SAID = re.compile(
+    r"(?:[ \t]{1,3}[^\W\d_]{1,20}){0,5}[^\S\n]{1,20}"
+    r"(?:ist|lautet|lauten|sind|war|heißt|heisst|is|are|was)\b[ :]*"
+)
 _WITH_WORDS = re.compile(r"(?:[ \t][^\W\d_]{1,20}){1,5}[ \t]?[:=](?!//)")
 _BLOCK = re.compile(r"(?:[|>][+-]?)?[^\S\n]*(?:\n|$)")
 _QUOTED = {
@@ -240,16 +391,27 @@ _START = re.compile(r"\S{0,400}+")
 _HARMLESS = re.compile(r"(?:true|false|null|none|nil|undefined|\[\]|\{\}|\"\"|'')(?![\w-])", re.I)
 _VALUE_NEAR = re.compile(r"(?<![\w-])(?:value|content|val|wert|inhalt)(?![\w-])", re.IGNORECASE)
 _BETWEEN = re.compile(r"[\s;,&<>\"'=\\]+")
-_DIGIT = re.compile(r"\d")
+_SPACE = re.compile(r"[ \t]*+")
+_IN_LIST = re.compile(r"\\*[\"']\s{0,20}[,\]]")
+_IN_TAG = re.compile(r"</?[\w.-]*:?$")
+_SIGN = re.compile(r"[ \t*`]{0,10}[:=]")
+_RULE = re.compile(r":?-+:?")
+_ODD = re.compile(r"[\d!$%#*^~=+@&]")
 _DELIMITERS = ";\t|,"
 _BEFORE_VALUE = re.compile(r"[:=]\s{0,20}\\{0,40}[\"']$")
+
+
+_ONE_BY_ONE = (
+    *(_ALONE, _USER_IN_ADDRESS, _WEBHOOK, _USER_OPTION, _OPTION_P),
+    *(_IN_SQL, _HEADER, _DIGEST, _SCHEME, _CODE_IN_TEXT),
+)
 
 
 class _Doubt(Exception):
     """A credential is suspected, and nobody can say for certain where it ends."""
 
 
-def _without_keys(text: str, values: set[str]) -> str:
+def _without_keys(text: str, values: _Found) -> str:
     kept: list[str] = []
     at = 0
     while (begins := _KEY_BEGINS.search(text, at)) is not None:
@@ -262,7 +424,7 @@ def _without_keys(text: str, values: set[str]) -> str:
     return "".join([*kept, text[at:]])
 
 
-def _without_elements(text: str, values: set[str]) -> str:
+def _without_elements(text: str, values: _Found) -> str:
     """XML: the content of an element with the name of a credential."""
     kept: list[str] = []
     at = 0
@@ -281,18 +443,33 @@ def _without_elements(text: str, values: set[str]) -> str:
     return "".join([*kept, text[at:]])
 
 
-def _table(text: str) -> bool:
-    """Rows with a column of credentials, as CSV has them."""
+def _without_columns(text: str, values: _Found) -> str:
+    """Rows with a column of credentials, as CSV and Markdown have them: the whole column goes."""
     lines = text.split("\n")
-    for head, row in pairwise(lines):
+    at = 0
+    while at < len(lines) - 1:
+        head = lines[at]
+        at += 1
         if len(head) > 2_000 or not _HINT.search(head):
             continue
-        for delimiter in _DELIMITERS:
-            if 0 < head.count(delimiter) == row.count(delimiter):
-                cells = (cell.strip(" \t\"'*") for cell in head.split(delimiter))
-                if any(_IDENTIFIER.fullmatch(cell) and _is_name(cell) for cell in cells):
-                    return True
-    return False
+        delimiter = next((d for d in _DELIMITERS if 0 < head.count(d) == lines[at].count(d)), "")
+        cells = [cell.strip(" \t\"'*`") for cell in head.split(delimiter or "\n")]
+        hidden = {n for n, c in enumerate(cells) if _IDENTIFIER.fullmatch(c) and _is_name(c)}
+        if not delimiter or not hidden:
+            continue
+        if all(not cell or _is_name(cell) for cell in cells):
+            continue  # one field and its value, not the names of columns
+        while at < len(lines) and delimiter in lines[at]:
+            row = lines[at].split(delimiter)
+            if len(row) != len(cells):
+                raise _Doubt  # a delimiter within a cell: nobody knows which cell is which
+            for index in hidden:
+                if (cell := row[index].strip()) and not _RULE.fullmatch(cell):
+                    values.add(cell)
+                    row[index] = row[index].replace(cell, LEFT_OUT)
+            lines[at] = delimiter.join(row)
+            at += 1
+    return "\n".join(lines)
 
 
 def _ends(text: str, at: int, name: re.Match[str], escapes: str, kind: str) -> int:
@@ -315,7 +492,7 @@ def _ends(text: str, at: int, name: re.Match[str], escapes: str, kind: str) -> i
     if text[at] in "[{\\%&":
         raise _Doubt
     before = text[name.start() - 1] if name.start() else ""
-    if before in ("?", "&"):
+    if before in ("?", "&", "#"):
         return _end_of(_PARAMETER, text, at)
     if kind == "token":
         word = text[at : _end_of(_START, text, at)]
@@ -334,8 +511,58 @@ def _end_of(pattern: re.Pattern[str], text: str, at: int) -> int:
     return at if found is None else found.end()
 
 
-def _named(text: str, values: set[str]) -> str:
+def _spoken(
+    text: str, name: re.Match[str], said: str, signs: bool, verbs: bool
+) -> tuple[int, int] | None:
+    """Where the value stands that follows a name without a sign between them, as people write it:
+    beside it, behind a verb or a few words, or alone in the next line. A word that is none of
+    `_FOLLOWS` counts as one: better a word too many than a password. `signs`, `verbs`: whether the
+    text has any at all."""
+    words = {word.casefold() for word in _WORD.findall(said)}
+    code = bool(words & _CODES) or _CODE_NAMES.search(_letters(said)) is not None
+    if not code and not _SPOKEN.search(_letters(said)):
+        return None
+    if _IN_TAG.search(text[max(name.start() - 60, 0) : name.start()]):
+        return None
+    end = name.end()
+    between = _WITH_WORDS.match(text, end) if signs else None
+    if between is not None and not code:
+        at = _end_of(_SPACE, text, between.end())
+        return (at, _end_of(_LINE, text, at)) if text[at : at + 1] not in ("", "\n") else None
+    verb = _SAID.match(text, end) if verbs else None
+    at = verb.end() if verb is not None else _end_of(_SPACE, text, end)
+    if verb is None and text[at : at + 1] == "\n":
+        line = text[max(name.start() - 40, 0) : name.start()].rsplit("\n", 1)[-1]
+        if line.strip(" \t-*#>|"):
+            return None  # the end of a sentence
+        at = _end_of(_SPACE, text, at + 1)
+    elif at == end and text[at : at + 1] not in _OPENS:
+        return None  # a comma, a full stop, the end
+    while text[at : at + 1] in ("/", "-", "–", " ") and text[at : at + 1]:  # noqa: RUF001
+        at += 1
+    opened = text[at : at + 1]
+    line_ends = _end_of(_LINE, text, at)
+    if opened in _OPENS:
+        at = _end_of(_SPACE, text, at + len(opened))
+        while text[at : at + 1] == opened:
+            at += 1
+        closes = text.find(_OPENS[opened], at, line_ends)
+        # With a sign behind it, it was a remark on the value that follows.
+        if closes >= 0 and not _SIGN.match(text, closes + 1):
+            line_ends = closes
+    first = text[at : min(at + 200, line_ends)].split(" ", 1)[0]
+    bare = first.strip("\"'`.,;:!?()[]{}*|„“”")
+    if code:
+        digits = bare.replace("-", "")
+        return (at, at + len(first)) if digits.isdigit() and 4 <= len(digits) <= 10 else None
+    if len(bare) < 2 or bare.casefold() in _FOLLOWS:
+        return None
+    return at, line_ends
+
+
+def _named(text: str, values: _Found) -> str:
     """A name of a credential and its value, in whatever notation."""
+    signs, verbs = ":" in text or "=" in text, _VERB.search(text) is not None
     kept: list[str] = []
     at = 0
     for name in _IDENTIFIER.finditer(text):
@@ -360,6 +587,10 @@ def _named(text: str, values: set[str]) -> str:
             continue
         if _OTHERWISE_ASSIGNED.match(text, end):
             raise _Doubt
+        if before in ('"', "'") and _IN_LIST.match(text, end):
+            around = text[max(name.start() - 64, 0) : name.start() - 1].rstrip()
+            if around[-1:] in ("[", ",") and "[" in text[end:]:
+                raise _Doubt  # the names of columns in JSON that is cut off: the rows follow
         if before in ('"', "'"):
             # The name may itself be a value: of a pair of name and value.
             close = _BEFORE_VALUE.search(text[max(name.start() - 64, 0) : name.start()])
@@ -373,49 +604,51 @@ def _named(text: str, values: set[str]) -> str:
             continue
         if kind == "token":
             continue
-        verb = _SAID.match(text, end)
-        if verb is not None:
-            words = text[verb.end() : verb.end() + 200].split("\n")[0].split()[:4]
-            if any(_looks_secret(word) for word in words):
-                raise _Doubt
+        where = _spoken(text, name, said, signs, verbs) if before not in ('"', "'") else None
+        if where is not None:
+            kept += [text[at : where[0]], LEFT_OUT]
+            values.add(text[where[0] : where[1]])
+            at = where[1]
             continue
-        words_between = _WITH_WORDS.match(text, end)
-        if words_between is not None:
-            value = words_between.end()
-            first_words = text[value : value + 200].split("\n")[0].split()[:4]
-            if any(_looks_secret(word) for word in first_words):
-                kept += [text[at:value], f" {LEFT_OUT}"]
-                at = _end_of(_LINE, text, value)
-                values.add(text[value:at])
-                continue
         # Beside it, without anything that says so: in brackets, in the next cell or line.
         beside = text[end : end + 120]
-        if _DIGIT.search(beside) and any(map(_is_mixed, _BETWEEN.split(beside)[:4])):
+        if _ODD.search(beside) and any(map(_looks_secret, _BETWEEN.split(beside)[:4])):
             raise _Doubt
     return "".join([*kept, text[at:]])
 
 
-def _patterns(text: str, values: set[str]) -> str:
+def _patterns(text: str, values: _Found) -> str:
     def left_out(found: re.Match[str]) -> str:
         """The groups of a pattern are what stays, before the credential."""
         stays = "".join(group for group in found.groups() if group)
         values.add(found[0][len(stays) :])
         return f"{stays}{LEFT_OUT}"
 
+    def of_bearer(found: re.Match[str]) -> str:
+        said = found[2].strip("\"'`.,;:!?()[]{}*").casefold()
+        return found[0] if said in _FOLLOWS or said in _BESIDE_BEARER else left_out_after(found, 1)
+
+    def of_pair(found: re.Match[str]) -> str:
+        return left_out_after(found, 1) if _is_name(found[2]) else found[0]
+
+    def left_out_after(found: re.Match[str], group: int) -> str:
+        values.add(found[0][len(found[group]) :])
+        return f"{found[group]}{LEFT_OUT}"
+
     text = _INVISIBLE.sub("", text)
     if _AWS.search(text):
         raise _Doubt  # the secret part beside it has no form of its own
     text = _without_keys(text, values)
-    for pattern in (_ALONE, _USER_IN_ADDRESS, _USER_OPTION, _IN_SQL, _HEADER, _SCHEME):
+    for pattern in _ONE_BY_ONE:
         text = pattern.sub(left_out, text)
+    text = _BEARER.sub(of_bearer, text)
     if not _HINT.search(text):
         return text
-    if _table(text):
-        raise _Doubt
-    return _named(_without_elements(text, values), values)
+    text = _PAIR.sub(of_pair, text)
+    return _named(_without_elements(_without_columns(text, values), values), values)
 
 
-def _text(text: str, packed: int, values: set[str]) -> str | None:
+def _text(text: str, packed: int, values: _Found) -> str | None:
     if len(text) < _LEAST:
         return text
     start = text.lstrip()[:1]
@@ -437,9 +670,45 @@ def _text(text: str, packed: int, values: set[str]) -> str | None:
             packed_again = json.dumps(found, ensure_ascii=False)
             return packed_again.encode("utf-8", "replace").decode("utf-8")
     try:
-        return _patterns(text, values)
-    except _Doubt:
+        return _around_json(text, packed, values)
+    except (_Doubt, RecursionError):
         return None
+
+
+_JSON_BEGINS = re.compile(r"[\[{](?=\s{0,40}[\[{\"])")
+_PLACE = re.compile("\\{\x01(\\d+)\\}")
+
+
+def _around_json(text: str, packed: int, values: _Found) -> str:
+    """A text with JSON in it, such as the result of a tool between its marks: the JSON is read as
+    such, the rest by patterns."""
+    text = text.replace("\x01", "")
+    kept: list[str] = []
+    found: list[str] = []
+    at, budget = 0, 4 * len(text)
+    decoder = json.JSONDecoder(object_pairs_hook=_Pairs)
+    for begins in _JSON_BEGINS.finditer(text):
+        start = begins.start()
+        if start < at or budget <= 0:
+            continue
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError as exc:
+            budget -= max(exc.pos - start, 1)
+            continue
+        except (ValueError, RecursionError):
+            budget = 0
+            continue
+        if packed >= _PACKED or (_columns(value) and "[" in text[end:]):
+            raise _Doubt  # the second: names of columns whose table is cut off; the rows follow
+        cleaned = _value(value, packed + 1, values)
+        changed = cleaned != _plain(value) or _twice(value)
+        again = json.dumps(cleaned, ensure_ascii=False) if changed else text[start:end]
+        kept += [text[at:start], f"{{\x01{len(found)}}}"]
+        found.append(again.encode("utf-8", "replace").decode("utf-8"))
+        at = end
+    rest = _patterns("".join([*kept, text[at:]]), values)
+    return _PLACE.sub(lambda place: found[int(place[1])], rest)
 
 
 def _forms(value: str) -> Iterator[str]:
@@ -464,10 +733,10 @@ class Credentials:
     # The forms, the longest first, and what became of a text, with the number of forms known then:
     # the history goes along with every call.
     _sorted: list[str] = field(default_factory=list, repr=False)
-    _read: dict[str, str | None] = field(default_factory=dict, repr=False)
+    _read: dict[str, tuple[str | None, bool]] = field(default_factory=dict, repr=False)
     _cleaned: dict[str, tuple[int, str]] = field(default_factory=dict, repr=False)
 
-    def _keep(self, values: set[str]) -> None:
+    def _keep(self, values: _Found) -> None:
         for value in values:
             if len(self._forms) > 3 * MOST_VALUES:
                 self._too_many = True
@@ -476,17 +745,19 @@ class Credentials:
         if len(self._sorted) != len(self._forms):
             self._sorted = sorted(self._forms, key=len, reverse=True)
 
-    def _find(self, text: str) -> str | None:
+    def _find(self, text: str) -> tuple[str | None, bool]:
+        """What is left of a text, and whether all of it is certain."""
         if text not in self._read:
-            values: set[str] = set()
-            self._read[text] = _text(text, 0, values)
+            values = _Found()
+            found = _text(text, 0, values)
+            self._read[text] = found, found is not None and not values.doubt
             self._keep(values)
         return self._read[text]
 
     def clean(self, text: str) -> str | None:
         """`text` with `LEFT_OUT` in place of each credential, also of those found before; None
         where one is suspected that cannot be told from the rest."""
-        found = self._find(text)
+        found, _ = self._find(text)
         if found is None or self._too_many:
             return None
         known, cleaned = self._cleaned.get(text, (-1, ""))
@@ -497,16 +768,21 @@ class Credentials:
             self._cleaned[text] = len(self._sorted), cleaned
         return cleaned
 
-    def look(self, text: str) -> bool:
-        """Finds the credentials of a text of any length. False where one is suspected that cannot
-        be told from the rest: what saw this text may then repeat it unnoticed."""
-        certain, at = True, 0
+    def pieces(self, text: str) -> Iterator[bool]:
+        """Finds the credentials of a text of any length, piece by piece, so that other work can go
+        on in between. False for a piece where one is suspected that cannot be told from the rest:
+        what saw this text may then repeat it unnoticed. Each piece begins within the one before,
+        so that none stands on an edge."""
+        at = 0
         while at < len(text):
             end = min(at + _PIECE, len(text))
-            if end < len(text):
-                # Between two words, if there are any.
-                space = max(text.rfind(c, end - 1_000, end) for c in " \n")
-                end = space + 1 if space >= 0 else end
-            certain = self._find(text[at:end]) is not None and certain
-            at = end
-        return certain and not self._too_many
+            yield self._find(text[at:end])[1] and not self._too_many
+            at = end - _OVERLAP if end < len(text) else end
+
+    def reads(self, text: str) -> bool:
+        """The same for a text in one piece."""
+        return self._find(text)[1] and not self._too_many
+
+    def look(self, text: str) -> bool:
+        """The same at once."""
+        return all([*self.pieces(text)])

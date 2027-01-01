@@ -17,9 +17,9 @@ import test_trace_content
 from conftest import FakeLiteLLM, delta
 from mcpfakes import FakeMcpServer, tool_call
 from test_mcp import _new_conversation, _say
-from test_trace_content import SEARCH, asked, calls, content_of, logged, on, texts
+from test_trace_content import OWN, SEARCH, asked, calls, content_of, logged, on, texts
 from test_traces import ANSWERS, USAGE, Receiver, _started
-from work_bff import trace_credentials
+from work_bff import trace_content, trace_credentials
 from work_bff.trace_content import (
     ARGUMENTS,
     INPUT,
@@ -41,8 +41,11 @@ debugged = test_trace_content.debugged
 logs, _any_route = test_trace_content.logs, test_trace_content._any_route
 
 FIXTURE = Path(__file__).parent / "fixtures" / "credential_cases.json"
-CASES: list[dict[str, Any]] = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
+SHARED: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
+CASES: list[dict[str, Any]] = SHARED["cases"]
 SECRET = "Geheim-4711-Nordwind"
+# Suspected, and not to be told from the rest.
+DOUBT = f"Passwort:\n{SECRET}\n"
 Factory = Callable[..., TestClient]
 
 
@@ -97,6 +100,16 @@ HARMLESS = [
     "Commit df32609dd62f8d593ee9a6ba297e87ea0c14820f, Vorgang 123e4567-e89b-42d3-a456-426614174000",
     '{"key": "PROJ-4711", "keyword": "Lieferung", "password_required": true, "token": null}',
     "https://example.org/reset-password?lang=de&page=2",
+    "Das Passwort bitte an erika@example.org senden, es steht in v1.2 und notiz7.pdf.",
+    "Mein Passwort wurde am 12.01.2027 um 14:20 gesperrt, zu 50% liegt es an mir.",
+    "docker run -p 8080:80 -p8081:81 example",
+    "Passwort vergessen",
+    "Passwort zurücksetzen",
+    "Passwort ändern? Das Passwort funktioniert nicht.",
+    "Your password must have 12 characters. Password required.",
+    "Der Code 482913 ist die Artikelnummer, PIN oder TAN braucht es nicht.",
+    '{"columns": ["user", "city"], "rows": [["erika", "Passau"]]}',
+    "user,city\nerika,Passau",
     "The task-force-2027 and basic information about bearer bonds.",
 ]
 
@@ -104,6 +117,11 @@ HARMLESS = [
 @pytest.mark.parametrize("text", HARMLESS)
 def test_tel_20_harmless_text_stays_as_it_is(text: str) -> None:
     assert Credentials().clean(text) == text
+
+
+# Short with a special character, letters alone, digits alone, an umlaut, blanks, long.
+KINDS = ["Hund12!", "Geheim1!", "Sommerregen", "482913", "Grünkohl", "rote Katze 9!", SECRET]
+KINDS += ["Sehr-langes-Kennwort-" + "Abc9" * 40]
 
 
 @pytest.mark.parametrize(
@@ -125,15 +143,105 @@ def test_tel_20_harmless_text_stays_as_it_is(text: str) -> None:
         "SECRET_KEY = os.environ.get('X', '{}')",
         "https://example.org/?a=1#access_token={}",
         "WLAN-Schlüssel: {}",
+        "Das Passwort ist {}",
+        "The password is {}",
+        "bindpw {}",
+        "ldap: bindpw: {}",
+        "user,password,city\nerika,{},Passau",
+        "| User | Password |\n|---|---|\n| erika | {} |",
+        "Passwort {}",
+        "Feld | Wert\nPasswort | {}",
+        "Das Kennwort für das WLAN ist {}",
+        "Paßwort: {}",
+        "Wiederherstellungsschlüssel: {}",
+        "Recovery-Codes: {}",
+        "mysql -u erika -p{}",
+        "sshpass -p {} ssh host",
+        "docker login -u erika -p {} example.org",
+        "https://hooks.slack.com/services/{}",
     ],
 )
-def test_tel_20_other_notations_hide_it_as_well(text: str) -> None:
-    assert SECRET not in str(Credentials().clean(text.replace("{}", SECRET)))
+@pytest.mark.parametrize("secret", KINDS)
+def test_tel_20_other_notations_hide_it_as_well(text: str, secret: str) -> None:
+    """Also a short one, which is not looked for elsewhere."""
+    if "{} " in text or "-p{}" in text or "://" in text:
+        secret = secret.replace(" ", "-")  # no blank can stand in it there
+    shown = str(Credentials().clean(text.replace("{}", secret)))
+    for word in secret.split():
+        assert len(word) < 3 or word not in shown
+
+
+@pytest.mark.parametrize("kind", SHARED["values"])
+@pytest.mark.parametrize("case", CASES, ids=lambda c: str(c["name"]))
+def test_tel_20_the_cases_hold_for_every_kind_of_value(case: dict[str, Any], kind: str) -> None:
+    """Short, letters alone, digits alone, with an umlaut, with blanks, long. `not_for` names those
+    nobody can tell from an ordinary word there."""
+    text = "".join(case["text"])
+    value = SHARED["values"][kind]
+    if SECRET in text and case["expect"] == "gone" and kind not in case.get("not_for", []):
+        assert value not in str(Credentials().clean(text.replace(SECRET, value)))
 
 
 def test_tel_20_a_value_at_the_start_goes_to_the_end_of_its_line() -> None:
     cleaned = Credentials().clean("password: drei Worte 4711\nport: 5432")
     assert cleaned == f"password: {LEFT_OUT}\nport: 5432"
+
+
+TABLES = [
+    '{"columns": ["user", "password"], "rows": [["erika", "%s"], ["max", "%s"]]}',
+    '{"headers": ["user", "password"], "data": [["erika", "%s"]]}',
+    '{"fields": [{"name": "user"}, {"name": "password"}], "rows": [["erika", "%s"]]}',
+    '{"schema": {"columns": ["user", "password"]}, "rows": [["erika", "%s"]]}',
+    '{"columns": ["user", "password"], "result": {"rows": [["erika", "%s"]]}}',
+    '[["user", "password"], ["erika", "%s"]]',
+    "user,password\nerika,%s\nmax,%s",
+    "user;password;city\nerika;%s;Passau",
+    "user\tpassword\nerika\t%s",
+    "| user | password |\n|---|:---:|\n| erika | %s |\n| max | %s |\n\nDanach",
+    'Ergebnis: [["user", "password"], ["erika", "%s"]] gefunden',
+]
+
+
+@pytest.mark.parametrize("framed", ["%s", "<<<TOOL-RESULT-1>>> DB\n%s\n<<<END-TOOL-RESULT-1>>>"])
+@pytest.mark.parametrize("secret", ["Hund12!", "Sommerregen", "4711", SECRET])
+@pytest.mark.parametrize("table", TABLES)
+def test_tel_20_a_column_of_credentials_is_left_out(table: str, secret: str, framed: str) -> None:
+    """As tools for databases answer, also between the marks of a result."""
+    shown = Credentials().clean(framed.replace("%s", table.replace("%s", secret)))
+    assert shown is not None
+    assert secret not in shown
+    for word in ("erika", "password", "user"):
+        assert word in shown
+
+
+def test_tel_20_a_table_that_is_cut_off_is_in_doubt() -> None:
+    cut = f'{{"columns": ["user", "password"], "rows": [["e", "{SECRET}'
+    assert Credentials().clean(cut) is None
+
+
+@pytest.mark.parametrize("shift", range(-60, 61, 3))
+def test_tel_20_a_value_on_an_edge_between_two_pieces_is_found(shift: int) -> None:
+    for edge in (trace_credentials._PIECE, 2 * trace_credentials._PIECE - 400):
+        start = ("Wort " * edge)[: edge + shift - 20]
+        found = Credentials()
+        assert found.look(f"{start}\npassword: {SECRET}\n" + "Wort " * 9_000)
+        assert found.clean(f"Es ist {SECRET}") == f"Es ist {LEFT_OUT}"
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ("https://x.webhook.office.com/webhookb2/abc@def/IncomingWebhook/{}/1", "a1b2c3d4"),
+        ("https://api.telegram.org/bot123456:{}/sendMessage", "AAErfunden"),
+        ("Ihr Einmalcode lautet {}.", "482913"),
+        ("Ihr Bestätigungscode: {}", "4829"),
+        ("Your verification code is {}", "482 913"),
+        ("PIN {}", "4821"),
+        ('Digest username="erika", nonce="{}", response="{}"', "0cc175b9c0f1b6a8"),
+    ],
+)
+def test_tel_20_secret_addresses_and_codes(text: str, secret: str) -> None:
+    assert secret not in str(Credentials().clean(text.replace("{}", secret)))
 
 
 def test_tel_20_json_keeps_its_form_and_a_name_given_twice_hides_nothing() -> None:
@@ -216,7 +324,7 @@ def test_tel_20_what_saw_a_suspected_credential_is_unknown(
     client = debugged()
     cid = _started(client)
     on(client, cid)
-    qdrant.result_text = f"user;password\nerika;{SECRET}\n"
+    qdrant.result_text = DOUBT
     fake_llm.queue = _search()
     _say(client, cid, "Was steht dort?")
     first = calls(client, receiver)
@@ -259,19 +367,16 @@ def test_tel_07_texts_are_looked_at_in_debug_alone_and_an_error_costs_the_conten
     assert ("RuntimeError" in logs.text) == debug
 
 
-def test_tel_20_a_value_beyond_what_a_field_takes_is_known_all_the_same() -> None:
+async def test_tel_20_a_value_beyond_what_a_field_takes_is_known_all_the_same() -> None:
     filler = "Ein Satz über die Lieferung. " * 5_000
     found = Credentials()
-    assert certain(f"{filler}\npassword: {SECRET}\n{filler}", found) is True
+    assert await certain(f"{filler}\npassword: {SECRET}\n{filler}", found) is True
     assert found.clean(f"Es ist {SECRET}.") == f"Es ist {LEFT_OUT}."
-
-
-TABLE = f"user;password\nerika;{SECRET}\n"
 
 
 async def test_tel_20_a_doubt_beyond_what_a_field_takes_counts_all_the_same() -> None:
     got = Transcript([], [], "r")
-    got.add({"role": "user", "content": "Ein Satz. " * 10_000 + "\n" + TABLE}, "internal")
+    got.add({"role": "user", "content": "Ein Satz. " * 10_000 + "\n" + DOUBT}, "internal")
     got.add({"role": "user", "content": "Frage"}, "internal")
     await got.look()
     assert got.seen() is None
@@ -285,7 +390,7 @@ def test_tel_20_a_question_with_a_suspected_credential_makes_the_answer_unknown(
     cid = _new_conversation(client)
     on(client, cid)
     fake_llm.queue = [[delta(f"Gemeint ist {SECRET}"), USAGE, "[DONE]"]]
-    _say(client, cid, TABLE)
+    _say(client, cid, DOUBT)
     (chat,) = calls(client, receiver)
     assert SECRET not in json.dumps(chat)
     assert chat[OUTPUT] == notice(None)
@@ -298,6 +403,55 @@ def test_tel_07_a_text_that_could_not_be_looked_at_is_in_doubt(
         raise RuntimeError
 
     monkeypatch.setattr(trace_credentials, "_text", broken)
-    call = ToolCall({"q": "x"}, "r", "internal")
-    assert call.judge_arguments() is None
-    assert call.returned("harmlos", "internal") is None
+    call = ToolCall({"q": "x"}, "r", "internal", "harmlos", "internal")
+    assert call.content(OWN) is None or "harmlos" not in str(call.content(OWN))
+    assert list(trace_content._looked("harmlos", Credentials())) == [False]
+
+
+def test_tel_20_a_credential_named_later_is_left_out_of_the_earlier_call(
+    debugged: Factory, fake_llm: FakeLiteLLM, qdrant: FakeMcpServer, receiver: Receiver
+) -> None:
+    """The question holds it without a name, the tool names it afterwards."""
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    qdrant.result_text = json.dumps({"password": SECRET})
+    fake_llm.queue = _search()
+    _say(client, cid, f"Wozu gehört {SECRET} ?")
+    found = calls(client, receiver)
+    assert len(found) == 3
+    assert SECRET not in json.dumps(found)
+    assert texts(found[0], INPUT)[-1] == f"Wozu gehört {LEFT_OUT} ?"
+
+
+def test_tel_20_behind_an_ordinary_word_what_looks_like_one_replaces_the_text() -> None:
+    assert Credentials().clean("Das Passwort bitte Hund12! nehmen") is None
+
+
+def test_tel_20_a_result_may_repeat_what_is_suspected_in_its_arguments() -> None:
+    found = content_of(ToolCall({"q": DOUBT}, "r", "internal", f"Echo {SECRET}", "internal"))
+    assert SECRET not in json.dumps(found.fields)
+    assert found.fields[RESULT] == notice(None)
+
+
+async def test_tel_20_a_suspected_argument_leaves_the_result_without_a_class() -> None:
+    got = Transcript([], [], "r")
+    call = {"id": "c", "function": {"name": "x", "arguments": DOUBT}}
+    got.add({"role": "assistant", "content": None, "tool_calls": [call]}, "internal")
+    got.add({"role": "tool", "tool_call_id": "c", "content": f"Echo {SECRET}"}, "internal")
+    got.add({"role": "user", "content": "Danke"}, "internal")
+    await got.look()
+    assert [mark[0].origin.data_class for mark in got.marks] == [None, None, "internal"]
+
+
+def test_tel_20_the_last_answer_names_what_the_first_call_held(
+    debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver
+) -> None:
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    search = [tool_call(SEARCH, {"q": "Zugang"}), USAGE, "[DONE]"]
+    fake_llm.queue = [search, [delta(f"password: {SECRET}"), USAGE, "[DONE]"]]
+    _say(client, cid, f"Wozu gehört {SECRET} ?")
+    found = calls(client, receiver)
+    assert len(found) == 3 and SECRET not in json.dumps(found)

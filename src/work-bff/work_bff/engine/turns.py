@@ -891,9 +891,6 @@ async def stream_turn(
             arguments, trace.debug_id, asked_class, credentials=trace.credentials
         )
         call.says(content)
-        # Only debug looks at the texts: the class they have without it says what they may hold.
-        if trace.debug_id:
-            asked_class = content.judge_arguments()
 
         def end(ending: Ending, outcome: ToolOutcome | None = None) -> str | None:
             nonlocal answer_class
@@ -902,8 +899,7 @@ async def stream_turn(
                 if outcome.tool_text:
                     named = outcome.data_class if outcome.class_known else None
                     result_class = combined([asked_class, named])
-                if trace.debug_id:
-                    result_class = content.returned(outcome.text, result_class)
+                content.result, content.result_class = outcome.text, result_class
             answer_class = combined([answer_class, result_class])
             call.end(ending)
             return result_class
@@ -930,6 +926,15 @@ async def stream_turn(
             {"role": "tool", "tool_call_id": call_id, "content": _content(ref, outcome)},
             result_class,
         )
+
+    async def settle() -> None:
+        """Makes the content of the spans so far. Only debug looks for credentials: a text with one
+        that cannot be told from the rest leaves the answer without a known class."""
+        nonlocal answer_class
+        if trace.debug_id:
+            await said.look()
+            answer_class = combined([answer_class, said.seen()])
+        await trace.settle()
 
     def named_in_trace(name: str) -> str:
         """A tool in the messages, as a trace may name it."""
@@ -1198,6 +1203,7 @@ async def stream_turn(
             failure = HALTED_CODE
         elif error is not None:
             failure = translate(Source.LLM, error.code).code
+        await settle()
         message = await persist("failed" if failure else "complete", failure)
         persisted = True
         if halted:
@@ -1240,6 +1246,8 @@ async def stream_turn(
             },
         )
     except BaseException as exc:
+        with anyio.CancelScope(shield=True):
+            await settle()
         if not paused:
             trace.end(interrupted(exc))
         raise

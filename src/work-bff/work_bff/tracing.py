@@ -529,6 +529,9 @@ class TurnTrace:
     # Spans that wait for the answer to be stored; None once it is.
     _held: list[Outgoing] | None = field(default_factory=list)
     _open: list[Call] = field(default_factory=list)
+    # Spans whose content is made when the answer ends or waits: a credential may get its name only
+    # in a later call, and is then left out of the earlier ones as well.
+    _unsettled: list[tuple[Outgoing, trace_content.Source, Release]] = field(default_factory=list)
     _done: bool = False
 
     @property
@@ -584,6 +587,7 @@ class TurnTrace:
         if self._done:
             return
         self.end_open(ending)
+        self.settle_now()
         self._done = True
         self._record("work.turn", self.span_id, self.started_ns, ending, {}, "")
 
@@ -620,18 +624,40 @@ class TurnTrace:
             "attributes": [{"key": k, "value": _otlp(v)} for k, v in values.items()],
             "status": {"code": _STATUS_ERROR if ending.outcome == "failed" else _STATUS_OK},
         }
-        content = None
+        item = Outgoing(span, None, self.debug_id, self.conversation_id)
         if release is not None and source is not None and self.may_record_content():
-            try:
-                content = source.content(release)
-            except Exception as exc:
-                # An answer never fails with the telemetry: the span goes without content.
-                logger.warning("a span of debug goes without content: %s", type(exc).__name__)
-        item = Outgoing(span, content, self.debug_id, self.conversation_id)
+            self._unsettled.append((item, source, release))
+        else:
+            self._pass_on(item)
+
+    def _pass_on(self, item: Outgoing) -> None:
+        sender = self._sender
         if self._held is not None:
             self._held.append(item)
-        else:
+        elif sender is not None:
             sender.add(item)
+
+    def _settle_first(self) -> None:
+        item, source, release = self._unsettled.pop(0)
+        try:
+            item.content = source.content(release)
+        except Exception as exc:
+            # An answer never fails with the telemetry: the span goes without content.
+            logger.warning("a span of debug goes without content: %s", type(exc).__name__)
+        self._pass_on(item)
+
+    def settle_now(self) -> None:
+        """Makes the content of the spans so far and lets them go."""
+        while self._unsettled:
+            self._settle_first()
+
+    async def settle(self) -> None:
+        """The same, with room for other work in between. All texts are looked through first."""
+        for _, source, _ in list(self._unsettled):
+            await source.look()
+        while self._unsettled:
+            self._settle_first()
+            await asyncio.sleep(0)
 
     def keep(self, answer: Message) -> None:
         """Puts the ids with the answer, in the transaction that stores it."""
