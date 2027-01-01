@@ -430,9 +430,8 @@ def test_tel_06_no_person_and_no_content_leaves_the_workplace(
 def test_tel_06_names_outside_the_catalogue_are_replaced(
     traced: Callable[..., TestClient], fake_llm: FakeLiteLLM, router: Router, receiver: Receiver
 ) -> None:
-    """A tool server an administrator added, a model the operator named and a tool the model made
-    up: each name may be one of a person."""
-    fake_llm.model_info = [{"model_name": "mueller-model", "model_info": {"mode": "chat"}}]
+    """A tool server an administrator added and a tool the model made up: each name may be one of a
+    person."""
     session = FakeIssuer().person_token()
     router.add("own-mcp", FakeMcpServer([tool("ask_mueller")], token=session).handler)
     client = traced()
@@ -450,16 +449,39 @@ def test_tel_06_names_outside_the_catalogue_are_replaced(
     ]
     _say(client, cid)
     flush(client)
-    chat = ("chat", "other", "ok")
     assert [brief(s) for s in receiver.spans()] == [
         ("work.turn", "ok"),
-        chat,
+        CHAT,
         ("execute_tool", "other", "ok"),
-        chat,
+        CHAT,
         ("execute_tool", "other", "failed", "unknown_tool"),
-        chat,
+        CHAT,
     ]
     assert "mueller" not in receiver.text().lower()
+
+
+def test_tel_02_a_model_the_operator_named_is_sent_by_its_alias(
+    traced: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver
+) -> None:
+    """Also where the key may not read the information of the models, as in the core."""
+    fake_llm.model_info = [{"model_name": "own-model-35b", "model_info": {"mode": "chat"}}]
+    fake_llm.info_allowed = False
+    client = traced()
+    _say(client, _new_conversation(client))
+    flush(client)
+    assert brief(receiver.spans()[1]) == ("chat", "own-model-35b", "ok")
+
+
+async def test_tel_06_a_model_nobody_configured_is_replaced(receiver: Receiver) -> None:
+    sender = Sender(URL, transport=transport(receiver))
+    trace = Tracer(sender, lambda: ["m", "Erika Mustermann"]).start()
+    trace.release()
+    for model in ("m", "unknown", "Erika Mustermann"):
+        trace.chat(model).end(tracing.OK)
+    trace.end(tracing.OK)
+    await sender.aclose()
+    sent = [s["attributes"].get("gen_ai.request.model") for s in receiver.spans()[1:]]
+    assert sent == ["m", "other", "other"]
 
 
 @pytest.mark.parametrize(
@@ -622,11 +644,11 @@ async def test_tel_02_an_answer_the_person_stops_is_stopped(
 
 
 @pytest.mark.parametrize("error", [None, RuntimeError(MARKER)])
-async def test_tel_02_a_tool_call_that_is_cut_off_is_stopped(
+async def test_tel_02_a_tool_call_that_is_cut_off_says_by_what(
     db: Database, tracer: Tracer, receiver: Receiver, error: Exception | None
 ) -> None:
-    """Stopped by the person, or by an error nobody expected: both are stored as stopped, and the
-    trace names the class of the error, never its text."""
+    """Stopped by the person, or failed by an error nobody expected: both are stored as stopped.
+    The trace names the class of the error, never its text."""
     box = Hanging(error)
     turn = await prepared(db, tracer, toolbox=box)
 
@@ -640,12 +662,16 @@ async def test_tel_02_a_tool_call_that_is_cut_off_is_stopped(
         task.cancel()
     with pytest.raises(asyncio.CancelledError if error is None else RuntimeError):
         await task
-    why = "stopped" if error is None else "RuntimeError"
+    why = ("stopped", "stopped") if error is None else ("failed", "RuntimeError")
     assert await drained(tracer, receiver) == [
-        ("work.turn", "stopped", why),
+        ("work.turn", *why),
         ("chat", "m", "ok"),
-        ("execute_tool", "read", "stopped", why),
+        ("execute_tool", "read", *why),
     ]
+    async with db.sessionmaker() as session:
+        answer = await session.get(Message, turn.assistant_id)
+    assert answer is not None
+    assert (answer.status, answer.error) == ("stopped", None)
     assert MARKER not in receiver.text()
 
 

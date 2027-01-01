@@ -14,9 +14,11 @@ ids and the start stand with the answer (`messages.trace_id`, `trace_span_id`, `
 Spans are held until the answer is stored (`TurnTrace.release`): every trace id that leaves the
 workplace is one it can name again.
 
-**Names come from catalogues only.** A tool the platform catalogue does not declare and a model
-alias it does not list may be named after a person; they are sent as `other`, and so is a tool name
-the model made up. An error is a code of the workplace or the name of a class, never its text.
+**Names come from catalogues only.** A model is named by the alias the operator configured at the
+gateway, a tool where the platform catalogue declares it. Any other tool may be named after a person
+and is sent as `other`, and so are a model nobody configured and a tool name the model made up.
+Which of the names are shown is decided by the receiver. An error is a code of the workplace or the
+name of a class, never its text.
 
 The memory of the platform is not reported: the model gateway adds its entries and does not tell.
 """
@@ -99,11 +101,11 @@ def failed(code: str) -> Ending:
 
 
 def interrupted(exc: BaseException) -> Ending:
-    """Ended from outside: by the person, or by an error nobody expected. The workplace stores
-    both as stopped; the class of the error tells them apart."""
+    """Ended by the person, or failed by an error nobody expected. The workplace stores both as
+    stopped; the trace tells them apart."""
     if isinstance(exc, GeneratorExit | asyncio.CancelledError):
         return STOPPED
-    return Ending("stopped", type(exc).__name__)
+    return Ending("failed", type(exc).__name__)
 
 
 def _code(value: str, longest: int) -> str:
@@ -264,7 +266,7 @@ class TurnTrace:
     trace_id: str = ""
     span_id: str = ""
     started_ns: int = 0
-    # The model aliases of the platform catalogue.
+    # The model aliases configured at the gateway.
     models: Callable[[], Collection[str]] = tuple
     # Spans that wait for the answer to be stored; None once it is.
     _held: list[dict[str, Any]] | None = field(default_factory=list)

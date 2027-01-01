@@ -35,7 +35,7 @@ from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.mcp import builtin, knowledge_map, sandbox, websearch
 from work_bff.mcp.knowledge_map import MapGate
 from work_bff.mcp.service import McpService
-from work_bff.tracing import OK, TurnTrace, failed, interrupted
+from work_bff.tracing import OK, Ending, TurnTrace, failed, interrupted
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +236,8 @@ async def choose(
         trace.end_open(interrupted(exc))
         raise
     except Exception as exc:
-        trace.end_open(interrupted(exc))
+        late = isinstance(exc, TimeoutError)
+        trace.end_open(Ending("stopped", "TimeoutError") if late else interrupted(exc))
         # The choice is a help: without it the answer comes with what is switched on.
         logger.warning("tool choice failed: %s %s", type(exc).__name__, exc)
         return []

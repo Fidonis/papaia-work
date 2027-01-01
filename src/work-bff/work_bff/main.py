@@ -50,7 +50,6 @@ from work_bff.auth.sessions import SessionStore
 from work_bff.config import Settings, get_settings
 from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
-from work_bff.engine.classes import route_classes
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.memory import PlatformMemory
 from work_bff.engine.turns import TurnLocks, recover_interrupted
@@ -112,20 +111,6 @@ def create_app(
         web = load_web_assets(settings)
         db = Database(settings.database_url)
         await db.migrate()
-        # One reader of the platform catalogue for the MCP directory, the frame and the traces.
-        catalog = (
-            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
-        )
-        tracer = open_tracer(
-            settings.traces_url,
-            settings.traces_ca_file,
-            settings.traces_secret_file,
-            lambda: route_classes(catalog.get() if catalog is not None else None),
-            transport=traces_transport,
-        )
-        recovered = await recover_interrupted(db.sessionmaker, tracer)
-        if recovered:
-            logger.info("marked %d interrupted answers as stopped", recovered)
         # Files uploaded and never sent.
         await file_store.sweep(db.sessionmaker)
         extractor = Extractor(settings.extract_url, transport=extract_transport)
@@ -148,6 +133,16 @@ def create_app(
             transport=llm_transport,
             names_file=settings.model_names_file,
         )
+        tracer = open_tracer(
+            settings.traces_url,
+            settings.traces_ca_file,
+            settings.traces_secret_file,
+            lambda: llm.configured,
+            transport=traces_transport,
+        )
+        recovered = await recover_interrupted(db.sessionmaker, tracer)
+        if recovered:
+            logger.info("marked %d interrupted answers as stopped", recovered)
         oidc = None
         if settings.auth_mode == "oidc":
             oidc = OIDCClient(
@@ -179,6 +174,10 @@ def create_app(
             idle_timeout=settings.session_idle_timeout,
         )
         keeper = SessionKeeper(sessions, oidc) if oidc is not None else None
+        # One reader of the platform catalogue for the MCP directory and the frame.
+        catalog = (
+            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
+        )
         mcp_service = McpService(
             settings=settings,
             sessionmaker=db.sessionmaker,
