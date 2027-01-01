@@ -63,7 +63,7 @@ from papaia_kit.halt import HALTED_CODE
 
 from work_bff import trace_content
 from work_bff.engine.llm import GATEWAY_CODES
-from work_bff.trace_credentials import Credentials
+from work_bff.trace_credentials import Credentials, Room
 
 if TYPE_CHECKING:
     from work_bff.db import Message
@@ -588,6 +588,7 @@ class TurnTrace:
             return
         self.end_open(ending)
         self.settle_now()
+        self.credentials.close()
         self._done = True
         self._record("work.turn", self.span_id, self.started_ns, ending, {}, "")
 
@@ -650,6 +651,11 @@ class TurnTrace:
         """Makes the content of the spans so far and lets them go."""
         while self._unsettled:
             self._settle_first()
+
+    def rest(self) -> None:
+        """The answer has ended or waits for a decision: what is left goes, and nothing is held."""
+        self.settle_now()
+        self.credentials.close()
 
     async def settle(self) -> None:
         """The same, with room for other work in between. All texts are looked through first."""
@@ -720,6 +726,8 @@ class Tracer:
         self.period = 1
         # The debug releases in effect, by id.
         self.releases: dict[str, Release] = {}
+        # What the texts of all answers under way take in debug.
+        self.room = Room()
         # What ended a release, as `standing` found it, until it is written down.
         self.ended: dict[str, str] = {}
         # People may take a conversation out of debug of all.
@@ -806,7 +814,8 @@ class Tracer:
         if not self.records(self.period):
             return TurnTrace()
         ids = secrets.token_hex(16), secrets.token_hex(8)
-        return TurnTrace(self, *ids, time.time_ns(), self.period)
+        credentials = Credentials(self.room)
+        return TurnTrace(self, *ids, time.time_ns(), self.period, credentials=credentials)
 
     def of(self, answer: Message) -> TurnTrace | None:
         """The trace stored with an answer; None without one and once its period has ended."""
@@ -815,7 +824,10 @@ class Tracer:
         ids = answer.trace_id, answer.trace_span_id
         started = answer.trace_started_ns or time.time_ns()
         debug = answer.trace_debug_id or ""
-        return TurnTrace(self, *ids, started, self.period, debug, answer.conversation_id)
+        credentials = Credentials(self.room)
+        return TurnTrace(
+            self, *ids, started, self.period, debug, answer.conversation_id, credentials
+        )
 
     def resume(self, paused: Message | None) -> TurnTrace:
         """The trace of the step after a decision: that of the paused answer. Without one the step

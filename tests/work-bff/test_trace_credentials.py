@@ -6,7 +6,8 @@ same there. All of it is invented."""
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from conftest import FakeLiteLLM, delta
 from mcpfakes import FakeMcpServer, tool_call
 from test_mcp import _new_conversation, _say
 from test_trace_content import OWN, SEARCH, asked, calls, content_of, logged, on, texts
-from test_traces import ANSWERS, USAGE, Receiver, _started
+from test_traces import ANSWERS, DELETES, URL, USAGE, Receiver, _decide, _started, transport
 from work_bff import trace_content, trace_credentials
 from work_bff.trace_content import (
     ARGUMENTS,
@@ -31,7 +32,8 @@ from work_bff.trace_content import (
     certain,
     notice,
 )
-from work_bff.trace_credentials import LEFT_OUT, Credentials
+from work_bff.trace_credentials import LEFT_OUT, Credentials, Room
+from work_bff.tracing import OK, Sender, Tracer
 
 issuer, qdrant = test_trace_content.issuer, test_trace_content.qdrant
 router, services_file = test_trace_content.router, test_trace_content.services_file
@@ -104,6 +106,7 @@ HARMLESS = [
     "Mein Passwort wurde am 12.01.2027 um 14:20 gesperrt, zu 50% liegt es an mir.",
     "docker run -p 8080:80 -p8081:81 example",
     "Passwort vergessen",
+    "Ich habe ein neues Passwort. Danke dafür!",
     "Passwort zurücksetzen",
     "Passwort ändern? Das Passwort funktioniert nicht.",
     "Your password must have 12 characters. Password required.",
@@ -237,6 +240,8 @@ def test_tel_20_a_value_on_an_edge_between_two_pieces_is_found(shift: int) -> No
         ("Ihr Bestätigungscode: {}", "4829"),
         ("Your verification code is {}", "482 913"),
         ("PIN {}", "4821"),
+        ("2FA-Code: {}", "483920"),
+        ("MFA code {}", "483920"),
         ('Digest username="erika", nonce="{}", response="{}"', "0cc175b9c0f1b6a8"),
     ],
 )
@@ -264,6 +269,25 @@ def test_tel_20_a_value_found_once_is_found_again_without_its_name(form: str) ->
     found.clean(json.dumps({"password": value}))
     again = {"plain": value, "json": json.dumps(value)[1:-1], "address": "Ge%22heim%204711%2FNord"}
     assert found.clean(f"Es ist {again[form]}, gern.") == f"Es ist {LEFT_OUT}, gern."
+
+
+def test_tel_07_attempts_to_read_json_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = 0
+    decode = json.JSONDecoder.raw_decode
+
+    def counted(self: json.JSONDecoder, text: str, at: int = 0) -> Any:
+        nonlocal attempts
+        attempts += 1
+        return decode(self, text, at)
+
+    monkeypatch.setattr(json.JSONDecoder, "raw_decode", counted)
+    found = Credentials()
+    assert found.clean("Text " + '[{"' * 21_800) is None
+    assert attempts < 1_000
+    # A few of them change nothing.
+    table = json.dumps([["user", "password"], ["erika", SECRET]])
+    shown = found.clean('siehe ["a und {"b ' * 20 + table)
+    assert shown is not None and SECRET not in shown and "erika" in shown
 
 
 def test_tel_20_short_values_and_placeholders_do_not_destroy_other_text() -> None:
@@ -455,3 +479,161 @@ def test_tel_20_the_last_answer_names_what_the_first_call_held(
     _say(client, cid, f"Wozu gehört {SECRET} ?")
     found = calls(client, receiver)
     assert len(found) == 3 and SECRET not in json.dumps(found)
+
+
+NAMED = f'{{"password": "{SECRET}"}}'
+LONG = "Ein Satz über die Lieferung.\n" * 6_000
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        [("user", NAMED), *[("user", "x")] * 400],
+        [("user", NAMED), *[("user", LONG)] * 3],
+        [("user", f"{LONG}{NAMED}")],
+        [("tool", f"{LONG}{NAMED}")],
+        [("tool", f"{LONG}{NAMED}\n{LONG}"), ("user", LONG), ("user", LONG)],
+    ],
+    ids=["401 messages back", "behind the limit", "long question", "long result", "both"],
+)
+async def test_tel_20_a_credential_in_what_is_not_shown_is_known_all_the_same(
+    history: list[tuple[str, str]],
+) -> None:
+    """The bounds say what is recorded as text, never what is looked through."""
+    got = Transcript([], [], "r")
+    for role, content in history:
+        got.add({"role": role, "tool_call_id": "c", "content": content}, "internal")
+    await got.look()
+    assert got.seen() == "internal"
+    call = ModelCall(got, got.seen(), text=[f"Es ist {SECRET}, gern."])
+    fields = content_of(call).fields
+    assert SECRET not in json.dumps(fields)
+    assert f"Es ist {LEFT_OUT}, gern." in fields[OUTPUT]
+
+
+async def test_tel_20_what_can_no_longer_be_looked_through_makes_the_answer_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(trace_content, "MOST_LOOKED", len(LONG))
+    got = Transcript([], [], "r")
+    for content in ("kurz", LONG, NAMED):
+        got.add({"role": "user", "content": content}, "internal")
+    await got.look()
+    assert got.seen() is None
+    call = ModelCall(got, got.seen(), text=[f"Es ist {SECRET}"])
+    assert content_of(call).fields[OUTPUT] == notice(None)
+
+
+# --- what the answers under way hold together --------------------------------------------------
+
+
+def _texts(number: int) -> Iterator[str]:
+    return (f"{n} " + "Ein Satz über die Lieferung. " * 300 for n in range(number))
+
+
+def _size(number: int) -> int:
+    return sum(sys.getsizeof(text) for text in _texts(number))
+
+
+def test_tel_07_a_long_answer_does_not_take_debug_from_the_others(
+    monkeypatch: pytest.MonkeyPatch, logs: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(trace_credentials, "MOST_BYTES_OF_ONE", _size(10))
+    room = Room()
+    long, other = Credentials(room), Credentials(room)
+    assert [long.clean(text) is not None for text in _texts(12)] == [True] * 10 + [False] * 2
+    assert long.clean("kurz genug") is None and not long.look("kurz genug")
+    assert other.clean("kurz genug") == "kurz genug"
+    assert room.held == sys.getsizeof("kurz genug")
+    assert logs.text.count("without its texts: it is too long") == 1
+    assert "Lieferung" not in logged(logs)
+
+
+def test_tel_07_all_answers_together_are_bounded_and_give_back_what_they_held(
+    monkeypatch: pytest.MonkeyPatch, logs: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(trace_credentials, "MOST_BYTES", _size(10))
+    room = Room()
+    first, late = Credentials(room), Credentials(room)
+    for text in _texts(10):
+        assert first.clean(text) == text
+    assert late.clean("x" * 100) is None
+    assert logs.text.count("without its texts: too many run at once") == 1
+    first.close()
+    assert room.held == 0
+    given_up = Credentials(room)
+    assert given_up.clean("x" * 100) == "x" * 100
+    del given_up
+    assert room.held == 0
+
+
+def _held(client: TestClient) -> int:
+    return int(client.app.state.work.tracer.room.held)  # type: ignore[attr-defined]
+
+
+def test_tel_07_an_answer_that_waits_or_has_ended_holds_nothing(
+    debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its content has left by then; only its request in work-db waits for the person."""
+    highest = 0
+    take = Credentials._take
+
+    def watched(self: Credentials, text: str) -> bool:
+        nonlocal highest
+        found = take(self, text)
+        highest = max(highest, self.room.held)
+        return found
+
+    monkeypatch.setattr(Credentials, "_take", watched)
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    fake_llm.queue = [DELETES, ANSWERS]
+    events = _say(client, cid)
+    assert highest > 0 and _held(client) == 0
+    (chat,) = calls(client, receiver)
+    assert texts(chat, INPUT)[-1] == "Suche"
+    _decide(client, cid, events, "confirm")
+    assert _held(client) == 0
+    fake_llm.status = 500
+    _say(client, cid)
+    assert _held(client) == 0
+
+
+def test_tel_07_an_answer_without_room_keeps_its_measurements(
+    debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(trace_credentials, "MOST_BYTES_OF_ONE", 100)
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    fake_llm.queue = _search()
+    assert _say(client, cid)[-1][0] == "turn.finished"
+    found = calls(client, receiver)
+    assert len(found) == 3 and _held(client) == 0
+    for attributes in found:
+        assert attributes["papaia.redaction.reason"] == "data_class"
+        for key in (INPUT, OUTPUT, ARGUMENTS, RESULT):
+            assert attributes.get(key, notice(None)) == notice(None)
+    assert found[0]["gen_ai.usage.input_tokens"] == 321
+
+
+@pytest.mark.parametrize("debug", [True, False])
+async def test_tel_02_only_content_waits_for_the_end_of_an_answer(debug: bool) -> None:
+    """Without debug each call is on its way when it ends, as ever: a crash costs the one that was
+    going on. In debug those with content come with the end."""
+    receiver = Receiver()
+    tracer = Tracer(Sender(URL, transport=transport(receiver)), lambda: ["m"])
+    tracer.releases["r"] = OWN
+    trace = tracer.start()
+    trace.debug_id = "r" if debug else ""
+    trace.release()
+    call = trace.chat("m")
+    call.says(asked(("user", "Frage")))
+    call.end(OK)
+    assert tracer.sender is not None
+    await tracer.sender.flush()
+    assert len(receiver.requests) == (0 if debug else 1)
+    trace.end(OK)
+    await tracer.aclose()
+    assert [s["name"] for s in receiver.spans()] == ["work.turn", "chat"]

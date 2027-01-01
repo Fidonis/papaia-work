@@ -1260,6 +1260,7 @@ async def stream_turn(
                     await persist("stopped", None)
                 except Exception:
                     logger.exception("could not store the stopped answer")
+        trace.rest()
         locks.release(turn.conversation_id)
 
 

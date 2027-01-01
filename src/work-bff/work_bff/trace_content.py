@@ -227,7 +227,9 @@ def _start_of(text: str) -> tuple[str, bool]:
     more."""
     start = text[: _between(text, LIMIT)] if len(text) > LIMIT else text
     cut = len(start) < len(text)
-    return start.replace("\x00", "").encode("utf-8", "replace").decode("utf-8"), cut
+    sound = start.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    # The same object where nothing changed: a copy of each text would be held otherwise.
+    return start if sound == start else sound, cut
 
 
 def _clean(text: str, credentials: Credentials) -> str | None:

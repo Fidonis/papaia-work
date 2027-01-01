@@ -1301,6 +1301,25 @@ def test_tel_07_the_work_on_very_long_content_is_bounded(
         assert looked_at < 60 * LIMIT
 
 
+def test_tel_07_each_picture_in_a_text_costs_its_own_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The end of each is looked for from its beginning, not in the whole text again."""
+    real, looked_at = trace_content._SVG_END, 0
+
+    class Counted:
+        def search(self, text: str, at: int) -> Any:
+            nonlocal looked_at
+            found = real.search(text, at)
+            looked_at += (found.end() if found else len(text)) - at
+            return found
+
+    monkeypatch.setattr(trace_content, "_SVG_END", Counted())
+    text = 'src="data:image/svg+xml,<svg>x</svg>" ' * 1_500
+    assert "svg>" not in trace_content._without_data(text)
+    assert 0 < looked_at < len(text)
+
+
 def test_tel_05_what_was_not_looked_at_is_counted() -> None:
     many = [("user", f"Frage {n}") for n in range(1_000)]
     got = json.loads(content_of(asked(("system", "Regeln"), *many)).fields[INPUT])

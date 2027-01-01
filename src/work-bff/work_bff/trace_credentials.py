@@ -20,12 +20,16 @@ Every pattern goes over the text once: none starts again at each character of a 
 from __future__ import annotations
 
 import json
+import logging
 import re
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 from urllib.parse import quote
+
+logger = logging.getLogger(__name__)
 
 LEFT_OUT = "(credential left out)"
 # How often JSON may be packed into a text of JSON; beyond that nobody reads it.
@@ -38,6 +42,10 @@ MOST_VALUES = 200
 # within the one before.
 _PIECE = 32_768
 _OVERLAP = 400
+# Bytes the texts of all answers under way may take here, and those of one: a long answer does not
+# take debug from the others. One process serves everybody.
+MOST_BYTES = 64 * 1024 * 1024
+MOST_BYTES_OF_ONE = MOST_BYTES // 4
 
 # Parts of a name that say it wherever they stand in it, without separators.
 _STRONG = re.compile(
@@ -57,9 +65,10 @@ _SPOKEN = re.compile(
     r"(?:passwor[dt]|kennwort|passphrase|passwd|pwd|pw|psk|passcode|geheimnis|code)$"
 )
 _CODES = frozenset("pin puk tan otp".split())
+# "fa" is what is left of "2fa" without its digit.
 _CODE_NAMES = re.compile(
     r"(?:einmal|bestätigungs|sicherheits|verifizierungs|anmelde|login|zugangs|zugriffs|verification"
-    r"|security|onetime|confirmation|auth|access|backup|recovery|wiederherstellungs|pass|2fa|mfa)"
+    r"|security|onetime|confirmation|auth|access|backup|recovery|wiederherstellungs|pass|mfa|(?<![a-z])fa)"
     r"codes?$"
 )
 _TOKENS = frozenset({"token", "tokens"})
@@ -319,8 +328,8 @@ _WEBHOOK = re.compile(
 )
 # A code of digits that is named in two words.
 _CODE_IN_TEXT = re.compile(
-    r"(\b(?:verification|security|confirmation|one-time|login|access|authentication|backup|recovery)"
-    r"[ -]codes?\b[^\d\n]{0,30})\d[\d -]{2,9}\d(?!\d)",
+    r"(\b(?:verification|security|confirmation|one-time|login|access|authentication|backup|recovery"
+    r"|[2m]fa|sms)[ -]codes?\b[^\d\n]{0,30})\d[\d -]{2,9}\d(?!\d)",
     re.IGNORECASE,
 )
 _IN_SQL = re.compile(
@@ -522,6 +531,8 @@ def _spoken(
     code = bool(words & _CODES) or _CODE_NAMES.search(_letters(said)) is not None
     if not code and not _SPOKEN.search(_letters(said)):
         return None
+    if name[0].endswith("."):
+        return None  # the end of a sentence
     if _IN_TAG.search(text[max(name.start() - 60, 0) : name.start()]):
         return None
     end = name.end()
@@ -676,6 +687,8 @@ def _text(text: str, packed: int, values: _Found) -> str | None:
 
 
 _JSON_BEGINS = re.compile(r"[\[{](?=\s{0,40}[\[{\"])")
+# What one more attempt to read JSON counts for, in characters.
+_ATTEMPT = 500
 _PLACE = re.compile("\\{\x01(\\d+)\\}")
 
 
@@ -685,16 +698,18 @@ def _around_json(text: str, packed: int, values: _Found) -> str:
     text = text.replace("\x01", "")
     kept: list[str] = []
     found: list[str] = []
-    at, budget = 0, 4 * len(text)
+    at, budget = 0, max(4 * len(text), 200 * _ATTEMPT)
     decoder = json.JSONDecoder(object_pairs_hook=_Pairs)
     for begins in _JSON_BEGINS.finditer(text):
         start = begins.start()
-        if start < at or budget <= 0:
+        if start < at:
             continue
+        if budget <= 0:
+            raise _Doubt  # so many beginnings of JSON that are none: what follows is not read
         try:
             value, end = decoder.raw_decode(text, start)
         except json.JSONDecodeError as exc:
-            budget -= max(exc.pos - start, 1)
+            budget -= exc.pos - start + _ATTEMPT
             continue
         except (ValueError, RecursionError):
             budget = 0
@@ -724,9 +739,24 @@ def _forms(value: str) -> Iterator[str]:
 
 
 @dataclass(slots=True)
+class Room:
+    """What all answers under way hold together (`MOST_BYTES`)."""
+
+    held: int = 0
+
+
+@dataclass(slots=True)
 class Credentials:
-    """Those found in the texts of one answer. They are kept in memory as long as its trace is and
-    nowhere else: in no log, no span and not in work-db."""
+    """Those found in the texts of one answer. They are kept in memory until it ends or waits and
+    nowhere else: in no log, no span and not in work-db.
+
+    The texts are held as well, as they were and as they became. Where they take more than an
+    answer may, or all together, nothing is held any more and every text of this answer is in
+    doubt: its trace shows the notice in their place."""
+
+    room: Room = field(default_factory=Room, repr=False)
+    _bytes: int = 0
+    _over: bool = False
 
     _forms: set[str] = field(default_factory=set, repr=False)
     _too_many: bool = False
@@ -745,11 +775,42 @@ class Credentials:
         if len(self._sorted) != len(self._forms):
             self._sorted = sorted(self._forms, key=len, reverse=True)
 
+    def _take(self, text: str) -> bool:
+        """Whether there is room for one more text."""
+        size = sys.getsizeof(text)
+        alone = self._bytes + size > MOST_BYTES_OF_ONE
+        if alone or self.room.held + size > MOST_BYTES:
+            self.close()
+            self._over = True
+            why = "it is too long" if alone else "too many run at once"
+            logger.warning("debug: an answer is recorded without its texts: %s", why)
+            return False
+        self._bytes += size
+        self.room.held += size
+        return True
+
+    def close(self) -> None:
+        """The answer has ended or waits: nothing of it is held any more."""
+        self.room.held -= self._bytes
+        self._bytes = 0
+        for held in (self._forms, self._sorted, self._read, self._cleaned):
+            held.clear()
+
+    def __del__(self) -> None:
+        # Also for a request that was given up before its answer began.
+        self.close()
+
     def _find(self, text: str) -> tuple[str | None, bool]:
         """What is left of a text, and whether all of it is certain."""
+        if self._over:
+            return None, False
         if text not in self._read:
+            if not self._take(text):
+                return None, False
             values = _Found()
             found = _text(text, 0, values)
+            if found is not None and found is not text and not self._take(found):
+                return None, False
             self._read[text] = found, found is not None and not values.doubt
             self._keep(values)
         return self._read[text]
@@ -765,6 +826,8 @@ class Credentials:
             cleaned = found
             for form in self._sorted:
                 cleaned = cleaned.replace(form, LEFT_OUT)
+            if cleaned is not found and not self._take(cleaned):
+                return None
             self._cleaned[text] = len(self._sorted), cleaned
         return cleaned
 
