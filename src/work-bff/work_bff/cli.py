@@ -142,7 +142,7 @@ async def post_restore(settings: Settings) -> dict[str, Any]:
     from work_bff.erasure.journal import post_restore as end_sessions
 
     async def run(db: Database, _audit: WorkAudit) -> dict[str, Any]:
-        return {"counts": await end_sessions(db.sessionmaker)}
+        return {"counts": await end_sessions(db.sessionmaker, settings)}
 
     return await _with_db(settings, run)
 

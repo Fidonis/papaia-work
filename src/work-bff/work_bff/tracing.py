@@ -78,6 +78,8 @@ Mode = Literal["off", "quality"]
 Problem = Literal["ca_file", "secret_file"]
 OFF: Mode = "off"
 QUALITY: Mode = "quality"
+# The period while nobody has changed the mode.
+FIRST_PERIOD = 1
 # In place of a name that is in no catalogue.
 OTHER = "other"
 
@@ -684,7 +686,9 @@ class Tracer:
         # The model aliases configured at the gateway.
         self.models = models
         self.mode: Mode = QUALITY
-        self.period = 1
+        self.period = FIRST_PERIOD
+        # Off and not to be switched on, until what follows a restore is done (`trace_mode`).
+        self.held = False
         # The debug releases in effect, by id.
         self.releases: dict[str, Release] = {}
         # What ended a release, as `standing` found it, until it is written down.
@@ -706,6 +710,13 @@ class Tracer:
         self.ended.clear()
         if self.sender is not None:
             await self.sender.discard()
+
+    def leave(self, period: int) -> None:
+        """Off at once, without waiting for the request under way. What is still queued is asked
+        for before it is sent (`Sender.wanted`) and finds no period of its own."""
+        self.mode, self.period = OFF, period
+        self.releases.clear()
+        self.ended.clear()
 
     async def clear(self, items: Sequence[Outgoing]) -> None:
         """Replaces the content that may not be sent any more. Never fails: what cannot be told

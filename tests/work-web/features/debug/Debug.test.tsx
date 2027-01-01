@@ -675,7 +675,7 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     show();
     if (on) await unfold();
     else await userEvent.click(await screen.findByText(/ist ausgeschaltet/, { selector: "summary" }));
-    expect(await screen.findByText(/löschen Sie, indem Sie es erneut ausnehmen/)).toBeVisible();
+    expect(await screen.findByText(/davon aufgezeichnet hat, löschen Sie mit „Dieses Gespräch ausnehmen“/)).toBeVisible();
     await userEvent.click(button()!);
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ausnehmen" }));
     await waitFor(() => expect(button()).not.toBeInTheDocument());

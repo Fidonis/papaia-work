@@ -825,7 +825,7 @@ class TraceSetting(Base):
     __tablename__ = "trace_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    mode: Mapped[str] = mapped_column(String(16))  # off | quality
+    mode: Mapped[str] = mapped_column(String(16))  # off | quality | off_restored
     # Counts the changes of the mode: an answer goes on with its trace only in the period in
     # which it began.
     period: Mapped[int] = mapped_column(Integer)
