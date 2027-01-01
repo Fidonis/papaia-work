@@ -1077,6 +1077,7 @@ export const de = {
   "telemetry.debug.about.what": "Die neuen Antworten aller Nutzer werden mit Inhalten aufgezeichnet, und alle sehen so lange einen Hinweis. Was Nutzer schreiben, hat die Datenklasse aus WORK_TEXT_DATA_CLASS, ab Werk „intern“, und ist damit lesbar, auch Persönliches. Dateien, E-Mails und persönliche Angaben werden ersetzt. Es endet nach 7 Tagen, kurz nach der Installation schon nach 3, oder vorher von Hand.",
   "telemetry.debug.about.one": "Eine Person genügt. Das steht so im Prüfprotokoll.",
   "telemetry.debug.about.two": "Eine zweite Person mit der Rolle „Bestätigung“ muss es freigeben.",
+  "telemetry.debug.about.few": "Mit der Grenze „intern“ sind nur wenige Antworten lesbar, das ist kein Fehler. Geschwärzt wird jede Antwort, für die das Modell etwas Vertraulicheres gesehen hat, zum Beispiel was eine Person in den Einstellungen über sich schreibt, ein Projekt, eine Datei oder eine E-Mail, und jede mit eingeschaltetem Gedächtnis. Zeiten, Werkzeuge und Fehlercodes bleiben sichtbar.",
   "telemetry.debug.reason": "Begründung",
   "telemetry.debug.ask": "Freigabe beantragen",
   "telemetry.debug.start": "Einschalten",

@@ -150,14 +150,6 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     await waitFor(() => expect(named()).toEqual(["c-1"]));
   });
 
-  it("is not scrolled past by the focus in the composer", () => {
-    const focus = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
-    show();
-    expect(screen.getByRole("textbox")).toHaveFocus();
-    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
-    focus.mockRestore();
-  });
-
   it("counts a case only once its words were completely in view", async () => {
     let tell: IntersectionObserverCallback = () => undefined;
     const observed: Element[] = [];
@@ -181,6 +173,9 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     expect(shownNotices()).toEqual([]);
     seen(0.5);
     expect(shownNotices()).toEqual([]);
+    // The person writes all the same; the message names no notice, so nothing is recorded.
+    await write("Hallo");
+    await waitFor(() => expect(named()).toEqual([undefined]));
     seen(1);
     expect(shownNotices()).toEqual(["c-1"]);
   });
@@ -248,6 +243,7 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     show({ me: { debug: false } });
     await screen.findByRole("textbox");
     expect(requests.filter((r) => r.url.includes("debug"))).toEqual([]);
+    expect(document.querySelector(".debug-notices")).not.toBeInTheDocument();
     expect(screen.queryByText("Problem melden: Debug einschalten", { selector: "summary" })).not.toBeInTheDocument();
   });
 

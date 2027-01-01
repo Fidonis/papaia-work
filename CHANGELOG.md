@@ -73,8 +73,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
-- The log no longer holds the error text of a model service or of a tool server's JSON-RPC answer,
-  only code and status: a service may repeat in it what it was sent.
+- With a receiver of traces (`WORK_TRACES_URL`) the log no longer holds the error text of a model
+  service or of a tool server's JSON-RPC answer, only code and status: a service may repeat in it
+  what it was sent. Without a receiver nothing changes.
 - work-bff always runs with one worker process, also when `WEB_CONCURRENCY` is set: running answers
   are held in its memory.
 - The message about a setting the workplace refuses at its start names the setting and the reason,

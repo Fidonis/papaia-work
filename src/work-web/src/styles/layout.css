@@ -141,23 +141,31 @@
   display: block;
 }
 
+/* Only while debug is on (`.debug-on`). The words on the partner go, never the choice of the model
+   beside them nor the hint below the composer that it can be wrong. */
 @media (max-width: 767px), (max-height: 700px) {
-  #work-root:has(> .debug-notices > .pk-alert) {
+  #work-root:has(> .debug-notices > .debug-on) {
     height: calc(100dvh - var(--pk-page-header-height, 5rem) - 1rem);
     margin-block: -1rem;
   }
 
-  .debug-notices > .pk-alert > .pk-icon,
-  .debug-notices:has(> .pk-alert) ~ * .pk-composer-note {
+  .debug-on > .pk-icon,
+  .debug-notices:has(> .debug-on) ~ * .partner-words,
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-note:not(:has(.model-select)) {
     display: none;
   }
 
-  .debug-notices:has(> .pk-alert) ~ * .pk-composer {
+  .debug-notices:has(> .debug-on) ~ * .pk-composer {
     gap: var(--space-1);
     padding: var(--space-1) var(--space-2);
   }
 
-  .debug-notices:has(> .pk-alert) ~ * .pk-composer textarea {
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-note {
+    padding: 0;
+    border: 0;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer textarea {
     min-block-size: 0;
   }
 }

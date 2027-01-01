@@ -24,7 +24,12 @@ import { useShown } from "./shown";
 
 const PAGE = "/admin/telemetry";
 
+/** Nothing at all, not even an empty place, where the installation has no debug. */
 export function DebugNotices() {
+  return useMe().data?.debug ? <Area /> : null;
+}
+
+function Area() {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
@@ -66,7 +71,7 @@ export function DebugNotices() {
         {waiting ? t("debug.waiting") : ""}
       </div>
       {any ? (
-        <section className="pk-alert" data-pk-tone="warning" aria-label={t("debug.label")}>
+        <section className="pk-alert debug-on" data-pk-tone="warning" aria-label={t("debug.label")}>
           <Icon name="warning" />
           <div className="pk-message-text">
             <p>{t(out ? "debug.line.out" : "debug.line")}</p>

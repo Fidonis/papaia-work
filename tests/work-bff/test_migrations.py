@@ -27,7 +27,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from work_bff import migrations
-from work_bff.db import Base, Conversation, Database, McpPersonDefault, McpServer, Message
+from work_bff.db import (
+    Base,
+    Conversation,
+    ConversationTrace,
+    Database,
+    McpPersonDefault,
+    McpServer,
+    Message,
+)
 from work_bff.migrations import (
     MIGRATIONS,
     VERSION_TABLE,
@@ -593,6 +601,57 @@ async def test_the_tool_choice_step_keeps_saved_defaults_and_marks_what_is_a_cho
         assert conversation is not None
         assert (conversation.tools_auto, conversation.tools_own) == (False, True)
         assert server is not None and server.auto_pick is True
+    finally:
+        await db.dispose()
+
+
+async def test_the_traces_of_earlier_answers_are_taken_over(database_url: str) -> None:
+    """Each once, also where two messages share a trace, so that they can still be deleted."""
+    step = next(i for i, m in enumerate(MIGRATIONS) if m.revision == "0017_add_trace_deletions")
+    db = Database(database_url)
+    try:
+        await db.migrate(MIGRATIONS[:step])
+        t = baseline.metadata.tables
+        async with db.engine.begin() as conn:
+            for conversation in ("a", "b"):
+                await conn.execute(
+                    insert(t["conversations"]),
+                    {
+                        "id": conversation,
+                        "owner": "anna",
+                        "title": "",
+                        "created_at": MOMENT,
+                        "updated_at": MOMENT,
+                    },
+                )
+            answers = [("a", "1" * 32), ("a", "1" * 32), ("a", None), ("b", "2" * 32)]
+            for position, (conversation, trace_id) in enumerate(answers):
+                message = {
+                    "id": f"m{position}",
+                    "conversation_id": conversation,
+                    "position": position,
+                    "role": "assistant",
+                    "content": "",
+                    "status": "complete",
+                    "created_at": MOMENT,
+                }
+                await conn.execute(insert(t["messages"]), message)
+                if trace_id is not None:
+                    await conn.exec_driver_sql(
+                        f"UPDATE messages SET trace_id = '{trace_id}' "  # noqa: S608
+                        f"WHERE id = 'm{position}'"
+                    )
+        await db.migrate()
+        async with db.sessionmaker() as session, session.begin():
+            await session.execute(delete(Conversation).where(Conversation.id == "b"))
+        async with db.sessionmaker() as session:
+            kept = {
+                row.trace_id: (row.conversation_id, row.step)
+                for row in await session.scalars(select(ConversationTrace))
+            }
+            conversation = await session.get(Conversation, "a")
+        assert kept == {"1" * 32: ("a", 1), "2" * 32: (None, 1)}
+        assert conversation is not None and conversation.debug_excluded is False
     finally:
         await db.dispose()
 

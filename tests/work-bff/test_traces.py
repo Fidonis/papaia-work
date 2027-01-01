@@ -249,6 +249,8 @@ def test_tel_03_every_answer_has_a_trace_of_its_own(
     fake_llm.answer = ANSWERS
     _say(client, cid)
     first = _stored(client)[0].trace_id
+    # Before it is replaced: with the answer its trace goes too.
+    flush(client)
     client.post(f"/api/v1/conversations/{cid}/regenerate", json={"locale": "de"})
     second = _stored(client)[0].trace_id
     flush(client)
@@ -304,6 +306,11 @@ def test_tel_03_a_write_nobody_decides_on_ends_with_the_next_question(
 
     spans = receiver.spans()
     earlier = [s for s in spans if s["traceId"] == waiting]
+    if way == "regenerate":
+        # The answer is removed, and its trace is deleted.
+        assert earlier == []
+        assert_one_trace(spans)
+        return
     assert [brief(s) for s in earlier] == [
         ("work.turn", "ok"),
         CHAT,

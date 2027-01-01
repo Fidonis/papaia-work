@@ -1078,6 +1078,7 @@ export const en: Record<MessageKey, string> = {
   "telemetry.debug.about.what": "The new answers of all users are recorded with their content, and everybody sees a notice as long as it lasts. What users write has the data class of WORK_TEXT_DATA_CLASS, “internal” by default, and can therefore be read, personal things too. Files, emails and personal details are replaced. It ends after 7 days, shortly after the installation after 3, or earlier by hand.",
   "telemetry.debug.about.one": "One person is enough. The audit log says so.",
   "telemetry.debug.about.two": "A second person with the role “Bestätigung” (confirmation) has to release it.",
+  "telemetry.debug.about.few": "With the limit “internal” only a few answers can be read; that is not an error. An answer is redacted if the model saw something more confidential for it, for example what a person wrote about themselves in the settings, a project, a file or an e-mail, and always while the memory is on. Times, tools and error codes stay visible.",
   "telemetry.debug.reason": "Reason",
   "telemetry.debug.ask": "Ask for release",
   "telemetry.debug.start": "Switch on",

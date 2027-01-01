@@ -131,6 +131,9 @@ def test_tel_11_a_rating_belongs_to_the_right_answer_and_names_nobody(
     assert rate(client, cid, second.id, "down") == 200
     assert shown(client, cid) == [(True, "up"), (True, "down")]
 
+    passed_on(client)
+    flush(client)
+
     # The answer in place of the second begins without a rating and is rated for itself.
     path = f"/api/v1/conversations/{cid}"
     if way == "regenerate":

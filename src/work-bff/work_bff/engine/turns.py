@@ -212,6 +212,8 @@ class PreparedTurn:
     # Where the texts of `context` came from, in the same order (`work_bff.trace_content`). Without
     # it nobody knows: the answer then has no known class, and a trace shows none of it.
     marks: list[Mark] = field(default_factory=list)
+    # The answer keeps its class: where there is a receiver of traces.
+    keeps_class: bool = False
 
 
 def sse(event: str, data: dict[str, Any]) -> bytes:
@@ -362,6 +364,18 @@ async def own_questions(
     return questions, asked
 
 
+async def _delete_traces(db: AsyncSession, removed: Sequence[Message]) -> None:
+    """The traces of answers that go are deleted at the receiver too (`work_bff.trace_deletions`),
+    with the text they answered. Answers before them never saw it, and keep their traces."""
+    trace_ids = {message.trace_id for message in removed if message.trace_id}
+    if trace_ids:
+        await db.execute(
+            update(ConversationTrace)
+            .where(ConversationTrace.trace_id.in_(trace_ids))
+            .values(conversation_id=None)
+        )
+
+
 async def _attach(
     db: AsyncSession, conversation_id: str, message_id: str, file_ids: Sequence[str]
 ) -> list[MessageFile]:
@@ -424,7 +438,8 @@ async def prepare_turn(
     of a project, the project's part in `locale` (`project`, `project_files`). `data_class` is
     the class of what this step adds (the person's input, a mailbox); the step carries at least
     the class the conversation already holds, and the conversation keeps it. `text_class` is that
-    of what the person types, kept with the message. The answer keeps the ids of `trace`, whose
+    of what the person types, kept with the message, as the answer then keeps its own; None without
+    a receiver of traces. The answer keeps the ids of `trace`, whose
     spans the caller releases once this has returned."""
     trace = trace or TurnTrace()
     async with sessionmaker() as db, db.begin():
@@ -467,11 +482,12 @@ async def prepare_turn(
             user_message = _edit_target(messages, edit)
             # The expired writes are stored before the rows they belong to go.
             await db.flush()
-            removed = 0
+            gone = []
             while messages[-1] is not user_message:
                 # The database removes what hangs on a message (tool lines, waiting writes).
-                await db.delete(messages.pop())
-                removed += 1
+                gone.append(messages.pop())
+                await db.delete(gone[-1])
+            await _delete_traces(db, gone)
             # A title taken from the old text goes with it; one the person chose stays.
             first = next(m for m in messages if m.role == "user")
             if first is user_message and conversation.title == derive_title(first.content):
@@ -481,7 +497,7 @@ async def prepare_turn(
             user_message.data_class = text_class
             user_message.trace_debug_id = trace.debug_id or None
             if record_edit is not None:
-                await record_edit(db, removed)
+                await record_edit(db, len(gone))
         elif content is not None:
             user_message = Message(
                 conversation_id=conversation_id,
@@ -497,8 +513,11 @@ async def prepare_turn(
             await db.flush()
             await _attach(db, conversation_id, user_message.id, files)
         else:
+            gone = []
             while messages and messages[-1].role == "assistant":
-                await db.delete(messages.pop())
+                gone.append(messages.pop())
+                await db.delete(gone[-1])
+            await _delete_traces(db, gone)
             if not messages:
                 raise TurnError("nothing_to_regenerate", 409)
 
@@ -593,6 +612,7 @@ async def prepare_turn(
             project_stamp=project.stamp if project and section else "",
             trace=trace,
             marks=[instructed, *earlier.marks],
+            keeps_class=text_class is not None,
         )
 
 
@@ -607,6 +627,7 @@ async def prepare_resume(
     own_presets: bool,
     takes_over: Callable[[str], tuple[str, str] | None] | None = None,
     tracer: Tracer | None = None,
+    keeps_class: bool = False,
 ) -> PreparedTurn:
     """The step after the person's decision on a write: a new answer that runs (or skips) the
     write and lets the model go on from where it stopped. The stored context holds the results
@@ -716,6 +737,7 @@ async def prepare_resume(
             project_stamp=project_stamp if project_stamp and section else "",
             trace=trace,
             marks=marks,
+            keeps_class=keeps_class,
         )
 
 
@@ -766,7 +788,8 @@ async def stream_turn(
             message.reasoning = "".join(reasoning) or None
             message.status = status
             message.error = error
-            message.data_class = answer_class
+            if turn.keeps_class:
+                message.data_class = answer_class
             message.prompt_tokens = usage.get("prompt_tokens")
             message.completion_tokens = usage.get("completion_tokens")
             for row_id in running:

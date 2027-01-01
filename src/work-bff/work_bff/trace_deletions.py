@@ -57,9 +57,15 @@ DELETE_SECONDS = 90.0
 LOOK_SECONDS = 30.0
 FIRST_PAUSE = 1.0
 LONGEST_PAUSE = 300.0
-# Of a deletion that stays pending, smaller and smaller parts are sent after so many times, so that
-# one trace the receiver cannot delete does not hold up the others.
+# A deletion that fails goes behind the others. After so many times smaller and smaller parts of it
+# are sent, so that one trace the receiver cannot delete does not hold up the others.
 WHOLE_TRIES = 3
+# Failures in a row before the receiver gets a pause, and from how many times on the log counts a
+# trace as one that cannot be deleted. It is tried on all the same, and never forgotten.
+MAX_FAILED = 3
+STUCK_TRIES = 12
+# Answers that concern the module and not these traces: sign-in refused, no such service.
+_REFUSED = frozenset({401, 403, 404})
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -101,6 +107,7 @@ class DeletionSender:
         self._sending = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self._down = False
+        self._stuck = 0
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -135,22 +142,36 @@ class DeletionSender:
                 pause = min(pause * 2, LONGEST_PAUSE)
 
     async def flush(self) -> bool:
-        """Sends what is due; False once the receiver cannot be asked for now."""
+        """Sends what is due; False once the receiver needs a pause."""
         async with self._sending:
+            in_a_row = 0
             while batch := await self._due():
                 step, tries, trace_ids = batch
-                problem = await self._send(trace_ids)
-                if bool(problem) != self._down:
-                    # Once per outage, and never which traces.
-                    self._down = bool(problem)
-                    if problem:
+                problem, whole = await self._send(trace_ids)
+                if not whole:
+                    await self._note(step, tries, trace_ids, done=not problem)
+                in_a_row = in_a_row + 1 if problem else 0
+                if whole or in_a_row >= MAX_FAILED:
+                    if not self._down:
+                        # Once per outage, and never which traces.
                         logger.warning("traces are not deleted at the receiver: %s", problem)
-                    else:
-                        logger.info("traces are deleted at the receiver again")
-                if problem and problem != _PENDING:
+                    self._down = True
                     return False
-                await self._note(step, tries, trace_ids, done=not problem)
+                if self._down and not problem:
+                    self._down = False
+                    logger.info("traces are deleted at the receiver again")
+            await self._count_stuck()
         return True
+
+    async def _count_stuck(self) -> None:
+        """Says how many traces fail again and again, whenever that number changes."""
+        row = ConversationTrace
+        async with self._sessionmaker() as db:
+            query = select(func.count()).select_from(row)
+            stuck = int(await db.scalar(query.where(row.tries >= STUCK_TRIES)) or 0)
+        if stuck and stuck != self._stuck:
+            logger.error("%d traces cannot be deleted at the receiver; they are tried on", stuck)
+        self._stuck = stuck
 
     async def _due(self) -> tuple[int, int, list[str]] | None:
         """The next message: traces at the same step that were pending equally often."""
@@ -184,8 +205,10 @@ class DeletionSender:
             else:
                 await db.execute(delete(row).where(*these))
 
-    async def _send(self, trace_ids: list[str]) -> str:
-        """Why the traces are not deleted, empty once they are. The answer's body is not read."""
+    async def _send(self, trace_ids: list[str]) -> tuple[str, bool]:
+        """Why the traces are not deleted, empty once they are, and whether that concerns the
+        receiver as a whole. Anything else may be due to one of these traces, also that it takes
+        too long or breaks off. The answer's body is not read."""
         try:
             auth = httpx.BasicAuth(USER, read_secret(self._secret_file))
             async with asyncio.timeout(DELETE_SECONDS):
@@ -196,12 +219,15 @@ class DeletionSender:
                     auth=auth,
                     timeout=DELETE_SECONDS,
                 ) as response:
+                    code = response.status_code
                     # 200 alone says that they are gone.
-                    return "" if response.status_code == 200 else f"status {response.status_code}"
+                    return ("", False) if code == 200 else (f"status {code}", code in _REFUSED)
         except SecretError:
-            return "WORK_DELETIONS_SECRET_FILE cannot be used"
+            return "WORK_DELETIONS_SECRET_FILE cannot be used", True
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            return type(exc).__name__, True
         except Exception as exc:
-            return type(exc).__name__
+            return type(exc).__name__, False
 
     async def aclose(self) -> None:
         """Waits for nothing: what is not done stands in work-db."""
@@ -210,9 +236,6 @@ class DeletionSender:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         await self._http.aclose()
-
-
-_PENDING = "status 503"
 
 
 async def open_deletions(

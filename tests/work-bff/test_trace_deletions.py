@@ -22,7 +22,7 @@ import tracecontract
 from conftest import FakeLiteLLM, audit_rows, delta
 from test_mcp import _new_conversation, _say
 from test_ratings import rate
-from test_trace_content import _database
+from test_trace_content import Gate, _database
 from test_trace_debug_central import PATH as CENTRAL
 from test_trace_debug_central import REASON, as_, switch
 from test_trace_debug_own import ALL, Clock, halt_platform, on, one
@@ -69,6 +69,7 @@ class Receiver(test_traces.Receiver):
         self.status = 200
         # Traces it cannot delete.
         self.stuck: set[str] = set()
+        self.stuck_answer: int | str = 500
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.status == 0:
@@ -83,8 +84,14 @@ class Receiver(test_traces.Receiver):
             self.secrets.add(request.headers["authorization"])
             ids = body["trace_ids"]
             self.deletions.append(ids)
-            if self.status != 200 or self.stuck & set(ids):
-                return httpx.Response(self.status if self.status != 200 else 503)
+            if self.status != 200:
+                return httpx.Response(self.status)
+            if self.stuck & set(ids):
+                if self.stuck_answer == "slow":
+                    raise httpx.ReadTimeout("slow")
+                if self.stuck_answer == "breaks off":
+                    raise httpx.RemoteProtocolError("breaks off")
+                return httpx.Response(int(self.stuck_answer))
             for trace_id in ids:
                 self.held.pop(trace_id, None)
             return httpx.Response(200, json={})
@@ -157,6 +164,7 @@ def test_tel_21_of_a_conversation_taken_out_no_content_is_found_any_more(
     _say(client, other, "Bleibt")
     _say(client, cid, MARKER)
     _say(client, cid, MARKER)
+    flush(client)
     # Also of an answer that was made again since: work-db has no message of it any more.
     client.post(f"/api/v1/conversations/{cid}/regenerate", json={"locale": "de"})
     flush(client)
@@ -242,9 +250,11 @@ def test_tel_21_the_administration_decides_whether_people_may(
     assert exclude(client, cid).status_code == 409
     assert client.get(one(cid)).json()["excluded"] is False
     assert client.get(one(before)).json()["excluded"] is True
-    # A change of the mode leaves the setting as it is.
+    # A change of the mode leaves the setting as it is, also in work-db.
     switch(client, "off")
     switch(client, "quality")
+    assert client.get(TELEMETRY).json()["exclusion"] is False
+    client = deleting(database_url=database)
     assert client.get(TELEMETRY).json()["exclusion"] is False
     client.put(SETTING, json={"allowed": True})
     operations = [r["operation"] for r in audit_rows(client) if "exclusion" in r["operation"]]
@@ -312,6 +322,60 @@ def test_tel_21_taken_out_it_is_recorded_again_only_on_purpose(
     assert not receiver.knows(MARKER)
 
 
+def test_tel_21_taken_out_debug_of_ones_own_stays_off_over_a_restart(
+    deleting: Factory, receiver: Receiver, tmp_path: Path
+) -> None:
+    database = f"sqlite+aiosqlite:///{tmp_path / 'own.db'}"
+    client = deleting(database_url=database)
+    cid = _new_conversation(client)
+    on(client, ALL)
+    on(client, one(cid))
+    exclude(client, cid)
+    client = deleting(database_url=database)
+    state = client.get(one(cid)).json()
+    assert (state["active"], state["excluded"]) == (False, True)
+    _say(client, cid, MARKER)
+    flush(client)
+    assert receiver.held and not receiver.knows(MARKER)
+
+
+def test_tel_21_a_request_under_way_is_cut_off(
+    deleting: Factory, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = Gate(receiver)  # type: ignore[arg-type]
+    client = deleting(traces_transport=httpx.MockTransport(gate.handler))
+    monkeypatch.setattr(tracing, "GATHER_SECONDS", 0)
+    cid = _new_conversation(client)
+    _say(client, cid, MARKER)
+    client.portal.call(gate.reached.wait)  # type: ignore[union-attr]
+    exclude(client, cid)
+    gate.open.set()
+    flush(client)
+    assert receiver.held == {}
+
+
+def test_tel_21_answers_from_before_cannot_be_rated_any_more(
+    deleting: Factory, receiver: Receiver
+) -> None:
+    client = deleting()
+    cid = _new_conversation(client)
+    _say(client, cid)
+    (answer,) = _stored(client)
+    receiver.status = 0
+    assert rate(client, cid, answer.id, "up") == 200
+    exclude(client, cid)
+    receiver.status = 200
+    (shown,) = [
+        m
+        for m in client.get(f"/api/v1/conversations/{cid}").json()["messages"]
+        if m["role"] == "assistant"
+    ]
+    assert (shown["rateable"], shown["rating"]) == (False, None)
+    assert rate(client, cid, answer.id, "down") == 404
+    client.portal.call(client.app.state.work.ratings.flush)  # type: ignore[attr-defined,union-attr]
+    assert receiver.rated == []
+
+
 # --- deleted in the workplace -------------------------------------------------------------------
 
 
@@ -350,6 +414,7 @@ def test_tel_21_with_a_conversation_its_traces_are_deleted(
     client = deleting()
     cid = _started(client)
     _say(client, cid, MARKER)
+    flush(client)
     client.post(f"/api/v1/conversations/{cid}/regenerate", json={"locale": "de"})
     if waits:
         fake_llm.queue = [DELETES]
@@ -359,6 +424,53 @@ def test_tel_21_with_a_conversation_its_traces_are_deleted(
     way(client, cid)
     assert work(client)
     assert receiver.held == {}
+
+
+@pytest.mark.parametrize("way", ["regenerate", "edit"])
+def test_tel_21_answers_that_are_replaced_go_at_the_receiver_too(
+    deleting: Factory, receiver: Receiver, fake_llm: FakeLiteLLM, way: str
+) -> None:
+    """And with them the old text of an edited message: no answer before it ever saw that text."""
+    client = deleting()
+    fake_llm.answer = ANSWERS
+    cid = _new_conversation(client)
+    _say(client, cid, "Zuvor")
+    _say(client, cid, MARKER)
+    _say(client, cid, "Danach")
+    flush(client)
+    first = str(_stored(client)[0].trace_id)
+    path = f"/api/v1/conversations/{cid}"
+    messages = client.get(path).json()["messages"]
+    if way == "edit":
+        body = {"content": "Anders", "last_message_id": messages[-1]["id"], "locale": "de"}
+        client.post(f"{path}/messages/{messages[2]['id']}/edit", json=body)
+    else:
+        client.post(f"{path}/regenerate", json={"locale": "de"})
+    work(client)
+    flush(client)
+    assert first in receiver.held
+    assert len(receiver.held) == (2 if way == "edit" else 3)
+    assert receiver.knows(MARKER) is (way == "regenerate")
+    assert [open_ for open_, _ in rows(client).values()].count(True) == (2 if way == "edit" else 1)
+
+
+async def test_tel_21_while_work_db_cannot_be_asked_no_span_leaves(
+    db: Database, tracer: Tracer, receiver: Receiver, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def away(_: Any) -> set[str]:
+        raise OSError("work-db")
+
+    assert tracer.sender is not None
+    tracer.sender.wanted = away
+    for _ in range(3):
+        trace = tracer.start()
+        trace.release()
+        trace.end(tracing.OK)
+        await tracer.sender.flush()
+    assert receiver.requests == []
+    # Once per outage, not with every request.
+    messages = [r.getMessage() for r in caplog.records if r.name == "work_bff.tracing"]
+    assert messages == ["spans are dropped, unchecked: OSError"]
 
 
 async def test_tel_21_nothing_of_an_answer_under_way_follows_the_deletion(
@@ -422,10 +534,11 @@ def test_tel_21_every_deletion_is_sent_twice_and_then_forgotten(
     assert receiver.deletions == [[trace]] * 4
 
 
-@pytest.mark.parametrize("status", [0, 201, 401, 500])
+@pytest.mark.parametrize("status", [0, 201, 400, 401, 404, 413, 500, 503])
 def test_tel_21_deleting_in_the_workplace_never_depends_on_the_receiver(
     deleting: Factory,
     receiver: Receiver,
+    clock: Clock,
     status: int,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -436,20 +549,32 @@ def test_tel_21_deleting_in_the_workplace_never_depends_on_the_receiver(
     trace = str(_stored(client)[0].trace_id)
     receiver.status = status
     _one(client, cid)
-    for _ in range(3):
-        assert not work(client)
+    for _ in range(20):
+        work(client)
+        clock.now += 301
+    # Never forgotten, and the log says it once, never which trace.
     assert rows(client) == {trace: (True, 1)}
     messages = [r.getMessage() for r in caplog.records if r.name == "work_bff.trace_deletions"]
-    assert len(messages) == 1 and "not deleted at the receiver" in messages[0]
+    expected = "1 traces cannot be deleted at the receiver; they are tried on"
+    if status in (0, 401, 404):  # the receiver as a whole
+        problem = f"status {status}" if status else "ConnectError"
+        expected = f"traces are not deleted at the receiver: {problem}"
+    assert messages == [expected]
     assert trace not in caplog.text
     receiver.status = 200
-    assert work(client)
+    work(client)
     assert receiver.held == {}
 
 
+@pytest.mark.parametrize("answer", [400, 413, 500, 503, "slow", "breaks off"])
 def test_tel_21_one_trace_that_cannot_be_deleted_does_not_hold_up_the_others(
-    deleting: Factory, receiver: Receiver, clock: Clock
+    deleting: Factory,
+    receiver: Receiver,
+    clock: Clock,
+    answer: int | str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    receiver.stuck_answer = answer
     client = deleting()
     for _ in range(3):
         _say(client, _new_conversation(client))
@@ -462,6 +587,15 @@ def test_tel_21_one_trace_that_cannot_be_deleted_does_not_hold_up_the_others(
         clock.now += 301
     assert list(receiver.held) == [stuck]
     assert rows(client) == {stuck: (True, 1)}
+    counted = "1 traces cannot be deleted at the receiver; they are tried on"
+    assert [r.getMessage() for r in caplog.records].count(counted) == 1
+    # A new one does not wait behind it.
+    cid = _new_conversation(client)
+    _say(client, cid)
+    flush(client)
+    _one(client, cid)
+    work(client)
+    assert list(receiver.held) == [stuck]
 
 
 def test_tel_21_the_mode_off_does_not_stop_deletions(deleting: Factory, receiver: Receiver) -> None:

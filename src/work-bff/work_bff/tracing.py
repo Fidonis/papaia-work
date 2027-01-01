@@ -319,6 +319,8 @@ class Sender:
         self.clear: Callable[[Sequence[Outgoing]], Awaitable[None]] = _unclear
         # Which of these traces may still leave: not one that is being deleted at the receiver.
         self.wanted: Callable[[Collection[str]], Awaitable[Collection[str]]] = _all_wanted
+        # That could not be told the last time; logged once per outage.
+        self._unchecked = False
         self._waiting = asyncio.Event()
         self._sending = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
@@ -399,8 +401,14 @@ class Sender:
             async with asyncio.timeout(CHECK_SECONDS):
                 wanted = await self.wanted({item.span["traceId"] for item in batch})
         except Exception as exc:
-            logger.warning("spans dropped, unchecked: %s", type(exc).__name__)
+            if not self._unchecked:
+                logger.warning("spans are dropped, unchecked: %s", type(exc).__name__)
+            self._unchecked = True
+            self.dropped += len(batch)
             return []
+        if self._unchecked:
+            self._unchecked = False
+            logger.info("spans are checked and sent again")
         return [item for item in batch if item.span["traceId"] in wanted]
 
     async def discard(self) -> None:
