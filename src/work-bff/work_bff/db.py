@@ -113,6 +113,13 @@ class Message(Base):
         JSON(none_as_null=True), default=None
     )
 
+    # Of an answer: its trace, the span of the answer in it and when that began
+    # (`work_bff.tracing`; migration 0011). The step after a decision on a write has the trace of
+    # the paused one. None: no trace.
+    trace_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    trace_span_id: Mapped[str | None] = mapped_column(String(16), default=None)
+    trace_started_ns: Mapped[int | None] = mapped_column(BigInteger, default=None)
+
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
 

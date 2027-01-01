@@ -50,6 +50,7 @@ from work_bff.auth.sessions import SessionStore
 from work_bff.config import Settings, get_settings
 from work_bff.correlation import CorrelationMiddleware
 from work_bff.db import Database
+from work_bff.engine.classes import route_classes
 from work_bff.engine.llm import LLMClient
 from work_bff.engine.memory import PlatformMemory
 from work_bff.engine.turns import TurnLocks, recover_interrupted
@@ -73,6 +74,7 @@ from work_bff.me.access import MeGate
 from work_bff.presets.source import PresetSource
 from work_bff.security import Crypto
 from work_bff.state import AppState
+from work_bff.tracing import open_tracer
 from work_bff.widgets import WidgetService
 
 logger = logging.getLogger("work_bff")
@@ -90,6 +92,7 @@ def create_app(
     me_keys: KeyProvider | None = None,
     prefs_transport: JsonTransport | None = None,
     extract_transport: httpx.AsyncBaseTransport | None = None,
+    traces_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     """The application. `me_keys` replaces the realm keys of papaia Me's tokens and
     `prefs_transport` the calls to the core service prefs (tests)."""
@@ -109,7 +112,18 @@ def create_app(
         web = load_web_assets(settings)
         db = Database(settings.database_url)
         await db.migrate()
-        recovered = await recover_interrupted(db.sessionmaker)
+        # One reader of the platform catalogue for the MCP directory, the frame and the traces.
+        catalog = (
+            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
+        )
+        tracer = open_tracer(
+            settings.traces_url,
+            settings.traces_ca_file,
+            settings.traces_secret_file,
+            lambda: route_classes(catalog.get() if catalog is not None else None),
+            transport=traces_transport,
+        )
+        recovered = await recover_interrupted(db.sessionmaker, tracer)
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
         # Files uploaded and never sent.
@@ -165,10 +179,6 @@ def create_app(
             idle_timeout=settings.session_idle_timeout,
         )
         keeper = SessionKeeper(sessions, oidc) if oidc is not None else None
-        # One reader of the platform catalogue for the MCP directory and the frame.
-        catalog = (
-            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
-        )
         mcp_service = McpService(
             settings=settings,
             sessionmaker=db.sessionmaker,
@@ -302,6 +312,7 @@ def create_app(
             erasure=erasure,
             prefs=prefs,
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
+            tracer=tracer,
         )
         try:
             yield
@@ -336,6 +347,7 @@ def create_app(
                 await mail_service.aclose()
             if oidc is not None:
                 await oidc.aclose()
+            await tracer.aclose()
             await db.dispose()
 
     app = FastAPI(

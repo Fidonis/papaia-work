@@ -202,6 +202,7 @@ class McpToolBox:
                 or tool.server_id == builtin.FILES_ID
                 or websearch.is_search_call(name, web_search),
                 call_key=keyed,
+                declared=bool(tool.entry) or builtin.is_builtin(tool.server_id),
             )
             description = tool.description or tool.title or tool.name
             if tool.access == "write":

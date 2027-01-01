@@ -848,6 +848,7 @@ async def _run(
     model = await _resolve_model(state, requested_model, conversation.model, personal.default_model)
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
+    trace = state.tracer.start()
     try:
         if edit is not None:
             await check_edit(state.db.sessionmaker, conversation_id, edit)
@@ -895,6 +896,7 @@ async def _run(
                 user=state.crypto.pseudonym(principal.sub),
                 usage=spent,
                 gate=gate,
+                trace=trace,
             )
             picks = await choice.unless_gone(gone, choosing)
         if gate is not None and state.mcp is not None and await state.llm.supports_tools(model):
@@ -978,6 +980,7 @@ async def _run(
             tool_picks=picks,
             own_section=preset_section(*texts, locale, own=True) if own and texts else "",
             locale=locale,
+            trace=trace,
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -1065,6 +1068,7 @@ async def _bound_resume(
 
 
 def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> StreamingResponse:
+    turn.trace.release()
     events = stream_turn(
         turn,
         sessionmaker=state.db.sessionmaker,
@@ -1260,6 +1264,7 @@ async def decide(
             data_class=data_class,
             own_presets=state.settings.own_presets,
             takes_over=await _takes_over(state, principal, conversation),
+            tracer=state.tracer,
         )
         # The confirmed write runs even if its server is no longer switched on, but not on a
         # server below the conversation's class (`stream_turn`). No class filter here: the

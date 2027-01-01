@@ -37,11 +37,19 @@ class ToolRef:
     # The highest class of content a call may carry, where it is below `max_class`. `max_class`
     # stays the class a result without one counts as.
     input_class: str = ""
+    # A tool of the workplace, or one the platform catalogue declares: its name is a fixed one,
+    # which a trace may hold.
+    declared: bool = False
 
     @property
     def limit(self) -> str:
         """The highest class of content a call of this tool may carry."""
         return self.input_class or self.max_class
+
+    @property
+    def traced(self) -> str:
+        """The name for a trace (`work_bff.tracing`); empty outside the catalogue."""
+        return self.tool if self.declared else ""
 
 
 @dataclass(frozen=True, slots=True)

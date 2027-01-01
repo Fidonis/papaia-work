@@ -31,10 +31,11 @@ from typing import Any
 from work_bff.auth.sessions import Principal
 from work_bff.db import McpServer
 from work_bff.engine.classes import takes
-from work_bff.engine.llm import LLMClient
+from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.mcp import builtin, knowledge_map, sandbox, websearch
 from work_bff.mcp.knowledge_map import MapGate
 from work_bff.mcp.service import McpService
+from work_bff.tracing import OK, TurnTrace, failed, interrupted
 
 logger = logging.getLogger(__name__)
 
@@ -150,22 +151,30 @@ async def ask(
     user: str,
     data_class: str,
     usage: dict[str, int],
+    trace: TurnTrace,
     text_chars: int = _DESCRIPTION_CHARS,
 ) -> list[str] | None:
     """The choice of the model; None when it cannot be read. The tokens the model reports are
     put into `usage`."""
     reply: list[str] = []
-    async for chunk in llm.stream_chat(
-        model=model,
-        messages=request(candidates, questions, locale, text_chars=text_chars),
-        user=user,
-        data_class=data_class,
-    ):
-        reply.append(chunk.content)
-        if chunk.prompt_tokens is not None:
-            usage["prompt_tokens"] = chunk.prompt_tokens
-        if chunk.completion_tokens is not None:
-            usage["completion_tokens"] = chunk.completion_tokens
+    call = trace.chat(model)
+    try:
+        async for chunk in llm.stream_chat(
+            model=model,
+            messages=request(candidates, questions, locale, text_chars=text_chars),
+            user=user,
+            data_class=data_class,
+        ):
+            reply.append(chunk.content)
+            call.tokens(chunk.prompt_tokens, chunk.completion_tokens)
+            if chunk.prompt_tokens is not None:
+                usage["prompt_tokens"] = chunk.prompt_tokens
+            if chunk.completion_tokens is not None:
+                usage["completion_tokens"] = chunk.completion_tokens
+    except LLMError as exc:
+        call.end(failed(exc.code))
+        raise
+    call.end(OK)
     found = read("".join(reply), candidates)
     if found is None:
         logger.warning("tool choice: the reply of the model names no list")
@@ -187,6 +196,7 @@ async def choose(
     user: str,
     usage: dict[str, int],
     gate: MapGate | None = None,
+    trace: TurnTrace | None = None,
 ) -> list[dict[str, Any]]:
     """The servers chosen for the next answer, as `messages.tool_picks` keeps them: `server_id`,
     `title`, `sign_in` (the person has to sign in first) and `ask` (and is asked to now: not yet
@@ -200,7 +210,9 @@ async def choose(
     `selection` is what the conversation has switched on; the picks come on top of it and are
     chosen to fit within the tool limit together with what the person wants on. With
     `own_selection` the person has made that selection: a pick takes only the room it leaves,
-    and a web search it lacks stays off. `usage` gets the tokens of the model request."""
+    and a web search it lacks stays off. `usage` gets the tokens of the model request, `trace`
+    the request itself."""
+    trace = trace or TurnTrace()
     try:
         async with asyncio.timeout(SECONDS):
             return await _choose(
@@ -217,8 +229,14 @@ async def choose(
                 user=user,
                 usage=usage,
                 gate=gate,
+                trace=trace,
             )
+    except asyncio.CancelledError as exc:
+        # The person has gone.
+        trace.end_open(interrupted(exc))
+        raise
     except Exception as exc:
+        trace.end_open(interrupted(exc))
         # The choice is a help: without it the answer comes with what is switched on.
         logger.warning("tool choice failed: %s %s", type(exc).__name__, exc)
         return []
@@ -259,6 +277,7 @@ async def _choose(
     locale: str,
     user: str,
     usage: dict[str, int],
+    trace: TurnTrace,
     gate: MapGate | None = None,
 ) -> list[dict[str, Any]]:
     settings = mcp.settings
@@ -339,6 +358,7 @@ async def _choose(
         user=user,
         data_class=data_class,
         usage=usage,
+        trace=trace,
         text_chars=text_chars,
     )
     chosen = [by_id[server_id] for server_id in (named or [])[:MAX_PICKS]]
