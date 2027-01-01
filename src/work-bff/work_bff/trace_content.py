@@ -55,9 +55,10 @@ LEVELS = {
     "professional_secret": "Berufsgeheimnis",
     UNKNOWN: "unbekannt",
 }
-# The least class of the instructions of a step: the organisation wrote a part of them, and nobody
-# named a class for that.
+# The class of what the organisation wrote of the instructions of a step, which nobody names, and
+# the least of what a person wrote about themselves or for their own work (`engine/prompts.py`).
 INSTRUCTIONS = "internal"
+PERSONAL = "personal"
 
 DATA_LEFT_OUT = "(embedded data left out)"
 SHORTENED = "… (shortened)"
