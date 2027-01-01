@@ -33,6 +33,7 @@ from work_bff.trace_content import (
     Transcript,
     certain,
     notice,
+    whole,
 )
 from work_bff.trace_credentials import LEFT_OUT, Credentials, Room
 from work_bff.tracing import OK, Sender, Tracer
@@ -887,6 +888,80 @@ async def test_tel_07_what_could_not_be_looked_at_counts_as_repeating_one(
     assert await got.relying("harmlos") == {"answer"}
 
 
+# Every place where the texts of an answer are looked through or made ready, and whether all of its
+# texts are replaced then: the last two come after their spans were made.
+PLACES_OF_ERRORS: list[tuple[Any, str, bool]] = [
+    (trace_credentials, "_text", True),
+    (trace_credentials, "_forms", True),
+    (Credentials, "_take", True),
+    (Credentials, "_keep", True),
+    (Credentials, "reads", True),
+    (Credentials, "pieces", True),
+    (Credentials, "clean", True),
+    (trace_content, "_start_of", True),
+    (trace_content, "_looked", True),
+    (trace_content, "certain", True),
+    (trace_content, "_pieces", True),
+    (trace_content, "_content", True),
+    (Transcript, "_judged", True),
+    (ModelCall, "_written", True),
+    (ToolCall, "_given", True),
+    (trace_content, "_clean", True),
+    (trace_content, "_fitted", True),
+    (ModelCall, "content", True),
+    (ToolCall, "content", False),
+    (Credentials, "relies", False),
+    (Transcript, "_relying", False),
+]
+
+
+@pytest.mark.parametrize(
+    ("owner", "name", "hidden"), PLACES_OF_ERRORS, ids=lambda v: v if isinstance(v, str) else ""
+)
+def test_tel_07_an_error_in_any_look_leaves_the_answer_as_it_is(
+    debugged: Factory,
+    fake_llm: FakeLiteLLM,
+    qdrant: FakeMcpServer,
+    receiver: Receiver,
+    logs: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: Any,
+    name: str,
+    hidden: bool,
+) -> None:
+    """What the person gets, what is stored and what is measured stay; the trace shows no text that
+    was not looked through, and every message of the answer is kept as of an unknown class."""
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError(SECRET)
+
+    client = debugged()
+    cid = _started(client)
+    on(client, cid)
+    _say(client, cid, "Vorher")
+    calls(client, receiver)
+    assert set(_classes(client)) == {"internal"}
+    monkeypatch.setattr(owner, name, broken)
+    logs.clear()
+    filler = " Ende" * 20_000 if name == "pieces" else ""
+    qdrant.result_text = json.dumps({"password": SECRET}) + filler
+    search = [tool_call(SEARCH, {"q": "Zugang"}), USAGE, "[DONE]"]
+    fake_llm.queue = [search, [delta(f"Es ist {SECRET}."), USAGE, "[DONE]"]]
+    events = _say(client, cid, "Such danach")
+    assert events[-1][0] == "turn.finished"
+    kept = client.get(f"/api/v1/conversations/{cid}").json()["messages"][-1]
+    assert (kept["content"], kept["status"]) == (f"Es ist {SECRET}.", "complete")
+    assert set(_classes(client)) == {"unknown"}
+    assert set(fake_llm.classes) == {"internal"}
+    found = calls(client, receiver)
+    assert len(found) == 3 and _held(client) == 0
+    assert [a.get("gen_ai.usage.input_tokens") for a in found].count(321) == 2
+    assert SECRET not in json.dumps(found) and SECRET not in logged(logs)
+    shown = {a[key] for a in found for key in (INPUT, OUTPUT, ARGUMENTS, RESULT) if key in a}
+    assert notice(None) in shown or not hidden
+    assert logs.text.count("recorded without its texts: RuntimeError") == 1
+
+
 # --- what the answers under way hold together --------------------------------------------------
 
 
@@ -979,6 +1054,28 @@ def test_tel_07_an_answer_without_room_keeps_its_measurements(
         for key in (INPUT, OUTPUT, ARGUMENTS, RESULT):
             assert attributes.get(key, notice(None)) == notice(None)
     assert found[0]["gen_ai.usage.input_tokens"] == 321
+    # A credential in them without its name could not be found: none counts as known any more.
+    assert set(_classes(client)) == {"unknown"}
+
+
+async def test_tel_07_with_too_much_to_look_through_no_message_counts_as_known(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def said() -> Transcript:
+        got = Transcript([{"role": "user", "content": "Hallo"}], [whole("internal")], "r", ["one"])
+        got.own = "answer"
+        return got
+
+    got = said()
+    await got.look()
+    assert await got.relying("Ja.") == set()
+    many = said()
+    many.credentials.look("Cookie: " + "; ".join(f"c{n}=wert-{n:05d}" for n in range(1_000)))
+    assert await many.relying("Ja.") == {"one", "answer"}
+    monkeypatch.setattr(trace_content, "MOST_LOOKED", 3)
+    long = said()
+    await long.look()
+    assert await long.relying("Ja.") == {"one", "answer"}
 
 
 @pytest.mark.parametrize("debug", [True, False])

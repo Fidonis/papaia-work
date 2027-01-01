@@ -643,8 +643,8 @@ class TurnTrace:
         try:
             item.content = source.content(release)
         except Exception as exc:
-            # An answer never fails with the telemetry: the span goes without content.
-            logger.warning("a span of debug goes without content: %s", type(exc).__name__)
+            # An answer never fails with the telemetry: the span shows the notice alone.
+            item.content = source.failed(exc)
         self._pass_on(item)
 
     def settle_now(self) -> None:

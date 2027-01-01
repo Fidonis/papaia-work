@@ -29,7 +29,6 @@ is logged, and no error here reaches an answer.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import re
@@ -447,9 +446,18 @@ class Source(Protocol):
     """Content of a call, judged when the answer ends or waits."""
 
     async def look(self) -> None:
-        """Looks through its texts, with room for other work; `content` needs it not."""
+        """Looks through its texts, with room for other work; `content` needs it not. Never
+        fails."""
 
     def content(self, release: Limits) -> Content | None: ...
+
+    def failed(self, exc: Exception) -> Content:
+        """In place of `content` where that failed: the notice alone, of an unknown class. So is
+        everything else of the answer from then on."""
+
+
+def _replaced(*keys: str) -> Content:
+    return Content(dict.fromkeys(keys, notice(None)), None, TOO_HIGH, None)
 
 
 @dataclass(slots=True)
@@ -478,7 +486,11 @@ class Transcript:
             index = self._looked
             self._looked += 1
             message = self.messages[index]
-            mark = await self._judged(message, self.marks[index])
+            try:
+                mark = await self._judged(message, self.marks[index])
+            except Exception as exc:
+                self.credentials.fail(exc)
+                mark = whole(None, self.release)
             if message["role"] == "tool":
                 # A result may repeat what could not be told from the rest of its arguments.
                 if self._in_doubt:
@@ -490,9 +502,11 @@ class Transcript:
             self.marks[index] = mark
         # Now all are known: what a span shows is made ready here, one message after the other.
         for index in range(max(0, len(self.messages) - MOST_MESSAGES), len(self.messages)):
-            with contextlib.suppress(Exception):  # it is tried again for the span
+            try:
                 for text, _ in _pieces(_content(self.messages[index]), self.marks[index], ""):
                     self.credentials.clean(_start_of(text)[0])
+            except Exception as exc:
+                self.credentials.fail(exc)
             await asyncio.sleep(0)
 
     async def _judged(self, message: dict[str, Any], mark: Mark) -> Mark:
@@ -523,7 +537,17 @@ class Transcript:
     async def relying(self, answer: str) -> set[str]:
         """The messages that hold a credential without what names it, `answer` being the text of the
         answer itself: once the naming one no longer goes along as history, nobody would find it. So
-        they are kept as of an unknown class; the credential itself is kept nowhere."""
+        they are kept as of an unknown class; the credential itself is kept nowhere. All of them,
+        where nobody can say which: without room for the texts, or after an error. Never fails."""
+        everything = {name for name in (*self.ids, self.own) if name}
+        try:
+            found = await self._relying(answer)
+        except Exception as exc:
+            self.credentials.fail(exc)
+            return everything
+        return everything if self.credentials.lost or self._chars > MOST_LOOKED else found
+
+    async def _relying(self, answer: str) -> set[str]:
         found: set[str] = set()
         placed = list(zip(self.messages, self.ids, strict=False))
         texts = [(_content(message), name) for message, name in placed]
@@ -534,13 +558,7 @@ class Transcript:
         ]
         for text, name in [*texts, (answer, self.own)]:
             if name and name not in found:
-                try:
-                    relies = self.credentials.relies(text)
-                except Exception as exc:
-                    # An answer never fails with the telemetry; what was not looked at is unknown.
-                    logger.warning("a text of debug counts as unknown: %s", type(exc).__name__)
-                    relies = True
-                if relies:
+                if self.credentials.relies(text):
                     found.add(name)
             await asyncio.sleep(0)
         return found
@@ -581,12 +599,18 @@ class ModelCall:
 
     async def look(self) -> None:
         """Looks for credentials in what the model wrote, before its span is made: other work goes
-        on in between. Without it `content` does the same at once."""
-        for text in self._written():
-            await certain(text, self.got.credentials)
-            with contextlib.suppress(Exception):
+        on in between. Without it `content` does the same at once. Never fails."""
+        try:
+            for text in self._written():
+                await certain(text, self.got.credentials)
                 self.got.credentials.clean(_start_of(text)[0])
-            await asyncio.sleep(0)
+                await asyncio.sleep(0)
+        except Exception as exc:
+            self.got.credentials.fail(exc)
+
+    def failed(self, exc: Exception) -> Content:
+        self.got.credentials.fail(exc)
+        return _replaced(INPUT, OUTPUT)
 
     def content(self, release: Limits) -> Content | None:
         # What the model wrote may name a credential that stands in the messages without a name.
@@ -667,8 +691,8 @@ def _content(message: dict[str, Any]) -> str:
 
 
 def _looked(text: str, credentials: Credentials) -> Iterator[bool]:
-    """Whether every credential suspected in `text` was found, for each piece of it. An error says
-    nothing of the text."""
+    """Whether every credential suspected in `text` was found, for each piece of it. After an error
+    nobody can say."""
     try:
         start, cut = _start_of(text)
         # What a field can hold is read as a whole: a table of JSON is one only then.
@@ -676,7 +700,7 @@ def _looked(text: str, credentials: Credentials) -> Iterator[bool]:
         if cut:
             yield from credentials.pieces(text[max(len(start) - 400, 0) :])
     except Exception as exc:
-        logger.warning("credentials not looked for in a text of debug: %s", type(exc).__name__)
+        credentials.fail(exc)
         yield False
 
 
@@ -735,8 +759,15 @@ class ToolCall:
         return given if isinstance(given, str) else json.dumps(given, ensure_ascii=False)
 
     async def look(self) -> None:
-        for text in (self._given(), self.result or ""):
-            await certain(text, self.credentials)
+        try:
+            for text in (self._given(), self.result or ""):
+                await certain(text, self.credentials)
+        except Exception as exc:
+            self.credentials.fail(exc)
+
+    def failed(self, exc: Exception) -> Content:
+        self.credentials.fail(exc)
+        return _replaced(ARGUMENTS, *([RESULT] if self.result is not None else []))
 
     def content(self, release: Limits) -> Content | None:
         text = self._given()

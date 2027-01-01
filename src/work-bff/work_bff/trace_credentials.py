@@ -864,6 +864,18 @@ class Credentials:
         self.room.held += size
         return True
 
+    def fail(self, exc: Exception) -> None:
+        """Looking through a text failed: nobody can say any more what was found. As without room,
+        every text of this answer is in doubt then. Logs the kind of the error alone, and once."""
+        if not self._over:
+            self._over = True
+            logger.warning("debug: an answer is recorded without its texts: %s", type(exc).__name__)
+
+    @property
+    def lost(self) -> bool:
+        """Whether credentials may have been found that are not known here any more."""
+        return self._over or self._too_many
+
     def close(self) -> None:
         """The answer has ended or waits: nothing of it is held any more."""
         self.room.held -= self._bytes
@@ -923,7 +935,8 @@ class Credentials:
 
     def relies(self, text: str) -> bool:
         """Whether a credential stands in `text` that was found only by what another text says. By
-        itself it says nothing of it: once the other one no longer goes along, nobody finds it."""
+        itself it says nothing of it: once the other one no longer goes along, nobody finds it.
+        Where what was found is `lost`, every text may hold one."""
         at = 0
         while at < len(text):
             end = min(at + _PIECE, len(text)) if len(text) > 2 * _PIECE else len(text)
@@ -934,7 +947,7 @@ class Credentials:
                 if any(form in (alone.clean(piece) or "") for form in self._sorted):
                     return True
             at = end - _OVERLAP if end < len(text) else end
-        return False
+        return self.lost
 
     def look(self, text: str) -> bool:
         """The same at once."""

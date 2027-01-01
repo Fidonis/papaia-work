@@ -1165,8 +1165,9 @@ def test_tel_07_an_error_while_content_is_made_costs_the_content_alone(
     on(client, cid)
     assert _say(client, cid)[-1][0] == "turn.finished"
     (chat,) = calls(client, receiver)
-    assert INPUT not in chat and "papaia.redaction.reason" not in chat
-    assert "goes without content: RuntimeError" in logs.text
+    assert chat[INPUT] == chat[OUTPUT] == notice(None)
+    assert chat["papaia.redaction.reason"] == "data_class"
+    assert logs.text.count("recorded without its texts: RuntimeError") == 1
     assert MARKER not in logged(logs)
 
 
