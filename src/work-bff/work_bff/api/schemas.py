@@ -90,7 +90,8 @@ class Me(BaseModel):
     mail: MailInfo
     # The person may approve MCP servers (*Verwaltung > Werkzeuge*).
     admin: bool = False
-    # An administrator, and the installation has a receiver of traces (*Verwaltung > Telemetrie*).
+    # The page *Verwaltung > Telemetrie* is there for the person: an administrator, or who releases
+    # debug of all conversations, in an installation with a receiver of traces.
     telemetry: bool = False
     mcp: McpInfo | None = None
     files: FilesInfo

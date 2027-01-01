@@ -850,6 +850,33 @@ class TraceDebugOwn(Base):
     ended_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
+class TraceDebugCentral(Base):
+    """A request for debug of all conversations of the workplace, its release and its end
+    (`work_bff.trace_central`). At most one has no end; the others are the record."""
+
+    __tablename__ = "trace_debug_central"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    reason: Mapped[str] = mapped_column(Text)
+    # Persons are None once their data was erased.
+    requested_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    requested_by_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    requested_at: Mapped[datetime] = mapped_column(default=utcnow)
+    approved_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    approved_by_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    approved_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Released by the person who asked for it, while `approvals.four_eyes` was off.
+    self_approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    # From the release on: the period of the trace mode it belongs to, and its end in seconds since
+    # 1970. Set once, never moved.
+    period: Mapped[int | None] = mapped_column(Integer, default=None)
+    expires_at: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    ended_at: Mapped[datetime | None] = mapped_column(default=None)
+    # declined (also taken back) | hand | expired | four_eyes | mode
+    ended: Mapped[str | None] = mapped_column(String(16), default=None)
+    ended_by: Mapped[str | None] = mapped_column(String(255), default=None)
+
+
 class Database:
     def __init__(self, url: str) -> None:
         # An error of a statement would otherwise carry its bound values, the person's messages

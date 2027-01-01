@@ -69,6 +69,8 @@ MAPPING: list[tuple[Source, str, Path, str, int]] = [
     (H, "preset_limit", A, "PK-CONFLICT-001", 409),
     (H, "own_presets_off", A, "PK-ACCESS-001", 403),
     (H, "traces_off", A, "PK-CONFLICT-001", 409),
+    (H, "debug_pending", A, "PK-CONFLICT-001", 409),
+    (H, "debug_decided", A, "PK-CONFLICT-001", 409),
     # Projects.
     (H, "project_limit", A, "PK-CONFLICT-001", 409),
     (F, "project_full", A, "PK-CONFLICT-001", 409),

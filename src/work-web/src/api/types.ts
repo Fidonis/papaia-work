@@ -63,7 +63,7 @@ export interface Me {
   mail: MailInfo;
   /** The person may approve MCP servers (Verwaltung > Anbindungen freischalten). */
   admin?: boolean;
-  /** An administrator, and the installation has a receiver of traces (Verwaltung > Telemetrie). */
+  /** The page Verwaltung > Telemetrie is there for the person. */
   telemetry?: boolean;
   mcp?: McpInfo | null;
   files?: FilesInfo;
@@ -1038,4 +1038,29 @@ export interface Telemetry {
   mode: "off" | "quality";
   /** The file that cannot be used, while nothing is sent for that reason. */
   resting?: "ca_file" | "secret_file";
+  /** There is debug of all conversations. */
+  central_debug?: boolean;
+}
+
+/** Debug of all conversations: the newest request and what the signed-in person may do. */
+export interface CentralDebug {
+  /** False while nothing is recorded. */
+  available: boolean;
+  /** A second person has to release it. */
+  four_eyes: boolean;
+  may_request: boolean;
+  may_approve: boolean;
+  latest: {
+    id: string;
+    state: "open" | "active" | "declined" | "ended";
+    reason: string;
+    requested_by: string | null;
+    requested_at: string;
+    approved_by: string | null;
+    approved_at: string | null;
+    self_approved: boolean;
+    expires_at: string | null;
+    ended_at: string | null;
+    ended: "declined" | "hand" | "expired" | "four_eyes" | "mode" | null;
+  } | null;
 }

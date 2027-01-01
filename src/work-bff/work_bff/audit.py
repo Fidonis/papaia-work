@@ -271,6 +271,34 @@ def operation_event(
     return event
 
 
+def service_event(
+    account: str,
+    *,
+    operation: str,
+    effect: str,
+    correlation_id: str,
+    object_ref: Mapping[str, str],
+) -> dict[str, Any]:
+    """The row of something the service `account` did without a person asking."""
+    return {
+        "format": AUDIT_FORMAT,
+        "time": _now(),
+        "writer": WRITER,
+        "result": "allowed",
+        "event": "operation",
+        "correlation_id": correlation_id,
+        "role": "server",
+        "sub": account,
+        "identity_kind": "service",
+        "service_account": account,
+        "azp": account,
+        "catalog_id": CATALOG_ID,
+        "operation": operation,
+        "effect": effect,
+        "object_ref": dict(object_ref),
+    }
+
+
 def service_deletion_event(
     account: str, *, operation: str, correlation_id: str, person: str, count: int
 ) -> dict[str, Any]:

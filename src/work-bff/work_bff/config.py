@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     user_role: str = "work-user"
     # Realm role for *Verwaltung*: the approval of MCP servers and their tools.
     admin_role: str = "work-admin"
+    # Realm role of the second person who releases debug of all conversations: the platform's role
+    # "Bestätigung", which the core puts into the workplace's tokens.
+    confirm_role: str = "papaia-confirm"
 
     dev_user_sub: str = "dev-user"
     dev_user_name: str = "Dev User"
@@ -525,6 +528,17 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "WORK_COOKIE_DOMAIN must be the host of WORK_PUBLIC_URL or a domain above it"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _check_confirm_role(self) -> Settings:
+        # Otherwise every administrator, or everybody, could be the second person.
+        role = self.confirm_role.strip()
+        if not role or role in (self.admin_role, self.user_role):
+            raise ValueError(
+                "WORK_CONFIRM_ROLE must be a role of its own, other than WORK_ADMIN_ROLE and "
+                "WORK_USER_ROLE"
+            )
         return self
 
     @model_validator(mode="after")

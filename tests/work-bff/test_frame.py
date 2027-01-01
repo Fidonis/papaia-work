@@ -279,6 +279,14 @@ def test_pages_need_their_right(
     assert found.allowed(admin=admin, mail=mail, traces=traces) is allowed
 
 
+@pytest.mark.parametrize("path", ["/admin/telemetry", "/admin/presets"])
+def test_who_releases_debug_gets_the_page_of_the_telemetry_alone(path: str) -> None:
+    found = pages.match(path)
+    assert found is not None
+    allowed = found.allowed(admin=False, mail=True, traces=True, confirm=True)
+    assert allowed is (path == "/admin/telemetry")
+
+
 def test_the_panel_row_of_a_conversation_page() -> None:
     for path, current in (("/c/k3", "/c/k3"), ("/c/k3/rename", "/c/k3"), ("/analyses", None)):
         found = pages.match(path)

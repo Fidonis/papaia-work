@@ -57,6 +57,7 @@ from papaia_kit.ui.shell import shell_environment
 from papaia_kit.ui.specimen import specimen_body, specimen_panel
 from starlette.convertors import Convertor, register_url_convertor
 
+from work_bff import trace_central
 from work_bff.auth.deps import session_principal
 from work_bff.auth.routes import safe_next
 from work_bff.auth.sessions import Principal
@@ -286,7 +287,10 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
     mail = state.mail is not None
     found = match(path) if own else None
     traces = bool(state.settings.traces_url)
-    if found is not None and not found.allowed(admin=admin, mail=mail, traces=traces):
+    confirm = trace_central.rights(state, principal).approve
+    if found is not None and not found.allowed(
+        admin=admin, mail=mail, traces=traces, confirm=confirm
+    ):
         found = None
     if found is None:
         page_fields = not_found_input(lang)

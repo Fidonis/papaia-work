@@ -21,6 +21,7 @@ from papaia_kit.catalog import Catalog
 from papaia_kit.ui import messages
 from papaia_kit.ui.shell import ASSET_ROOT
 
+from work_bff import trace_central
 from work_bff.api.schemas import FrameAction, FrameOut, FramePage, FramePanel, FrameState
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.frame.pages import PAGES, Action
@@ -71,6 +72,7 @@ async def frame(
     admin = state.settings.admin_role in principal.roles
     mail = state.mail is not None
     traces = bool(state.settings.traces_url)
+    confirm = trace_central.rights(state, principal).approve
     return FrameOut(
         lang=current.lang,
         sprite=f"{ASSET_ROOT}/icons/sprite.svg",
@@ -98,6 +100,6 @@ async def frame(
                 dialog=page.dialog,
             )
             for page in PAGES
-            if page.allowed(admin=admin, mail=mail, traces=traces)
+            if page.allowed(admin=admin, mail=mail, traces=traces, confirm=confirm)
         ],
     )

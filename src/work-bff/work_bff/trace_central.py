@@ -1,0 +1,327 @@
+"""Debug for all conversations of the workplace: a release of the traces (`work_bff.tracing`) an
+administrator asks for with a reason.
+
+Who releases it follows `approvals.four_eyes`, the one four-eyes setting of the platform, through
+papaia-kit: while it is on, always in the security profile `kritis`, and whenever it cannot be read,
+a second person with the role WORK_CONFIRM_ROLE. While it is off the administrator alone, which the
+audit row marks. What one person released alone ends once the setting is on.
+
+It ends by hand, after 7 days (3 when the workplace was just installed), or with a change of the
+trace mode; `off` allows none. Only answers that begin after the release belong to it.
+
+**Not in use yet**: see `NOTICE_SHOWN`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Literal
+
+from fastapi import HTTPException, status
+from papaia_kit.authz import Effect
+from papaia_kit.catalog import Catalog, ServicesReader, four_eyes_required, review_decision
+from papaia_kit.correlation import new_correlation_id
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from work_bff import tracing
+from work_bff.audit import WRITER, operation_event, service_event
+from work_bff.auth.sessions import Principal
+from work_bff.db import TraceDebugCentral, as_utc, new_id, utcnow
+from work_bff.errors import Target, WorkError
+from work_bff.guard import Acting, require_effect
+from work_bff.migrations.model import schema_version
+from work_bff.state import AppState
+from work_bff.tracing import Release, Tracer
+
+logger = logging.getLogger(__name__)
+
+# The workplace does not yet tell everybody in it that debug is on, and without that it must not
+# run: it has no API, no page and no effect, also where work-db holds a release. Not a setting, so
+# that no installation switches it on by itself; the change that adds the notice sets it to True.
+NOTICE_SHOWN: bool = False
+
+LASTS = timedelta(days=7)
+# How long the workplace counts as just installed, and how long debug lasts that begins then.
+INSTALLATION = timedelta(days=3)
+WATCH_SECONDS = 30.0
+
+Ended = Literal["declined", "hand", "expired", "four_eyes", "mode"]
+
+
+@dataclass(frozen=True, slots=True)
+class Rights:
+    """What a person may do here by their roles."""
+
+    request: bool
+    approve: bool
+
+    @property
+    def any(self) -> bool:
+        return self.request or self.approve
+
+
+def rights(state: AppState, principal: Principal) -> Rights:
+    """None at all while there is no central debug."""
+    there = NOTICE_SHOWN and bool(state.settings.traces_url)
+    return Rights(
+        request=there and state.settings.admin_role in principal.roles,
+        approve=there and state.settings.confirm_role in principal.roles,
+    )
+
+
+# --- the setting of the platform ---------------------------------------------------------------
+
+
+def _valid(reader: ServicesReader | None, *, now: bool) -> Catalog | None:
+    """The platform catalogue as the file says it. The reader goes on with the last valid one when
+    the file cannot be used; whose approval counts is not decided by that. `now`: looks at the file,
+    otherwise at most every 30 s."""
+    if reader is None:
+        return None
+    catalog = reader.refresh() if now else reader.get()
+    return catalog if reader.status.ok else None
+
+
+def four_eyes(reader: ServicesReader | None, *, now: bool = False) -> bool:
+    return four_eyes_required(_valid(reader, now=now))
+
+
+# --- the release in effect ---------------------------------------------------------------------
+
+
+def _hold(tracer: Tracer, reader: ServicesReader | None, row: TraceDebugCentral) -> None:
+    if row.expires_at is None:
+        return
+    stands = (lambda: not four_eyes(reader)) if row.self_approved else None
+    tracer.releases[row.id] = Release(row.id, "central", row.expires_at, "internal", stands=stands)
+
+
+def standing(tracer: Tracer) -> Release | None:
+    for release in list(tracer.releases.values()):
+        if release.scope == "central" and tracer.standing(release.id) is not None:
+            return release
+    return None
+
+
+async def _pending(db: AsyncSession) -> TraceDebugCentral | None:
+    """The request that waits or the release that has not ended; there is one at most."""
+    query = select(TraceDebugCentral).where(TraceDebugCentral.ended_at.is_(None))
+    found: TraceDebugCentral | None = await db.scalar(query)
+    return found
+
+
+async def restore(
+    sessionmaker: async_sessionmaker[AsyncSession], tracer: Tracer, reader: ServicesReader | None
+) -> None:
+    """Puts the stored release into effect, before the first trace."""
+    if not NOTICE_SHOWN:
+        return
+    async with sessionmaker() as db:
+        row = await _pending(db)
+    if row is not None and row.period == tracer.period:
+        _hold(tracer, reader, row)
+
+
+async def _settle(state: AppState) -> None:
+    """Writes down that a release has ended by itself, with its audit row. Its effect ended before,
+    with `Tracer.standing`. Called with the lock held."""
+    async with state.db.sessionmaker() as db, db.begin():
+        row = await _pending(db)
+        if row is None or row.expires_at is None or state.tracer.standing(row.id) is not None:
+            return
+        ended: Ended = "four_eyes"
+        if row.expires_at <= tracing.clock():
+            ended = "expired"
+        elif row.period != state.tracer.period:
+            ended = "mode"
+        row.ended, row.ended_at = ended, utcnow()
+        event = service_event(
+            WRITER,
+            operation=f"end_central_debug_{ended}",
+            effect="write",
+            correlation_id=new_correlation_id(),
+            object_ref=_ref(row),
+        )
+        await state.audit.record(db, event)
+
+
+async def watch(state: AppState) -> None:
+    """Notices the end of a release also while nobody uses the workplace."""
+    while True:
+        await asyncio.sleep(WATCH_SECONDS)
+        try:
+            async with state.trace_mode_lock:
+                _valid(state.catalog, now=True)
+                await _settle(state)
+        except Exception:
+            logger.exception("central debug: the check failed and is tried again")
+
+
+# --- what people do ------------------------------------------------------------------------------
+
+
+def _conflict(code: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail=code)
+
+
+def _ref(row: TraceDebugCentral) -> dict[str, str]:
+    return {"type": "trace_debug", "id": row.id}
+
+
+async def _record(
+    state: AppState,
+    db: AsyncSession,
+    acting: Acting,
+    row: TraceDebugCentral,
+    detail: dict[str, bool] | None = None,
+) -> None:
+    """The audit row. It does not hold the reason, which is free text."""
+    event = operation_event(
+        acting.principal, acting.request, object_ref=_ref(row), detail=detail or None
+    )
+    await state.audit.record(db, event)
+
+
+async def _length(db: AsyncSession) -> timedelta:
+    """Shorter when the workplace was just installed: when its database was made."""
+    made = await db.scalar(select(func.min(schema_version.c.applied_at)))
+    if made is None:
+        return LASTS
+    age = tracing.clock() - as_utc(made).timestamp()
+    return INSTALLATION if age < INSTALLATION.total_seconds() else LASTS
+
+
+async def _release(
+    state: AppState, db: AsyncSession, row: TraceDebugCentral, principal: Principal, *, alone: bool
+) -> None:
+    """Sets the end, once and for all."""
+    row.approved_by, row.approved_by_name = principal.sub, principal.name
+    row.approved_at, row.self_approved = utcnow(), alone
+    row.period = state.tracer.period
+    row.expires_at = tracing.clock() + int((await _length(db)).total_seconds())
+
+
+def _need_traces(state: AppState) -> None:
+    if not state.tracer.records(state.tracer.period):
+        raise _conflict("traces_off")
+
+
+async def request(state: AppState, principal: Principal, reason: str) -> None:
+    """Asks for it. While one person is enough, it is released with that."""
+    asking = await require_effect(state, principal, "request_central_debug", Effect.WRITE)
+    await asyncio.shield(asyncio.create_task(_request(state, principal, asking, reason)))
+
+
+async def _request(state: AppState, principal: Principal, asking: Acting, reason: str) -> None:
+    async with state.trace_mode_lock:
+        _need_traces(state)
+        catalog = _valid(state.catalog, now=True)
+        await _settle(state)
+        decision = review_decision(catalog, submitter=principal.sub, approver=principal.sub)
+        row = TraceDebugCentral(
+            id=new_id(),
+            reason=reason,
+            requested_by=principal.sub,
+            requested_by_name=principal.name,
+            requested_at=utcnow(),
+        )
+        approving = None
+        if decision.allowed:
+            approving = await require_effect(
+                state, principal, "approve_central_debug", Effect.WRITE
+            )
+        async with state.db.sessionmaker() as db, db.begin():
+            if await _pending(db) is not None:
+                raise _conflict("debug_pending")
+            db.add(row)
+            await _record(state, db, asking, row)
+            if approving is not None:
+                await _release(state, db, row, principal, alone=True)
+                await _record(state, db, approving, row, dict(decision.audit_detail))
+        if approving is not None:
+            _hold(state.tracer, state.catalog, row)
+
+
+async def approve(state: AppState, principal: Principal, request_id: str) -> None:
+    acting = await require_effect(state, principal, "approve_central_debug", Effect.WRITE)
+    await asyncio.shield(asyncio.create_task(_approve(state, principal, acting, request_id)))
+
+
+async def _approve(state: AppState, principal: Principal, acting: Acting, request_id: str) -> None:
+    allowed = rights(state, principal)
+    async with state.trace_mode_lock:
+        _need_traces(state)
+        catalog = _valid(state.catalog, now=True)
+        refused: str | None = None
+        async with state.db.sessionmaker() as db, db.begin():
+            row = await db.get(TraceDebugCentral, request_id)
+            if row is None or row.ended_at is not None or row.expires_at is not None:
+                raise _conflict("debug_decided")
+            if row.requested_by is None:
+                # Erased: that the approving person is another one cannot be told any more.
+                raise _conflict("debug_decided")
+            own = row.requested_by == principal.sub
+            if not (allowed.approve or (own and allowed.request)):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="missing_role")
+            decision = review_decision(catalog, submitter=row.requested_by, approver=principal.sub)
+            refused = decision.error_code
+            if refused is not None:
+                event = operation_event(
+                    acting.principal,
+                    acting.request,
+                    result="denied",
+                    object_ref=_ref(row),
+                    error_code=refused,
+                )
+                await state.audit.record(db, event)
+            else:
+                await _release(state, db, row, principal, alone=decision.self_approval)
+                await _record(state, db, acting, row, dict(decision.audit_detail))
+        if refused is not None:
+            raise WorkError(Target(refused, 403), internal="debug:own_request")
+        _hold(state.tracer, state.catalog, row)
+
+
+async def end(state: AppState, principal: Principal) -> None:
+    """Ends the release at once, also for answers under way; turns down a request that waits."""
+    async with state.trace_mode_lock:
+        await _settle(state)
+        async with state.db.sessionmaker() as db:
+            row = await _pending(db)
+    if row is None:
+        return
+    operation = "end_central_debug" if row.expires_at is not None else "decline_central_debug"
+    acting = await require_effect(state, principal, operation, Effect.WRITE)
+    await asyncio.shield(asyncio.create_task(_end(state, principal, acting, row.id, operation)))
+
+
+async def _end(
+    state: AppState, principal: Principal, acting: Acting, request_id: str, operation: str
+) -> None:
+    async with state.trace_mode_lock:
+        async with state.db.sessionmaker() as db, db.begin():
+            row = await _pending(db)
+            if row is None or row.id != request_id:
+                return
+            if (row.expires_at is not None) != (operation == "end_central_debug"):
+                # Released meanwhile: nobody means to end what they have not seen.
+                raise _conflict("debug_decided")
+            row.ended = "hand" if row.expires_at is not None else "declined"
+            row.ended_at, row.ended_by = utcnow(), principal.sub
+            await _record(state, db, acting, row)
+        state.tracer.releases.pop(request_id, None)
+
+
+async def latest(state: AppState) -> TraceDebugCentral | None:
+    """The newest request, whatever became of it."""
+    async with state.trace_mode_lock:
+        _valid(state.catalog, now=True)
+        await _settle(state)
+        async with state.db.sessionmaker() as db:
+            query = select(TraceDebugCentral).order_by(TraceDebugCentral.requested_at.desc())
+            found: TraceDebugCentral | None = await db.scalar(query.limit(1))
+    return found

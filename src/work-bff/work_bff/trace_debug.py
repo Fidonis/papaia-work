@@ -21,7 +21,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from work_bff import tracing
+from work_bff import trace_central, tracing
 from work_bff.audit import operation_event
 from work_bff.db import TraceDebugOwn, new_id, utcnow
 from work_bff.guard import Acting
@@ -137,7 +137,8 @@ async def _forget(db: AsyncSession) -> None:
 
 
 async def start(state: AppState, place: Place) -> TurnTrace:
-    """The trace of a new answer, under the debug that applies to its conversation."""
+    """The trace of a new answer, under the debug that applies to its conversation: the person's
+    own goes before that of all, because only its traces hold the number they pass on."""
     tracer = state.tracer
     trace = tracer.start()
     if trace.tracer is None:
@@ -147,8 +148,9 @@ async def start(state: AppState, place: Place) -> TurnTrace:
     row = found.row
     if row is None and found.covered is not None:
         row = await _whole(_first_answer(state, place))
-    if row is not None:
-        trace.debug_id = row.id
+    release = row or trace_central.standing(tracer)
+    if release is not None:
+        trace.debug_id = release.id
     return trace
 
 

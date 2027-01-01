@@ -17,7 +17,7 @@ from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
-from work_bff import __version__, retention, trace_debug, trace_mode
+from work_bff import __version__, retention, trace_central, trace_debug, trace_mode
 from work_bff.api import (
     analyses,
     catalog_widgets,
@@ -135,6 +135,11 @@ def create_app(
             transport=llm_transport,
             names_file=settings.model_names_file,
         )
+        # One reader of the platform catalogue for the MCP directory, the frame
+        # and the four-eyes setting.
+        catalog = (
+            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
+        )
         tracer = open_tracer(
             settings.traces_url,
             settings.traces_ca_file,
@@ -144,6 +149,7 @@ def create_app(
         )
         await trace_mode.restore(db.sessionmaker, tracer)
         await trace_debug.restore(db.sessionmaker, tracer)
+        await trace_central.restore(db.sessionmaker, tracer, catalog)
         recovered = await recover_interrupted(db.sessionmaker, tracer)
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
@@ -178,10 +184,6 @@ def create_app(
             idle_timeout=settings.session_idle_timeout,
         )
         keeper = SessionKeeper(sessions, oidc) if oidc is not None else None
-        # One reader of the platform catalogue for the MCP directory and the frame.
-        catalog = (
-            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
-        )
         mcp_service = McpService(
             settings=settings,
             sessionmaker=db.sessionmaker,
@@ -317,9 +319,16 @@ def create_app(
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
             tracer=tracer,
         )
+        releases = None
+        if settings.traces_url and trace_central.NOTICE_SHOWN:
+            releases = asyncio.create_task(trace_central.watch(app.state.work))
         try:
             yield
         finally:
+            if releases is not None:
+                releases.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await releases
             # A file still being kept is left to the search server; its audit row is written
             # before the outbox closes.
             keeping = tuple(app.state.work.background)

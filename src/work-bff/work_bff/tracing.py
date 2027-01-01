@@ -20,11 +20,11 @@ belongs to the period it was started in (`messages.trace_period`). So switching 
 traces of answers that are going on or wait for a decision, and switching on again does not bring
 them back.
 
-**Debug** is a release beside the mode, with an end (`work_bff.trace_debug`). `Tracer.releases`
-holds those in effect, and an answer belongs to the one it began under
-(`messages.trace_debug_id`). Each span asks again whether that still stands; after its end the rest
-of the answer is measured as in `quality`. The spans name the release. Content is not recorded yet,
-so they hold none.
+**Debug** is a release beside the mode, with an end: of one's own conversations
+(`work_bff.trace_debug`) or of all (`work_bff.trace_central`). `Tracer.releases` holds those in
+effect, and an answer belongs to the one it began under (`messages.trace_debug_id`). Each span asks
+again whether that still stands; after its end the rest of the answer is measured as in `quality`.
+The spans name the release. Content is not recorded yet, so they hold none.
 
 **Names come from catalogues only.** A model is named by the alias the operator configured at the
 gateway, a tool where the platform catalogue declares it. Any other tool may be named after a person
@@ -134,18 +134,21 @@ class Release:
     end is set once, when it begins."""
 
     id: str
-    scope: Literal["own"]
+    scope: Literal["own", "central"]
     expires_at: int
     max_class: Literal["internal", "personal"]
-    # Of one conversation: what the person passes on to have the trace found.
-    number: str
+    # `own` only, of one conversation: what the person passes on to have the trace found.
+    number: str = ""
+    # A further condition, asked for each span; None for none.
+    stands: Callable[[], bool] | None = None
 
     def fields(self) -> dict[str, str | int]:
+        number = {"papaia.debug.number": self.number} if self.number else {}
         return {
             "papaia.debug.scope": self.scope,
             "papaia.debug.expires_at": self.expires_at,
             "papaia.debug.max_class": self.max_class,
-            "papaia.debug.number": self.number,
+            **number,
         }
 
 
@@ -476,7 +479,9 @@ class Tracer:
     def standing(self, release_id: str) -> Release | None:
         """The release while it stands; one whose end has come is gone for good."""
         release = self.releases.get(release_id)
-        if release is not None and release.expires_at <= clock():
+        if release is None:
+            return None
+        if release.expires_at <= clock() or (release.stands is not None and not release.stands()):
             del self.releases[release_id]
             return None
         return release

@@ -1,0 +1,489 @@
+"""Debug for everybody in the workplace (`work_bff.trace_central`): who asks for it, who releases it
+and when it ends. The clock is set by hand."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import update
+
+import test_trace_debug_own
+import test_traces
+from conftest import FakeLiteLLM, audit_rows
+from mcpfakes import FakeIssuer
+from test_mcp import CATALOGUE, _new_conversation, _say, write_catalogue
+from test_trace_debug_own import QUALITY, Clock, on, one, sent
+from test_traces import ANSWERS, DELETES, MARKER, Receiver, _decide, _started, flush
+from work_bff import trace_central, tracing
+from work_bff.config import Settings
+from work_bff.erasure.person import erase_person
+from work_bff.migrations.model import schema_version
+
+issuer, qdrant, router = test_traces.issuer, test_traces.qdrant, test_traces.router
+services_file, mcp_client = test_traces.services_file, test_traces.mcp_client
+receiver, papaia_chat = test_traces.receiver, test_traces.papaia_chat
+traced, clock = test_traces.traced, test_trace_debug_own.clock
+
+PATH = "/api/v1/admin/telemetry/debug"
+PAGE = "/admin/telemetry"
+DAY = 24 * 3600
+REASON = "Antworten brechen bei vielen ab"
+ADMIN = ("work-user", "work-admin")
+CONFIRM = ("work-user", "papaia-confirm")
+
+
+@pytest.fixture(autouse=True)
+def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As once the workplace shows everybody the notice."""
+    monkeypatch.setattr(trace_central, "NOTICE_SHOWN", True)
+
+
+def as_(client: TestClient, sub: str, roles: tuple[str, ...] = ADMIN) -> None:
+    state = client.app.state.work  # type: ignore[attr-defined]
+    tokens = {"access_token": FakeIssuer().person_token(), "access_expires_at": time.time() + 300}
+
+    async def session() -> str:
+        cookie: str = await state.sessions.create(
+            sub=sub, name=f"Name {sub}", email="", roles=list(roles), tokens=tokens
+        )
+        return cookie
+
+    client.cookies.clear()
+    client.cookies.set(state.settings.session_cookie_name, client.portal.call(session))  # type: ignore[union-attr]
+    client.headers["X-CSRF-Token"] = client.get("/api/v1/me").json()["csrf_token"]
+
+
+def four_eyes(client: TestClient, value: str, profile: str = "standard") -> None:
+    """The setting of the platform, as the core publishes it, read by the workplace."""
+    path = Path(client.app.state.work.settings.mcp_directory_file)  # type: ignore[attr-defined]
+    document = {**CATALOGUE, "security_profile": profile, "approvals": {"four_eyes": value}}
+    write_catalogue(path, document)
+    _look(client)
+
+
+def _look(client: TestClient) -> None:
+    client.app.state.work.catalog.refresh()  # type: ignore[attr-defined]
+
+
+def switch(client: TestClient, mode: str) -> None:
+    response = client.put("/api/v1/admin/telemetry", json={"mode": mode})
+    assert response.json()["mode"] == mode
+
+
+def installed(client: TestClient, moment: int) -> None:
+    """Sets when work-db was made."""
+
+    async def write() -> None:
+        async with client.app.state.work.db.sessionmaker() as db, db.begin():  # type: ignore[attr-defined]
+            when = datetime.fromtimestamp(moment, UTC)
+            await db.execute(update(schema_version).values(applied_at=when))
+
+    client.portal.call(write)  # type: ignore[union-attr]
+
+
+@pytest.fixture
+def ready(
+    traced: Callable[..., TestClient], fake_llm: FakeLiteLLM, clock: Clock
+) -> Callable[..., TestClient]:
+    """An installation that has been running for a while, seen by the administrator erika."""
+
+    def factory(setting: str = "off", **overrides: Any) -> TestClient:
+        fake_llm.answer = ANSWERS
+        client = traced(**overrides)
+        four_eyes(client, setting)
+        installed(client, clock.now - 30 * DAY)
+        as_(client, "erika")
+        return client
+
+    return factory
+
+
+def ask(client: TestClient) -> dict[str, Any]:
+    response = client.post(PATH, json={"reason": REASON})
+    assert response.status_code == 200, response.text
+    found: dict[str, Any] = response.json()["latest"]
+    return found
+
+
+def release(client: TestClient, request_id: str) -> Any:
+    return client.post(f"{PATH}/{request_id}/approve")
+
+
+def latest(client: TestClient) -> dict[str, Any]:
+    found: dict[str, Any] = client.get(PATH).json()["latest"]
+    return found
+
+
+def answer(client: TestClient, receiver: Receiver) -> list[dict[str, Any]]:
+    _say(client, _new_conversation(client))
+    return sent(client, receiver)
+
+
+def central(expires_at: int) -> dict[str, Any]:
+    return {
+        "papaia.mode": "debug",
+        "papaia.debug.scope": "central",
+        "papaia.debug.expires_at": expires_at,
+        "papaia.debug.max_class": "internal",
+    }
+
+
+def audited(client: TestClient) -> list[tuple[Any, ...]]:
+    return [
+        (r["operation"], r["sub"], r["result"], r.get("error_code"), r.get("detail"))
+        for r in audit_rows(client)
+        if "central_debug" in r["operation"]
+    ]
+
+
+# --- who releases it -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("profile", ["standard", "kritis"])
+def test_tel_05_tel_15_with_four_eyes_nobody_starts_it_alone(
+    ready: Callable[..., TestClient], receiver: Receiver, clock: Clock, profile: str
+) -> None:
+    client = ready()
+    four_eyes(client, "on", profile)
+    # Also with both roles.
+    as_(client, "erika", (*ADMIN, "papaia-confirm"))
+    request = ask(client)
+    assert (request["state"], request["expires_at"]) == ("open", None)
+    refused = release(client, request["id"])
+    assert (refused.status_code, refused.json()["code"]) == (403, "PK-REVIEW-SELF")
+    assert answer(client, receiver) == [QUALITY] * 2
+
+    as_(client, "max", CONFIRM)
+    clock.now += 60
+    response = release(client, request["id"])
+    assert response.status_code == 200, response.text
+    found = response.json()["latest"]
+    assert (found["state"], found["self_approved"]) == ("active", False)
+    assert (found["requested_by"], found["approved_by"]) == ("Name erika", "Name max")
+    assert answer(client, receiver) == [central(clock.now + 7 * DAY)] * 2
+    assert audited(client) == [
+        ("request_central_debug", "erika", "allowed", None, None),
+        ("approve_central_debug", "erika", "denied", "PK-REVIEW-SELF", None),
+        ("approve_central_debug", "max", "allowed", None, None),
+    ]
+    assert REASON not in str(audit_rows(client))
+
+
+def test_tel_05_tel_15_without_four_eyes_the_administrator_alone_is_marked(
+    ready: Callable[..., TestClient], receiver: Receiver, clock: Clock
+) -> None:
+    client = ready("off")
+    found = ask(client)
+    assert (found["state"], found["self_approved"], found["reason"]) == ("active", True, REASON)
+    assert answer(client, receiver) == [central(clock.now + 7 * DAY)] * 2
+    assert audited(client) == [
+        ("request_central_debug", "erika", "allowed", None, None),
+        ("approve_central_debug", "erika", "allowed", None, {"selbstfreigabe": True}),
+    ]
+
+
+@pytest.mark.parametrize("broken", ["missing", "no json", "unknown value"])
+def test_tel_15_a_setting_that_cannot_be_read_needs_a_second_person(
+    ready: Callable[..., TestClient], services_file: Path, broken: str
+) -> None:
+    """Also when it was `off` before, which the reader still holds."""
+    client = ready("off")
+    if broken == "missing":
+        services_file.unlink()
+    elif broken == "no json":
+        services_file.write_text("{", encoding="utf-8")
+    else:
+        document = {**CATALOGUE, "approvals": {"four_eyes": "Off"}}
+        services_file.write_text(json.dumps(document), encoding="utf-8")
+    request = ask(client)
+    assert request["state"] == "open"
+    assert client.get(PATH).json()["four_eyes"] is True
+    assert release(client, request["id"]).status_code == 403
+
+
+def test_tel_15_without_a_catalogue_it_needs_a_second_person(
+    ready: Callable[..., TestClient], traced: Callable[..., TestClient]
+) -> None:
+    client = traced(mcp_directory_file="")
+    as_(client, "erika")
+    assert ask(client)["state"] == "open"
+
+
+def test_tel_15_the_second_person_needs_the_role_of_its_own(
+    ready: Callable[..., TestClient], receiver: Receiver
+) -> None:
+    client = ready("on")
+    request = ask(client)
+    for sub, roles in (("anna", ("work-user",)), ("otto", ADMIN)):
+        as_(client, sub, roles)
+        assert release(client, request["id"]).status_code == 403
+    as_(client, "anna", ("work-user",))
+    for response in (
+        client.get(PATH),
+        client.post(PATH, json={"reason": REASON}),
+        client.delete(PATH),
+    ):
+        assert response.status_code == 403
+    as_(client, "max", CONFIRM)
+    # Releases, does not ask for it and does not change the mode.
+    assert client.post(PATH, json={"reason": REASON}).status_code == 403
+    assert client.get("/api/v1/admin/telemetry").status_code == 403
+    state = client.get(PATH).json()
+    assert (state["may_request"], state["may_approve"]) == (False, True)
+    assert client.get(PAGE).status_code == 200
+    assert client.get("/api/v1/me").json()["telemetry"] is True
+    assert client.get("/admin/integrations").status_code == 404
+    as_(client, "erika")
+    state = client.get(PATH).json()
+    assert (state["may_request"], state["may_approve"]) == (True, False)
+
+
+def test_tel_15_the_role_of_the_second_person_is_not_that_of_the_first(settings: Settings) -> None:
+    values = settings.model_dump()
+    for same in ("work-admin", "work-user", " "):
+        with pytest.raises(ValueError, match="WORK_CONFIRM_ROLE"):
+            Settings(**{**values, "confirm_role": same})
+
+
+def test_tel_15_four_eyes_switched_on_ends_what_one_person_released(
+    ready: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver, clock: Clock
+) -> None:
+    client = ready("off")
+    cid = _started(client)
+    ask(client)
+    fake_llm.queue = [DELETES, ANSWERS]
+    events = _say(client, cid)
+    assert sent(client, receiver) == [central(clock.now + 7 * DAY)]
+    four_eyes(client, "on")
+    # Also for the answer that waits.
+    _decide(client, cid, events, "confirm")
+    assert sent(client, receiver) == [QUALITY] * 3
+    # Switched off again, it does not come back.
+    four_eyes(client, "off")
+    assert answer(client, receiver) == [QUALITY] * 2
+    found = latest(client)
+    assert (found["state"], found["ended"]) == ("ended", "four_eyes")
+    assert audited(client)[-1] == (
+        "end_central_debug_four_eyes",
+        "papaia-work",
+        "allowed",
+        None,
+        None,
+    )
+    # A second person's release stays.
+    four_eyes(client, "on")
+    request = ask(client)
+    as_(client, "max", CONFIRM)
+    assert release(client, request["id"]).status_code == 200
+    four_eyes(client, "off")
+    four_eyes(client, "on")
+    assert latest(client)["state"] == "active"
+
+
+# --- when it ends ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("age", "days"), [(0, 3), (3 * DAY - 1, 3), (3 * DAY, 7), (90 * DAY, 7)])
+def test_tel_05_it_ends_after_7_days_and_3_after_the_installation(
+    ready: Callable[..., TestClient], receiver: Receiver, clock: Clock, age: int, days: int
+) -> None:
+    client = ready("off")
+    installed(client, clock.now - age)
+    ask(client)
+    end = clock.now + days * DAY
+    clock.now = end - 1
+    # A second request neither prolongs nor replaces it.
+    assert client.post(PATH, json={"reason": REASON}).status_code == 409
+    assert answer(client, receiver) == [central(end)] * 2
+    clock.now = end
+    assert answer(client, receiver) == [QUALITY] * 2
+    found = latest(client)
+    assert (found["state"], found["ended"]) == ("ended", "expired")
+    assert audited(client)[-1][:2] == ("end_central_debug_expired", "papaia-work")
+    assert ask(client)["state"] == "active"
+
+
+def test_tel_05_it_ends_by_hand_at_once(
+    ready: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver, clock: Clock
+) -> None:
+    client = ready("off")
+    cid = _started(client)
+    ask(client)
+    fake_llm.queue = [DELETES, ANSWERS]
+    events = _say(client, cid)
+    sent(client, receiver)
+    as_(client, "max", CONFIRM)
+    assert client.delete(PATH).json()["latest"]["ended"] == "hand"
+    assert client.delete(PATH).status_code == 200
+    as_(client, "dev-user")
+    _decide(client, cid, events, "confirm")
+    assert sent(client, receiver) == [QUALITY] * 3
+    assert [row[0] for row in audited(client)][2:] == ["end_central_debug"]
+
+
+@pytest.mark.parametrize("who", ["erika", "max"])
+def test_tel_15_a_request_is_declined_or_taken_back(
+    ready: Callable[..., TestClient], receiver: Receiver, who: str
+) -> None:
+    client = ready("on")
+    request = ask(client)
+    assert client.post(PATH, json={"reason": REASON}).status_code == 409
+    as_(client, who, ADMIN if who == "erika" else CONFIRM)
+    assert client.delete(PATH).json()["latest"]["state"] == "declined"
+    as_(client, "max", CONFIRM)
+    assert release(client, request["id"]).status_code == 409
+    assert answer(client, receiver) == [QUALITY] * 2
+    assert audited(client)[-1][:2] == ("decline_central_debug", who)
+
+
+def test_tel_05_off_goes_before_central_debug(
+    ready: Callable[..., TestClient], receiver: Receiver
+) -> None:
+    client = ready("off")
+    ask(client)
+    switch(client, "off")
+    assert client.post(PATH, json={"reason": REASON}).status_code == 409
+    _say(client, _new_conversation(client))
+    flush(client)
+    assert receiver.requests == []
+    switch(client, "quality")
+    assert answer(client, receiver) == [QUALITY] * 2
+    assert latest(client)["ended"] == "mode"
+
+    four_eyes(client, "on")
+    request = ask(client)
+    switch(client, "off")
+    as_(client, "max", CONFIRM)
+    assert release(client, request["id"]).status_code == 409
+
+
+def test_tel_05_it_outlives_a_restart_with_the_same_end(
+    ready: Callable[..., TestClient], receiver: Receiver, clock: Clock, tmp_path: Path
+) -> None:
+    database = f"sqlite+aiosqlite:///{tmp_path / 'central.db'}"
+    client = ready("off", database_url=database)
+    ask(client)
+    end = clock.now + 7 * DAY
+    clock.now += DAY
+    client = ready("off", database_url=database)
+    assert answer(client, receiver) == [central(end)] * 2
+    # Switched on while the workplace was down.
+    four_eyes(client, "on")
+    client = ready("on", database_url=database)
+    assert answer(client, receiver) == [QUALITY] * 2
+    assert latest(client)["ended"] == "four_eyes"
+
+
+# --- what is sent ----------------------------------------------------------------------------
+
+
+def test_tel_05_only_answers_from_the_release_on_and_no_content(
+    ready: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver, clock: Clock
+) -> None:
+    client = ready("off")
+    cid = _started(client)
+    fake_llm.queue = [DELETES, ANSWERS, ANSWERS]
+    events = _say(client, cid)
+    ask(client)
+    _decide(client, cid, events, "confirm")
+    assert sent(client, receiver) == [QUALITY] * 4
+    _say(client, cid, f"{MARKER}?")
+    flush(client)
+    assert [s["attributes"]["papaia.mode"] for s in receiver.spans()] == ["debug"] * 2
+    for word in (MARKER, REASON, "erika", "gen_ai.input", "gen_ai.output"):
+        assert word.lower() not in receiver.text().lower()
+
+
+def test_tel_05_debug_of_ones_own_goes_first(
+    ready: Callable[..., TestClient], receiver: Receiver, clock: Clock
+) -> None:
+    """The person passes on its number, which the trace then has to hold."""
+    client = ready("off")
+    ask(client)
+    cid = _new_conversation(client)
+    number = on(client, one(cid))["number"]
+    _say(client, cid)
+    assert sent(client, receiver) == [test_trace_debug_own.released(number, clock.now + DAY)] * 2
+    client.delete(one(cid))
+    _say(client, cid)
+    assert sent(client, receiver) == [central(clock.now + 7 * DAY)] * 2
+
+
+# --- while it is not there -------------------------------------------------------------------
+
+
+def _hidden(client: TestClient) -> None:
+    as_(client, "erika")
+    for response in (
+        client.get(PATH),
+        client.post(PATH, json={"reason": REASON}),
+        client.delete(PATH),
+        release(client, "x"),
+    ):
+        assert response.status_code == 404
+    as_(client, "max", CONFIRM)
+    assert client.get(PAGE).status_code == 404
+    assert client.get("/api/v1/me").json()["telemetry"] is False
+
+
+def test_tel_05_without_a_receiver_there_is_no_central_debug(
+    mcp_client: Callable[..., TestClient],
+) -> None:
+    _hidden(mcp_client())
+
+
+def test_tel_05_without_the_notice_for_everybody_it_cannot_be_used(
+    ready: Callable[..., TestClient], receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = ready("off")
+    assert client.get("/api/v1/admin/telemetry").json()["central_debug"] is True
+    ask(client)
+    monkeypatch.undo()  # as the workplace is delivered
+    assert trace_central.NOTICE_SHOWN is False
+    database = client.app.state.work.settings.database_url  # type: ignore[attr-defined]
+    client = ready("off", database_url=database)
+    _hidden(client)
+    as_(client, "erika")
+    assert client.get("/api/v1/admin/telemetry").json() == {"mode": "quality"}
+    assert answer(client, receiver) == [QUALITY] * 2
+
+
+@pytest.mark.parametrize("reason", ["", "  ", "x" * 501, None])
+def test_tel_15_a_request_needs_a_reason(
+    ready: Callable[..., TestClient], reason: str | None
+) -> None:
+    client = ready("off")
+    assert client.post(PATH, json={"reason": reason}).status_code == 422
+    assert latest(client) is None
+
+
+def test_tel_15_a_request_whose_person_is_erased_cannot_be_released(
+    ready: Callable[..., TestClient],
+) -> None:
+    client = ready("on")
+    request = ask(client)
+
+    async def erase() -> None:
+        async with client.app.state.work.db.sessionmaker() as db, db.begin():  # type: ignore[attr-defined]
+            await erase_person(db, "erika")
+
+    client.portal.call(erase)  # type: ignore[union-attr]
+    as_(client, "max", CONFIRM)
+    assert latest(client)["requested_by"] is None
+    assert release(client, request["id"]).status_code == 409
+
+
+def test_tel_05_the_longest_release_is_that_of_the_contract() -> None:
+    contract = json.loads(
+        (Path(__file__).parent / "fixtures/trace-contract/content.json").read_text("utf-8")
+    )
+    longest = contract["scopes"]["central"]["max_seconds"]
+    assert trace_central.LASTS == timedelta(seconds=longest)
+    assert tracing.clock() > 0
