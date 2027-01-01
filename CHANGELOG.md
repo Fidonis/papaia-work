@@ -23,17 +23,23 @@ All notable changes to this project are documented in this file. The format foll
   administrator alone while the platform's `approvals.four_eyes` is off. It ends after 7 days at
   most. It stays hidden until the workplace shows a notice to everybody. Migration 0014 adds the
   table `trace_debug_central`.
-- Debug of one's own conversations, only with a receiver of traces and for now only in the API
-  (`/api/v1/me/debug`, `/api/v1/conversations/{id}/debug`): for one or all, until switched off and
-  for 24 hours at most, with a random number per conversation to pass on. The traces name the
-  release; content is not recorded yet. Migration 0013 adds the table `trace_debug_own` and the
+- Debug of one's own conversations, prepared and not in use yet, for one or all: until switched off
+  and for 24 hours at most, with a random number per conversation to pass on. It stays hidden until
+  the workplace shows the person a notice. Migration 0013 adds the table `trace_debug_own` and the
   column `messages.trace_debug_id`.
+- Content in the traces of debug: what went into a model call and came out of it, and the arguments
+  and results of tool calls. The workplace replaces every text above the class of the release
+  (`personal` for one's own conversations; for all `internal`, or `personal` with
+  `WORK_TRACES_CENTRAL_MAX_CLASS`), of an unknown class or from before the release, and asks again
+  right before it sends. Migration 0016 adds `messages.data_class` and
+  `trace_debug_central.max_class`.
 - *Verwaltung › Telemetrie* says when nothing is sent because the CA file or the secret file cannot
   be used.
 - Traces of answers for a telemetry add-on (`WORK_TRACES_URL`, `WORK_TRACES_CA_FILE`,
   `WORK_TRACES_SECRET_FILE`; off by default): each answer is one trace with its model calls and
-  tool calls, their times, outcomes and tokens, without content and without a person. An add-on
-  that is away never holds up an answer. Migration 0011 adds the ids of the trace to the answers.
+  tool calls, their times, outcomes and tokens, without a person and, outside debug, without
+  content. An add-on that is away never holds up an answer. Migration 0011 adds the ids of the
+  trace to the answers.
 - A preview of web pages beside the conversation: a page of HTML in an answer is shown there,
   follows the changes asked for and can be copied or downloaded. It runs in a sandboxed frame
   without an origin, with a policy of its own: no script of the page and no access to the
@@ -57,6 +63,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- With a receiver of traces (`WORK_TRACES_URL`) the log no longer holds the error text of a model
+  service or of a tool server's JSON-RPC answer, only code and status: a service may repeat in it
+  what it was sent. Without a receiver nothing changes.
 - work-bff always runs with one worker process, also when `WEB_CONCURRENCY` is set: running answers
   are held in its memory.
 - The message about a setting the workplace refuses at its start names the setting and the reason,

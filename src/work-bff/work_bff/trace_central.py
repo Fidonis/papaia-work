@@ -18,6 +18,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from typing import Literal
 
 from fastapi import HTTPException, status
@@ -116,18 +117,28 @@ def four_eyes(reader: ServicesReader | None, *, now: bool = False) -> bool:
 # --- the release in effect ---------------------------------------------------------------------
 
 
-def _hold(tracer: Tracer, reader: ServicesReader | None, row: TraceDebugCentral) -> None:
+def _hold(
+    tracer: Tracer, reader: ServicesReader | None, row: TraceDebugCentral, settings: Settings
+) -> None:
     if row.expires_at is None:
         return
 
-    def four_eyes_now() -> str:
-        catalog = _valid(reader, now=False)
+    def four_eyes_on(*, now: bool) -> str:
+        catalog = _valid(reader, now=now)
         if catalog is None:
             return "unreadable"
         return "four_eyes" if four_eyes_required(catalog) else ""
 
-    against = four_eyes_now if row.self_approved else str
-    release = Release(row.id, "central", row.expires_at, "internal", against=against)
+    release = Release(
+        row.id,
+        "central",
+        row.expires_at,
+        # As it was released, and never more than the setting allows now.
+        "personal" if row.max_class == settings.central_max_class == "personal" else "internal",
+        # Asked for each span, from what was read within 30 s, and anew before content is sent.
+        against=partial(four_eyes_on, now=False) if row.self_approved else str,
+        against_now=partial(four_eyes_on, now=True) if row.self_approved else str,
+    )
     tracer.releases[row.id] = release
 
 
@@ -152,6 +163,12 @@ async def restore(
     settings: Settings,
 ) -> None:
     """Puts the stored release into effect, before the first trace."""
+    if settings.traces_url and settings.traces_central_max_class.strip() not in (
+        "",
+        "internal",
+        "personal",
+    ):
+        logger.error("WORK_TRACES_CENTRAL_MAX_CLASS is neither internal nor personal: internal")
     if not delivered(settings):
         return
     if not has_role(settings):
@@ -163,7 +180,7 @@ async def restore(
     async with sessionmaker() as db:
         row = await _pending(db)
     if row is not None and row.period == tracer.period:
-        _hold(tracer, reader, row)
+        _hold(tracer, reader, row, settings)
 
 
 def _ended(state: AppState, row: TraceDebugCentral) -> Ended | None:
@@ -202,6 +219,18 @@ async def _settle(state: AppState) -> None:
         await state.audit.record(db, event)
 
 
+async def settle_overdue(state: AppState) -> None:
+    """Where there is no central debug (any more), for example without a receiver, nothing else ends
+    what was left open, and its reason would never be forgotten. Ends what its time has run out of;
+    a release that could still come back stays. Called with the lock held."""
+    if usable(state.settings):
+        return
+    async with state.db.sessionmaker() as db:
+        row = await _pending(db)
+    if row is not None and (row.expires_at is None or row.expires_at <= tracing.clock()):
+        await _settle(state)
+
+
 async def forget(db: AsyncSession) -> None:
     """The reasons of what ended long ago. The request stays, as the record of who released it."""
     old = tracing.moment() - REASON_KEPT
@@ -213,9 +242,8 @@ async def forget(db: AsyncSession) -> None:
 
 
 async def keeps_reasons(db: AsyncSession) -> bool:
-    query = select(TraceDebugCentral.id).where(
-        TraceDebugCentral.ended_at.is_not(None), TraceDebugCentral.reason.is_not(None)
-    )
+    """Also of what has not ended yet: the clean-up goes on until then."""
+    query = select(TraceDebugCentral.id).where(TraceDebugCentral.reason.is_not(None))
     return await db.scalar(query.limit(1)) is not None
 
 
@@ -272,11 +300,12 @@ async def _length(db: AsyncSession) -> timedelta:
 async def _release(
     state: AppState, db: AsyncSession, row: TraceDebugCentral, principal: Principal, *, alone: bool
 ) -> None:
-    """Sets the end, once and for all."""
+    """Sets the end and the highest class it shows, once and for all."""
     row.approved_by, row.approved_by_name = principal.sub, principal.name
     row.approved_at, row.self_approved = tracing.moment(), alone
     length = int((await _length(db)).total_seconds())
     row.expires_at = tracing.clock() + length - RESERVE_SECONDS
+    row.max_class = state.settings.central_max_class
 
 
 def _need_traces(state: AppState) -> None:
@@ -318,7 +347,7 @@ async def _request(state: AppState, principal: Principal, asking: Acting, reason
                 await _release(state, db, row, principal, alone=True)
                 await _record(state, db, approving, row, dict(decision.audit_detail))
         if approving is not None:
-            _hold(state.tracer, state.catalog, row)
+            _hold(state.tracer, state.catalog, row, state.settings)
 
 
 async def approve(state: AppState, principal: Principal, request_id: str) -> None:
@@ -359,7 +388,7 @@ async def _approve(state: AppState, principal: Principal, acting: Acting, reques
                 await _record(state, db, acting, row, dict(decision.audit_detail))
         if refused is not None:
             raise WorkError(Target(refused, 403), internal="debug:own_request")
-        _hold(state.tracer, state.catalog, row)
+        _hold(state.tracer, state.catalog, row, state.settings)
 
 
 async def end(state: AppState, principal: Principal) -> None:
@@ -391,6 +420,7 @@ async def _end(
             row.ended_at, row.ended_by = tracing.moment(), principal.sub
             await _record(state, db, acting, row)
         state.tracer.releases.pop(request_id, None)
+        await state.tracer.recheck()
 
 
 async def latest(state: AppState) -> TraceDebugCentral | None:

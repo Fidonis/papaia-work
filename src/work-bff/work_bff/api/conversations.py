@@ -72,7 +72,7 @@ from work_bff.db import (
 from work_bff.engine import attachments
 from work_bff.engine.classes import of_conversation, route_classes, takes
 from work_bff.engine.llm import LLMError
-from work_bff.engine.prompts import preset_section, system_prompt
+from work_bff.engine.prompts import Classes, preset_section, system_prompt
 from work_bff.engine.turns import (
     Edit,
     PreparedTurn,
@@ -104,6 +104,7 @@ from work_bff.presets import offer
 from work_bff.presets.model import localized
 from work_bff.retention import delete_after
 from work_bff.state import AppState, get_state
+from work_bff.trace_content import INSTRUCTIONS, PERSONAL, combined
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 State = Annotated[AppState, Depends(get_state)]
@@ -875,13 +876,17 @@ async def _run(
         trace = await trace_debug.start(state, trace_debug.Place(principal.sub, conversation_id))
         if edit is not None:
             await check_edit(state.db.sessionmaker, conversation_id, edit)
+        # What the context holds, for the traces of debug: a table, a mailbox, or a fixed hint.
+        extra_class: str | None = state.settings.file_class
         extra = await analysis_context(state, principal.sub, conversation_id, locale)
         if extra is None:
+            extra_class = state.settings.mail_data_class
             extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
+        extra_class = combined([PERSONAL, extra_class])
         # A conversation beside an analysis or a mailbox has no room for a preview.
         beside = extra is not None
         if extra is None:
-            extra = await mail_hint(state, principal.sub, locale)
+            extra, extra_class = await mail_hint(state, principal.sub, locale), INSTRUCTIONS
         data_class = await conversation_class(state, conversation_id, with_files=bool(files))
         require_route_class(state, model, data_class)
         picks: list[dict[str, Any]] = []
@@ -920,6 +925,7 @@ async def _run(
                 usage=spent,
                 gate=gate,
                 trace=trace,
+                asked_now=content is not None,
             )
             picks = await choice.unless_gone(gone, choosing)
         if gate is not None and state.mcp is not None and await state.llm.supports_tools(model):
@@ -978,6 +984,7 @@ async def _run(
             preset=texts,
             own_preset=own,
             html_preview=not beside,
+            classes=Classes(state.settings.text_class, state.settings.file_class, extra_class),
         )
         prepare = partial(
             prepare_turn,
@@ -1004,6 +1011,8 @@ async def _run(
             own_section=preset_section(*texts, locale, own=True) if own and texts else "",
             locale=locale,
             trace=trace,
+            # Without a receiver of traces nothing changes, and no class is kept.
+            text_class=state.settings.text_class if state.settings.traces_url else None,
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -1174,6 +1183,7 @@ async def _toolbox(
         bound=gate.refusal if gate is not None else None,
         sandbox_server=state.settings.sandbox_server,
         locale=locale,
+        quiet_errors=bool(state.settings.traces_url),
         session=SandboxSession(
             mcp,
             principal,
@@ -1288,6 +1298,7 @@ async def decide(
             own_presets=state.settings.own_presets,
             takes_over=await _takes_over(state, principal, conversation),
             tracer=state.tracer,
+            keeps_class=bool(state.settings.traces_url),
         )
         # The confirmed write runs even if its server is no longer switched on, but not on a
         # server below the conversation's class (`stream_turn`). No class filter here: the

@@ -11,6 +11,8 @@ The end is not in the spans: all conversations of a person may share it, and it 
 row of the switch. What they say instead comes from the end of the span (`tracing._shown_until`).
 
 work-db holds the state; `Tracer.releases` those in effect, for the spans of answers under way.
+
+**Not in use yet**: see `NOTICE_SHOWN`.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
-from collections.abc import Coroutine, Sequence
+from collections.abc import Collection, Coroutine, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -28,17 +30,29 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff import trace_central, tracing
 from work_bff.audit import operation_event
-from work_bff.db import TraceDebugOwn, as_utc, new_id
+from work_bff.config import Settings
+from work_bff.db import Conversation, TraceDebugCentral, TraceDebugOwn, as_utc, new_id
 from work_bff.guard import Acting
 from work_bff.state import AppState
-from work_bff.tracing import Release, Tracer, TurnTrace
+from work_bff.tracing import Kept, Release, Tracer, TurnTrace
 
 logger = logging.getLogger(__name__)
+
+# The traces of debug hold content, and a person has to be told before the first is recorded. The
+# workplace has neither the switch nor the notice yet, so this has no API and no effect, also where
+# work-db holds a release. Not a setting, so that no installation switches it on by itself; the
+# change that adds the notice sets it to True.
+NOTICE_SHOWN: bool = False
 
 LASTS_SECONDS = 24 * 3600
 # How long a number is kept after the end: as long as the receiver may keep content.
 KEPT_SECONDS = 14 * 24 * 3600
 WATCH_SECONDS = 60.0
+
+
+def delivered(settings: Settings) -> bool:
+    """Whether an installation has it: one with a receiver, once the notice exists."""
+    return NOTICE_SHOWN and bool(settings.traces_url)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +145,8 @@ async def restore(sessionmaker: async_sessionmaker[AsyncSession], tracer: Tracer
     """Puts the stored releases into effect, before the first trace."""
     async with sessionmaker() as db, db.begin():
         await _forget(db)
+        if not NOTICE_SHOWN:
+            return
         query = select(TraceDebugOwn).where(
             TraceDebugOwn.period == tracer.period, TraceDebugOwn.ended_at.is_(None)
         )
@@ -145,13 +161,33 @@ async def _forget(db: AsyncSession) -> None:
     await db.execute(delete(TraceDebugOwn).where(TraceDebugOwn.expires_at < old))
 
 
+async def kept(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    releases: Collection[str],
+    conversations: Collection[str],
+) -> Kept:
+    """Those of the releases and conversations that work-db still holds, whatever process removed
+    the others: asked before content is sent (`Tracer.clear`)."""
+    async with sessionmaker() as db:
+        found = set(
+            await db.scalars(select(Conversation.id).where(Conversation.id.in_(conversations)))
+        )
+        standing: set[str] = set()
+        for table in (TraceDebugOwn, TraceDebugCentral):
+            query = select(table.id).where(table.id.in_(releases), table.ended_at.is_(None))
+            standing |= set(await db.scalars(query))
+    return standing, found
+
+
 async def drop_deleted(state: AppState) -> None:
     """Ends at once the debug of conversations that were just deleted, for an answer still under
-    way. What a command of the core deletes beside this process is found by `tidy`, and so is what
-    an error keeps from being found here: the deletion itself has succeeded."""
+    way, and takes back their content that waits to be sent, also under debug of all. What a
+    command of the core deletes beside this process is found by `tidy` and before content is sent,
+    and so is what an error keeps from being found here: the deletion itself has succeeded."""
     try:
         async with state.trace_mode_lock, state.db.sessionmaker() as db:
             await _drop_deleted(db, state.tracer)
+        await state.tracer.recheck()
     except Exception as exc:
         logger.warning("debug of deleted conversations ends later: %s", type(exc).__name__)
 
@@ -176,6 +212,8 @@ async def tidy(state: AppState) -> None:
         await _forget(db)
         await trace_central.forget(db)
         await _drop_deleted(db, state.tracer)
+    async with state.trace_mode_lock:
+        await trace_central.settle_overdue(state)
 
 
 async def watch(state: AppState) -> None:
@@ -204,6 +242,7 @@ async def start(state: AppState, place: Place) -> TurnTrace:
         return trace
     try:
         trace.debug_id = await _applying(state, place)
+        trace.conversation_id = place.conversation_id or ""
     except Exception as exc:
         # An answer never waits for the telemetry or fails with it: it is measured without debug.
         logger.warning("an answer goes without debug: %s", type(exc).__name__)
@@ -213,11 +252,13 @@ async def start(state: AppState, place: Place) -> TurnTrace:
 async def _applying(state: AppState, place: Place) -> str:
     """The id of the release for a new answer; empty for none."""
     tracer = state.tracer
-    async with state.db.sessionmaker() as db:
-        found = await _find(db, tracer, place)
-    row = found.row
-    if row is None and found.covered is not None:
-        row = await _whole(_first_answer(state, place))
+    row = None
+    if NOTICE_SHOWN:
+        async with state.db.sessionmaker() as db:
+            found = await _find(db, tracer, place)
+        row = found.row
+        if row is None and found.covered is not None:
+            row = await _whole(_first_answer(state, place))
     release = row or trace_central.standing(tracer)
     return release.id if release is not None else ""
 
@@ -285,6 +326,7 @@ async def _switch_off(state: AppState, place: Place, acting: Acting) -> None:
                 await _record(state, db, acting, place)
         for row in ended:
             tracer.releases.pop(row.id, None)
+        await tracer.recheck()
 
 
 Ended = Literal["expired", "off"]

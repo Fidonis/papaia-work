@@ -2,8 +2,8 @@
 
 Off unless `WORK_TRACES_URL` names a receiver. Then each answer is one trace: the span `work.turn`
 with a child `chat` for each model call and `execute_tool` for each tool call the model asked for,
-also one that did not run. They hold times, outcomes, the model, the tool and tokens; no content,
-no person, no conversation. Traces are sent as OTLP over HTTP with JSON.
+also one that did not run. They hold times, outcomes, the model, the tool and tokens; no person and
+no conversation, and content in debug alone. Traces are sent as OTLP over HTTP with JSON.
 
 **An answer waits for nothing here.** A finished span goes into a bounded queue, which a task of its
 own sends. A full queue drops what comes, and a batch the receiver does not take is lost.
@@ -24,7 +24,12 @@ them back.
 (`work_bff.trace_debug`) or of all (`work_bff.trace_central`). `Tracer.releases` holds those in
 effect, and an answer belongs to the one it began under (`messages.trace_debug_id`). Each span asks
 again whether that still stands; after its end the rest of the answer is measured as in `quality`.
-The spans name the release. Content is not recorded yet, so they hold none.
+The spans name the release, and those of calls hold content (`work_bff.trace_content`), judged when
+the span ends and **again right before it is sent** (`Tracer.clear`): the release stands by its real
+end and by work-db, the conversation is still there, and the platform is not halted. Otherwise, and
+where one of these cannot be told, every text is replaced first. What ends a release or removes a
+conversation also replaces the content that waits and cuts off a request that carries such
+(`Sender.recheck`).
 
 **Names come from catalogues only.** A model is named by the alias the operator configured at the
 gateway, a tool where the platform catalogue declares it. Any other tool may be named after a person
@@ -40,13 +45,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import json
 import logging
 import re
 import secrets
 import ssl
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -55,6 +61,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 from papaia_kit.halt import HALTED_CODE
 
+from work_bff import trace_content
 from work_bff.engine.llm import GATEWAY_CODES
 
 if TYPE_CHECKING:
@@ -76,11 +83,17 @@ OTHER = "other"
 
 MAX_QUEUE = 2048
 MAX_BATCH = 256
+# Bytes of content that wait at most, beyond which a span goes without, and that one request holds
+# at most: the receiver takes 4 MiB.
+MAX_CONTENT = 32 * 1024 * 1024
+MAX_BATCH_CONTENT = 3 * 1024 * 1024
 # Seconds spans gather before they are sent, one request may take, and the last one may take when
 # the workplace stops.
 GATHER_SECONDS = 1.0
 SEND_SECONDS = 10.0
 CLOSE_SECONDS = 2.0
+# Seconds the look into work-db before content is sent may take.
+CHECK_SECONDS = 5.0
 
 _SECRET = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _INTERNAL = 1
@@ -174,7 +187,9 @@ class Release:
     # `own` only, of one conversation: what the person passes on to have the trace found.
     number: str = ""
     # A further condition, asked for each span: what ends the release, empty while nothing does.
+    # `against_now` is the same without anything read before, asked before content is sent.
     against: Callable[[], str] = str
+    against_now: Callable[[], str] = str
 
     def fields(self, ended_ns: int) -> dict[str, str | int]:
         """What a span that ended at `ended_ns` says of it."""
@@ -195,6 +210,46 @@ def _code(value: str, longest: int) -> str:
 
 def _otlp(value: str | int) -> dict[str, str]:
     return {"intValue": str(value)} if isinstance(value, int) else {"stringValue": value}
+
+
+def tool_code(name: str) -> str:
+    """The name of a tool as a trace may hold it; `name` is empty for one outside the catalogue."""
+    return _code(name, _TOOL_MAX)
+
+
+@dataclass(eq=False, slots=True)
+class Outgoing:
+    """A span on its way, and its content with the release and the conversation it came from."""
+
+    span: dict[str, Any]
+    content: trace_content.Content | None = None
+    release_id: str = ""
+    conversation_id: str = ""
+    # Its content was replaced before sending; its content as it was is in a request.
+    cleared: bool = False
+    given: bool = False
+
+    @property
+    def size(self) -> int:
+        return self.content.size if self.content is not None else 0
+
+    def redact(self, reason: str) -> None:
+        if self.content is not None and not self.cleared:
+            self.content.redact(reason)
+            self.cleared = True
+
+    def wire(self) -> dict[str, Any]:
+        if self.content is None:
+            return self.span
+        self.given = not self.cleared
+        more = [{"key": k, "value": _otlp(v)} for k, v in self.content.attributes().items()]
+        return {**self.span, "attributes": [*self.span["attributes"], *more]}
+
+
+async def _unclear(items: Sequence[Outgoing]) -> None:
+    """Nobody can say whether the content may still be sent."""
+    for item in items:
+        item.redact(trace_content.NO_RELEASE)
 
 
 class SecretError(Exception):
@@ -252,11 +307,16 @@ class Sender:
         self._secret_file = Path(secret_file) if secret_file else None
         self._url = f"{url.rstrip('/')}/v1/traces"
         self._http = open_client(ca_file, transport)
-        self._queue: deque[dict[str, Any]] = deque()
+        self._queue: deque[Outgoing] = deque()
+        # The spans of the request under way, and the bytes of content that wait.
+        self._current: list[Outgoing] = []
+        self._content = 0
+        # Replaces the content that may not be sent any more (`Tracer.clear`).
+        self.clear: Callable[[Sequence[Outgoing]], Awaitable[None]] = _unclear
         self._waiting = asyncio.Event()
         self._sending = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
-        # The time limit of the request under way, and whether `discard` ended it.
+        # The time limit of the request under way, and whether it was cut off.
         self._limit: asyncio.Timeout | None = None
         self._cut = False
         self._down = False
@@ -265,12 +325,26 @@ class Sender:
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
 
-    def add(self, span: dict[str, Any]) -> None:
+    def add(self, item: Outgoing) -> None:
         if len(self._queue) >= MAX_QUEUE:
             self.dropped += 1
             return
-        self._queue.append(span)
+        if self._content + item.size > MAX_CONTENT:
+            item.content = None
+        self._content += item.size
+        self._queue.append(item)
         self._waiting.set()
+
+    def _batch(self) -> list[Outgoing]:
+        batch: list[Outgoing] = []
+        size = 0
+        while self._queue and len(batch) < MAX_BATCH:
+            size += self._queue[0].size
+            if batch and size > MAX_BATCH_CONTENT:
+                break
+            batch.append(self._queue.popleft())
+        self._content = sum(item.size for item in self._queue)
+        return batch
 
     async def _run(self) -> None:
         while True:
@@ -285,8 +359,17 @@ class Sender:
         """Sends what is queued, up to the first batch the receiver does not take."""
         async with self._sending:
             while self._queue:
-                batch = [self._queue.popleft() for _ in range(min(MAX_BATCH, len(self._queue)))]
-                problem = await self._send(batch)
+                self._current = batch = self._batch()
+                try:
+                    with_content = [item for item in batch if item.content is not None]
+                    if with_content:
+                        await self.clear(with_content)
+                    if self._cut:
+                        return
+                    # Nothing comes between the check and this.
+                    problem = await self._send([item.wire() for item in batch])
+                finally:
+                    self._current = []
                 if self._cut:
                     return
                 if problem:
@@ -305,6 +388,21 @@ class Sender:
         """Drops what waits and cuts off the request under way. Once this returns, nothing that
         was added before leaves any more."""
         self._queue.clear()
+        self._content = 0
+        await self._cut_off()
+
+    async def recheck(self) -> None:
+        """Something ended that content may depend on. What waits and may not be sent any more is
+        replaced at once, and a request that carries such is cut off and dropped. Once this
+        returns, none of it leaves any more."""
+        items = [i for i in (*self._queue, *self._current) if i.content is not None]
+        if not items:
+            return
+        await self.clear(items)
+        if any(item.given and item.cleared for item in self._current):
+            await self._cut_off()
+
+    async def _cut_off(self) -> None:
         self._cut = True
         if self._limit is not None and not self._limit.expired():
             self._limit.reschedule(0)
@@ -334,7 +432,10 @@ class Sender:
         try:
             async with asyncio.timeout(SEND_SECONDS) as self._limit:
                 async with self._http.stream(
-                    "POST", self._url, json=body, headers=self._sign_in()
+                    "POST",
+                    self._url,
+                    content=json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(),
+                    headers={"Content-Type": "application/json", **self._sign_in()},
                 ) as response:
                     return "" if response.is_success else f"status {response.status_code}"
         except Exception as exc:
@@ -364,6 +465,13 @@ class Call:
     name: str
     started_ns: int
     fields: dict[str, str | int]
+    # What the call was about; only under a debug release.
+    source: trace_content.Source | None = None
+
+    def says(self, source: trace_content.Source) -> None:
+        """What debug shows of the call, read when it ends."""
+        if self.trace.may_record_content():
+            self.source = source
 
     def tokens(self, prompt: object, completion: object) -> None:
         """What the model service reported of this call so far; the last report counts."""
@@ -387,8 +495,9 @@ class TurnTrace:
     period: int = 0
     # The debug release the answer began under; empty for none.
     debug_id: str = ""
+    conversation_id: str = ""
     # Spans that wait for the answer to be stored; None once it is.
-    _held: list[dict[str, Any]] | None = field(default_factory=list)
+    _held: list[Outgoing] | None = field(default_factory=list)
     _open: list[Call] = field(default_factory=list)
     _done: bool = False
 
@@ -398,6 +507,14 @@ class TurnTrace:
         tracer = self.tracer
         return tracer.sender if tracer is not None and tracer.records(self.period) else None
 
+    def may_record_content(self) -> bool:
+        """Whether content of this answer may be recorded now. **The one place that says so**, asked
+        when a call begins and when its span is made: the answer began under a debug release that
+        still stands. A release stands only where people are told (`NOTICE_SHOWN` in `trace_debug`
+        and `trace_central`). Whether what was recorded may be sent is asked again right before
+        (`Tracer.clear`)."""
+        return self.tracer is not None and self.tracer.standing(self.debug_id) is not None
+
     def chat(self, model: str) -> Call:
         """A model call that starts now."""
         known = self.tracer is not None and model in self.tracer.models()
@@ -406,7 +523,7 @@ class TurnTrace:
 
     def tool(self, name: str) -> Call:
         """A tool call that starts now; `name` is empty for a tool outside the catalogue."""
-        return self._call("execute_tool", {"gen_ai.tool.name": _code(name, _TOOL_MAX)})
+        return self._call("execute_tool", {"gen_ai.tool.name": tool_code(name)})
 
     def _call(self, name: str, fields: dict[str, str | int]) -> Call:
         call = Call(self, name, time.time_ns(), {"gen_ai.operation.name": name, **fields})
@@ -417,8 +534,15 @@ class TurnTrace:
         if call in self._open:
             self._open.remove(call)
             self._record(
-                call.name, secrets.token_hex(8), call.started_ns, ending, call.fields, self.span_id
+                call.name,
+                secrets.token_hex(8),
+                call.started_ns,
+                ending,
+                call.fields,
+                self.span_id,
+                call.source,
             )
+            call.source = None
 
     def end_open(self, ending: Ending) -> None:
         """Ends the calls that were cut off."""
@@ -441,6 +565,7 @@ class TurnTrace:
         ending: Ending,
         fields: dict[str, str | int],
         parent: str,
+        source: trace_content.Source | None = None,
     ) -> None:
         sender = self._sender
         if sender is None:
@@ -465,10 +590,18 @@ class TurnTrace:
             "attributes": [{"key": k, "value": _otlp(v)} for k, v in values.items()],
             "status": {"code": _STATUS_ERROR if ending.outcome == "failed" else _STATUS_OK},
         }
+        content = None
+        if release is not None and source is not None and self.may_record_content():
+            try:
+                content = source.content(release)
+            except Exception as exc:
+                # An answer never fails with the telemetry: the span goes without content.
+                logger.warning("a span of debug goes without content: %s", type(exc).__name__)
+        item = Outgoing(span, content, self.debug_id, self.conversation_id)
         if self._held is not None:
-            self._held.append(span)
+            self._held.append(item)
         else:
-            sender.add(span)
+            sender.add(item)
 
     def keep(self, answer: Message) -> None:
         """Puts the ids with the answer, in the transaction that stores it."""
@@ -484,17 +617,26 @@ class TurnTrace:
         held, self._held = self._held, None
         sender = self._sender
         if sender is not None:
-            for span in held or ():
-                sender.add(span)
+            for item in held or ():
+                sender.add(item)
 
-    def expired(self, paused: Message, tool: str) -> None:
+    def expired(self, paused: Message, tool: str, arguments: dict[str, Any]) -> None:
         """The person went on without deciding on a write of the answer `paused`, which ends its
         trace. Leaves with the spans of this one."""
         earlier = self.tracer.of(paused) if self.tracer is not None else None
         if earlier is not None:
             earlier._held = self._held
-            earlier.tool(tool).end(refused("expired"))
+            call = earlier.tool(tool)
+            call.says(trace_content.ToolCall(arguments, earlier.debug_id, paused.data_class))
+            call.end(refused("expired"))
             earlier.end(OK if paused.status == "complete" else STOPPED)
+
+
+Kept = tuple[set[str], set[str]]
+
+
+async def _nothing_kept(releases: Collection[str], conversations: Collection[str]) -> Kept:
+    return set(), set()
 
 
 class Tracer:
@@ -506,6 +648,12 @@ class Tracer:
         self, sender: Sender | None = None, models: Callable[[], Collection[str]] = tuple
     ) -> None:
         self.sender = sender
+        if sender is not None:
+            sender.clear = self.clear
+        # Which of these releases and conversations work-db still holds, and whether the platform is
+        # halted: asked before content is sent. Without an answer none is.
+        self.kept: Callable[[Collection[str], Collection[str]], Awaitable[Kept]] = _nothing_kept
+        self.halted: Callable[[], bool] = lambda: False
         # The model aliases configured at the gateway.
         self.models = models
         self.mode: Mode = QUALITY
@@ -530,12 +678,51 @@ class Tracer:
         if self.sender is not None:
             await self.sender.discard()
 
-    def standing(self, release_id: str) -> Release | None:
-        """The release while it stands; one whose end has come is gone for good."""
+    async def clear(self, items: Sequence[Outgoing]) -> None:
+        """Replaces the content that may not be sent any more. Never fails: what cannot be told
+        speaks against it."""
+        try:
+            async with asyncio.timeout(CHECK_SECONDS):
+                releases, conversations = await self.kept(
+                    {i.release_id for i in items}, {i.conversation_id for i in items}
+                )
+            known = True
+        except Exception as exc:
+            logger.warning("content of debug is not sent, unchecked: %s", type(exc).__name__)
+            releases, conversations, known = set(), set(), False
+        # Nothing is waited for from here on.
+        standing = {r for r in releases if self._stands_now(r)}
+        try:
+            halted = self.halted()
+        except Exception:
+            halted = True
+        for item in items:
+            if known and item.conversation_id not in conversations:
+                item.redact(trace_content.EXCLUDED)
+            elif halted:
+                item.redact(trace_content.HALTED)
+            elif item.release_id not in standing:
+                item.redact(trace_content.NO_RELEASE)
+
+    def _stands_now(self, release_id: str) -> bool:
+        try:
+            return self.standing(release_id, now=True) is not None
+        except Exception:
+            return False
+
+    async def recheck(self) -> None:
+        """A release has ended or a conversation is gone: none of its content leaves from now on."""
+        if self.sender is not None:
+            await self.sender.recheck()
+
+    def standing(self, release_id: str, *, now: bool = False) -> Release | None:
+        """The release while it stands; one whose end has come is gone for good. `now`: judged by
+        nothing that was read before."""
         release = self.releases.get(release_id)
         if release is None:
             return None
-        why = "expired" if release.expires_at <= clock() else release.against()
+        against = release.against_now if now else release.against
+        why = "expired" if release.expires_at <= clock() else against()
         if why:
             del self.releases[release_id]
             self.ended[release_id] = why
@@ -561,7 +748,8 @@ class Tracer:
             return None
         ids = answer.trace_id, answer.trace_span_id
         started = answer.trace_started_ns or time.time_ns()
-        return TurnTrace(self, *ids, started, self.period, answer.trace_debug_id or "")
+        debug = answer.trace_debug_id or ""
+        return TurnTrace(self, *ids, started, self.period, debug, answer.conversation_id)
 
     def resume(self, paused: Message | None) -> TurnTrace:
         """The trace of the step after a decision: that of the paused answer. Without one the step

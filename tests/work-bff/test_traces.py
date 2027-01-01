@@ -59,6 +59,8 @@ class Receiver:
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
+        # The receiver's own limit for debug of all conversations.
+        self.central_max_class = "internal"
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -71,8 +73,11 @@ class Receiver:
             assert (request.method, str(request.url)) == ("POST", f"{URL}/v1/traces")
             body = tracecontract.flatten(json.loads(request.content))
             assert tracecontract.violations("trace", body) == []
-            passed = tracecontract.filtered(body, int(time.time()), "internal")
-            assert passed == body
+            # The end of a release of all is set by the clock of the workplace, which some tests
+            # set by hand; that of one's own comes from the end of the span.
+            central = '"central"' in json.dumps(body)
+            now = tracing.clock() if central else int(time.time())
+            assert tracecontract.filtered(body, now, self.central_max_class) == body
             found += tracecontract.spans(body)
         return sorted(found, key=lambda s: (s["startTimeUnixNano"], s["name"] != "work.turn"))
 
@@ -417,12 +422,14 @@ def test_tel_06_no_person_and_no_content_leaves_the_workplace(
     receiver: Receiver,
 ) -> None:
     client = traced()
-    client.patch("/api/v1/me/settings", json={"personal_notes": MARKER})
+    about = client.patch("/api/v1/me/settings", json={"about_me": MARKER})
+    assert about.json()["about_me"] == MARKER, about.text
     cid = _started(client)
     qdrant.result_text = MARKER
     answer = [delta(MARKER, reasoning=MARKER), USAGE, "[DONE]"]
     fake_llm.queue = [SEARCHES, DELETES, answer]
     _decide(client, cid, _say(client, cid, f"{MARKER}?"), "confirm")
+    assert MARKER in fake_llm.requests[0]["messages"][0]["content"]
     flush(client)
     assert len(receiver.spans()) == 6
 

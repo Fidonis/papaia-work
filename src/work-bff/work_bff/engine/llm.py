@@ -4,7 +4,8 @@ Every model request names its data class in the header `x-papaia-data-class`, ex
 (`engine/classes.py`). The core's model gateway refuses a request above the class of its route
 before any model sees it; its code comes in the response header `x-papaia-error-code` and in
 the body (`error.provider_specific_fields.error.code`), and only that code tells the refusals
-apart, never the status or the words of the message.
+apart, never the status or the words of the message. Those words may repeat what was sent: with a
+receiver of traces (`quiet_errors`) neither an `LLMError` nor the log holds them.
 """
 
 from __future__ import annotations
@@ -72,7 +73,9 @@ class LLMClient:
         transport: httpx.AsyncBaseTransport | None = None,
         not_chat: tuple[str, ...] = (),
         names_file: str = "",
+        quiet_errors: bool = False,
     ) -> None:
+        self._quiet = quiet_errors
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -106,6 +109,10 @@ class LLMClient:
 
     async def aclose(self) -> None:
         await self._http.aclose()
+
+    def _words(self, body: str) -> str:
+        """What the service said of an error, unless that is to be kept nowhere."""
+        return "" if self._quiet else _error_message(body)
 
     # --- models ---------------------------------------------------------------
 
@@ -267,7 +274,7 @@ class LLMClient:
         if response.status_code != 200:
             body = response.text[:2000]
             code = _gateway_code(response.headers.get(_ERROR_HEADER), body)
-            raise LLMError(code or "model_error", _error_message(body), response.status_code)
+            raise LLMError(code or "model_error", self._words(body), response.status_code)
         try:
             data = sorted(response.json()["data"], key=lambda item: item.get("index", 0))
             vectors = [[float(x) for x in item["embedding"]] for item in data]
@@ -363,13 +370,11 @@ class LLMClient:
                         "model call refused: %s %s %s",
                         response.status_code,
                         code or "",
-                        body[:500],
+                        "" if self._quiet else body[:500],
                     )
-                    raise LLMError(
-                        code or "model_error", _error_message(body), response.status_code
-                    )
+                    raise LLMError(code or "model_error", self._words(body), response.status_code)
                 async for line in response.aiter_lines():
-                    chunk = _parse_line(line)
+                    chunk = _parse_line(line, quiet=self._quiet)
                     if chunk is _DONE:
                         break
                     if isinstance(chunk, Chunk):
@@ -383,7 +388,7 @@ class LLMClient:
 _DONE = object()
 
 
-def _parse_line(line: str) -> Chunk | object | None:
+def _parse_line(line: str, *, quiet: bool = False) -> Chunk | object | None:
     if not line.startswith("data:"):
         return None
     data = line[5:].strip()
@@ -401,7 +406,7 @@ def _parse_line(line: str) -> Chunk | object | None:
         error = event["error"]
         message = error.get("message") if isinstance(error, dict) else str(error)
         code = _body_code(event)
-        raise LLMError(code or "model_error", str(message or "error in stream"))
+        raise LLMError(code or "model_error", "" if quiet else str(message or "error in stream"))
     content = reasoning = ""
     calls: list[dict[str, Any]] = []
     finish: str | None = None

@@ -258,6 +258,11 @@ class Settings(BaseSettings):
     traces_url: str = ""
     traces_ca_file: str | None = None
     traces_secret_file: str | None = None
+    # The highest data class debug of all conversations shows in the traces: `internal`, or
+    # `personal` where the organisation has settled that with its data protection. The receiver has
+    # a limit of its own; content shows only where both allow it. Read `central_max_class`: any
+    # other value counts as `internal`, which the start logs.
+    traces_central_max_class: str = "internal"
     # The secret of the sign-in for ratings of answers (`work_bff.ratings`) at the same receiver,
     # another one than that of the traces. Empty: answers cannot be rated.
     ratings_secret_file: str | None = None
@@ -617,6 +622,11 @@ class Settings(BaseSettings):
     def file_class(self) -> str:
         """The class of uploaded files and tables."""
         return self.file_data_class or self.input_data_class or DATA_CLASSES[-1]
+
+    @property
+    def central_max_class(self) -> Literal["internal", "personal"]:
+        """The highest class debug of all conversations shows."""
+        return "personal" if self.traces_central_max_class.strip() == "personal" else "internal"
 
     @property
     def former_input_class(self) -> str:

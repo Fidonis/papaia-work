@@ -128,6 +128,7 @@ def create_app(
             base_url=settings.litellm_url,
             api_key=settings.litellm_api_key,
             timeout=settings.llm_timeout,
+            quiet_errors=bool(settings.traces_url),
             allowlist=settings.model_allowlist,
             default_model=settings.default_model,
             # An embedding model is never a model to talk to.
@@ -148,6 +149,9 @@ def create_app(
             lambda: llm.configured,
             transport=traces_transport,
         )
+        # Asked before content of debug is sent.
+        tracer.kept = partial(trace_debug.kept, db.sessionmaker)
+        tracer.halted = lambda: app.state.work.halt.halted()
         await trace_mode.restore(db.sessionmaker, tracer)
         await trace_debug.restore(db.sessionmaker, tracer)
         await trace_central.restore(db.sessionmaker, tracer, catalog, settings)

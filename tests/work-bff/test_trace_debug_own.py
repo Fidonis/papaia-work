@@ -55,6 +55,12 @@ class Clock:
         return self.now
 
 
+@pytest.fixture(autouse=True)
+def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As once the workplace has the switch and the notice."""
+    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", True)
+
+
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     found = Clock()
@@ -165,7 +171,33 @@ def test_tel_05_tel_19_only_the_chosen_conversation_from_the_switch_on(
     assert client.get(one(other)).json() == client.get(ALL).json() == NEVER
 
 
-def test_tel_05_tel_19_no_content_and_no_person_is_sent(
+def test_tel_16_without_the_notice_there_is_no_debug_of_ones_own(
+    traced: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    receiver: Receiver,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """No API, and no effect of what an earlier version switched on."""
+    database = f"sqlite+aiosqlite:///{tmp_path / 'notice.db'}"
+    client = traced(database_url=database)
+    cid = _new_conversation(client)
+    on(client, one(cid))
+    on(client, ALL)
+    monkeypatch.undo()
+    assert trace_debug.NOTICE_SHOWN is False
+    monkeypatch.setattr(tracing, "clock", clock)
+    client = traced(database_url=database)
+    fake_llm.answer = ANSWERS
+    _say(client, cid, MARKER)
+    assert sent(client, receiver) == [QUALITY] * 2
+    for path in (ALL, one(cid)):
+        for call in (client.get, client.put, client.delete):
+            assert call(path).status_code == 404
+
+
+def test_tel_06_tel_19_debug_names_no_person_and_no_conversation(
     traced: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver, clock: Clock
 ) -> None:
     client = traced()
@@ -176,7 +208,7 @@ def test_tel_05_tel_19_no_content_and_no_person_is_sent(
     flush(client)
     assert_one_trace(receiver.spans())
     assert len(receiver.spans()) == 4
-    for word in (MARKER, cid, "dev-user", "Dev User", "gen_ai.input", "gen_ai.tool.call"):
+    for word in (cid, "dev-user", "Dev User", "dev@example.org"):
         assert word.lower() not in receiver.text().lower()
 
 

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 import test_trace_debug_own
 import test_traces
@@ -23,6 +23,7 @@ from test_trace_debug_own import QUALITY, Clock, halt_platform, on, one, release
 from test_traces import ANSWERS, DELETES, MARKER, Receiver, _decide, _started, flush
 from work_bff import trace_central, trace_debug, tracing
 from work_bff.config import Settings
+from work_bff.db import TraceDebugCentral
 from work_bff.erasure.person import erase_person
 from work_bff.migrations.model import schema_version
 
@@ -44,6 +45,7 @@ CONFIRM = ("work-user", "papaia-confirm")
 def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
     """As once the workplace shows everybody the notice."""
     monkeypatch.setattr(trace_central, "NOTICE_SHOWN", True)
+    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", True)
 
 
 def as_(client: TestClient, sub: str, roles: tuple[str, ...] = ADMIN) -> None:
@@ -477,6 +479,36 @@ def test_tel_15_the_reason_is_forgotten_90_days_after_the_end(
     assert reason() is None
 
 
+@pytest.mark.parametrize("released", [False, True])
+def test_tel_15_what_is_open_ends_also_without_a_receiver(
+    ready: Callable[..., TestClient], clock: Clock, tmp_path: Path, released: bool
+) -> None:
+    """A request or a release, left when the receiver was taken away: it ends at its time, its
+    reason is forgotten 90 days later, and only then the check ends."""
+    database = f"sqlite+aiosqlite:///{tmp_path / 'open.db'}"
+    client = ready("off" if released else "on", database_url=database)
+    ask(client)
+    client = ready("on", database_url=database, traces_url="")
+    state = client.app.state.work  # type: ignore[attr-defined]
+
+    def found() -> tuple[str | None, str | None, bool]:
+        client.portal.call(trace_debug.tidy, state)  # type: ignore[union-attr]
+
+        async def read() -> tuple[str | None, str | None, bool]:
+            async with state.db.sessionmaker() as db:
+                row = await db.scalar(select(TraceDebugCentral))
+                return row.ended, row.reason, await trace_central.keeps_reasons(db)
+
+        return client.portal.call(read)  # type: ignore[union-attr,no-any-return]
+
+    assert found() == (None, REASON, True)
+    clock.now += 7 * DAY + 1
+    ended = "expired" if released else "lapsed"
+    assert found() == (ended, REASON, True)
+    clock.now += 90 * DAY
+    assert found() == (ended, None, False)
+
+
 def test_tel_05_off_goes_before_central_debug(
     ready: Callable[..., TestClient], receiver: Receiver
 ) -> None:
@@ -518,7 +550,7 @@ def test_tel_05_it_outlives_a_restart_with_the_same_end(
 # --- what is sent ----------------------------------------------------------------------------
 
 
-def test_tel_05_only_answers_from_the_release_on_and_no_content(
+def test_tel_05_tel_06_only_answers_from_the_release_on_and_no_person(
     ready: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver, clock: Clock
 ) -> None:
     client = ready("off")
@@ -528,10 +560,11 @@ def test_tel_05_only_answers_from_the_release_on_and_no_content(
     ask(client)
     _decide(client, cid, events, "confirm")
     assert sent(client, receiver) == [QUALITY] * 4
-    _say(client, cid, f"{MARKER}?")
+    _say(client, cid)
     flush(client)
     assert [s["attributes"]["papaia.mode"] for s in receiver.spans()] == ["debug"] * 2
-    for word in (MARKER, REASON, "erika", "gen_ai.input", "gen_ai.output"):
+    # The marker stands in the tool call from before.
+    for word in (MARKER, REASON, "erika"):
         assert word.lower() not in receiver.text().lower()
 
 
