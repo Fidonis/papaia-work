@@ -258,6 +258,11 @@ class Settings(BaseSettings):
     traces_url: str = ""
     traces_ca_file: str | None = None
     traces_secret_file: str | None = None
+    # The highest data class debug of all conversations shows in the traces: `internal`, or
+    # `personal` where the organisation has settled that with its data protection. The receiver has
+    # a limit of its own; content shows only where both allow it. Read `central_max_class`: any
+    # other value counts as `internal`, which the start logs.
+    traces_central_max_class: str = "internal"
     # Hard limit of active tools in a conversation; above the warning the menu says so.
     mcp_max_tools: int = 80
     mcp_warn_tools: int = 40
@@ -614,6 +619,11 @@ class Settings(BaseSettings):
     def file_class(self) -> str:
         """The class of uploaded files and tables."""
         return self.file_data_class or self.input_data_class or DATA_CLASSES[-1]
+
+    @property
+    def central_max_class(self) -> Literal["internal", "personal"]:
+        """The highest class debug of all conversations shows."""
+        return "personal" if self.traces_central_max_class.strip() == "personal" else "internal"
 
     @property
     def former_input_class(self) -> str:

@@ -4,7 +4,8 @@ Every model request names its data class in the header `x-papaia-data-class`, ex
 (`engine/classes.py`). The core's model gateway refuses a request above the class of its route
 before any model sees it; its code comes in the response header `x-papaia-error-code` and in
 the body (`error.provider_specific_fields.error.code`), and only that code tells the refusals
-apart, never the status or the words of the message.
+apart, never the status or the words of the message. Those words are kept nowhere, neither in an
+`LLMError` nor in the log: a model service may repeat what it was sent.
 """
 
 from __future__ import annotations
@@ -267,7 +268,8 @@ class LLMClient:
         if response.status_code != 200:
             body = response.text[:2000]
             code = _gateway_code(response.headers.get(_ERROR_HEADER), body)
-            raise LLMError(code or "model_error", _error_message(body), response.status_code)
+            status = response.status_code
+            raise LLMError(code or "model_error", f"status {status}", status)
         try:
             data = sorted(response.json()["data"], key=lambda item: item.get("index", 0))
             vectors = [[float(x) for x in item["embedding"]] for item in data]
@@ -359,14 +361,11 @@ class LLMClient:
                 if response.status_code != 200:
                     body = (await response.aread()).decode("utf-8", "replace")[:2000]
                     code = _gateway_code(response.headers.get(_ERROR_HEADER), body)
-                    logger.warning(
-                        "model call refused: %s %s %s",
-                        response.status_code,
-                        code or "",
-                        body[:500],
-                    )
+                    logger.warning("model call refused: %s %s", response.status_code, code or "")
                     raise LLMError(
-                        code or "model_error", _error_message(body), response.status_code
+                        code or "model_error",
+                        f"status {response.status_code}",
+                        response.status_code,
                     )
                 async for line in response.aiter_lines():
                     chunk = _parse_line(line)
@@ -398,10 +397,7 @@ def _parse_line(line: str) -> Chunk | object | None:
     if not isinstance(event, dict):
         return None
     if "error" in event:
-        error = event["error"]
-        message = error.get("message") if isinstance(error, dict) else str(error)
-        code = _body_code(event)
-        raise LLMError(code or "model_error", str(message or "error in stream"))
+        raise LLMError(_body_code(event) or "model_error", "error in stream")
     content = reasoning = ""
     calls: list[dict[str, Any]] = []
     finish: str | None = None
@@ -465,17 +461,6 @@ def _body_code(data: Any) -> str | None:
     if isinstance(inner, Mapping):
         candidates.append(inner.get("code"))
     return next((c for c in candidates if isinstance(c, str) and c in GATEWAY_CODES), None)
-
-
-def _error_message(body: str) -> str:
-    try:
-        data = json.loads(body)
-    except ValueError:
-        return body
-    error = data.get("error") if isinstance(data, dict) else None
-    if isinstance(error, dict) and error.get("message"):
-        return str(error["message"])
-    return body
 
 
 def _unique(values: Any) -> list[str]:

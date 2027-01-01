@@ -70,6 +70,9 @@ class ToolOutcome:
     shown: dict[str, Any] = field(default_factory=dict)
     # Files the call produced, stored with its line (`mcp.sandbox.Produced`).
     files: tuple[Any, ...] = ()
+    # False: the tool named a class that is not on the scale. `data_class` is then the class its
+    # server may hold at most, and a trace does not show the text.
+    class_known: bool = True
 
 
 class ToolBox(Protocol):

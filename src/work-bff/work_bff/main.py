@@ -147,6 +147,9 @@ def create_app(
             lambda: llm.configured,
             transport=traces_transport,
         )
+        # Asked before content of debug is sent.
+        tracer.kept = partial(trace_debug.kept, db.sessionmaker)
+        tracer.halted = lambda: app.state.work.halt.halted()
         await trace_mode.restore(db.sessionmaker, tracer)
         await trace_debug.restore(db.sessionmaker, tracer)
         await trace_central.restore(db.sessionmaker, tracer, catalog, settings)

@@ -35,6 +35,16 @@ from work_bff.engine.llm import LLMClient, LLMError
 from work_bff.mcp import builtin, knowledge_map, sandbox, websearch
 from work_bff.mcp.knowledge_map import MapGate
 from work_bff.mcp.service import McpService
+from work_bff.trace_content import (
+    INSTRUCTIONS,
+    Mark,
+    ModelCall,
+    Origin,
+    Part,
+    Transcript,
+    combined,
+    whole,
+)
 from work_bff.tracing import OK, Ending, TurnTrace, failed, interrupted
 
 logger = logging.getLogger(__name__)
@@ -141,6 +151,17 @@ def read(reply: str, candidates: Sequence[Candidate]) -> list[str] | None:
     return None
 
 
+def _question_mark(
+    content: str, questions: Sequence[str], data_class: str, trace: TurnTrace, *, asked_now: bool
+) -> Mark:
+    """The last question ends the message; earlier ones before it are not told apart by when they
+    were asked, and count as from before the release."""
+    last = Origin(data_class, trace.debug_id if asked_now else "")
+    size = len(content) - sum(len(q[:_QUESTION_CHARS]) for q in questions[-1:])
+    before = Origin(data_class) if len(questions) > 1 else last
+    return (Part(size, before), Part(None, last))
+
+
 async def ask(
     llm: LLMClient,
     *,
@@ -153,15 +174,23 @@ async def ask(
     usage: dict[str, int],
     trace: TurnTrace,
     text_chars: int = _DESCRIPTION_CHARS,
+    asked_now: bool = False,
 ) -> list[str] | None:
     """The choice of the model; None when it cannot be read. The tokens the model reports are
-    put into `usage`."""
+    put into `usage`. `asked_now`: the last question was not asked before."""
     reply: list[str] = []
     call = trace.chat(model)
+    messages = request(candidates, questions, locale, text_chars=text_chars)
+    marks = [
+        whole(combined([INSTRUCTIONS, data_class]), trace.debug_id),
+        _question_mark(messages[1]["content"], questions, data_class, trace, asked_now=asked_now),
+    ]
+    got = Transcript(messages, marks, trace.debug_id)
+    call.says(ModelCall(got, got.seen(), text=reply))
     try:
         async for chunk in llm.stream_chat(
             model=model,
-            messages=request(candidates, questions, locale, text_chars=text_chars),
+            messages=messages,
             user=user,
             data_class=data_class,
         ):
@@ -197,6 +226,7 @@ async def choose(
     usage: dict[str, int],
     gate: MapGate | None = None,
     trace: TurnTrace | None = None,
+    asked_now: bool = False,
 ) -> list[dict[str, Any]]:
     """The servers chosen for the next answer, as `messages.tool_picks` keeps them: `server_id`,
     `title`, `sign_in` (the person has to sign in first) and `ask` (and is asked to now: not yet
@@ -211,7 +241,7 @@ async def choose(
     chosen to fit within the tool limit together with what the person wants on. With
     `own_selection` the person has made that selection: a pick takes only the room it leaves,
     and a web search it lacks stays off. `usage` gets the tokens of the model request, `trace`
-    the request itself."""
+    the request itself. `asked_now`: the last question is new, not answered again."""
     trace = trace or TurnTrace()
     try:
         async with asyncio.timeout(SECONDS):
@@ -230,6 +260,7 @@ async def choose(
                 usage=usage,
                 gate=gate,
                 trace=trace,
+                asked_now=asked_now,
             )
     except asyncio.CancelledError as exc:
         # The person has gone.
@@ -280,6 +311,7 @@ async def _choose(
     usage: dict[str, int],
     trace: TurnTrace,
     gate: MapGate | None = None,
+    asked_now: bool = False,
 ) -> list[dict[str, Any]]:
     settings = mcp.settings
     own = await mcp.defaults(principal)
@@ -361,6 +393,7 @@ async def _choose(
         usage=usage,
         trace=trace,
         text_chars=text_chars,
+        asked_now=asked_now,
     )
     chosen = [by_id[server_id] for server_id in (named or [])[:MAX_PICKS]]
     states = await asyncio.gather(*(mcp.person_server(principal, s) for s, _ in chosen))

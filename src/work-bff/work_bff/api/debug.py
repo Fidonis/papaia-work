@@ -1,5 +1,6 @@
 """Debug of one's own conversations (`work_bff.trace_debug`): for one of them, or for all. Only the
-signed-in person's, whatever role they have. Without WORK_TRACES_URL there is none: 404."""
+signed-in person's, whatever role they have. Without WORK_TRACES_URL, and until the workplace shows
+the notice of debug (`trace_debug.NOTICE_SHOWN`), there is none: 404."""
 
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ class OwnDebug(BaseModel):
 
 
 def _everything(principal: CurrentPrincipal, state: State) -> Place:
-    if not state.settings.traces_url:
+    if not trace_debug.delivered(state.settings):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return Place(principal.sub)
 

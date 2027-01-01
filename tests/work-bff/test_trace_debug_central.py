@@ -44,6 +44,7 @@ CONFIRM = ("work-user", "papaia-confirm")
 def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
     """As once the workplace shows everybody the notice."""
     monkeypatch.setattr(trace_central, "NOTICE_SHOWN", True)
+    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", True)
 
 
 def as_(client: TestClient, sub: str, roles: tuple[str, ...] = ADMIN) -> None:
@@ -518,7 +519,7 @@ def test_tel_05_it_outlives_a_restart_with_the_same_end(
 # --- what is sent ----------------------------------------------------------------------------
 
 
-def test_tel_05_only_answers_from_the_release_on_and_no_content(
+def test_tel_05_tel_06_only_answers_from_the_release_on_and_no_person(
     ready: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver, clock: Clock
 ) -> None:
     client = ready("off")
@@ -528,10 +529,11 @@ def test_tel_05_only_answers_from_the_release_on_and_no_content(
     ask(client)
     _decide(client, cid, events, "confirm")
     assert sent(client, receiver) == [QUALITY] * 4
-    _say(client, cid, f"{MARKER}?")
+    _say(client, cid)
     flush(client)
     assert [s["attributes"]["papaia.mode"] for s in receiver.spans()] == ["debug"] * 2
-    for word in (MARKER, REASON, "erika", "gen_ai.input", "gen_ai.output"):
+    # The marker stands in the tool call from before.
+    for word in (MARKER, REASON, "erika"):
         assert word.lower() not in receiver.text().lower()
 
 

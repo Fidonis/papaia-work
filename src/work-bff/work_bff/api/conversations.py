@@ -899,6 +899,7 @@ async def _run(
                 usage=spent,
                 gate=gate,
                 trace=trace,
+                asked_now=content is not None,
             )
             picks = await choice.unless_gone(gone, choosing)
         if gate is not None and state.mcp is not None and await state.llm.supports_tools(model):
@@ -983,6 +984,7 @@ async def _run(
             own_section=preset_section(*texts, locale, own=True) if own and texts else "",
             locale=locale,
             trace=trace,
+            text_class=state.settings.text_class,
         )
         if edit is None or acting is None:
             turn = await prepare()

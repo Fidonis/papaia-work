@@ -39,6 +39,7 @@ from work_bff.migrations import (
     m0012_add_trace_settings,
     m0013_add_own_trace_debug,
     m0014_add_central_trace_debug,
+    m0015_add_content_classes,
 )
 from work_bff.migrations.model import (
     VERSION_TABLE,
@@ -77,6 +78,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     m0012_add_trace_settings.MIGRATION,
     m0013_add_own_trace_debug.MIGRATION,
     m0014_add_central_trace_debug.MIGRATION,
+    m0015_add_content_classes.MIGRATION,
 )
 
 # Key of PostgreSQL's advisory lock of the migration: "work-db\x00" as a 64-bit integer.
