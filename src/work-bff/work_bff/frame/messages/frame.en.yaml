@@ -33,6 +33,7 @@ page.projects: Projects
 page.project_new: New project
 page.project: Project
 page.preset_admin: Manage template
+page.telemetry: Telemetry
 page.help: Help
 page.connected: Connection
 page.specimen: Specimen

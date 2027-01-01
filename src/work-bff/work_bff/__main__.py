@@ -46,6 +46,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         factory=True,
         host=settings.listen_host,
         port=settings.listen_port,
+        # One process, whatever WEB_CONCURRENCY says: the running answers, the mode of the traces
+        # and the debug releases are held in its memory.
+        workers=1,
         proxy_headers=True,
         forwarded_allow_ips=settings.forwarded_allow_ips,
         log_level=settings.log_level.lower(),

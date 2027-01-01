@@ -65,3 +65,71 @@
     display: none;
   }
 }
+
+/* The notices of debug above the page (features/debug). They leave the page its scroll area, and
+   on a short window they scroll themselves, so that the composer stays within reach. */
+.debug-notices {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+}
+
+.debug-notices > *,
+.debug-here {
+  margin-block: 0 var(--space-2);
+}
+
+:is(.debug-notices, .debug-here) .pk-message-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:is(.debug-notices, .debug-here, .debug-off) p {
+  margin: 0;
+}
+
+:is(.debug-notices, .debug-here, .debug-off) :is(p, details, fieldset) + :is(p, details, fieldset) {
+  margin-top: var(--space-1);
+}
+
+:is(.debug-notices, .debug-here, .debug-off) summary {
+  cursor: pointer;
+}
+
+.debug-here {
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+
+.debug-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.debug-number strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.debug-off {
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.debug-off details[open] {
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+
+.debug-off fieldset {
+  border: 0;
+  margin: var(--space-1) 0;
+  padding: 0;
+}
+
+.debug-off fieldset label {
+  display: block;
+}

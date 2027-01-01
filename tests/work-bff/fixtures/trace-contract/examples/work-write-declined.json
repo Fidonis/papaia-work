@@ -1,0 +1,78 @@
+{
+  "name": "work-write-declined",
+  "requirement": "TEL-02",
+  "description": "A person declined a writing tool; it did not run.",
+  "message": "trace",
+  "expected": "accept",
+  "checked_at": 1798797600,
+  "central_max_class": "internal",
+  "data": {
+    "resourceSpans": [
+      {
+        "resource": {
+          "attributes": [
+            {
+              "key": "service.name",
+              "value": {
+                "stringValue": "work-bff"
+              }
+            }
+          ]
+        },
+        "scopeSpans": [
+          {
+            "scope": {
+              "name": "papaia-work"
+            },
+            "spans": [
+              {
+                "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+                "spanId": "b7ad6b7169203331",
+                "parentSpanId": "00f067aa0ba902b7",
+                "name": "execute_tool",
+                "kind": 1,
+                "startTimeUnixNano": "1798797540000000000",
+                "endTimeUnixNano": "1798797540900000000",
+                "attributes": [
+                  {
+                    "key": "papaia.mode",
+                    "value": {
+                      "stringValue": "quality"
+                    }
+                  },
+                  {
+                    "key": "papaia.outcome",
+                    "value": {
+                      "stringValue": "refused"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.operation.name",
+                    "value": {
+                      "stringValue": "execute_tool"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.tool.name",
+                    "value": {
+                      "stringValue": "send_mail"
+                    }
+                  },
+                  {
+                    "key": "error.type",
+                    "value": {
+                      "stringValue": "declined"
+                    }
+                  }
+                ],
+                "status": {
+                  "code": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

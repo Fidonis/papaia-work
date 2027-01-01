@@ -37,11 +37,19 @@ class ToolRef:
     # The highest class of content a call may carry, where it is below `max_class`. `max_class`
     # stays the class a result without one counts as.
     input_class: str = ""
+    # A tool of the workplace, or one the platform catalogue declares: its name is a fixed one,
+    # which a trace may hold.
+    declared: bool = False
 
     @property
     def limit(self) -> str:
         """The highest class of content a call of this tool may carry."""
         return self.input_class or self.max_class
+
+    @property
+    def traced(self) -> str:
+        """The name for a trace (`work_bff.tracing`); empty outside the catalogue."""
+        return self.tool if self.declared else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +70,9 @@ class ToolOutcome:
     shown: dict[str, Any] = field(default_factory=dict)
     # Files the call produced, stored with its line (`mcp.sandbox.Produced`).
     files: tuple[Any, ...] = ()
+    # False: the tool named a class that is not on the scale. `data_class` is then the class its
+    # server may hold at most, and a trace does not show the text.
+    class_known: bool = True
 
 
 class ToolBox(Protocol):

@@ -1,0 +1,357 @@
+// The notices of debug (TEL-16) and the switch for one's own conversations (TEL-19): a message
+// names the notices that were on the page when it was sent, and nothing else.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+
+import { DEFAULT_SETTINGS, keys, NOTICES_MS } from "@/api/queries";
+import type { Conversation, DebugNotices as Notices, Me, OwnDebug } from "@/api/types";
+import { ConversationView } from "@/features/chat/ConversationView";
+import { TurnProvider } from "@/features/chat/turns";
+import { DebugNotices } from "@/features/debug/DebugNotices";
+import { NOTICE_HEADER, shownNotices } from "@/features/debug/shown";
+import { I18nProvider, type Locale } from "@/i18n";
+
+const DAY = 24 * 3600;
+const NONE: Notices = { central: null, own: null, waiting: false };
+const CENTRAL: NonNullable<Notices["central"]> = {
+  id: "c-1",
+  expires_at: "2027-01-08T14:00:00Z",
+  seconds_left: 3 * DAY,
+  max_class: "internal",
+  can_exclude: false,
+};
+const OFF: OwnDebug = {
+  available: true,
+  active: false,
+  notice: null,
+  expires_at: null,
+  seconds_left: null,
+  number: null,
+  ended: null,
+};
+const ON: OwnDebug = {
+  ...OFF,
+  active: true,
+  notice: "o-1",
+  expires_at: "2027-01-02T14:00:00Z",
+  seconds_left: DAY,
+  number: "12345678",
+};
+
+let notices: Notices;
+let own: OwnDebug;
+let requests: { method: string; url: string; headers: Record<string, string> }[];
+let down: number;
+
+function answer(url: string, init?: RequestInit): Response {
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const method = init?.method ?? "GET";
+  requests.push({ method, url, headers: (init?.headers ?? {}) as Record<string, string> });
+  if (url === "/api/v1/debug") return down ? json({}, down) : json(notices);
+  if (url === "/api/v1/me/debug") {
+    notices = {
+      ...notices,
+      own: method === "PUT" ? { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY } : null,
+    };
+    own = method === "PUT" ? { ...ON, notice: "a-1", number: null } : { ...OFF, ended: "off" };
+    return json(own);
+  }
+  if (url.endsWith("/debug")) {
+    if (method === "PUT") own = ON;
+    if (method === "DELETE") own = { ...OFF, number: ON.number, ended: "off" };
+    return json(own);
+  }
+  if (url.endsWith("/messages")) return new Response("", { headers: { "content-type": "text/event-stream" } });
+  return json({ id: "k1", messages: [], title: "", items: [], models: [] });
+}
+
+interface Options {
+  me?: Partial<Me>;
+  locale?: Locale;
+  conversation?: Partial<Conversation>;
+  path?: string;
+}
+
+function show({ me, locale = "de", conversation, path = "/c/k1" }: Options = {}) {
+  requests = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => Promise.resolve(answer(String(url), init))),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  client.setQueryData(keys.me, {
+    partner_name: "papaia",
+    settings: DEFAULT_SETTINGS,
+    mail: { enabled: false },
+    mcp: null,
+    debug: true,
+    ...me,
+  } as Me);
+  client.setQueryData(keys.models, { models: [], default: null });
+  client.setQueryData(keys.conversation("k1"), { id: "k1", title: "", messages: [], memory: true, ...conversation });
+  return render(
+    <QueryClientProvider client={client}>
+      <I18nProvider locale={locale}>
+        <MemoryRouter initialEntries={[path]}>
+          <TurnProvider>
+            <DebugNotices />
+            <ConversationView conversationId="k1" />
+          </TurnProvider>
+        </MemoryRouter>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const central = () => screen.queryByRole("region", { name: "Debug aller Gespräche" });
+const write = async (text: string) => {
+  await userEvent.type(screen.getByRole("textbox"), text);
+  await userEvent.click(screen.getByRole("button", { name: "Senden" }));
+};
+const named = () => requests.filter((r) => r.url.endsWith("/messages")).map((r) => r.headers[NOTICE_HEADER]);
+
+beforeEach(() => {
+  notices = NONE;
+  own = OFF;
+  down = 0;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("TEL-16: the notice of debug of all conversations", () => {
+  it("is there before the first message, says what, until when and what is possible, and cannot be closed", async () => {
+    notices = { ...NONE, central: CENTRAL };
+    show();
+    const notice = await screen.findByRole("region", { name: "Debug aller Gespräche" });
+    expect(notice).toHaveTextContent("Fragen, Antworten, Werkzeugaufrufe und Anweisungen an das Modell werden bei allen Nutzern");
+    expect(notice).toHaveTextContent("bis 08.01.2027, 15:00");
+    expect(notice).toHaveTextContent("Einzelne Gespräche lassen sich derzeit nicht ausnehmen.");
+    expect(within(notice).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(notice).getByText(/„intern“/)).not.toBeVisible();
+    await write("Hallo");
+    await waitFor(() => expect(named()).toEqual(["c-1"]));
+  });
+
+  it("comes up in a page that is open, and only then a message names it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    show();
+    await waitFor(() => expect(requests.some((r) => r.url === "/api/v1/debug")).toBe(true));
+    notices = { ...NONE, central: CENTRAL };
+    expect(central()).not.toBeInTheDocument();
+    expect(shownNotices()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS));
+    expect(central()).toBeInTheDocument();
+    expect(shownNotices()).toEqual(["c-1"]);
+    // Ended by hand: gone with the next look.
+    notices = NONE;
+    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS));
+    expect(central()).not.toBeInTheDocument();
+    expect(shownNotices()).toEqual([]);
+  });
+
+  it("names nothing in a message from a page without the notice", async () => {
+    show();
+    await screen.findByText("Problem melden: Debug einschalten");
+    await write("Hallo");
+    await waitFor(() => expect(named()).toEqual([undefined]));
+  });
+
+  it("goes with the end to the second, also while nobody answers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    notices = { ...NONE, central: { ...CENTRAL, seconds_left: 10 } };
+    show();
+    await waitFor(() => expect(central()).toBeInTheDocument());
+    down = 503;
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    expect(central()).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2_500));
+    expect(central()).not.toBeInTheDocument();
+    expect(shownNotices()).toEqual([]);
+  });
+
+  it("stays while work-bff cannot be asked, and an ended session takes nobody away", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    notices = { ...NONE, central: CENTRAL };
+    show();
+    await waitFor(() => expect(central()).toBeInTheDocument());
+    down = 401;
+    const before = window.location.href;
+    await act(() => vi.advanceTimersByTimeAsync(2 * NOTICES_MS));
+    expect(central()).toBeInTheDocument();
+    expect(window.location.href).toBe(before);
+  });
+
+  it("is not asked for where there can be no debug", async () => {
+    show({ me: { debug: false } });
+    await screen.findByRole("textbox");
+    expect(requests.filter((r) => r.url.includes("debug"))).toEqual([]);
+    expect(screen.queryByText("Problem melden: Debug einschalten")).not.toBeInTheDocument();
+  });
+
+  it("is there in English and says what taking out is possible", async () => {
+    notices = { ...NONE, central: { ...CENTRAL, can_exclude: true, max_class: "personal" } };
+    show({ locale: "en" });
+    const notice = await screen.findByRole("region", { name: "Debug of all conversations" });
+    expect(notice).toHaveTextContent("You can leave out single conversations.");
+    expect(notice).toHaveTextContent("level “personal”");
+  });
+});
+
+describe("TEL-16: what people are told is all there is", () => {
+  const words: Record<Locale, [string, RegExp[], RegExp]> = {
+    de: [
+      "Was wird aufgezeichnet?",
+      [/eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/, /nach 14 Tagen gelöscht/, /kann sie lesen/],
+      /erst mit der Nummer erkennbar, außer es steht im Text/,
+    ],
+    en: [
+      "What is recorded?",
+      [/own details, project instructions, tables, and texts from files and mails/, /deleted after 14 days/, /can read them/],
+      /only with the number, unless a text says it/,
+    ],
+  };
+
+  it.each(["de", "en"] as const)("in every notice and before switching on (%s)", async (locale) => {
+    const [summary, all, number] = words[locale];
+    notices = { ...NONE, central: CENTRAL, own: { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY } };
+    own = ON;
+    const shown = show({ locale });
+    await waitFor(() => expect(screen.getAllByText(summary)).toHaveLength(3));
+    for (const opener of screen.getAllByText(summary)) {
+      for (const text of all) expect(opener.closest("details")).toHaveTextContent(text);
+    }
+    expect(screen.getAllByText(number)).toHaveLength(2);
+    shown.unmount();
+    notices = NONE;
+    own = OFF;
+    show({ locale });
+    const offer = await screen.findByText(locale === "de" ? "Problem melden: Debug einschalten" : "Report a problem: switch debug on");
+    for (const text of [...all, number]) expect(offer.closest("details")).toHaveTextContent(text);
+  });
+
+  it("says that debug of all goes on where one's own has ended", async () => {
+    notices = { ...NONE, central: CENTRAL };
+    own = { ...OFF, ended: "off", number: "12345678" };
+    show();
+    expect(await screen.findByText(/läuft weiter, auch für dieses/)).toBeInTheDocument();
+  });
+
+  it("is said by a screen reader in a region that was there before, without the time left", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { container } = show();
+    const region = container.querySelector<HTMLElement>('.debug-notices > [role="status"]')!;
+    expect(region).toBeEmptyDOMElement();
+    notices = { ...NONE, central: CENTRAL };
+    own = ON;
+    // Switched on in another window: this one finds it with the next look.
+    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS + 100));
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent("Debug aller Gespräche: Debug ist an.");
+    expect(screen.getByRole("region", { name: "Debug dieses Gesprächs" })).toBeInTheDocument();
+    for (const status of screen.getAllByRole("status")) expect(status).not.toHaveTextContent(/noch \d+/);
+  });
+});
+
+describe("TEL-15: the second person", () => {
+  it("is led to the request that waits", async () => {
+    notices = { ...NONE, waiting: true };
+    show({ me: { telemetry: true } });
+    expect(await screen.findByRole("region", { name: "Antrag auf Debug" })).toHaveTextContent(/wartet auf Ihre Freigabe/);
+    expect(screen.getByRole("link", { name: "Antrag ansehen" })).toHaveAttribute("href", "/admin/telemetry");
+  });
+
+  it("is not led to the page that is open", async () => {
+    notices = { central: CENTRAL, own: null, waiting: true };
+    show({ me: { telemetry: true }, path: "/admin/telemetry" });
+    await waitFor(() => expect(central()).toBeInTheDocument());
+    expect(screen.queryByRole("region", { name: "Antrag auf Debug" })).not.toBeInTheDocument();
+  });
+});
+
+describe("TEL-19: debug of one's own conversations", () => {
+  const open = async () => userEvent.click(await screen.findByText("Problem melden: Debug einschalten"));
+
+  it("is switched on for this conversation unless the person chooses all, by keyboard", async () => {
+    show();
+    await open();
+    expect(screen.getByRole("radio", { name: "Nur dieses Gespräch" })).toBeChecked();
+    expect(screen.queryByText(/zusammenführen/)).not.toBeInTheDocument();
+    act(() => screen.getByRole("button", { name: "Einschalten" }).focus());
+    await userEvent.keyboard("{Enter}");
+    const notice = await screen.findByRole("region", { name: "Debug dieses Gesprächs" });
+    expect(notice).toHaveTextContent("noch 24 Std.");
+    expect(notice).toHaveTextContent("1234 5678");
+    expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/conversations/k1/debug"]);
+    await waitFor(() => expect(notice).toContainElement(document.activeElement as HTMLElement));
+    await write("Hallo");
+    await waitFor(() => expect(named()).toEqual(["o-1"]));
+  });
+
+  it("warns at the choice of all, which shows above every page", async () => {
+    show();
+    await open();
+    await userEvent.click(screen.getByRole("radio", { name: "Alle meine Gespräche" }));
+    expect(screen.getByText(/unter Umständen zusammenführen/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Einschalten" }));
+    const everywhere = await screen.findByRole("region", { name: "Debug Ihrer Gespräche" });
+    expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/me/debug"]);
+    expect(await screen.findByText(/kommt mit der nächsten Antwort/)).toBeInTheDocument();
+    await userEvent.click(within(everywhere).getByRole("button", { name: "Für alle ausschalten" }));
+    await waitFor(() => expect(everywhere).not.toBeInTheDocument());
+  });
+
+  it("copies the number, and says why it ended with the way to begin again", async () => {
+    own = ON;
+    show();
+    const copied = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: copied } }));
+    const here = await screen.findByRole("region", { name: "Debug dieses Gesprächs" });
+    within(here).getByRole("button", { name: "Nummer kopieren" }).click();
+    await waitFor(() => expect(copied).toHaveBeenCalledWith("12345678"));
+    await userEvent.click(within(here).getByRole("button", { name: "Für dieses Gespräch ausschalten" }));
+    expect(await screen.findByText(/ist ausgeschaltet/)).toHaveTextContent("1234 5678");
+    expect(shownNotices()).toEqual([]);
+    await userEvent.click(screen.getByText("Debug wieder einschalten"));
+    await userEvent.click(screen.getByRole("button", { name: "Einschalten" }));
+    expect(await screen.findByRole("region", { name: "Debug dieses Gesprächs" })).toBeInTheDocument();
+  });
+
+  it("explains that a conversation comes under all only once", async () => {
+    notices = { ...NONE, own: { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY } };
+    own = { ...OFF, ended: "expired", number: "12345678" };
+    show();
+    expect(await screen.findByText(/ist abgelaufen/)).toBeInTheDocument();
+    expect(await screen.findByText(/gehört nur einmal dazu/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Debug wieder einschalten"));
+    await userEvent.click(screen.getByRole("button", { name: "Einschalten" }));
+    expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/conversations/k1/debug"]);
+  });
+
+  it("leads to the switch of the memory before the first answer, and to a new conversation after it", async () => {
+    own = ON;
+    const first = show({ me: { memory: { url: null } } });
+    await userEvent.click(await screen.findByRole("button", { name: "Zum Schalter für das Gedächtnis" }));
+    expect(screen.getByRole("switch", { name: /Gedächtnis/ })).toHaveFocus();
+    first.unmount();
+    const message = { id: "m1", role: "assistant" as const, content: "x", reasoning: null, status: "complete" as const };
+    show({
+      me: { memory: { url: null } },
+      conversation: { messages: [{ ...message, error: null, model: null, created_at: "2027-01-01T08:00:00Z" }] },
+    });
+    expect(await screen.findByRole("link", { name: "Neues Gespräch ohne Gedächtnis beginnen" })).toHaveAttribute("href", "/");
+  });
+
+  it("cannot be switched on while nothing is recorded", async () => {
+    own = { ...OFF, available: false, ended: "off", number: "12345678" };
+    show();
+    expect(await screen.findByText(/ist ausgeschaltet/)).toBeInTheDocument();
+    expect(screen.queryByText("Debug wieder einschalten")).not.toBeInTheDocument();
+  });
+});

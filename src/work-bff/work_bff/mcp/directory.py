@@ -266,6 +266,11 @@ def declared(server: McpServer) -> frozenset[str] | None:
     return frozenset((server.config or {}).get("suggested_access") or {})
 
 
+def is_declared(server: McpServer | None, tool: str) -> bool:
+    """Whether the catalogue entry the server follows declares `tool`."""
+    return server is not None and tool in (declared(server) or ())
+
+
 def proposed_access(server: McpServer, info: ToolInfo) -> str:
     """``read`` or ``write`` as proposed now for a tool as the server sends it: from the
     catalogue's operations, for a server added by hand from the server's own hint. Anything

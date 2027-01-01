@@ -202,6 +202,7 @@ class McpToolBox:
                 or tool.server_id == builtin.FILES_ID
                 or websearch.is_search_call(name, web_search),
                 call_key=keyed,
+                declared=bool(tool.entry) or builtin.is_builtin(tool.server_id),
             )
             description = tool.description or tool.title or tool.name
             if tool.access == "write":
@@ -329,7 +330,8 @@ class McpToolBox:
                 server.slug,
                 ref.tool,
                 exc.code,
-                exc.detail,
+                # The words of the server may repeat what it was sent.
+                "" if exc.code == "rpc_error" else exc.detail,
                 current_correlation_id(),
             )
             if search and exc.envelope in websearch.CODES:
@@ -361,11 +363,13 @@ class McpToolBox:
                 return ToolOutcome(note, ref.max_class, code, tool_text=False)
             return _failed(f"The tool call failed ({exc.code}).", ref.max_class, exc.code)
         # A result without a class counts as the highest class its server may hold (W1 §9.2).
+        known = result.data_class is None or result.data_class in DATA_CLASSES
         data_class = result.data_class if result.data_class in DATA_CLASSES else ref.max_class
         if boxed and self._session is not None:
             data_class = await self._session.held(data_class)
         if boxed and not result.is_error:
-            return await self._sandboxed(server, ref, result, data_class, notes)
+            outcome = await self._sandboxed(server, ref, result, data_class, notes)
+            return replace(outcome, class_known=known)
         text = None
         if result.is_error:
             pass
@@ -380,8 +384,9 @@ class McpToolBox:
             # A file the sandbox did not take is often why the call failed there.
             if notes:
                 text = f"{text}\n{_storable(json.dumps({'workplace_notes': notes}))}"
-            return _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
-        return ToolOutcome(text, data_class)
+            outcome = _failed(f"The tool reported an error:\n{text}", data_class, "tool_error")
+            return replace(outcome, class_known=known)
+        return ToolOutcome(text, data_class, class_known=known)
 
     async def _sandboxed(
         self,

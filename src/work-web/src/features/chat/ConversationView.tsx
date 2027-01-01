@@ -9,6 +9,7 @@ import { useI18n } from "../../i18n";
 import { Composer } from "./Composer";
 import { editLosses, needsNotice, type EditLosses } from "./editLosses";
 import { EditDialog, EditMessage } from "./EditMessage";
+import { ConversationDebugOff, ConversationDebugOn } from "../debug/ConversationDebug";
 import { FILES_ID } from "../tools/builtin";
 import { ToolChips, ToolsMenu, useConversationTools } from "../tools/ToolsMenu";
 import { highestClass } from "../../lib/dataClasses";
@@ -388,6 +389,7 @@ export function ConversationView({
         />
       ) : null}
       <div className={panel ? classes.sidePanelFoot : "composer-wrap"} ref={composer}>
+        <ConversationDebugOn key={`debug-${conversationId}`} conversationId={conversationId} />
         <Composer
           key={conversationId}
           partnerName={partner}
@@ -419,6 +421,7 @@ export function ConversationView({
           }
         />
         <ConversationMemory conversationId={conversationId} />
+        <ConversationDebugOff key={`no-debug-${conversationId}`} conversationId={conversationId} />
         <p className="disclaimer">{t("chat.disclaimer", { partner })}</p>
       </div>
     </>

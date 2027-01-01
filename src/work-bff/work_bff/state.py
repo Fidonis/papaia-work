@@ -27,7 +27,9 @@ from work_bff.mail.service import MailService
 from work_bff.mcp.service import McpService
 from work_bff.me.access import MeGate
 from work_bff.presets.source import PresetSource
+from work_bff.ratings import RatingSender
 from work_bff.security import Crypto
+from work_bff.tracing import Tracer
 from work_bff.widgets import WidgetService
 
 if TYPE_CHECKING:
@@ -77,6 +79,14 @@ class AppState:
     prefs: PlatformPreferences | None = None
     # The memory of the platform (WORK_MEMORY_KEY_FILE).
     memory: PlatformMemory | None = None
+    # Starts the trace of each answer; does nothing without WORK_TRACES_URL.
+    tracer: Tracer = field(default_factory=Tracer)
+    # Passes the ratings of answers on; None without a receiver for them (WORK_RATINGS_SECRET_FILE).
+    ratings: RatingSender | None = None
+    # Two ratings of one answer are stored and passed on in the same order.
+    ratings_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # One change of its mode at a time (`work_bff.trace_mode`).
+    trace_mode_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # One upload at a time takes its room in work-db (`files.store.add`).
     files_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Uploads each person has in work (`api/files.py`).
