@@ -1,7 +1,7 @@
 """Credentials in the content of the traces of debug (`work_bff.trace_credentials`).
 
-`fixtures/credential_cases.json` is shared with the other module that records content: `hidden` must
-stand nowhere in what is sent, `kept` stays readable. All of it is invented."""
+`fixtures/credential_cases.json` is shared with the other module that records content, and is the
+same there. All of it is invented."""
 
 from __future__ import annotations
 
@@ -46,17 +46,17 @@ SECRET = "Geheim-4711-Nordwind"
 Factory = Callable[..., TestClient]
 
 
-def _shown(place: str, value: Any) -> str:
-    """The content field of a span that holds `value` in this place."""
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+def _shown(place: str, text: str) -> str:
+    """The content field of a span that holds `text` in this place."""
     if place == "argument":
-        given = value if isinstance(value, dict) else {"text": value}
-        return content_of(ToolCall(given, "r", "internal")).fields[ARGUMENTS]
+        return content_of(ToolCall({"text": text}, "r", "internal")).fields[ARGUMENTS]
+    if place == "raw argument":
+        return content_of(ToolCall(text, "r", "internal")).fields[ARGUMENTS]
     if place == "result":
         return content_of(ToolCall({}, "r", "internal", text, "internal")).fields[RESULT]
     if place == "answer":
         return content_of(asked(("user", "Frage"), text=text)).fields[OUTPUT]
-    if place == "packed argument":
+    if place == "earlier argument":
         got = Transcript([], [], "r")
         call = {"id": "c", "function": {"name": "x", "arguments": text}}
         got.add({"role": "assistant", "content": None, "tool_calls": [call]}, "internal")
@@ -64,18 +64,28 @@ def _shown(place: str, value: Any) -> str:
     return content_of(asked((place, text), ("user", "Frage"))).fields[INPUT]
 
 
-@pytest.mark.parametrize(
-    "place", ["user", "system", "tool", "answer", "argument", "packed argument", "result"]
-)
+PLACES = ["user", "system", "tool", "answer"]
+PLACES += ["argument", "raw argument", "earlier argument", "result"]
+
+
+def _in_json(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)[1:-1]
+
+
+@pytest.mark.parametrize("place", PLACES)
 @pytest.mark.parametrize("case", CASES, ids=lambda c: str(c["name"]))
 def test_tel_20_credentials_are_left_out_wherever_they_stand(
     case: dict[str, Any], place: str
 ) -> None:
-    shown = _shown(place, case["value"])
-    for word in case["hidden"]:
-        assert word not in shown
-    for word in case["kept"]:
-        assert word in shown or json.dumps(word, ensure_ascii=False)[1:-1] in shown
+    text = "".join(case["text"])
+    shown = _shown(place, text)
+    if case["expect"] == "readable":
+        assert text in shown or _in_json(text) in shown
+        return
+    for word in case["secret"]:
+        assert word not in shown and _in_json(word) not in shown
+    for word in case.get("kept", []):
+        assert word in shown or _in_json(word) in shown
 
 
 HARMLESS = [
@@ -101,6 +111,11 @@ def test_tel_20_json_keeps_its_form_and_a_name_given_twice_hides_nothing() -> No
     assert SECRET not in str(Credentials().clean(f'{{"password": "{SECRET}", "password": ""}}'))
     cleaned = Credentials().clean(f'{{"password": "{SECRET}", "b": "\\ud83d"}}')
     assert cleaned is not None and cleaned.encode("utf-8")
+
+
+def test_tel_20_a_name_in_the_answer_counts_for_the_question_as_well() -> None:
+    call = asked(("user", f"Was ist {SECRET}?"), text=f"password: {SECRET}")
+    assert SECRET not in json.dumps(content_of(call).fields)
 
 
 @pytest.mark.parametrize("form", ["plain", "json", "address"])

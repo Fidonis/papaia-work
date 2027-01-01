@@ -56,6 +56,9 @@ function Area() {
   // The details stand open once the person switched debug on here, for the number.
   const [folded, setFolded] = useState({ at: here.open, open: false });
   const open = folded.at === here.open ? folded.open : true;
+  // All that a case tells the person here; once it changes, it has to be read anew.
+  const cases = [central?.id, showsOwn && own.id, active?.notice];
+  const says = (...facts: unknown[]) => JSON.stringify([here.id, pathname, line, cases, ...facts]);
   const details = useId();
   const sentence = useRef<HTMLParagraphElement>(null);
 
@@ -85,17 +88,28 @@ function Area() {
             <p>
               <strong>{t("debug.cases")}</strong>{" "}
               {central ? (
-                <Case key={central.id} id={central.id} sentence={sentence} more={Boolean(showsOwn || active)}>
+                <Case
+                  key={central.id}
+                  id={central.id}
+                  sentence={sentence}
+                  statement={says(central.readable, central.can_exclude)}
+                  more={Boolean(showsOwn || active)}
+                >
                   {t("debug.case.central")} {t("debug.until")} <Moment value={central.expires_at} />
                 </Case>
               ) : null}
               {showsOwn ? (
-                <Case key={own.id} id={own.id} sentence={sentence}>
+                <Case key={own.id} id={own.id} sentence={sentence} statement={says(notices.data?.own_readable)}>
                   {t("debug.case.own")}
                 </Case>
               ) : null}
               {active?.notice ? (
-                <Case key={active.notice} id={active.notice} sentence={sentence}>
+                <Case
+                  key={active.notice}
+                  id={active.notice}
+                  sentence={sentence}
+                  statement={says(notices.data?.own_readable)}
+                >
                   {t("debug.case.here")}
                 </Case>
               ) : null}{" "}
@@ -166,16 +180,18 @@ function Area() {
 function Case({
   id,
   sentence,
+  statement,
   more = false,
   children,
 }: {
   id: string;
   sentence: RefObject<HTMLElement | null>;
+  statement: string;
   more?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  useShown(id, ref, sentence);
+  useShown(id, ref, sentence, statement);
   return (
     <>
       <span ref={ref} data-debug-case={id}>
@@ -217,6 +233,7 @@ export function Recorded() {
   return (
     <>
       <p>{t("debug.about.what")}</p>
+      <p>{t("debug.about.credentials")}</p>
       <p>
         {t("debug.about.who")} {t("debug.about.kept")}
       </p>

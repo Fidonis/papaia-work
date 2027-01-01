@@ -281,6 +281,48 @@ async function main(argv) {
       report(how, findings);
       await close();
     }
+    // The keyboard of a phone takes half of the window, and the notice goes out of view behind it.
+    const phone = SIZES[1];
+    const keyboard = { width: phone.width, height: 300 };
+    {
+      const sent = [];
+      const { page, close } = await open(phone, conversation, { sent });
+      const findings = [];
+      const all = await page.locator("[data-debug-case]").count();
+      await page.waitForTimeout(READ_MS);
+      await page.setViewportSize(keyboard);
+      await page.locator("textarea").tap();
+      await page.locator("textarea").pressSequentially("Hallo", { delay: 30 });
+      await page.waitForTimeout(READ_MS);
+      await write(page);
+      if (sent[0]?.length !== all) findings.push(`read before, the message named ${JSON.stringify(sent[0])}`);
+      // Another release while the person writes: what they read does not count for it.
+      await page.route("**/api/v1/debug", async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        await route.fulfill({ response, json: { ...body, central: { ...body.central, id: "another-release" } } });
+      });
+      await page.locator("textarea").fill("Hal");
+      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      await page.waitForSelector('[data-debug-case="another-release"]', { state: "attached", timeout: 10000 });
+      await write(page);
+      if (sent[1]?.length !== 0) {
+        findings.push(`after another release the message named ${JSON.stringify(sent[1])}`);
+      }
+      report("keyboard after reading", findings);
+      await close();
+    }
+    {
+      const sent = [];
+      const { page, close } = await open(keyboard, conversation, { sent });
+      const findings = [];
+      await page.locator("textarea").tap();
+      await page.waitForTimeout(READ_MS);
+      await write(page);
+      if (sent[0]?.length !== 0) findings.push(`never in view, but named: ${JSON.stringify(sent[0])}`);
+      report("notice behind the keyboard", findings);
+      await close();
+    }
     // Without debug no rule of it applies: the page is as in an installation that has none.
     for (const viewport of SIZES) {
       const { page, close } = await open(viewport, conversation, { debug: false });

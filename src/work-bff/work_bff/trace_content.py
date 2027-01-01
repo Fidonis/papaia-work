@@ -501,9 +501,7 @@ class Transcript:
         return None
 
     def copy(self) -> Transcript:
-        return Transcript(
-            list(self.messages), list(self.marks), self.release, self.credentials
-        )
+        return Transcript(list(self.messages), list(self.marks), self.release, self.credentials)
 
 
 @dataclass(slots=True)
@@ -518,6 +516,10 @@ class ModelCall:
     calls: dict[int, dict[str, Any]] = field(default_factory=dict)
 
     def content(self, release: Limits) -> Content | None:
+        # What the model wrote may name a credential that stands in the messages without a name.
+        certain("".join(self.text), self.got.credentials)
+        for call in self.calls.values():
+            certain(str(call["arguments"]), self.got.credentials)
         judge = _Judge(release, self.got.credentials)
         ids: dict[str, str] = {}
         said = []
