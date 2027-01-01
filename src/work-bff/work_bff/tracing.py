@@ -14,6 +14,12 @@ ids and the start stand with the answer (`messages.trace_id`, `trace_span_id`, `
 Spans are held until the answer is stored (`TurnTrace.release`): every trace id that leaves the
 workplace is one it can name again.
 
+**Modes.** The administration sets one mode for the installation (`work_bff.trace_mode`): `quality`
+sends the measurements above, `off` sends nothing. Each change begins a new period, and a trace
+belongs to the period it was started in (`messages.trace_period`). So switching off also ends the
+traces of answers that are going on or wait for a decision, and switching on again does not bring
+them back.
+
 **Names come from catalogues only.** A model is named by the alias the operator configured at the
 gateway, a tool where the platform catalogue declares it. Any other tool may be named after a person
 and is sent as `other`, and so are a model nobody configured and a tool name the model made up.
@@ -37,7 +43,7 @@ from collections import deque
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 from papaia_kit.halt import HALTED_CODE
@@ -53,8 +59,10 @@ SERVICE = "work-bff"
 SCOPE = "papaia-work"
 # The name the workplace signs in with at the receiver.
 USER = "work"
-# The only mode so far: measurements without content.
-MODE = "quality"
+# What the installation records: nothing, or measurements without content.
+Mode = Literal["off", "quality"]
+OFF: Mode = "off"
+QUALITY: Mode = "quality"
 # In place of a name that is in no catalogue.
 OTHER = "other"
 
@@ -157,6 +165,9 @@ class Sender:
         self._waiting = asyncio.Event()
         self._sending = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
+        # The time limit of the request under way, and whether `discard` ended it.
+        self._limit: asyncio.Timeout | None = None
+        self._cut = False
         self._down = False
         self.dropped = 0
 
@@ -185,6 +196,8 @@ class Sender:
             while self._queue:
                 batch = [self._queue.popleft() for _ in range(min(MAX_BATCH, len(self._queue)))]
                 problem = await self._send(batch)
+                if self._cut:
+                    return
                 if problem:
                     self.dropped += len(batch)
                 if bool(problem) != self._down:
@@ -196,6 +209,16 @@ class Sender:
                         logger.info("traces are taken again; %d spans dropped", self.dropped)
                 if problem:
                     return
+
+    async def discard(self) -> None:
+        """Drops what waits and cuts off the request under way. Once this returns, nothing that
+        was added before leaves any more."""
+        self._queue.clear()
+        self._cut = True
+        if self._limit is not None and not self._limit.expired():
+            self._limit.reschedule(0)
+        async with self._sending:
+            self._cut = False
 
     def _sign_in(self) -> dict[str, str]:
         if self._secret_file is None:
@@ -215,18 +238,18 @@ class Sender:
         scopes = [{"scope": {"name": SCOPE}, "spans": batch}]
         body = {"resourceSpans": [{"resource": resource, "scopeSpans": scopes}]}
         try:
-            async with (
-                asyncio.timeout(SEND_SECONDS),
-                self._http.stream(
+            async with asyncio.timeout(SEND_SECONDS) as self._limit:
+                async with self._http.stream(
                     "POST", self._url, json=body, headers=self._sign_in()
-                ) as response,
-            ):
-                return "" if response.is_success else f"status {response.status_code}"
+                ) as response:
+                    return "" if response.is_success else f"status {response.status_code}"
         except Exception as exc:
             # Whatever it is, it concerns the add-on alone.
             if isinstance(exc, SecretError):
                 return "WORK_TRACES_SECRET_FILE cannot be used"
             return type(exc).__name__
+        finally:
+            self._limit = None
 
     async def aclose(self) -> None:
         if self._task is not None:
@@ -260,22 +283,29 @@ class Call:
 
 @dataclass(eq=False, slots=True)
 class TurnTrace:
-    """The trace of one answer. Without a sender nothing is measured, stored or sent."""
+    """The trace of one answer. Without a tracer, and once the period it was started in has ended,
+    nothing is measured, stored or sent."""
 
-    sender: Sender | None = None
+    tracer: Tracer | None = None
     trace_id: str = ""
     span_id: str = ""
     started_ns: int = 0
-    # The model aliases configured at the gateway.
-    models: Callable[[], Collection[str]] = tuple
+    period: int = 0
+    mode: Mode = QUALITY
     # Spans that wait for the answer to be stored; None once it is.
     _held: list[dict[str, Any]] | None = field(default_factory=list)
     _open: list[Call] = field(default_factory=list)
     _done: bool = False
 
+    @property
+    def _sender(self) -> Sender | None:
+        """Where its spans go now; asked for each of them, because the mode may have changed."""
+        tracer = self.tracer
+        return tracer.sender if tracer is not None and tracer.records(self.period) else None
+
     def chat(self, model: str) -> Call:
         """A model call that starts now."""
-        known = self.sender is not None and model in self.models()
+        known = self.tracer is not None and model in self.tracer.models()
         name = _code(model, _MODEL_MAX) if known else OTHER
         return self._call("chat", {"gen_ai.request.model": name})
 
@@ -317,9 +347,10 @@ class TurnTrace:
         fields: dict[str, str | int],
         parent: str,
     ) -> None:
-        if self.sender is None:
+        sender = self._sender
+        if sender is None:
             return
-        values = {"papaia.mode": MODE, "papaia.outcome": ending.outcome, **fields}
+        values = {"papaia.mode": self.mode, "papaia.outcome": ending.outcome, **fields}
         if ending.error:
             values["error.type"] = _code(ending.error, _ERROR_MAX)
         span = {
@@ -337,26 +368,28 @@ class TurnTrace:
         if self._held is not None:
             self._held.append(span)
         else:
-            self.sender.add(span)
+            sender.add(span)
 
     def keep(self, answer: Message) -> None:
         """Puts the ids with the answer, in the transaction that stores it."""
-        if self.sender is not None:
+        if self._sender is not None:
             answer.trace_id = self.trace_id
             answer.trace_span_id = self.span_id
             answer.trace_started_ns = self.started_ns
+            answer.trace_period = self.period
 
     def release(self) -> None:
         """The answer is stored: its spans may leave."""
         held, self._held = self._held, None
-        if self.sender is not None:
+        sender = self._sender
+        if sender is not None:
             for span in held or ():
-                self.sender.add(span)
+                sender.add(span)
 
     def expired(self, paused: Message, tool: str) -> None:
         """The person went on without deciding on a write of the answer `paused`, which ends its
         trace. Leaves with the spans of this one."""
-        earlier = Tracer(self.sender).of(paused)
+        earlier = self.tracer.of(paused) if self.tracer is not None else None
         if earlier is not None:
             earlier._held = self._held
             earlier.tool(tool).end(refused("expired"))
@@ -364,32 +397,48 @@ class TurnTrace:
 
 
 class Tracer:
-    """Starts the traces of this process; without a sender they do nothing."""
+    """Starts the traces of this process; without a sender, and in the mode `off`, they do nothing.
+
+    `mode` is that of the whole installation, `period` counts its changes."""
 
     def __init__(
         self, sender: Sender | None = None, models: Callable[[], Collection[str]] = tuple
     ) -> None:
         self.sender = sender
-        self._models = models
+        # The model aliases configured at the gateway.
+        self.models = models
+        self.mode: Mode = QUALITY
+        self.period = 1
+
+    def records(self, period: int | None) -> bool:
+        """Whether a trace started in `period` still goes on."""
+        return self.sender is not None and self.mode != OFF and period == self.period
+
+    async def switch(self, mode: Mode, period: int) -> None:
+        """The mode from now on. Once this returns, nothing of an earlier period leaves."""
+        self.mode, self.period = mode, period
+        if self.sender is not None:
+            await self.sender.discard()
 
     def start(self) -> TurnTrace:
         """The trace of a new answer. Its id is drawn here and continues nothing."""
-        if self.sender is None:
+        if not self.records(self.period):
             return TurnTrace()
         ids = secrets.token_hex(16), secrets.token_hex(8)
-        return TurnTrace(self.sender, *ids, time.time_ns(), self._models)
+        return TurnTrace(self, *ids, time.time_ns(), self.period, self.mode)
 
     def of(self, answer: Message) -> TurnTrace | None:
-        """The trace stored with an answer; None without one."""
-        if self.sender is None or not answer.trace_id or not answer.trace_span_id:
+        """The trace stored with an answer; None without one and once its period has ended."""
+        if not self.records(answer.trace_period) or not answer.trace_id or not answer.trace_span_id:
             return None
         ids = answer.trace_id, answer.trace_span_id
         started = answer.trace_started_ns or time.time_ns()
-        return TurnTrace(self.sender, *ids, started, self._models)
+        return TurnTrace(self, *ids, started, self.period, self.mode)
 
     def resume(self, paused: Message | None) -> TurnTrace:
-        """The trace of the step after a decision: that of the paused answer."""
-        return (self.of(paused) if paused is not None else None) or self.start()
+        """The trace of the step after a decision: that of the paused answer. Without one the step
+        has none either: it is no new answer."""
+        return (self.of(paused) if paused is not None else None) or TurnTrace()
 
     async def aclose(self) -> None:
         if self.sender is not None:
@@ -413,5 +462,7 @@ def open_tracer(
     except OSError as exc:  # ssl.SSLError is one
         logger.error("traces off: WORK_TRACES_CA_FILE cannot be used (%s)", type(exc).__name__)
         return Tracer()
+    if not secret_file:
+        logger.warning("traces are sent without a sign-in: WORK_TRACES_SECRET_FILE is not set")
     sender.start()
     return Tracer(sender, models)

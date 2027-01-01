@@ -1,0 +1,80 @@
+// Verwaltung > Telemetrie: what the installation records for the telemetry add-on. Only where a
+// receiver is configured (`telemetry` of the signed-in person).
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+
+import { api } from "../../api/client";
+import { keys, useTelemetry } from "../../api/queries";
+import type { Telemetry } from "../../api/types";
+import { Button, Field } from "../../frame/controls";
+import { ErrorMessage, Loading } from "../../frame/states";
+import { useToast } from "../../frame/toasts";
+import { useI18n, type MessageKey } from "../../i18n";
+import { failureOf, type Failure } from "../../lib/errors";
+
+const MODES: Telemetry["mode"][] = ["off", "quality"];
+
+export function TelemetryAdminPage() {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const telemetry = useTelemetry(true);
+  const [chosen, setChosen] = useState<Telemetry["mode"] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+
+  if (telemetry.isError) {
+    return <ErrorMessage failure={failureOf(telemetry.error)} onRetry={() => void telemetry.refetch()} />;
+  }
+  if (!telemetry.data) return <Loading />;
+  const mode = chosen ?? telemetry.data.mode;
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setFailure(null);
+    try {
+      const next = await api<Telemetry>("/api/v1/admin/telemetry", { method: "PUT", body: { mode } });
+      queryClient.setQueryData(keys.telemetry, next);
+      setChosen(null);
+      toast("success", t("telemetry.saved"));
+    } catch (error) {
+      setFailure(failureOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="page">
+      <div className="page-inner narrow">
+        <form className="pk-card" onSubmit={(event) => void save(event)}>
+          <Field label={t("telemetry.mode")}>
+            {(control) => (
+              <select {...control} value={mode} onChange={(e) => setChosen(e.target.value as Telemetry["mode"])}>
+                {MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {t(`telemetry.mode.${m}` as MessageKey)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <details className="wording">
+            <summary>{t("telemetry.about")}</summary>
+            {MODES.map((m) => (
+              <p key={m}>{t(`telemetry.about.${m}` as MessageKey)}</p>
+            ))}
+          </details>
+          {failure ? <ErrorMessage failure={failure} /> : null}
+          <div className="pk-form-actions">
+            <Button variant="primary" type="submit" busy={busy} disabled={mode === telemetry.data.mode}>
+              {t("telemetry.save")}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}

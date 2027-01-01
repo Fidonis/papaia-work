@@ -160,6 +160,8 @@ def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
         # No model service: the checked pages ask none.
         litellm_url="http://127.0.0.1:9",
         litellm_api_key="none",
+        # For the page of the administration; no answer is written, so nothing is sent.
+        traces_url="https://127.0.0.1:9",
     )
 
 

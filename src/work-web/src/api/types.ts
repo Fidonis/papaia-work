@@ -63,6 +63,8 @@ export interface Me {
   mail: MailInfo;
   /** The person may approve MCP servers (Verwaltung > Anbindungen freischalten). */
   admin?: boolean;
+  /** An administrator, and the installation has a receiver of traces (Verwaltung > Telemetrie). */
+  telemetry?: boolean;
   mcp?: McpInfo | null;
   files?: FilesInfo;
   voice?: VoiceInfo;
@@ -1029,4 +1031,9 @@ export interface OwnPresetDraft {
   left_out_other: number;
   model_left_out: string | null;
   whole_servers: boolean;
+}
+
+/** What the installation records for the telemetry add-on. */
+export interface Telemetry {
+  mode: "off" | "quality";
 }

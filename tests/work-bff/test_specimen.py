@@ -227,7 +227,11 @@ def test_the_pages_of_the_administration_get_a_session_with_the_role(tmp_path: P
     app, _, pages = _test_server(tmp_path)
     with TestClient(app) as client:
         paths = (pages.parent / "admin-pages.txt").read_text(encoding="utf-8").splitlines()
-        assert paths == ["/admin/presets", "/admin/presets/paperless.invoice-check"]
+        assert paths == [
+            "/admin/presets",
+            "/admin/presets/paperless.invoice-check",
+            "/admin/telemetry",
+        ]
         stored = (pages.parent / "admin-storage-state.json").read_text(encoding="utf-8")
         (cookie,) = json.loads(stored)["cookies"]
         client.cookies.set(cookie["name"], cookie["value"])
@@ -261,10 +265,15 @@ def test_the_audit_pages_are_those_without_neighbours() -> None:
     assert taken == [p for p in paths if p not in {"/settings", "/profile"}]
     assert len(taken) == len(paths) - 2
     ids["/admin/presets/{id}"] = "i1"
-    assert server.audit_pages(ids, admin=True) == ["/admin/presets", "/admin/presets/i1"]
+    assert server.audit_pages(ids, admin=True) == [
+        "/admin/presets",
+        "/admin/presets/i1",
+        "/admin/telemetry",
+    ]
     assert [p["path"] for p in listed if p["person"] == "admin"] == [
         "/admin/presets",
         "/admin/presets/{id}",
+        "/admin/telemetry",
     ]
 
 

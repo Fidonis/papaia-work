@@ -80,6 +80,8 @@ class AppState:
     memory: PlatformMemory | None = None
     # Starts the trace of each answer; does nothing without WORK_TRACES_URL.
     tracer: Tracer = field(default_factory=Tracer)
+    # One change of its mode at a time (`work_bff.trace_mode`).
+    trace_mode_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # One upload at a time takes its room in work-db (`files.store.add`).
     files_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Uploads each person has in work (`api/files.py`).

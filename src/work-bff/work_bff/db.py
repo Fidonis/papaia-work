@@ -114,11 +114,13 @@ class Message(Base):
     )
 
     # Of an answer: its trace, the span of the answer in it and when that began
-    # (`work_bff.tracing`; migration 0011). The step after a decision on a write has the trace of
-    # the paused one. None: no trace.
+    # (`work_bff.tracing`; migration 0011), and the period of the trace mode it was started in
+    # (migration 0012). The step after a decision on a write has the trace of the paused one.
+    # None: no trace.
     trace_id: Mapped[str | None] = mapped_column(String(32), default=None)
     trace_span_id: Mapped[str | None] = mapped_column(String(16), default=None)
     trace_started_ns: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    trace_period: Mapped[int | None] = mapped_column(Integer, default=None)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
@@ -801,6 +803,21 @@ class ConversationProject(Base):
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
+
+
+class TraceSetting(Base):
+    """What the installation records for the telemetry add-on (`work_bff.trace_mode`): one row, none
+    while nobody has changed the mode. A temporary release beside the mode is no state of this row.
+    """
+
+    __tablename__ = "trace_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    mode: Mapped[str] = mapped_column(String(16))  # off | quality
+    # Counts the changes of the mode: an answer goes on with its trace only in the period in
+    # which it began.
+    period: Mapped[int] = mapped_column(Integer)
+    changed_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class Database:

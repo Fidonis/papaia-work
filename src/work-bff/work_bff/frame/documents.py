@@ -285,7 +285,8 @@ async def document(request: Request, state: State, preferences: Preferences) -> 
     admin = state.settings.admin_role in principal.roles
     mail = state.mail is not None
     found = match(path) if own else None
-    if found is not None and not found.allowed(admin=admin, mail=mail):
+    traces = bool(state.settings.traces_url)
+    if found is not None and not found.allowed(admin=admin, mail=mail, traces=traces):
         found = None
     if found is None:
         page_fields = not_found_input(lang)

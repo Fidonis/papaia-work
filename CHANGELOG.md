@@ -8,10 +8,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- *Verwaltung › Telemetrie* (`/admin/telemetry`), only with a receiver of traces: administrators
+  choose for the installation between "Qualität" (the default) and "Aus". "Aus" also ends the
+  traces of answers that are being written or wait for a confirmation. Each change is an audit row.
+  Migration 0012 adds the table `trace_settings` and the column `messages.trace_period`.
 - Traces of answers for a telemetry add-on (`WORK_TRACES_URL`, `WORK_TRACES_CA_FILE`,
-  `WORK_TRACES_SECRET_FILE`; off by default): each answer is one trace with its model calls and tool calls, their times, outcomes and
-  tokens, without content and without a person. An add-on that is away never holds up an answer.
-  Migration 0011 adds the ids of the trace to the answers.
+  `WORK_TRACES_SECRET_FILE`; off by default): each answer is one trace with its model calls and
+  tool calls, their times, outcomes and tokens, without content and without a person. An add-on
+  that is away never holds up an answer. Migration 0011 adds the ids of the trace to the answers.
 - A preview of web pages beside the conversation: a page of HTML in an answer is shown there,
   follows the changes asked for and can be copied or downloaded. It runs in a sandboxed frame
   without an origin, with a policy of its own: no script of the page and no access to the
@@ -32,6 +36,11 @@ All notable changes to this project are documented in this file. The format foll
   one, is written to the erasure journal. Migration 0009 adds the tables. An installation that
   replays the erasure journal with 0.6.0 or older cannot apply the lines of a project
   (Fidonis/papaia#912).
+
+### Changed
+
+- The message about a setting the workplace refuses at its start names the setting and the reason,
+  and no longer repeats the value, which may hold a secret.
 
 ## [0.6.0] - 2026-12-29
 

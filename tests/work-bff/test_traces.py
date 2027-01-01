@@ -769,6 +769,44 @@ async def test_tel_03_a_waiting_write_keeps_its_trace_open_over_a_restart(
     assert assert_one_trace(receiver.spans())["attributes"]["papaia.outcome"] == "ok"
 
 
+async def test_tel_03_answers_written_at_the_same_time_keep_their_traces_apart(
+    db: Database, tracer: Tracer, receiver: Receiver
+) -> None:
+    tracer.models = lambda: ["first", "second"]
+    both = asyncio.Barrier(2)
+
+    class Together(ScriptedLLM):
+        """Each model call of one answer begins while that of the other is going on."""
+
+        async def stream_chat(self, **request: Any) -> AsyncIterator[Chunk]:
+            await both.wait()
+            async for chunk in super().stream_chat(**request):
+                yield chunk
+            await both.wait()
+
+    async def answer(model: str, tokens: int) -> str:
+        turn = await prepared(db, tracer, model=model, toolbox=CountingToolBox())
+        done = [Chunk(content="Fertig."), Chunk(prompt_tokens=tokens)]
+        async for _ in streamed(db, turn, Together([asks(1, tokens=tokens), done])):
+            pass
+        return turn.trace.trace_id
+
+    ids = await asyncio.wait_for(asyncio.gather(answer("first", 11), answer("second", 22)), 10)
+    await drained(tracer, receiver)
+    assert ids[0] != ids[1]
+    for trace_id, model, tokens in zip(ids, ("first", "second"), (11, 22), strict=True):
+        spans = [s for s in receiver.spans() if s["traceId"] == trace_id]
+        assert [brief(s) for s in spans] == [
+            ("work.turn", "ok"),
+            ("chat", model, "ok"),
+            ("execute_tool", "other", "ok"),
+            ("chat", model, "ok"),
+        ]
+        assert_one_trace(spans)
+        used = [s["attributes"].get("gen_ai.usage.input_tokens") for s in spans]
+        assert used == [None, tokens, None, tokens]
+
+
 # --- the receiver never matters to the answer ------------------------------------------------
 
 

@@ -17,7 +17,7 @@ from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
-from work_bff import __version__, retention
+from work_bff import __version__, retention, trace_mode
 from work_bff.api import (
     analyses,
     catalog_widgets,
@@ -29,6 +29,7 @@ from work_bff.api import (
     mcp_admin,
     me,
     meta,
+    telemetry,
     voice,
 )
 from work_bff.api import (
@@ -140,6 +141,7 @@ def create_app(
             lambda: llm.configured,
             transport=traces_transport,
         )
+        await trace_mode.restore(db.sessionmaker, tracer)
         recovered = await recover_interrupted(db.sessionmaker, tracer)
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
@@ -374,6 +376,7 @@ def create_app(
     app.include_router(mcp_admin.router)
     app.include_router(presets_api.router)
     app.include_router(own_presets_api.router)
+    app.include_router(telemetry.router)
     app.include_router(projects_api.router)
     app.include_router(preview_api.router)
     me_api.install(app)

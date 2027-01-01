@@ -70,6 +70,7 @@ async def frame(
     texts = frame_texts(current.lang)
     admin = state.settings.admin_role in principal.roles
     mail = state.mail is not None
+    traces = bool(state.settings.traces_url)
     return FrameOut(
         lang=current.lang,
         sprite=f"{ASSET_ROOT}/icons/sprite.svg",
@@ -97,6 +98,6 @@ async def frame(
                 dialog=page.dialog,
             )
             for page in PAGES
-            if page.allowed(admin=admin, mail=mail)
+            if page.allowed(admin=admin, mail=mail, traces=traces)
         ],
     )

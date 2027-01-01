@@ -40,12 +40,14 @@ class Page:
     panel_param: str | None = None  # the path parameter that is the current conversation
     admin: bool = False  # only for the administrators' role
     mail: bool = False  # only while the mail module is on
+    traces: bool = False  # only with a receiver of traces (WORK_TRACES_URL)
     # A dialog of the kit's pattern 5: the focus goes to its safe button, not to the title.
     dialog: bool = False
 
-    def allowed(self, *, admin: bool, mail: bool) -> bool:
-        """False for a page of the administration without the role, or of mail without it."""
-        return (admin or not self.admin) and (mail or not self.mail)
+    def allowed(self, *, admin: bool, mail: bool, traces: bool) -> bool:
+        """False for a page of the administration without the role, of mail without it, or of
+        the traces without a receiver."""
+        return (admin or not self.admin) and (mail or not self.mail) and (traces or not self.traces)
 
     def actions(self, *, own_presets: bool) -> tuple[Action, ...]:
         """The entries of "Weitere Aktionen" the installation has."""
@@ -56,6 +58,7 @@ NEW = Action("action.new_conversation", "/")
 # "Anbindungen freischalten": the place the kit's administration map gives every module.
 INTEGRATIONS: Final = "/admin/integrations"
 PRESETS: Final = "/admin/presets"
+TELEMETRY: Final = "/admin/telemetry"
 PAGES: tuple[Page, ...] = (
     Page("/", "page.start", nav="/"),
     Page("/c", "page.conversations", primary=NEW),
@@ -113,6 +116,7 @@ PAGES: tuple[Page, ...] = (
     # Reached from the integrations: the kit's administration map has no row for them.
     Page(PRESETS, "page.presets", admin=True),
     Page(f"{PRESETS}/{{id}}", "page.preset_admin", admin=True),
+    Page(TELEMETRY, "page.telemetry", admin=True, traces=True),
     Page("/help", "page.help"),
     # Where the sign-in at a tool's provider returns, in a window of its own.
     Page("/verbindung", "page.connected"),
@@ -152,8 +156,8 @@ class Match:
         param = self.page.panel_param
         return f"/c/{self.params[param]}" if param else None
 
-    def allowed(self, *, admin: bool, mail: bool) -> bool:
-        return self.page.allowed(admin=admin, mail=mail)
+    def allowed(self, *, admin: bool, mail: bool, traces: bool) -> bool:
+        return self.page.allowed(admin=admin, mail=mail, traces=traces)
 
 
 def match(path: str) -> Match | None:
