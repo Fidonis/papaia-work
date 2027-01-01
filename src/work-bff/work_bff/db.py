@@ -121,6 +121,9 @@ class Message(Base):
     trace_span_id: Mapped[str | None] = mapped_column(String(16), default=None)
     trace_started_ns: Mapped[int | None] = mapped_column(BigInteger, default=None)
     trace_period: Mapped[int | None] = mapped_column(Integer, default=None)
+    # Of an answer: how the person rated it, for their own view (`work_bff.ratings`; migration
+    # 0013). None: not rated, or taken back.
+    rating: Mapped[str | None] = mapped_column(String(8), default=None)  # up | down
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 

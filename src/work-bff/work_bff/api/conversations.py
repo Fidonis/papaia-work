@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
-from work_bff import paging, preferences, projects, search
+from work_bff import paging, preferences, projects, ratings, search
 from work_bff.api.analyses import analysis_context
 from work_bff.api.mail import mail_context, mail_hint
 from work_bff.api.mcp import checked_selection
@@ -38,6 +38,7 @@ from work_bff.api.schemas import (
     MailView,
     MessageEdit,
     MessageOut,
+    MessageRating,
     MessageSend,
     MessageToolOut,
     ProjectRef,
@@ -495,6 +496,7 @@ async def get_conversation(
         ids = [m.id for m in conversation.messages]
         tools = await _tool_lines(db, ids, state.settings)
         files = await _files(db, ids)
+        rateable = await ratings.rateable(db, state, conversation_id)
         messages = []
         for m in conversation.messages:
             error, error_class = message_error(m)
@@ -516,6 +518,9 @@ async def get_conversation(
                     ],
                     file_notes=[FileNote.model_validate(n) for n in m.file_notes or []],
                     tool_picks=[ToolPick.model_validate(p) for p in m.tool_picks or []],
+                    rateable=m.id in rateable,
+                    # Stored values are up|down.
+                    rating=m.rating if m.id in rateable else None,  # type: ignore[arg-type]
                 )
             )
         preset = await offer.kept(db, conversation_id)
@@ -778,6 +783,22 @@ async def post_message(
         files=body.files,
         gone=request.is_disconnected,
     )
+
+
+@router.put("/{conversation_id}/messages/{message_id}/rating", response_model=MessageRating)
+async def rate_answer(
+    conversation_id: str,
+    message_id: str,
+    body: MessageRating,
+    principal: CurrentPrincipal,
+    state: State,
+) -> MessageRating:
+    """The person's rating of an answer. 404 for every answer that cannot be rated: one of another
+    person, without a trace, or not finished. No audit row: it would name who rated."""
+    await _owned(state, principal, conversation_id)
+    if not await ratings.rate(state, conversation_id, message_id, body.rating):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    return body
 
 
 @router.post("/{conversation_id}/messages/{message_id}/edit")

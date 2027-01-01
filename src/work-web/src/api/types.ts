@@ -223,7 +223,13 @@ export interface Message {
   file_notes?: FileNote[];
   /** Of an answer: the tool servers chosen for its question. */
   tool_picks?: ToolPick[];
+  /** Of an answer: the person can rate it now, and how they did. */
+  rateable?: boolean;
+  rating?: Thumb | null;
 }
+
+/** How a person rated an answer. */
+export type Thumb = "up" | "down";
 
 /** A tool server chosen automatically for a question. */
 export interface ToolPick {
