@@ -37,8 +37,10 @@ from work_bff.tracing import Release, Tracer, TurnTrace
 logger = logging.getLogger(__name__)
 
 LASTS_SECONDS = 24 * 3600
-# The end of each conversation is moved forward by a random part of this.
-SPREAD_SECONDS = 3600
+# The end of each conversation is moved forward by a random part of the first and by the second,
+# which leaves room for a receiver whose clock is behind: it takes no end beyond 24 hours.
+SPREAD_SECONDS = 3540
+RESERVE_SECONDS = 60
 # How long a number is kept after the end: as long as the receiver may keep content.
 KEPT_SECONDS = 14 * 24 * 3600
 WATCH_SECONDS = 60.0
@@ -94,10 +96,14 @@ async def _draw(db: AsyncSession) -> str:
 
 
 def _ends(covered: TraceDebugOwn | None, *, drawn: bool) -> int:
-    """The end of a row that begins now, never after that of "all"."""
+    """The end of a row that begins now, never after that of "all", which no span holds."""
     now = tracing.clock()
-    latest = covered.expires_at if covered is not None else now + LASTS_SECONDS
-    return latest - secrets.randbelow(min(SPREAD_SECONDS, latest - now)) if drawn else latest
+    if not drawn:
+        return now + LASTS_SECONDS
+    latest = now + LASTS_SECONDS - RESERVE_SECONDS
+    if covered is not None:
+        latest = min(latest, covered.expires_at)
+    return latest - secrets.randbelow(min(SPREAD_SECONDS, latest - now))
 
 
 def _hold(tracer: Tracer, row: TraceDebugOwn) -> None:
@@ -155,6 +161,21 @@ async def _forget(db: AsyncSession) -> None:
     await db.execute(delete(TraceDebugOwn).where(TraceDebugOwn.expires_at < old))
 
 
+async def drop_deleted(state: AppState) -> None:
+    """Ends at once the debug of conversations that were just deleted, for an answer still under
+    way. What a command of the core deletes beside this process is found by `tidy`."""
+    async with state.trace_mode_lock, state.db.sessionmaker() as db:
+        await _drop_deleted(db, state.tracer)
+
+
+async def _drop_deleted(db: AsyncSession, tracer: Tracer) -> None:
+    held = {r.id for r in tracer.releases.values() if r.scope == "own"}
+    if held:
+        kept = await db.scalars(select(TraceDebugOwn.id).where(TraceDebugOwn.id.in_(held)))
+        for gone in held - set(kept):
+            tracer.releases.pop(gone, None)
+
+
 async def tidy(state: AppState) -> None:
     """Writes down what has ended by itself, so that it stays ended whatever the clock says later,
     and forgets the old numbers."""
@@ -164,9 +185,12 @@ async def tidy(state: AppState) -> None:
             if not _stands(state.tracer, row):
                 row.ended_at = utcnow()
         await _forget(db)
+        await _drop_deleted(db, state.tracer)
 
 
 async def watch(state: AppState) -> None:
+    """A loop of its own, because that of `retention` runs only with a retention period and once a
+    day."""
     while True:
         await asyncio.sleep(WATCH_SECONDS)
         try:
