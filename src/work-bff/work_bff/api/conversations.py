@@ -390,6 +390,7 @@ async def delete_all_conversations(principal: CurrentPrincipal, state: State) ->
         await state.audit.record(
             db, operation_event(acting.principal, acting.request, detail={"count": deleted})
         )
+    await trace_debug.drop_deleted(state)
     return DeletedCount(deleted=deleted)
 
 
@@ -731,6 +732,7 @@ async def delete_conversation(
             )
     if not getattr(result, "rowcount", 0):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    await trace_debug.drop_deleted(state)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

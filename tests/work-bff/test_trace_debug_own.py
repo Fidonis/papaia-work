@@ -154,7 +154,7 @@ def test_tel_05_tel_19_only_the_chosen_conversation_from_the_switch_on(
     _say(client, cid)
     state = on(client, one(cid))
     assert re.fullmatch(r"[0-9]{8}", state["number"])
-    assert DAY - 3600 < end_of(state) - clock.now <= DAY
+    assert DAY - 3600 <= end_of(state) - clock.now <= DAY - 60
     _say(client, cid)
     _say(client, other)
     want = released(state["number"], end_of(state))
@@ -276,7 +276,7 @@ def test_tel_05_tel_19_all_own_conversations_each_with_its_number(
         *[released(drawn["number"], end_of(drawn))] * 4,
         *[released(asked["number"], end_of(asked))] * 2,
     ]
-    assert all(last - 3600 < end_of(state) <= last for state in (drawn, asked))
+    assert all(last - 3600 <= end_of(state) <= last for state in (drawn, asked))
     off(client, ALL)
     _say(client, before)
     assert sent(client, receiver) == [QUALITY] * 2
@@ -310,7 +310,7 @@ def test_tel_19_the_conversations_of_a_person_have_no_end_in_common(
     last = clock.now + DAY
     ends = {end_of(on(client, one(_new_conversation(client)))) for _ in range(6)}
     assert len(ends) > 1
-    assert all(last - 3600 < end <= last for end in ends)
+    assert all(last - 3600 <= end <= last - 60 for end in ends)
     # Shortly before the end of "all": not after it, and not over already.
     clock.now = last - 2
     for _ in range(4):
@@ -373,6 +373,37 @@ def test_tel_05_it_ends_by_hand_also_while_the_platform_is_halted(
         assert client.put(path).json()["code"] == "PK-HALT-001"
     rows = [(r["operation"], r["result"]) for r in audit_rows(client) if "debug" in r["operation"]]
     assert rows[2:4] == [("set_own_debug_off", "allowed")] * 2
+
+
+@pytest.mark.parametrize("path", ["/api/v1/conversations/{id}", "/api/v1/conversations"])
+def test_tel_05_debug_goes_with_the_deleted_conversation(
+    traced: Callable[..., TestClient], clock: Clock, path: str
+) -> None:
+    """At once, for an answer that is still being written."""
+    client = traced()
+    cid = _new_conversation(client)
+    on(client, one(cid))
+    releases = client.app.state.work.tracer.releases  # type: ignore[attr-defined]
+    assert len(releases) == 1
+    assert client.delete(path.format(id=cid)).is_success
+    assert releases == {}
+
+
+def test_tel_05_debug_of_a_conversation_deleted_beside_the_process_ends(
+    traced: Callable[..., TestClient], clock: Clock
+) -> None:
+    client = traced()
+    cid = _new_conversation(client)
+    on(client, one(cid))
+    on(client, ALL)
+
+    async def erase() -> None:
+        async with client.app.state.work.db.sessionmaker() as db, db.begin():  # type: ignore[attr-defined]
+            await erase_person(db, "dev-user")
+
+    client.portal.call(erase)  # type: ignore[union-attr]
+    tidy(client)
+    assert client.app.state.work.tracer.releases == {}  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("restart", [False, True])
