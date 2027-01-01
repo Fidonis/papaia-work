@@ -656,6 +656,30 @@ def test_tel_20_a_credential_named_after_a_decision_hides_the_answer_that_waited
     assert SECRET not in json.dumps(last) and last[OUTPUT] == notice(None)
 
 
+@pytest.mark.parametrize("before", [True, False], ids=["debug before", "never a receiver"])
+def test_tel_20_without_a_receiver_no_class_is_written_for_a_credential(
+    debugged: Factory, fake_llm: FakeLiteLLM, qdrant: FakeMcpServer, tmp_path: Path, before: bool
+) -> None:
+    """Nothing changes without one: neither for new messages nor for those from before."""
+    settings = {"database_url": f"sqlite+aiosqlite:///{tmp_path / 'without.db'}"}
+    client = debugged(**settings, **({} if before else {"traces_url": ""}))
+    cid = _started(client)
+    if before:
+        on(client, cid)
+    fake_llm.queue = [[delta(f"Gemeint ist {SECRET}"), USAGE, "[DONE]"]]
+    _say(client, cid, f"Wozu gehört {SECRET} ?")
+    kept = ["internal", "internal"] if before else [None, None]
+    assert _classes(client) == kept
+    client = debugged(**settings, traces_url="")
+    qdrant.result_text = json.dumps({"password": SECRET})
+    fake_llm.queue = [
+        [tool_call(SEARCH, {"q": "Zugang"}), USAGE, "[DONE]"],
+        [delta(f"Es lautet so: {SECRET}"), USAGE, "[DONE]"],
+    ]
+    assert _say(client, cid, "Such danach")[-1][0] == "turn.finished"
+    assert _classes(client) == [*kept, None, None]
+
+
 def test_tel_20_a_text_that_names_its_credential_itself_stays_as_it_is(
     debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver
 ) -> None:
