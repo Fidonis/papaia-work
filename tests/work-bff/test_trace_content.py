@@ -33,13 +33,16 @@ from test_mcp import _new_conversation, _say, approve, write_catalogue
 from test_trace_debug_central import four_eyes, switch
 from test_trace_debug_own import one
 from test_traces import ANSWERS, DELETES, URL, USAGE, Receiver, _decide, _started, flush, transport
+from test_turn_limits import ScriptedLLM
 from work_bff import guard, trace_content, trace_debug, tracing
 from work_bff.db import (
     Conversation,
+    Database,
     Message,
     TraceDebugCentral,
     TraceDebugOwn,
 )
+from work_bff.engine.llm import Chunk
 from work_bff.trace_content import (
     ARGUMENTS,
     INPUT,
@@ -53,13 +56,14 @@ from work_bff.trace_content import (
     ToolCall,
     Transcript,
     notice,
+    whole,
 )
 from work_bff.tracing import Outgoing, Release, Sender, Tracer
 
 issuer, qdrant, router = test_traces.issuer, test_traces.qdrant, test_traces.router
 services_file, mcp_client = test_traces.services_file, test_traces.mcp_client
 receiver, papaia_chat = test_traces.receiver, test_traces.papaia_chat
-traced = test_traces.traced
+traced, db = test_traces.traced, test_traces.db
 
 MARKER = test_traces.MARKER
 ALLOWED, TOO_HIGH, UNKNOWN = "personal", "confidential", "off-the-scale"
@@ -1144,8 +1148,8 @@ async def test_tel_07_content_that_waits_is_bounded_and_sent_in_parts(
     tracer = Tracer(sender, lambda: ["m"])
     tracer.releases["r"] = OWN
 
-    async def kept(*_: Any) -> tuple[set[str], set[str]]:
-        return {"r"}, {"c"}
+    async def kept(*_: Any) -> tuple[set[str], set[str], set[str]]:
+        return {"r"}, {"c"}, set()
 
     tracer.kept = kept
     monkeypatch.setattr(tracing, "MAX_CONTENT", 500_000)
@@ -1241,19 +1245,29 @@ WORDS = "Ein Satz über die Lieferung, mit Zahlen wie 4711 und a/b. "
     ids=["words", "open svg", "svg", "data", "runs", "one run", "lines", "escapes", "joined"],
 )
 @pytest.mark.parametrize("count", [1, 20, 3_000])
-def test_tel_07_judging_very_long_content_does_not_hold_up_the_process(
-    text: str, count: int
+def test_tel_07_the_work_on_very_long_content_is_bounded(
+    monkeypatch: pytest.MonkeyPatch, text: str, count: int
 ) -> None:
-    part = text[: max(len(text) // count, 300)]
-    source = asked(("system", text), *[("user", part)] * count, text=text)
-    tool = ToolCall({"q": text}, "r", "internal", text, "internal")
-    for content in (source, tool):
-        took = []
-        for _ in range(5):
-            began = time.perf_counter()
-            content_of(content)
-            took.append(time.perf_counter() - began)
-        assert min(took) < 0.05, took
+    """Judging holds up the one process of the workplace. Counted are the characters looked at, not
+    the time: they stay the same however long the content gets."""
+    looked_at = 0
+
+    def counted(real: Callable[[str], Any]) -> Callable[[str], Any]:
+        def count_and_do(given: str) -> Any:
+            nonlocal looked_at
+            looked_at += len(given)
+            return real(given)
+
+        return count_and_do
+
+    for name in ("_without_data", "_encoded"):
+        monkeypatch.setattr(trace_content, name, counted(getattr(trace_content, name)))
+    for longer in (text, text * 2):
+        looked_at = 0
+        part = longer[: max(len(longer) // count, 300)]
+        content_of(asked(("system", longer), *[("user", part)] * count, text=longer))
+        content_of(ToolCall({"q": longer}, "r", "internal", longer, "internal"))
+        assert looked_at < 60 * LIMIT
 
 
 def test_tel_05_what_was_not_looked_at_is_counted() -> None:
@@ -1264,3 +1278,41 @@ def test_tel_05_what_was_not_looked_at_is_counted() -> None:
     left_out = int(texts_[1].split()[0].strip("("))
     assert left_out == 1_000 - (len(got) - 2)
     assert texts_[2] == f"Frage {left_out}"
+
+
+FAR = [("x", 400), ("wort " * 30_000, 2)]
+
+
+@pytest.mark.parametrize(("filler", "count"), FAR, ids=["401 messages back", "far back"])
+@pytest.mark.parametrize("level", [TOO_HIGH, None])
+async def test_tel_20_what_is_not_looked_at_counts_for_the_class_of_the_answer(
+    db: Database, level: str | None, filler: str, count: int
+) -> None:
+    """The bounds say what is recorded as text, never what the model saw."""
+    receiver = Receiver()
+    tracer = Tracer(Sender(URL, transport=transport(receiver)), lambda: ["m"])
+    tracer.releases["r"] = OWN
+    turn = await test_traces.prepared(db, tracer)
+
+    async def kept(*_: Any) -> tuple[set[str], set[str], set[str]]:
+        return {"r"}, {turn.conversation_id}, set()
+
+    tracer.kept = kept
+    turn.trace.debug_id, turn.trace.conversation_id = "r", turn.conversation_id
+    turn.keeps_class = True
+    rest = [{"role": "user", "content": filler} for _ in range(count)]
+    system, secret = ({"role": "system", "content": "Regeln"}, {"role": "user", "content": MARKER})
+    turn.context = [system, secret, *rest]
+    turn.marks = [whole("internal", "r"), whole(level, "r"), *[whole("internal", "r")] * count]
+    async for _ in test_traces.streamed(db, turn, ScriptedLLM([[Chunk(content=MARKER)]])):
+        pass
+    await tracer.aclose()
+    (chat,) = [s["attributes"] for s in receiver.spans() if s["name"] == "chat"]
+    assert "(1 earlier messages left out)" in chat[INPUT]
+    if count == 2:
+        assert trace_content.SHORTENED in chat[INPUT]
+    assert chat[OUTPUT] == notice(level)
+    assert MARKER not in receiver.text()
+    async with db.sessionmaker() as session:
+        answer = await session.get(Message, turn.assistant_id)
+    assert answer is not None and answer.data_class == level
