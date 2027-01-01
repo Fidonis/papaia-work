@@ -17,7 +17,7 @@ const HOUR = 60 * MINUTE;
 export function useTimeLeft(secondsLeft: number, readAt: number, onEnd?: () => void): number {
   const ends = readAt + secondsLeft * 1000;
   const [now, setNow] = useState(() => Date.now());
-  const left = Math.max(0, ends - now);
+  const left = Math.max(0, ends - Math.max(now, readAt));
   useEffect(() => {
     if (left === 0) return;
     const timer = setTimeout(() => {

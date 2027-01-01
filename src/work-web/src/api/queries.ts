@@ -551,12 +551,12 @@ export function useDebugNotices() {
   });
 }
 
-export function useConversationDebug(id: string) {
+export function useConversationDebug(id: string | null) {
   const there = Boolean(useMe().data?.debug);
   return useQuery({
-    queryKey: keys.conversationDebug(id),
+    queryKey: keys.conversationDebug(id ?? ""),
     queryFn: () => quietly<OwnDebug>(`/api/v1/conversations/${id}/debug`),
-    enabled: there,
+    enabled: there && id !== null,
     staleTime: 0,
     // It may be switched on, and end, in another window.
     refetchInterval: NOTICES_MS,

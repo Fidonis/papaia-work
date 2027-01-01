@@ -1,20 +1,25 @@
-// The notices of debug above every page: of debug of all conversations, for everybody and without
-// a way to close it, and of debug of all of the person's own. Each goes with its end. And for the
-// person who releases debug of all conversations: that a request waits for them.
+// The one notice of debug, above every page: a line on what it means for the person, and a line
+// with the cases that apply (all users, all of one's own conversations, this one). It cannot be
+// closed; each case goes with its end. Everything else is folded: what is recorded, who reads it,
+// the number, and the ways to end debug or to leave the conversation out.
+//
+// It stays this small because the conversation has to be usable below it at 320 pixels
+// (scripts/browser/notice-check.mjs), and a case counts as shown only once its words were in view.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 
 import { api } from "../../api/client";
-import { keys, useDebugNotices, useMe } from "../../api/queries";
-import type { DebugNotices as Notices } from "../../api/types";
+import { keys, useConversationDebug, useDebugNotices, useMe } from "../../api/queries";
 import { Button } from "../../frame/controls";
 import { Moment } from "../../frame/formats";
 import { Icon } from "../../frame/Icon";
 import { useI18n, type MessageKey } from "../../i18n";
-import { failureOf, ErrorText, type Failure } from "../../lib/errors";
-import { TimeLeft, useTimeLeft } from "./parts";
+import { failureOf, type Failure } from "../../lib/errors";
+import { Exclusion, Failed, MemoryHint, OwnSwitch, useSwitch } from "./ConversationDebug";
+import { useHere } from "./here";
+import { DebugNumber, TimeLeft, useTimeLeft } from "./parts";
 import { useShown } from "./shown";
 
 const PAGE = "/admin/telemetry";
@@ -22,26 +27,112 @@ const PAGE = "/admin/telemetry";
 export function DebugNotices() {
   const { t } = useI18n();
   const { pathname } = useLocation();
-  const notices = useDebugNotices();
   const queryClient = useQueryClient();
-  const readAgain = useCallback(
-    () => void queryClient.invalidateQueries({ queryKey: keys.debugNotices }),
-    [queryClient],
-  );
-  const { central, own, waiting } = notices.data ?? { central: null, own: null, waiting: false };
-  const readAt = notices.dataUpdatedAt;
+  const here = useHere();
+  const notices = useDebugNotices();
+  const conversation = useConversationDebug(here.id);
+  const readAgain = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: keys.debugNotices });
+    void queryClient.invalidateQueries({ queryKey: ["conversation-debug"] });
+  }, [queryClient]);
+
+  const debug = here.id ? conversation.data : undefined;
+  const centralLeft = useTimeLeft(notices.data?.central?.seconds_left ?? 0, notices.dataUpdatedAt, readAgain);
+  const ownLeft = useTimeLeft(notices.data?.own?.seconds_left ?? 0, notices.dataUpdatedAt, readAgain);
+  const hereLeft = useTimeLeft((debug?.active && debug.seconds_left) || 0, conversation.dataUpdatedAt, readAgain);
+  const central = centralLeft > 0 ? notices.data?.central : null;
+  const own = ownLeft > 0 ? notices.data?.own : null;
+  const active = hereLeft > 0 && debug?.notice ? debug : null;
+  // Under "all" the conversation has its own words; those of "all" would say the same again.
+  const showsOwn = own && !active;
+  const waiting = Boolean(notices.data?.waiting) && pathname !== PAGE;
+
+  // The details stand open once the person switched debug on here, for the number.
+  const [folded, setFolded] = useState({ at: here.open, open: false });
+  const open = folded.at === here.open ? folded.open : true;
+  const details = useId();
+
+  const any = central || showsOwn || active;
+  const out = Boolean(debug?.excluded) && !active;
   return (
     <div className="debug-notices">
       {/* On the page from the start and empty at first: only then a screen reader says what comes
           up later. Without the time that is left, which would be said each minute. */}
       <div role="status" className="pk-sr-only">
-        {central ? `${t("debug.central.label")}: ${t("debug.central.on")} ` : ""}
-        {own ? `${t("debug.own.all.on")} ` : ""}
+        {any ? `${t(out ? "debug.line.out" : "debug.line")} ` : ""}
+        {central ? `${t("debug.case.central")}. ` : ""}
+        {showsOwn ? `${t("debug.case.own")}. ` : ""}
+        {active ? `${t("debug.case.here")}. ` : ""}
         {waiting ? t("debug.waiting") : ""}
       </div>
-      {central ? <CentralNotice key={central.id} notice={central} readAt={readAt} onEnd={readAgain} /> : null}
-      {own ? <OwnNotice key={own.id} notice={own} readAt={readAt} onEnd={readAgain} /> : null}
-      {waiting && pathname !== PAGE ? (
+      {any ? (
+        <section className="pk-alert" data-pk-tone="warning" aria-label={t("debug.label")}>
+          <Icon name="warning" />
+          <div className="pk-message-text">
+            <p>{t(out ? "debug.line.out" : "debug.line")}</p>
+            <p>
+              <strong>{t("debug.cases")}</strong>{" "}
+              {central ? (
+                <Case key={central.id} id={central.id} more={Boolean(showsOwn || active)}>
+                  {t("debug.case.central")} {t("debug.until")} <Moment value={central.expires_at} />
+                </Case>
+              ) : null}
+              {showsOwn ? (
+                <Case key={own.id} id={own.id}>
+                  {t("debug.case.own")}
+                </Case>
+              ) : null}
+              {active?.notice ? (
+                <Case key={active.notice} id={active.notice}>
+                  {t("debug.case.here")}
+                </Case>
+              ) : null}{" "}
+              <button
+                type="button"
+                className="debug-more"
+                aria-expanded={open}
+                aria-controls={details}
+                onClick={() => setFolded({ at: here.open, open: !open })}
+              >
+                {t("debug.details")}
+              </button>
+            </p>
+            <div className="debug-details" id={details} hidden={!open}>
+              {central ? (
+                <CaseDetails title={t("debug.case.central")} until={central.expires_at} left={centralLeft}>
+                  <p>{t(`debug.central.${central.max_class}`)}</p>
+                  <p>{t(central.can_exclude ? "debug.exclude.yes" : "debug.exclude.no")}</p>
+                  {here.id && debug ? (
+                    <Exclusion conversationId={here.id} excluded={Boolean(debug.excluded)} allowed={central.can_exclude} />
+                  ) : null}
+                  <Manage />
+                </CaseDetails>
+              ) : null}
+              {own ? (
+                <CaseDetails title={t("debug.case.own")} until={own.expires_at} left={ownLeft}>
+                  <p>{t("debug.own.reads")}</p>
+                  <p>{t("debug.own.all.merge")}</p>
+                  <EndOwn />
+                </CaseDetails>
+              ) : null}
+              {here.id && active ? (
+                <CaseDetails title={t("debug.case.here")} until={active.expires_at} left={hereLeft}>
+                  <p>{active.number ? <DebugNumber value={active.number} /> : t("debug.number.later")}</p>
+                  {own ? null : <p>{t("debug.own.reads")}</p>}
+                  {active.excluded ? <p>{t("debug.excluded.own")}</p> : null}
+                  <MemoryHint conversationId={here.id} />
+                  <EndHere conversationId={here.id} />
+                </CaseDetails>
+              ) : null}
+              <h2>{t("debug.about")}</h2>
+              <Recorded />
+              <p>{t("debug.about.from")}</p>
+              {here.id && debug && !active ? <OwnSwitch conversationId={here.id} debug={debug} /> : null}
+            </div>
+          </div>
+        </section>
+      ) : null}
+      {waiting ? (
         <section className="pk-alert" data-pk-tone="info" aria-label={t("debug.waiting.label")}>
           <Icon name="info" />
           <p className="pk-message-text">
@@ -53,71 +144,86 @@ export function DebugNotices() {
   );
 }
 
-interface Props<T> {
-  notice: T;
-  /** When work-bff said how long it lasts. */
-  readAt: number;
-  onEnd: () => void;
-}
-
-function CentralNotice({ notice, readAt, onEnd }: Props<NonNullable<Notices["central"]>>) {
-  const left = useTimeLeft(notice.seconds_left, readAt, onEnd);
-  return left > 0 ? <CentralText notice={notice} /> : null;
-}
-
-function CentralText({ notice }: { notice: NonNullable<Notices["central"]> }) {
-  const { t } = useI18n();
-  const manages = Boolean(useMe().data?.telemetry);
-  const { pathname } = useLocation();
-  useShown(notice.id);
+/** The words of one case. They count as its notice once they were completely in view. */
+function Case({ id, more = false, children }: { id: string; more?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useShown(id, ref);
   return (
-    <section className="pk-alert" data-pk-tone="warning" aria-label={t("debug.central.label")}>
-      <Icon name="warning" />
-      <div className="pk-message-text">
-        <p>
-          <strong>{t("debug.central.on")}</strong> {t("debug.central.what")}{" "}
-          <Moment value={notice.expires_at} />. {t(notice.can_exclude ? "debug.exclude.yes" : "debug.exclude.no")}
-        </p>
-        <details>
-          <summary>{t("debug.about")}</summary>
-          <Recorded upTo={notice.max_class} who="debug.central.about.who" />
-          <p>{t("debug.about.from")}</p>
-          {manages && pathname !== PAGE ? <Link to={PAGE}>{t("debug.central.manage")}</Link> : null}
-        </details>
-      </div>
-    </section>
+    <>
+      <span ref={ref} data-debug-case={id}>
+        {children}
+      </span>
+      {more ? ", " : "."}
+    </>
+  );
+}
+
+function CaseDetails({
+  title,
+  until,
+  left,
+  children,
+}: {
+  title: string;
+  until: string | null;
+  left: number;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <h2>{title}</h2>
+      <p>
+        {t("debug.ends")} <Moment value={until} /> (<TimeLeft left={left} />).
+      </p>
+      {children}
+    </>
   );
 }
 
 /** What is recorded, who can read it and how long it is kept: the only place where people are told.
  * The hint at the memory only where the installation has one. */
-export function Recorded({ upTo, who }: { upTo: "internal" | "personal"; who: MessageKey }) {
+export function Recorded() {
   const { t } = useI18n();
   const memory = useMe().data?.memory;
   return (
     <>
       <p>{t("debug.about.what")}</p>
-      <p>{t(`debug.about.${upTo}`)}</p>
       <p>
-        {t(who)} {t("debug.about.kept")}
+        {t("debug.about.who")} {t("debug.about.kept")}
       </p>
       {memory ? <p>{t("debug.memory")}</p> : null}
     </>
   );
 }
 
-function OwnNotice({ notice, readAt, onEnd }: Props<NonNullable<Notices["own"]>>) {
-  const left = useTimeLeft(notice.seconds_left, readAt, onEnd);
-  return left > 0 ? <OwnText notice={notice} left={left} /> : null;
+function Manage() {
+  const { t } = useI18n();
+  const manages = Boolean(useMe().data?.telemetry);
+  const { pathname } = useLocation();
+  return manages && pathname !== PAGE ? (
+    <p>
+      <Link to={PAGE}>{t("debug.central.manage")}</Link>
+    </p>
+  ) : null;
 }
 
-function OwnText({ notice, left }: { notice: NonNullable<Notices["own"]>; left: number }) {
+function End({ label, busy, failure, onEnd }: { label: MessageKey; busy: boolean; failure: Failure | null; onEnd: () => void }) {
   const { t } = useI18n();
+  return (
+    <>
+      <Button size="sm" busy={busy} onClick={onEnd}>
+        {t(label)}
+      </Button>
+      <Failed failure={failure} />
+    </>
+  );
+}
+
+function EndOwn() {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
-  useShown(notice.id);
-
   const end = async () => {
     setBusy(true);
     setFailure(null);
@@ -133,32 +239,10 @@ function OwnText({ notice, left }: { notice: NonNullable<Notices["own"]>; left: 
       setBusy(false);
     }
   };
+  return <End label="debug.own.all.end" busy={busy} failure={failure} onEnd={() => void end()} />;
+}
 
-  return (
-    <section className="pk-alert" data-pk-tone="info" aria-label={t("debug.own.label")}>
-      <Icon name="info" />
-      <div className="pk-message-text">
-        <p>
-          <strong>{t("debug.own.all.on")}</strong> {t("debug.own.what")} <Moment value={notice.expires_at} />.
-        </p>
-        <p>
-          <TimeLeft left={left} />{" "}
-          <Button size="sm" busy={busy} onClick={() => void end()}>
-            {t("debug.own.all.end")}
-          </Button>
-        </p>
-        {failure ? (
-          <p role="alert">
-            <ErrorText failure={failure} />
-          </p>
-        ) : null}
-        <details>
-          <summary>{t("debug.about")}</summary>
-          <Recorded upTo="personal" who="debug.own.about.who" />
-          <p>{t("debug.own.all.merge")}</p>
-          <p>{t("debug.about.from")}</p>
-        </details>
-      </div>
-    </section>
-  );
+function EndHere({ conversationId }: { conversationId: string }) {
+  const { busy, failure, send } = useSwitch(conversationId);
+  return <End label="debug.here.end" busy={busy} failure={failure} onEnd={() => void send("DELETE", "one")} />;
 }

@@ -66,46 +66,50 @@
   }
 }
 
-/* The notices of debug above the page (features/debug). They leave the page its scroll area, and
-   on a short window they scroll themselves, so that the composer stays within reach. */
+/* The notice of debug above the page (features/debug): two lines, and the details folded. Below it
+   a conversation has to stay usable on a small window, which scripts/browser/notice-check.mjs
+   measures: there it takes the gaps of the page, and the composer its smallest form. */
 .debug-notices {
   flex: none;
-  max-height: 45%;
-  overflow-y: auto;
 }
 
-.debug-notices > *,
-.debug-here {
+.debug-notices > .pk-alert {
   margin-block: 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
 }
 
-:is(.debug-notices, .debug-here) .pk-message-text {
+.debug-notices .pk-message-text {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-:is(.debug-notices, .debug-here, .debug-off) p {
+:is(.debug-notices, .debug-off) p {
   margin: 0;
 }
 
-:is(.debug-notices, .debug-here, .debug-off) :is(p, details, fieldset) + :is(p, details, fieldset) {
-  margin-top: var(--space-1);
-}
-
-:is(.debug-notices, .debug-here, .debug-off) summary {
+.debug-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary-text);
+  text-decoration: underline;
   cursor: pointer;
 }
 
-.debug-here {
-  max-height: 40dvh;
+.debug-details {
+  max-height: 45dvh;
+  margin-top: var(--space-2);
   overflow-y: auto;
 }
 
-.debug-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
+:is(.debug-details, .debug-off) > * + * {
+  margin-top: var(--space-1);
+}
+
+:is(.debug-details, .debug-off) h2 {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
 }
 
 .debug-number strong {
@@ -119,17 +123,41 @@
   color: var(--color-text-muted);
 }
 
-.debug-off details[open] {
+.debug-off summary {
+  cursor: pointer;
+}
+
+.debug-off[open] {
   max-height: 40dvh;
   overflow-y: auto;
 }
 
-.debug-off fieldset {
+:is(.debug-details, .debug-off) fieldset {
   border: 0;
-  margin: var(--space-1) 0;
   padding: 0;
 }
 
-.debug-off fieldset label {
+:is(.debug-details, .debug-off) fieldset label {
   display: block;
+}
+
+@media (max-width: 767px), (max-height: 700px) {
+  #work-root:has(> .debug-notices > .pk-alert) {
+    height: calc(100dvh - var(--pk-page-header-height, 5rem) - 1rem);
+    margin-block: -1rem;
+  }
+
+  .debug-notices > .pk-alert > .pk-icon,
+  .debug-notices:has(> .pk-alert) ~ * .pk-composer-note {
+    display: none;
+  }
+
+  .debug-notices:has(> .pk-alert) ~ * .pk-composer {
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .debug-notices:has(> .pk-alert) ~ * .pk-composer textarea {
+    min-block-size: 0;
+  }
 }

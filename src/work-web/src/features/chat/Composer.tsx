@@ -98,6 +98,13 @@ export function Composer({
     setFiles([...restore.files, ...files]);
   }
 
+  // Without scrolling: what stands above the field on a small window, as the notices of debug, is
+  // seen before the person gets to it.
+  const focusAtStart = useRef(autoFocus);
+  useEffect(() => {
+    if (focusAtStart.current) area.current?.focus({ preventScroll: true });
+  }, []);
+
   useEffect(() => {
     if (preset) area.current?.focus();
   }, [preset]);
@@ -260,7 +267,6 @@ export function Composer({
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
-        autoFocus={autoFocus}
         aria-describedby="composer-input-hint"
       />
       <div className={classes.composerRow}>

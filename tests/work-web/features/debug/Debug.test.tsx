@@ -112,7 +112,9 @@ function show({ me, locale = "de", conversation, path = "/c/k1" }: Options = {})
   );
 }
 
-const central = () => screen.queryByRole("region", { name: "Debug aller Gespräche" });
+const central = () => document.querySelector<HTMLElement>('[data-debug-case="c-1"]');
+const notice = () => screen.findByRole("region", { name: "Debug" });
+const unfold = async () => userEvent.click(await screen.findByRole("button", { name: "Einzelheiten" }));
 const write = async (text: string) => {
   await userEvent.type(screen.getByRole("textbox"), text);
   await userEvent.click(screen.getByRole("button", { name: "Senden" }));
@@ -134,14 +136,63 @@ describe("TEL-16: the notice of debug of all conversations", () => {
   it("is there before the first message, says what, until when and what is possible, and cannot be closed", async () => {
     notices = { ...NONE, central: CENTRAL };
     show();
-    const notice = await screen.findByRole("region", { name: "Debug aller Gespräche" });
-    expect(notice).toHaveTextContent("Fragen, Antworten, Werkzeugaufrufe und Anweisungen an das Modell werden bei allen Nutzern");
-    expect(notice).toHaveTextContent("bis 08.01.2027, 15:00");
-    expect(notice).toHaveTextContent("Einzelne Gespräche lassen sich derzeit nicht ausnehmen.");
-    expect(within(notice).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(notice).getByText(/„intern“/)).not.toBeVisible();
+    const area = await notice();
+    // What is in view without a click: what it means, whom it concerns and until when.
+    expect(screen.getByText("Was Sie schreiben, wird aufgezeichnet und ist für Zuständige lesbar.")).toBeVisible();
+    expect(central()).toHaveTextContent("alle Nutzer bis 08.01.2027, 15:00");
+    const details = within(area).getByText(/Dateien, E-Mails und Ihre persönlichen Angaben werden geschwärzt/);
+    expect(details).not.toBeVisible();
+    expect(within(area).getAllByRole("button").map((b) => b.textContent)).toEqual(["Einzelheiten"]);
+    await unfold();
+    expect(details).toBeVisible();
+    expect(screen.getByText("Einzelne Gespräche lassen sich derzeit nicht ausnehmen.")).toBeVisible();
     await write("Hallo");
     await waitFor(() => expect(named()).toEqual(["c-1"]));
+  });
+
+  it("is not scrolled past by the focus in the composer", () => {
+    const focus = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
+    show();
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    focus.mockRestore();
+  });
+
+  it("counts a case only once its words were completely in view", async () => {
+    let tell: IntersectionObserverCallback = () => undefined;
+    const observed: Element[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          tell = callback;
+        }
+        observe(line: Element) {
+          observed.push(line);
+        }
+        disconnect() {}
+      },
+    );
+    const seen = (intersectionRatio: number) =>
+      act(() => tell([{ isIntersecting: true, intersectionRatio } as IntersectionObserverEntry], {} as IntersectionObserver));
+    notices = { ...NONE, central: CENTRAL };
+    show();
+    await waitFor(() => expect(observed).toEqual([central()]));
+    expect(shownNotices()).toEqual([]);
+    seen(0.5);
+    expect(shownNotices()).toEqual([]);
+    seen(1);
+    expect(shownNotices()).toEqual(["c-1"]);
+  });
+
+  it("is one notice for all cases that apply", async () => {
+    notices = { ...NONE, central: CENTRAL, own: { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY } };
+    own = ON;
+    show();
+    const area = await notice();
+    await waitFor(() => expect(area).toHaveTextContent("Debug: alle Nutzer bis 08.01.2027, 15:00, dieses Gespräch."));
+    expect(screen.getAllByRole("region")).toEqual([area]);
+    expect(shownNotices().sort()).toEqual(["c-1", "o-1"]);
   });
 
   it("comes up in a page that is open, and only then a message names it", async () => {
@@ -151,19 +202,19 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     notices = { ...NONE, central: CENTRAL };
     expect(central()).not.toBeInTheDocument();
     expect(shownNotices()).toEqual([]);
-    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS));
+    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS + 100));
     expect(central()).toBeInTheDocument();
     expect(shownNotices()).toEqual(["c-1"]);
     // Ended by hand: gone with the next look.
     notices = NONE;
-    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS));
+    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS + 100));
     expect(central()).not.toBeInTheDocument();
     expect(shownNotices()).toEqual([]);
   });
 
   it("names nothing in a message from a page without the notice", async () => {
     show();
-    await screen.findByText("Problem melden: Debug einschalten");
+    await screen.findByText("Problem melden: Debug einschalten", { selector: "summary" });
     await write("Hallo");
     await waitFor(() => expect(named()).toEqual([undefined]));
   });
@@ -197,48 +248,47 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     show({ me: { debug: false } });
     await screen.findByRole("textbox");
     expect(requests.filter((r) => r.url.includes("debug"))).toEqual([]);
-    expect(screen.queryByText("Problem melden: Debug einschalten")).not.toBeInTheDocument();
+    expect(screen.queryByText("Problem melden: Debug einschalten", { selector: "summary" })).not.toBeInTheDocument();
   });
 
   it("is there in English and says what taking out is possible", async () => {
     notices = { ...NONE, central: { ...CENTRAL, can_exclude: true, max_class: "personal" } };
     show({ locale: "en" });
-    const notice = await screen.findByRole("region", { name: "Debug of all conversations" });
-    expect(notice).toHaveTextContent("You can leave out single conversations.");
-    expect(notice).toHaveTextContent("level “personal”");
+    expect(await screen.findByText("What you write is recorded and can be read by those in charge.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("You can leave out single conversations.")).toBeVisible();
+    expect(screen.getByText(/personal data can be read/)).toBeVisible();
   });
 });
 
 describe("TEL-16: what people are told is all there is", () => {
-  const words: Record<Locale, [string, RegExp[], RegExp]> = {
+  const words: Record<Locale, RegExp[]> = {
     de: [
-      "Was wird aufgezeichnet?",
-      [/eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/, /spätestens nach 14 Tagen gelöscht/, /kann sie lesen/],
+      /eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/,
+      /kann sie lesen/,
+      /spätestens nach 14 Tagen gelöscht/,
       /erst mit der Nummer erkennbar, außer es steht im Text/,
     ],
     en: [
-      "What is recorded?",
-      [/own details, project instructions, tables, and texts from files and emails/, /deleted after 14 days at the latest/, /can read them/],
+      /own details, project instructions, tables, and texts from files and emails/,
+      /can read them/,
+      /deleted after 14 days at the latest/,
       /only with the number, unless a text says it/,
     ],
   };
 
-  it.each(["de", "en"] as const)("in every notice and before switching on (%s)", async (locale) => {
-    const [summary, all, number] = words[locale];
-    notices = { ...NONE, central: CENTRAL, own: { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY } };
+  it.each(["de", "en"] as const)("in the notice and before switching on (%s)", async (locale) => {
     own = ON;
     const shown = show({ locale });
-    await waitFor(() => expect(screen.getAllByText(summary)).toHaveLength(3));
-    for (const opener of screen.getAllByText(summary)) {
-      for (const text of all) expect(opener.closest("details")).toHaveTextContent(text);
-    }
-    expect(screen.getAllByText(number)).toHaveLength(2);
+    const area = await notice();
+    for (const text of words[locale]) expect(area).toHaveTextContent(text);
     shown.unmount();
-    notices = NONE;
     own = OFF;
     show({ locale });
-    const offer = await screen.findByText(locale === "de" ? "Problem melden: Debug einschalten" : "Report a problem: switch debug on");
-    for (const text of [...all, number]) expect(offer.closest("details")).toHaveTextContent(text);
+    const offer = await screen.findByText(locale === "de" ? "Problem melden: Debug einschalten" : "Report a problem: switch debug on", {
+      selector: "summary",
+    });
+    for (const text of words[locale]) expect(offer.closest("details")).toHaveTextContent(text);
   });
 
   it("says that debug of all goes on where one's own has ended", async () => {
@@ -258,8 +308,7 @@ describe("TEL-16: what people are told is all there is", () => {
     // Switched on in another window: this one finds it with the next look.
     await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS + 100));
     expect(region).toBeInTheDocument();
-    expect(region).toHaveTextContent("Debug aller Gespräche: Debug ist an.");
-    expect(screen.getByRole("region", { name: "Debug dieses Gesprächs" })).toBeInTheDocument();
+    expect(region).toHaveTextContent("ist für Zuständige lesbar. alle Nutzer. dieses Gespräch.");
     for (const status of screen.getAllByRole("status")) expect(status).not.toHaveTextContent(/noch \d+/);
   });
 });
@@ -281,7 +330,7 @@ describe("TEL-15: the second person", () => {
 });
 
 describe("TEL-19: debug of one's own conversations", () => {
-  const open = async () => userEvent.click(await screen.findByText("Problem melden: Debug einschalten"));
+  const open = async () => userEvent.click(await screen.findByText("Problem melden: Debug einschalten", { selector: "summary" }));
 
   it("is switched on for this conversation unless the person chooses all, by keyboard", async () => {
     show();
@@ -290,11 +339,12 @@ describe("TEL-19: debug of one's own conversations", () => {
     expect(screen.queryByText(/zusammenführen/)).not.toBeInTheDocument();
     act(() => screen.getByRole("button", { name: "Einschalten" }).focus());
     await userEvent.keyboard("{Enter}");
-    const notice = await screen.findByRole("region", { name: "Debug dieses Gesprächs" });
-    expect(notice).toHaveTextContent("noch 24 Std.");
-    expect(notice).toHaveTextContent("1234 5678");
+    // The details stand open now, for the number.
+    const area = await notice();
+    expect(within(area).getByText(/noch 24 Std/)).toBeVisible();
+    expect(within(area).getByText("1234 5678")).toBeVisible();
     expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/conversations/k1/debug"]);
-    await waitFor(() => expect(notice).toContainElement(document.activeElement as HTMLElement));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Einzelheiten" })).toHaveFocus());
     await write("Hallo");
     await waitFor(() => expect(named()).toEqual(["o-1"]));
   });
@@ -305,11 +355,11 @@ describe("TEL-19: debug of one's own conversations", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Alle meine Gespräche" }));
     expect(screen.getByText(/unter Umständen zusammenführen/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Einschalten" }));
-    const everywhere = await screen.findByRole("region", { name: "Debug Ihrer Gespräche" });
+    const area = await notice();
     expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/me/debug"]);
     expect(await screen.findByText(/kommt mit der nächsten Antwort/)).toBeInTheDocument();
-    await userEvent.click(within(everywhere).getByRole("button", { name: "Für alle ausschalten" }));
-    await waitFor(() => expect(everywhere).not.toBeInTheDocument());
+    await userEvent.click(within(area).getByRole("button", { name: "Für alle ausschalten" }));
+    await waitFor(() => expect(area).not.toBeInTheDocument());
   });
 
   it("copies the number, and says why it ended with the way to begin again", async () => {
@@ -317,24 +367,25 @@ describe("TEL-19: debug of one's own conversations", () => {
     show();
     const copied = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: copied } }));
-    const here = await screen.findByRole("region", { name: "Debug dieses Gesprächs" });
+    await unfold();
+    const here = await notice();
     within(here).getByRole("button", { name: "Nummer kopieren" }).click();
     await waitFor(() => expect(copied).toHaveBeenCalledWith("12345678"));
     await userEvent.click(within(here).getByRole("button", { name: "Für dieses Gespräch ausschalten" }));
-    expect(await screen.findByText(/ist ausgeschaltet/)).toHaveTextContent("1234 5678");
+    await userEvent.click(await screen.findByText(/ist ausgeschaltet/, { selector: "summary" }));
+    expect(screen.getByText("1234 5678")).toBeVisible();
     expect(shownNotices()).toEqual([]);
-    await userEvent.click(screen.getByText("Debug wieder einschalten"));
     await userEvent.click(screen.getByRole("button", { name: "Einschalten" }));
-    expect(await screen.findByRole("region", { name: "Debug dieses Gesprächs" })).toBeInTheDocument();
+    expect(await notice()).toHaveTextContent("dieses Gespräch");
   });
 
   it("explains that a conversation comes under all only once", async () => {
     notices = { ...NONE, own: { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY } };
     own = { ...OFF, ended: "expired", number: "12345678" };
     show();
-    expect(await screen.findByText(/ist abgelaufen/)).toBeInTheDocument();
-    expect(await screen.findByText(/gehört nur einmal dazu/)).toBeInTheDocument();
-    await userEvent.click(screen.getByText("Debug wieder einschalten"));
+    await unfold();
+    expect(await screen.findByText(/ist abgelaufen/)).toBeVisible();
+    expect(await screen.findByText(/gehört nur einmal dazu/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Einschalten" }));
     expect(requests.filter((r) => r.method === "PUT").map((r) => r.url)).toEqual(["/api/v1/conversations/k1/debug"]);
   });
@@ -342,6 +393,7 @@ describe("TEL-19: debug of one's own conversations", () => {
   it("leads to the switch of the memory before the first answer, and to a new conversation after it", async () => {
     own = ON;
     const first = show({ me: { memory: { url: null } } });
+    await unfold();
     await userEvent.click(await screen.findByRole("button", { name: "Zum Schalter für das Gedächtnis" }));
     expect(screen.getByRole("switch", { name: /Gedächtnis/ })).toHaveFocus();
     first.unmount();
@@ -350,14 +402,15 @@ describe("TEL-19: debug of one's own conversations", () => {
       me: { memory: { url: null } },
       conversation: { messages: [{ ...message, error: null, model: null, created_at: "2027-01-01T08:00:00Z" }] },
     });
+    await unfold();
     expect(await screen.findByRole("link", { name: "Neues Gespräch ohne Gedächtnis beginnen" })).toHaveAttribute("href", "/");
   });
 
   it("cannot be switched on while nothing is recorded", async () => {
     own = { ...OFF, available: false, ended: "off", number: "12345678" };
     show();
-    expect(await screen.findByText(/ist ausgeschaltet/)).toBeInTheDocument();
-    expect(screen.queryByText("Debug wieder einschalten")).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByText(/ist ausgeschaltet/, { selector: "summary" }));
+    expect(screen.queryByRole("button", { name: "Einschalten" })).not.toBeInTheDocument();
   });
 });
 
@@ -367,7 +420,8 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
   it("is taken out after a question, by keyboard, and says so", async () => {
     notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
     show();
-    expect(await screen.findByText(/Sie können einzelne Gespräche ausnehmen/)).toBeInTheDocument();
+    await unfold();
+    expect(await screen.findByText(/Sie können einzelne Gespräche ausnehmen/)).toBeVisible();
     act(() => button()!.focus());
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog");
@@ -375,7 +429,9 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     expect(dialog).toHaveTextContent("lässt sich nicht zurücknehmen");
     expect(requests.some((r) => r.method === "POST")).toBe(false);
     await userEvent.click(within(dialog).getByRole("button", { name: "Ausnehmen" }));
-    expect(await screen.findByText(/ist vom Debug ausgenommen/)).toHaveFocus();
+    await waitFor(() => expect(document.getElementById("debug-excluded")).toHaveFocus());
+    // The line on top no longer says that this conversation is recorded.
+    expect(screen.queryByText(/wird aufgezeichnet und ist/)).not.toBeInTheDocument();
     expect(button()).not.toBeInTheDocument();
     expect(requests.filter((r) => r.method === "POST").map((r) => r.url)).toEqual([
       "/api/v1/conversations/k1/debug/exclusion",
@@ -385,14 +441,15 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
   it("is not offered where the administration does not allow it, and the notice says so", async () => {
     notices = { ...NONE, central: CENTRAL };
     show();
-    expect(await screen.findByText(/lassen sich derzeit nicht ausnehmen/)).toBeInTheDocument();
+    await unfold();
+    expect(await screen.findByText(/lassen sich derzeit nicht ausnehmen/)).toBeVisible();
     await screen.findByText("Problem melden: Debug einschalten");
     expect(button()).not.toBeInTheDocument();
   });
 
   it("is not offered while there is no debug of all", async () => {
     show();
-    await screen.findByText("Problem melden: Debug einschalten");
+    await screen.findByText("Problem melden: Debug einschalten", { selector: "summary" });
     expect(button()).not.toBeInTheDocument();
   });
 
@@ -404,7 +461,8 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     };
     own = { ...OFF, ended: "off", excluded: true };
     show();
-    await userEvent.click(await screen.findByText("Debug wieder einschalten"));
+    await unfold();
+    await screen.findByText("Debug wieder einschalten");
     expect(screen.getByText(/war ausgenommen. Mit dem Einschalten wird es wieder aufgezeichnet/)).toBeVisible();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByText(/gehört nur einmal dazu/)).not.toBeInTheDocument();

@@ -25,10 +25,11 @@ All notable changes to this project are documented in this file. The format foll
 - Debug of one's own conversations, for one or all: until switched off and for 24 hours at most,
   with a random number per conversation to pass on. Migration 0013 adds the table
   `trace_debug_own` and the column `messages.trace_debug_id`.
-- The notices of debug: of all conversations above every page for everybody, without a way to close
-  it, and of one's own with the number, the time that is left and the switch. An answer comes under
-  debug only when its notice was on the page as the message was sent. Who releases debug of all
-  conversations is told of a request that waits.
+- One notice of debug above every page, without a way to close it: that what people write is
+  recorded and can be read, and for whom debug is on, with the details on request. An answer comes
+  under debug only when the words of its case were in view as the message was sent. People switch
+  debug on for one or all of their own conversations and get a number to pass on. Who releases
+  debug of all conversations is told of a request that waits.
 - A conversation can be taken out of debug of all conversations, for good: what was recorded of it is
   deleted, and its later content is replaced. Administrators can switch that off; then the notice
   says so.
