@@ -27,7 +27,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 logger = logging.getLogger(__name__)
 
@@ -145,16 +145,34 @@ class _Found(set[str]):
 
     doubt = False
 
-    def named(self, value: str) -> None:
+    def named(self, value: str, name: str = "") -> None:
         """A value behind its name. Where a sentence goes on behind it, nobody knows where it ends:
         its first word that is none of `_FOLLOWS` counts by itself as well, whatever it looks
-        like."""
-        self.add(value)
+        like. In a header with several values (`_MANY`) each one counts."""
+        many = _MANY.search(_letters(name[-_NAME_MAX:]))
+        if many is None:
+            self.add(value)
+        else:
+            value = self._each(value, many[0])
         for word in _BLANKS.split(value, _MOST_WORDS):
             bare = word.strip(_AROUND)
             if len(bare) > 1 and bare.casefold() not in _FOLLOWS | _SCHEMES:
-                self.update((bare, _WORD_ENDS.split(bare, 1)[0]))
+                self.update((bare, bare.rstrip("="), _WORD_ENDS.split(bare, 1)[0]))
                 return
+
+    def _each(self, value: str, name: str) -> str:
+        """Takes the values of a header that have names of their own. What is left has none."""
+        left = []
+        for part in (_IN_COOKIE if name.startswith("cookie") else _IN_SIGN_IN).split(value):
+            pair = _ONE_OF_MANY.match(part)
+            if pair is not None and pair[1].casefold() in _ATTRIBUTES:
+                continue
+            self.update(word for word in _BETWEEN.split(part) if _looks_secret(word))
+            if pair is None:
+                left.append(part)
+            else:
+                self.update((pair[2], pair[2].rstrip("="), unquote(pair[2])))
+        return " ".join(left)
 
 
 class _Pairs(list[tuple[str, Any]]):
@@ -222,7 +240,7 @@ def _rows(names: list[str], rows: list[Any], packed: int, values: _Found) -> lis
         for index, cell in enumerate(row):
             if index < len(names) and _is_name(names[index]) and _holds(names[index], cell):
                 for leaf in _leaves(cell):
-                    values.named(leaf)
+                    values.named(leaf, names[index])
                 cells.append(LEFT_OUT)
             else:
                 cells.append(_value(cell, packed, values))
@@ -238,10 +256,10 @@ def _object(
     pairs: _Pairs, packed: int, values: _Found, above: list[str] | None = None
 ) -> dict[str, Any]:
     """`above`: the columns an object around this one names."""
-    named = any(
-        key.casefold() in _NAMES and isinstance(value, str) and _is_name(value)
-        for key, value in pairs
+    title = next(
+        (v for k, v in pairs if k.casefold() in _NAMES and isinstance(v, str) and _is_name(v)), ""
     )
+    named = bool(title)
     columns = _columns_of(pairs, above)
     found: dict[str, Any] = {}
     for key, value in pairs:
@@ -251,7 +269,7 @@ def _object(
             continue
         if _holds(key, value) or (named and key.casefold() in _VALUES and value is not None):
             for leaf in _leaves(value):
-                values.named(leaf)
+                values.named(leaf, title if named and key.casefold() in _VALUES else key)
             value = LEFT_OUT
         kept = _text(key, packed, values)
         values.doubt = values.doubt or kept is None
@@ -287,7 +305,7 @@ def _value(value: Any, packed: int, values: _Found) -> Any:
             # Headers as a flat list: a name, then its value.
             after_name = isinstance(before, str) and _is_name(before) and isinstance(item, str)
             if after_name:
-                values.named(item)
+                values.named(item, before)
             found.append(LEFT_OUT if after_name else _value(item, packed, values))
             before = None if after_name else item
         return found
@@ -417,7 +435,18 @@ _WORD_ENDS = re.compile(r"[;,<>&\"']")
 # So many words are looked at for the first one that can be a value.
 _MOST_WORDS = 12
 _AROUND = "\\\"'`.,;:!?()[]{}*|„“”"
-_SCHEMES = frozenset("basic bearer digest negotiate token".split())
+_SCHEMES = frozenset("basic bearer digest negotiate token apikey api-key".split())
+# Headers that can hold several values, each with a name of its own, and what parts them.
+_MANY = re.compile(r"(?:authorization|cookies?)$")
+_IN_COOKIE = re.compile(r";")
+_IN_SIGN_IN = re.compile(r"[\s,]+")
+# A pair in one; the "=" at the end of a value in base64 makes none.
+_ONE_OF_MANY = re.compile(r"[\s\"'\\]*([\w.-]{1,80}+)=[\"'\\]*([^\s\"'\\;,=][^\s\"'\\;,]*+)")
+# Those that are no credential.
+_ATTRIBUTES = frozenset(
+    "path domain expires max-age samesite priority version lang language locale theme username"
+    " realm uri algorithm qop nc signedheaders".split()
+)
 _BETWEEN = re.compile(r"[\s;,&<>\"'=\\]+")
 _SPACE = re.compile(r"[ \t]*+")
 _IN_LIST = re.compile(r"\\*[\"']\s{0,20}[,\]]")
@@ -466,7 +495,7 @@ def _without_elements(text: str, values: _Found) -> str:
         if ends < 0:
             raise _Doubt
         kept += [text[at : tag.end()], LEFT_OUT]
-        values.named(text[tag.end() : ends])
+        values.named(text[tag.end() : ends], name)
         at = ends
     return "".join([*kept, text[at:]])
 
@@ -493,7 +522,7 @@ def _without_columns(text: str, values: _Found) -> str:
                 raise _Doubt  # a delimiter within a cell: nobody knows which cell is which
             for index in hidden:
                 if (cell := row[index].strip()) and not _RULE.fullmatch(cell):
-                    values.named(cell)
+                    values.named(cell, cells[index])
                     row[index] = row[index].replace(cell, LEFT_OUT)
             lines[at] = delimiter.join(row)
             at += 1
@@ -612,7 +641,7 @@ def _named(text: str, values: _Found) -> str:
             if ends > value:
                 quoted = text[value] in "\"'\\"
                 kept += [text[at:value], f'"{LEFT_OUT}"' if quoted else LEFT_OUT]
-                values.named(text[value:ends])
+                values.named(text[value:ends], said)
                 at = ends
             continue
         if _OTHERWISE_ASSIGNED.match(text, end):
@@ -651,7 +680,10 @@ def _patterns(text: str, values: _Found) -> str:
     def left_out(found: re.Match[str]) -> str:
         """The groups of a pattern are what stays, before the credential."""
         stays = "".join(group for group in found.groups() if group)
-        values.add(found[0][len(stays) :])
+        if found.re is _HEADER:
+            values.named(found[0][len(stays) :], found[1])
+        else:
+            values.add(found[0][len(stays) :])
         return f"{stays}{LEFT_OUT}"
 
     def of_bearer(found: re.Match[str]) -> str:
@@ -661,7 +693,7 @@ def _patterns(text: str, values: _Found) -> str:
     def of_pair(found: re.Match[str]) -> str:
         if not _is_name(found[2]):
             return found[0]
-        values.named(found[3])
+        values.named(found[3], found[2])
         return left_out_after(found, 1)
 
     def left_out_after(found: re.Match[str], group: int) -> str:

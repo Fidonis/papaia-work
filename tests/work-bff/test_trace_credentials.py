@@ -206,14 +206,27 @@ def test_tel_20_an_ordinary_word_with_a_name_is_found_again_without_it(
     assert LEFT_OUT in shown[1]
 
 
+@pytest.mark.parametrize("case", SHARED["unharmed"], ids=lambda c: str(c["name"]))
+def test_tel_20_what_is_no_credential_beside_one_stays_elsewhere(case: dict[str, Any]) -> None:
+    found = Credentials()
+    found.clean("".join(case["text"]))
+    assert found.clean("".join(case["again"])) == "".join(case["again"])
+
+
+@pytest.mark.parametrize("text", ["Cookie: sid={}==; a=b", "Authorization: Basic {}=="])
+def test_tel_20_a_value_is_found_without_the_signs_that_fill_it_up(text: str) -> None:
+    found = Credentials()
+    found.clean(text.replace("{}", WORD))
+    assert found.clean(f"Es ist {WORD}.") == f"Es ist {LEFT_OUT}."
+
+
 @pytest.mark.parametrize(
     "text", ["Kennwort: {}\nEnde", "password={}, user=erika", "name: password\nvalue: {} # alt"]
 )
 def test_tel_20_the_rest_of_the_sentence_is_still_shown(text: str) -> None:
-    word = "".join(("sonnen", "blume"))
     found = Credentials()
-    assert word not in str(found.clean(text.replace("{}", word)))
-    assert found.clean(f"Gern, ich nehme {word} dafür.") == f"Gern, ich nehme {LEFT_OUT} dafür."
+    assert WORD not in str(found.clean(text.replace("{}", WORD)))
+    assert found.clean(f"Gern, ich nehme {WORD} dafür.") == f"Gern, ich nehme {LEFT_OUT} dafür."
 
 
 def test_tel_20_ordinary_texts_lose_no_word_elsewhere() -> None:
@@ -221,6 +234,58 @@ def test_tel_20_ordinary_texts_lose_no_word_elsewhere() -> None:
     for text in HARMLESS:
         found.clean(text)
     assert not found._forms
+
+
+WORD, DIGITS = "".join(("sonnen", "blume")), "".join(("4829", "1573"))
+
+
+@pytest.mark.parametrize("value", [WORD, DIGITS])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Cookie: sid={}; lang=de",
+        "Cookie: lang=de; sid={}",
+        "Cookie: lang=de; a=1; sid={}; b=2",
+        "Cookie: {}",
+        "Cookie: {}; lang=de",
+        "Authorization: {}, realm=lieferung",
+        'Set-Cookie: sid="{}"; Path=/; Max-Age=3600; SameSite=Strict',
+        "Set-Cookie: sid={}; Expires=Wed, 06 Jan 2027 10:00:00 GMT",
+        "curl -H 'Cookie: sid={}' https://example.org/?page=lieferung",
+        "Authorization: Bearer {}",
+        "Authorization: Basic {}",
+        "Authorization: ApiKey {}",
+        "Authorization: {}",
+        "Proxy-Authorization: Token token={}, realm=lieferung",
+        'Authorization: Digest username="erika", realm="lieferung", response="{}"',
+        '{"cookie": "lang=de; sid={}"}',
+        '{"headers": {"Authorization": "Bearer {}"}}',
+        '{"headers": {"set-cookie": ["a=1; Path=/", "sid={}; Path=/"]}}',
+        '["Set-Cookie", "sid={}; Path=/"]',
+        '{"name": "Cookie", "value": "lang=de; sid={}"}',
+        '{"columns": ["user", "cookie"], "rows": [["erika", "lang=de; sid={}"]]}',
+        "- name: Cookie\n  value: lang=de; sid={}",
+        "<cookie>lang=de; sid={}</cookie>",
+    ],
+)
+def test_tel_20_each_value_of_a_header_is_found_again_without_it(text: str, value: str) -> None:
+    found = Credentials()
+    assert value not in str(found.clean(text.replace("{}", value)))
+    assert found.clean(f"Gern, ich nehme {value} dafür.") == f"Gern, ich nehme {LEFT_OUT} dafür."
+    harmless = "Strict, lieferung, erika, 3600, 10:00:00 und ApiKey bleiben."
+    assert found.clean(harmless) == harmless
+
+
+def test_tel_20_what_looks_like_one_behind_the_value_of_a_header_is_found_again() -> None:
+    found = Credentials()
+    found.clean(f"Cookie: sid=abc sonst {SECRET}")
+    assert found.clean(f"Es ist {SECRET}.") == f"Es ist {LEFT_OUT}."
+
+
+def test_tel_20_a_header_with_too_many_values_leaves_later_texts_in_doubt() -> None:
+    found = Credentials()
+    found.clean("Cookie: " + "; ".join(f"c{n}=wert-{n:05d}" for n in range(1_000)))
+    assert found.clean("Gern, ich nehme wert-00999 dafür.") is None
 
 
 def test_tel_20_a_header_hides_no_word_of_its_own_elsewhere() -> None:
@@ -661,17 +726,16 @@ def test_tel_20_an_answer_repeats_an_ordinary_word_that_was_named(
     where: str,
     text: str,
 ) -> None:
-    word = "".join(("sonnen", "blume"))
     client = debugged()
     cid = _started(client)
     on(client, cid)
-    repeats = [delta(f"Gern, ich nehme {word} dafür."), USAGE, "[DONE]"]
+    repeats = [delta(f"Gern, ich nehme {WORD} dafür."), USAGE, "[DONE]"]
     search = [tool_call(SEARCH, {"q": "Zugang"}), USAGE, "[DONE]"]
     fake_llm.queue = [search, repeats]
-    qdrant.result_text = text.replace("{}", word) if where == "result" else "nichts"
-    _say(client, cid, text.replace("{}", word) if where == "question" else "Such danach")
+    qdrant.result_text = text.replace("{}", WORD) if where == "result" else "nichts"
+    _say(client, cid, text.replace("{}", WORD) if where == "question" else "Such danach")
     found = calls(client, receiver)
-    assert word not in json.dumps(found)
+    assert WORD not in json.dumps(found)
     assert texts(found[-1], OUTPUT) == [f"Gern, ich nehme {LEFT_OUT} dafür."]
 
 
