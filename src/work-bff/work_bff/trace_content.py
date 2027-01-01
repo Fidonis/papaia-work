@@ -37,6 +37,10 @@ ARGUMENTS, RESULT = "gen_ai.tool.call.arguments", "gen_ai.tool.call.result"
 DATA_CLASS, REASON = "papaia.data_class", "papaia.redaction.reason"
 # Characters of one field: the contract removes a longer one.
 LIMIT = 65_536
+# What is looked at of the messages of one call, the newest first: a judgement holds up the one
+# process of the workplace, and a field takes no more anyway.
+MOST_CHARS = 2 * LIMIT
+MOST_MESSAGES = 400
 
 EXCLUDED, HALTED, NO_RELEASE, TOO_HIGH = "excluded", "halted", "no_release", "data_class"
 NOTICE = (
@@ -119,8 +123,10 @@ _ADDRESS = re.compile(
 )
 _ENCODED_LINES = re.compile(r"(?:\s+[A-Za-z0-9+/=_-]{40,}+)*+")
 _END = re.compile(r"[\s\"'<>)]")
+_SVG_END = re.compile(r"</svg>", re.IGNORECASE)
 # Long runs of encoded bytes without an address, in one piece or in lines.
 _ENCODED = re.compile(
+    r"(?<![A-Za-z0-9+/_-])"
     r"(?:(?:[A-Za-z0-9+/_-]{60,}+(?:\s|\\[rn])++){3,}+[A-Za-z0-9+/_-]*+|[A-Za-z0-9+/_-]{240,}+)=*+"
 )
 
@@ -128,8 +134,8 @@ _ENCODED = re.compile(
 def _address_end(text: str, start: int, end: int) -> int:
     """Where the data of the address at `start` ends, whose data begins at `end`."""
     if text[end : end + 5].lower() in ("<svg ", "<svg>", "<?xml"):
-        close = text.lower().find("</svg>", end)
-        return len(text) if close < 0 else close + len("</svg>")
+        svg = _SVG_END.search(text, end)
+        return len(text) if svg is None else svg.end()
     opened = text[start - 1] if start else ""
     closing = {'"': '"', "'": "'", "(": ")"}.get(opened)
     if closing:
@@ -155,9 +161,13 @@ def _without_data(text: str) -> str:
 
 def _clean(text: str) -> str:
     """`text` without embedded data and without halves of characters. Of a very long one only the
-    start is looked at, which is more than any field takes."""
-    text = text[: 4 * LIMIT].replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
-    return _without_data(text)
+    start is looked at, as much as a field takes at most, and the rest counts as cut."""
+    whole_length = len(text)
+    if whole_length > LIMIT:
+        text = text[: _between(text, LIMIT)]
+    cut = len(text) < whole_length
+    text = text.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    return _without_data(text) + (SHORTENED if cut else "")
 
 
 def _joined(text: str, cut: int) -> bool:
@@ -169,6 +179,15 @@ def _joined(text: str, cut: int) -> bool:
         or "\U0001f3fb" <= after <= "\U0001f3ff"
         or before == "‍"
     )
+
+
+def _between(text: str, cut: int) -> int:
+    """`cut`, or a little before it where it would part a character."""
+    for _ in range(16):
+        if not (0 < cut < len(text) and _joined(text, cut)):
+            break
+        cut -= 1
+    return cut
 
 
 def _encoded(text: str) -> int:
@@ -188,10 +207,7 @@ def _cut(text: str, room: int, size: Callable[[str], int]) -> str:
             low = middle
         else:
             high = middle - 1
-    for _ in range(16):
-        if 0 < low < len(text) and _joined(text, low):
-            low -= 1
-    return text[:low] + SHORTENED if room >= 0 else ""
+    return text[: _between(text, low)] + SHORTENED if room >= 0 else ""
 
 
 # --- one span ---------------------------------------------------------------------------------
@@ -269,15 +285,18 @@ class _Judge:
         else:
             self.fields[key] = _cut(judged, LIMIT, len)
 
-    def messages(self, key: str, said: list[tuple[dict[str, Any], list[_Text]]]) -> None:
-        """A field of messages; `said` holds each with its texts."""
+    def messages(
+        self, key: str, said: list[tuple[dict[str, Any], list[_Text]]], skipped: int = 0
+    ) -> None:
+        """A field of messages; `said` holds each with its texts, `skipped` counts those after the
+        first that were not looked at."""
         texts = [text for _, found in said for text in found]
         if not texts:
             return
         if all(text.replaced for text in texts):
             self.emptied[key] = self.hidden[-len(texts) :]
         else:
-            self.fields[key] = _fitted(said)
+            self.fields[key] = _fitted(said, skipped)
 
     def content(self) -> Content | None:
         if not self.fields and not self.emptied:
@@ -291,9 +310,18 @@ class _Judge:
         return Content(self.fields, data_class, reason, level)
 
 
-def _fitted(said: list[tuple[dict[str, Any], list[_Text]]]) -> str:
+def _remark(count: int) -> tuple[dict[str, Any], list[_Text]]:
+    remark = f"({count} earlier messages left out)"
+    return {"role": "system", "parts": [{"type": "text", "content": remark}]}, []
+
+
+def _fitted(said: list[tuple[dict[str, Any], list[_Text]]], skipped: int) -> str:
     """The messages as JSON within `LIMIT`. Long texts are cut, the longest first; where there are
     too many messages for that, the oldest after the instructions are left out."""
+    first = 1 if said[0][0]["role"] == "system" and len(said) > 1 else 0
+    if skipped:
+        said.insert(first, _remark(skipped))
+        first += 1
 
     def encoded() -> str:
         return json.dumps([m for m, _ in said], ensure_ascii=False, separators=(",", ":"))
@@ -303,28 +331,26 @@ def _fitted(said: list[tuple[dict[str, Any], list[_Text]]]) -> str:
         return found
     free = {id(t): str(t.part[t.key]) for _, texts in said for t in texts if not t.replaced}
 
-    def empty(keep: bool) -> int:
-        for _, texts in said:
-            for t in texts:
-                if id(t) in free:
-                    t.part[t.key] = free[id(t)] if keep else ""
-        return len(encoded())
-
     # So much of each text, if it has it, is worth a message.
     least = 200
-    size = empty(keep=False)
-    first = 1 if said[0][0]["role"] == "system" and len(said) > 1 else 0
+    for _, found_texts in said:
+        for t in found_texts:
+            if id(t) in free:
+                t.part[t.key] = ""
+    needs = [
+        len(json.dumps(message, ensure_ascii=False, separators=(",", ":")))
+        + 1
+        + sum(min(len(free[id(t)]), least) for t in texts if id(t) in free)
+        for message, texts in said
+    ]
+    size = sum(needs)
     left_out = 0
-    while len(said) > first + 1:
-        wanted = sum(min(len(free[id(t)]), least) for _, ts in said for t in ts if id(t) in free)
-        if size + wanted <= LIMIT - 200:
-            break
-        message, _ = said.pop(first)
-        size -= len(json.dumps(message, ensure_ascii=False, separators=(",", ":"))) + 1
+    while len(said) - left_out > first + 1 and size > LIMIT - 200:
+        size -= needs[first + left_out]
         left_out += 1
     if left_out:
-        remark = f"({left_out} earlier messages left out)"
-        said.insert(first, ({"role": "system", "parts": [{"type": "text", "content": remark}]}, []))
+        start = first - 1 if skipped else first
+        said[start : first + left_out] = [_remark(skipped + left_out)]
     room = LIMIT - len(encoded())
     texts = sorted(
         ((_encoded(free[id(t)]), t) for _, ts in said for t in ts if id(t) in free),
@@ -392,10 +418,13 @@ class ModelCall:
         judge = _Judge(release)
         ids: dict[str, str] = {}
         said = []
+        start = self._start()
         for index, message in enumerate(self.got.messages):
+            if 0 < index < start:
+                continue
             mark = self.got.marks[index] if index < len(self.got.marks) else ()
             said.append(self._message(judge, message, mark, ids))
-        judge.messages(INPUT, [pair for pair in said if pair[0]["parts"]])
+        judge.messages(INPUT, [pair for pair in said if pair[0]["parts"]], max(start - 1, 0))
         calls = [
             {"id": call["id"], "function": {"name": call["name"], "arguments": call["arguments"]}}
             for _, call in sorted(self.calls.items())
@@ -405,6 +434,17 @@ class ModelCall:
             OUTPUT, [self._message(judge, answer, whole(self.data_class, self.got.release), ids)]
         )
         return judge.content()
+
+    def _start(self) -> int:
+        """The first message after the instructions that is looked at; the last one always is."""
+        messages = self.got.messages
+        start, chars = len(messages), 0
+        while start > 1 and len(messages) - start < MOST_MESSAGES:
+            if start < len(messages) and chars >= MOST_CHARS:
+                break
+            start -= 1
+            chars += _chars(messages[start])
+        return start
 
     def _message(
         self, judge: _Judge, message: dict[str, Any], mark: Mark, ids: dict[str, str]
@@ -440,6 +480,17 @@ class ModelCall:
             part = {"type": "tool_call", "id": number, "name": self.named(str(function["name"]))}
             add(part, "arguments", str(function["arguments"] or "{}"), origin)
         return {"role": message["role"], "parts": parts}, texts
+
+
+def _chars(message: dict[str, Any]) -> int:
+    """About as many characters as the message takes to judge."""
+    content = message.get("content") or ""
+    if isinstance(content, list):
+        content = "".join(str(p.get("text") or "") for p in content)
+    return min(len(content), LIMIT) + sum(
+        min(len(call["function"]["arguments"] or ""), LIMIT)
+        for call in message.get("tool_calls") or []
+    )
 
 
 def _release(mark: Mark) -> str:

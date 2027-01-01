@@ -152,8 +152,11 @@ class McpToolBox:
         session: sandbox.SandboxSession | None = None,
         sandbox_server: str = "",
         locale: str = "de",
+        quiet_errors: bool = False,
     ) -> None:
         self._service = service
+        # With a receiver of traces the log does not hold what a server says of an error.
+        self._quiet = quiet_errors
         # The knowledge map's refusal of a call (reason), asked at every call; None: not bound.
         self._bound = bound
         # The files of the conversation, for `search_files`.
@@ -331,7 +334,7 @@ class McpToolBox:
                 ref.tool,
                 exc.code,
                 # The words of the server may repeat what it was sent.
-                "" if exc.code == "rpc_error" else exc.detail,
+                "" if self._quiet and exc.code == "rpc_error" else exc.detail,
                 current_correlation_id(),
             )
             if search and exc.envelope in websearch.CODES:

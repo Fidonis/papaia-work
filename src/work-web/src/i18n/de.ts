@@ -1018,6 +1018,7 @@ export const de = {
   "telemetry.debug.about.what": "Die Traces aller neuen Antworten im Arbeitsplatz werden als Debug gekennzeichnet. Inhalte werden noch nicht aufgezeichnet. Es endet nach 7 Tagen, kurz nach der Installation schon nach 3, oder vorher von Hand.",
   "telemetry.debug.about.one": "Eine Person genügt. Das steht so im Prüfprotokoll.",
   "telemetry.debug.about.two": "Eine zweite Person mit der Rolle „Bestätigung“ muss es freigeben.",
+  "telemetry.debug.about.few": "Mit der Grenze „intern“ sind nur wenige Antworten lesbar, das ist kein Fehler. Geschwärzt wird jede Antwort, für die das Modell etwas Vertraulicheres gesehen hat, zum Beispiel was eine Person in den Einstellungen über sich schreibt, ein Projekt, eine Datei oder eine E-Mail, und jede mit eingeschaltetem Gedächtnis. Zeiten, Werkzeuge und Fehlercodes bleiben sichtbar.",
   "telemetry.debug.reason": "Begründung",
   "telemetry.debug.ask": "Freigabe beantragen",
   "telemetry.debug.start": "Einschalten",

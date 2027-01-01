@@ -1011,7 +1011,8 @@ async def _run(
             own_section=preset_section(*texts, locale, own=True) if own and texts else "",
             locale=locale,
             trace=trace,
-            text_class=state.settings.text_class,
+            # Without a receiver of traces nothing changes, and no class is kept.
+            text_class=state.settings.text_class if state.settings.traces_url else None,
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -1182,6 +1183,7 @@ async def _toolbox(
         bound=gate.refusal if gate is not None else None,
         sandbox_server=state.settings.sandbox_server,
         locale=locale,
+        quiet_errors=bool(state.settings.traces_url),
         session=SandboxSession(
             mcp,
             principal,
@@ -1296,6 +1298,7 @@ async def decide(
             own_presets=state.settings.own_presets,
             takes_over=await _takes_over(state, principal, conversation),
             tracer=state.tracer,
+            keeps_class=bool(state.settings.traces_url),
         )
         # The confirmed write runs even if its server is no longer switched on, but not on a
         # server below the conversation's class (`stream_turn`). No class filter here: the

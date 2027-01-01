@@ -480,13 +480,27 @@ def test_tel_20_what_a_step_waited_with_keeps_its_class(
 
 @pytest.mark.parametrize("decision", ["confirm", "decline"])
 def test_tel_05_a_decided_write_shows_arguments_without_the_key(
-    debugged: Factory, fake_llm: FakeLiteLLM, receiver: Receiver, decision: str
+    debugged: Factory,
+    fake_llm: FakeLiteLLM,
+    qdrant: FakeMcpServer,
+    receiver: Receiver,
+    decision: str,
 ) -> None:
+    """The workplace sets the key of a write itself: the id of a row of work-db."""
+    text = {"type": "string"}
+    schema = {"type": "object", "properties": {"q": text, "idempotency_key": text}}
+    next(t for t in qdrant.tools if t["name"] == "delete_collection")["inputSchema"] = schema
     client = debugged()
     cid = _started(client)
     on(client, cid)
     fake_llm.queue = [DELETES, ANSWERS]
-    _decide(client, cid, _say(client, cid), decision)
+    events = _say(client, cid)
+    _decide(client, cid, events, decision)
+    key = dict(events)["confirm.requested"]["id"]
+    if decision == "confirm":
+        assert qdrant.calls[-1][1] == {"q": MARKER, "idempotency_key": key}
+    flush(client)
+    assert key not in receiver.text() and "idempotency_key" not in receiver.text()
     chat, tool, last = calls(client, receiver)
     assert MARKER in chat[OUTPUT]
     assert json.loads(tool[ARGUMENTS]) == {"q": MARKER}
@@ -1110,15 +1124,18 @@ async def test_tel_05_without_a_check_no_content_is_sent() -> None:
     await sender.aclose()
 
 
-def test_tel_05_the_class_of_every_answer_is_kept(
-    debugged: Factory, fake_llm: FakeLiteLLM, qdrant: FakeMcpServer
+@pytest.mark.parametrize("url", [URL, ""])
+def test_tel_01_tel_05_the_class_of_every_answer_is_kept_where_there_is_a_receiver(
+    debugged: Factory, fake_llm: FakeLiteLLM, qdrant: FakeMcpServer, url: str
 ) -> None:
-    """Also without debug, so that an answer from before is not taken for one of a known class."""
-    client = debugged()
+    """Also without debug, so that an answer from before is not taken for one of a known class; but
+    not without a receiver, where nothing changes."""
+    client = debugged(traces_url=url)
     cid = _started(client)
     qdrant.result_class = "employee"
-    fake_llm.queue = [[tool_call(SEARCH, {"q": "x"}), USAGE, "[DONE]"], ANSWERS]
+    fake_llm.queue = [[tool_call(SEARCH, {"q": "x"}), USAGE, "[DONE]"], ANSWERS, DELETES, ANSWERS]
     _say(client, cid)
+    _decide(client, cid, _say(client, cid), "decline")
 
     async def read() -> list[tuple[str, str | None]]:
         async with client.app.state.work.db.sessionmaker() as db:  # type: ignore[attr-defined]
@@ -1126,4 +1143,71 @@ def test_tel_05_the_class_of_every_answer_is_kept(
             return [(m.role, m.data_class) for m in rows]
 
     found = client.portal.call(read)  # type: ignore[union-attr]
-    assert found == [("user", "internal"), ("assistant", "employee")]
+    roles = ["user", "assistant", "user", "assistant", "assistant"]
+    classes = ["internal", "employee", "internal", "employee", "employee"] if url else [None] * 5
+    assert found == list(zip(roles, classes, strict=True))
+
+
+@pytest.mark.parametrize("failure", ["refused", "in the stream", "of a tool server"])
+def test_tel_01_without_a_receiver_the_log_names_errors_as_before(
+    debugged: Factory,
+    fake_llm: FakeLiteLLM,
+    qdrant: FakeMcpServer,
+    logs: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    client = debugged(traces_url="")
+    cid = _started(client)
+    if failure == "refused":
+        fake_llm.status = 500
+    elif failure == "in the stream":
+        fake_llm.answer = [{"error": {"message": "upstream broke"}}]
+    else:
+        qdrant.call_error = {"message": "upstream broke", "code": -32000}
+        fake_llm.queue = [[tool_call(SEARCH, {"q": "x"}), "[DONE]"], ANSWERS]
+    _say(client, cid)
+    assert "upstream broke" in logs.text
+
+
+WORDS = "Ein Satz über die Lieferung, mit Zahlen wie 4711 und a/b. "
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        WORDS * 20_000,
+        "data:image/svg+xml,<svg x " * 40_000,
+        'src="data:image/svg+xml,<svg></svg>" ' * 30_000,
+        "data: " * 100_000,
+        ("a" * 239 + " ") * 4_000,
+        "A" * 1_000_000,
+        ("A" * 76 + "\n") * 12_000,
+        '"\n\\' * 300_000,
+        "👩🏽‍💻" * 200_000,
+    ],
+    ids=["words", "open svg", "svg", "data", "runs", "one run", "lines", "escapes", "joined"],
+)
+@pytest.mark.parametrize("count", [1, 20, 3_000])
+def test_tel_07_judging_very_long_content_does_not_hold_up_the_process(
+    text: str, count: int
+) -> None:
+    part = text[: max(len(text) // count, 300)]
+    source = asked(("system", text), *[("user", part)] * count, text=text)
+    tool = ToolCall({"q": text}, "r", "internal", text, "internal")
+    for content in (source, tool):
+        took = []
+        for _ in range(5):
+            began = time.perf_counter()
+            content_of(content)
+            took.append(time.perf_counter() - began)
+        assert min(took) < 0.05, took
+
+
+def test_tel_05_what_was_not_looked_at_is_counted() -> None:
+    many = [("user", f"Frage {n}") for n in range(1_000)]
+    got = json.loads(content_of(asked(("system", "Regeln"), *many)).fields[INPUT])
+    texts_ = [m["parts"][0]["content"] for m in got]
+    assert texts_[0] == "Regeln" and texts_[-1] == "Frage 999"
+    left_out = int(texts_[1].split()[0].strip("("))
+    assert left_out == 1_000 - (len(got) - 2)
+    assert texts_[2] == f"Frage {left_out}"

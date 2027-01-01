@@ -90,6 +90,7 @@ export function CentralDebugCard() {
         <summary>{t("telemetry.debug.about")}</summary>
         <p>{t("telemetry.debug.about.what")}</p>
         <p>{t(fourEyes ? "telemetry.debug.about.two" : "telemetry.debug.about.one")}</p>
+        <p>{t("telemetry.debug.about.few")}</p>
       </details>
       {failure ? <ErrorMessage failure={failure} /> : null}
       {!available ? <Notice tone="info">{t("telemetry.debug.off")}</Notice> : null}

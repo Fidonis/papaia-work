@@ -211,6 +211,8 @@ class PreparedTurn:
     # Where the texts of `context` came from, in the same order (`work_bff.trace_content`). Without
     # it nobody knows: the answer then has no known class, and a trace shows none of it.
     marks: list[Mark] = field(default_factory=list)
+    # The answer keeps its class: where there is a receiver of traces.
+    keeps_class: bool = False
 
 
 def sse(event: str, data: dict[str, Any]) -> bytes:
@@ -423,7 +425,8 @@ async def prepare_turn(
     of a project, the project's part in `locale` (`project`, `project_files`). `data_class` is
     the class of what this step adds (the person's input, a mailbox); the step carries at least
     the class the conversation already holds, and the conversation keeps it. `text_class` is that
-    of what the person types, kept with the message. The answer keeps the ids of `trace`, whose
+    of what the person types, kept with the message, as the answer then keeps its own; None without
+    a receiver of traces. The answer keeps the ids of `trace`, whose
     spans the caller releases once this has returned."""
     trace = trace or TurnTrace()
     async with sessionmaker() as db, db.begin():
@@ -590,6 +593,7 @@ async def prepare_turn(
             project_stamp=project.stamp if project and section else "",
             trace=trace,
             marks=[instructed, *earlier.marks],
+            keeps_class=text_class is not None,
         )
 
 
@@ -604,6 +608,7 @@ async def prepare_resume(
     own_presets: bool,
     takes_over: Callable[[str], tuple[str, str] | None] | None = None,
     tracer: Tracer | None = None,
+    keeps_class: bool = False,
 ) -> PreparedTurn:
     """The step after the person's decision on a write: a new answer that runs (or skips) the
     write and lets the model go on from where it stopped. The stored context holds the results
@@ -713,6 +718,7 @@ async def prepare_resume(
             project_stamp=project_stamp if project_stamp and section else "",
             trace=trace,
             marks=marks,
+            keeps_class=keeps_class,
         )
 
 
@@ -763,7 +769,8 @@ async def stream_turn(
             message.reasoning = "".join(reasoning) or None
             message.status = status
             message.error = error
-            message.data_class = answer_class
+            if turn.keeps_class:
+                message.data_class = answer_class
             message.prompt_tokens = usage.get("prompt_tokens")
             message.completion_tokens = usage.get("completion_tokens")
             for row_id in running:

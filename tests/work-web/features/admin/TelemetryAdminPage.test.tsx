@@ -183,6 +183,16 @@ describe("debug of all conversations", () => {
     expect(screen.getByRole("textbox", { name: /Begründung/ })).toHaveAccessibleDescription("Bitte keine Namen nennen.");
   });
 
+  it("explains on request why few answers can be read", async () => {
+    stored = { mode: "quality", central_debug: "on" };
+    debug = NONE;
+    setup(<TelemetryAdminPage />);
+    const text = await screen.findByText(/^Mit der Grenze „intern“ sind nur wenige Antworten lesbar/);
+    expect(text).not.toBeVisible();
+    await userEvent.click(screen.getByText("Was ist das?"));
+    expect(text).toBeVisible();
+  });
+
   it("says when the second person has no role of their own", async () => {
     stored = { mode: "quality", central_debug: "no_role" };
     setup(<TelemetryAdminPage />);
