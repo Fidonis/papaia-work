@@ -317,9 +317,13 @@ def create_app(
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
             tracer=tracer,
         )
+        releases = asyncio.create_task(trace_debug.watch(app.state.work))
         try:
             yield
         finally:
+            releases.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await releases
             # A file still being kept is left to the search server; its audit row is written
             # before the outbox closes.
             keeping = tuple(app.state.work.background)

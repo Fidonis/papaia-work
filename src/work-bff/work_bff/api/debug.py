@@ -14,7 +14,7 @@ from sqlalchemy import select
 from work_bff import trace_debug
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.db import Conversation
-from work_bff.guard import require_effect
+from work_bff.guard import acting_as, require_effect
 from work_bff.state import AppState, get_state
 from work_bff.trace_debug import Place
 
@@ -73,7 +73,8 @@ async def _on(state: AppState, principal: CurrentPrincipal, place: Place) -> Own
 
 
 async def _off(state: AppState, principal: CurrentPrincipal, place: Place) -> OwnDebug:
-    acting = await require_effect(state, principal, "set_own_debug_off", Effect.WRITE)
+    # Also while the platform is halted: a person can always end it.
+    acting = await acting_as(state, principal, "set_own_debug_off", Effect.WRITE)
     await trace_debug.switch_off(state, place, acting)
     return await _state(state, place)
 

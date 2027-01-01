@@ -844,9 +844,9 @@ class TraceDebugOwn(Base):
     # The period of the trace mode it belongs to: a change of the mode ends it.
     period: Mapped[int] = mapped_column(Integer)
     started_at: Mapped[datetime] = mapped_column(default=utcnow)
-    # Seconds since 1970, as the spans say it. Set once, never moved.
+    # Seconds since 1970, as the spans say it. Set once, never moved; for a conversation drawn.
     expires_at: Mapped[int] = mapped_column(BigInteger)
-    # When the person ended it; None: not by hand.
+    # When it ended, by hand or by itself; None while it stands.
     ended_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
