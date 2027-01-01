@@ -20,6 +20,7 @@ from papaia_kit.authz import Effect
 from sqlalchemy import delete, select
 from sqlalchemy.orm import undefer
 
+from work_bff import trace_debug
 from work_bff.analysis.context import ModelContext, build_context
 from work_bff.analysis.dataset import Cell, Limits, read_file
 from work_bff.analysis.views import (
@@ -244,6 +245,7 @@ async def delete_analysis(analysis_id: str, principal: CurrentPrincipal, state: 
                 object_ref={"type": "analysis", "id": analysis_id},
             ),
         )
+    await trace_debug.drop_deleted(state)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -272,6 +274,7 @@ async def delete_all_analyses(principal: CurrentPrincipal, state: State) -> Dele
         await state.audit.record(
             db, operation_event(acting.principal, acting.request, detail={"count": len(ids)})
         )
+    await trace_debug.drop_deleted(state)
     return DeletedCount(deleted=len(ids))
 
 

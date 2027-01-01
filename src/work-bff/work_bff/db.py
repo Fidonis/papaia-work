@@ -113,6 +113,20 @@ class Message(Base):
         JSON(none_as_null=True), default=None
     )
 
+    # Of an answer: its trace, the span of the answer in it and when that began
+    # (`work_bff.tracing`; migration 0011), and the period of the trace mode it was started in
+    # (migration 0012). The step after a decision on a write has the trace of the paused one.
+    # None: no trace.
+    trace_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    trace_span_id: Mapped[str | None] = mapped_column(String(16), default=None)
+    trace_started_ns: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    trace_period: Mapped[int | None] = mapped_column(Integer, default=None)
+    # The debug release the answer began under (`work_bff.trace_debug`; migration 0013).
+    trace_debug_id: Mapped[str | None] = mapped_column(String(36), default=None)
+    # Of an answer: how the person rated it, for their own view (`work_bff.ratings`; migration
+    # 0015). None: not rated, or taken back.
+    rating: Mapped[str | None] = mapped_column(String(8), default=None)  # up | down
+
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
 
@@ -794,6 +808,77 @@ class ConversationProject(Base):
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
+
+
+class TraceSetting(Base):
+    """What the installation records for the telemetry add-on (`work_bff.trace_mode`): one row, none
+    while nobody has changed the mode. A temporary release beside the mode is no state of this row.
+    """
+
+    __tablename__ = "trace_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    mode: Mapped[str] = mapped_column(String(16))  # off | quality
+    # Counts the changes of the mode: an answer goes on with its trace only in the period in
+    # which it began.
+    period: Mapped[int] = mapped_column(Integer)
+    changed_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class TraceDebugOwn(Base):
+    """Debug a person switched on for own conversations (`work_bff.trace_debug`): for one, or with a
+    row without a conversation for all, which then has a row for each conversation that came up.
+    Rows stay for a while after their end, so that the person can still pass the number on."""
+
+    __tablename__ = "trace_debug_own"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(255), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True, default=None
+    )
+    # Of a conversation that came up under "all": the row of that.
+    all_id: Mapped[str | None] = mapped_column(
+        ForeignKey("trace_debug_own.id", ondelete="CASCADE"), index=True, default=None
+    )
+    # Drawn at random for each conversation and each time it is switched on; None for "all", and
+    # for a conversation taken out of it before it had one.
+    number: Mapped[str | None] = mapped_column(String(8), unique=True, default=None)
+    # The period of the trace mode it belongs to: a change of the mode ends it.
+    period: Mapped[int] = mapped_column(Integer)
+    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # Seconds since 1970. Set once, never moved; the spans do not say it.
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    # When it ended, by hand or by itself; None while it stands.
+    ended_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class TraceDebugCentral(Base):
+    """A request for debug of all conversations of the workplace, its release and its end
+    (`work_bff.trace_central`). At most one has no end; the others are the record."""
+
+    __tablename__ = "trace_debug_central"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # Forgotten some time after the end, and with the data of the person who wrote it.
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # Persons are None once their data was erased.
+    requested_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    requested_by_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    requested_at: Mapped[datetime] = mapped_column(default=utcnow)
+    approved_by: Mapped[str | None] = mapped_column(String(255), default=None)
+    approved_by_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    approved_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Released by the person who asked for it, while `approvals.four_eyes` was off.
+    self_approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The period of the trace mode it belongs to, and from the release on its end in seconds since
+    # 1970. Set once, never moved.
+    period: Mapped[int | None] = mapped_column(Integer, default=None)
+    expires_at: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    ended_at: Mapped[datetime | None] = mapped_column(default=None)
+    # declined (also taken back) | lapsed | hand | expired | four_eyes | unreadable | mode
+    ended: Mapped[str | None] = mapped_column(String(16), default=None)
+    ended_by: Mapped[str | None] = mapped_column(String(255), default=None)
 
 
 class Database:

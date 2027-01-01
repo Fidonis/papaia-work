@@ -17,11 +17,12 @@ from papaia_kit.catalog import ServicesReader
 from papaia_kit.halt import PlatformHalted
 from papaia_kit.ui.prefs import JsonTransport, PreferencesClient
 
-from work_bff import __version__, retention
+from work_bff import __version__, retention, trace_central, trace_debug, trace_mode
 from work_bff.api import (
     analyses,
     catalog_widgets,
     conversations,
+    debug,
     files,
     frame,
     mail,
@@ -29,6 +30,7 @@ from work_bff.api import (
     mcp_admin,
     me,
     meta,
+    telemetry,
     voice,
 )
 from work_bff.api import (
@@ -71,8 +73,10 @@ from work_bff.mcp.service import McpService
 from work_bff.me import api as me_api
 from work_bff.me.access import MeGate
 from work_bff.presets.source import PresetSource
+from work_bff.ratings import open_ratings
 from work_bff.security import Crypto
 from work_bff.state import AppState
+from work_bff.tracing import open_tracer
 from work_bff.widgets import WidgetService
 
 logger = logging.getLogger("work_bff")
@@ -90,6 +94,7 @@ def create_app(
     me_keys: KeyProvider | None = None,
     prefs_transport: JsonTransport | None = None,
     extract_transport: httpx.AsyncBaseTransport | None = None,
+    traces_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     """The application. `me_keys` replaces the realm keys of papaia Me's tokens and
     `prefs_transport` the calls to the core service prefs (tests)."""
@@ -109,9 +114,6 @@ def create_app(
         web = load_web_assets(settings)
         db = Database(settings.database_url)
         await db.migrate()
-        recovered = await recover_interrupted(db.sessionmaker)
-        if recovered:
-            logger.info("marked %d interrupted answers as stopped", recovered)
         # Files uploaded and never sent.
         await file_store.sweep(db.sessionmaker)
         extractor = Extractor(settings.extract_url, transport=extract_transport)
@@ -134,6 +136,31 @@ def create_app(
             transport=llm_transport,
             names_file=settings.model_names_file,
         )
+        # One reader of the platform catalogue for the MCP directory, the frame
+        # and the four-eyes setting.
+        catalog = (
+            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
+        )
+        tracer = open_tracer(
+            settings.traces_url,
+            settings.traces_ca_file,
+            settings.traces_secret_file,
+            lambda: llm.configured,
+            transport=traces_transport,
+        )
+        await trace_mode.restore(db.sessionmaker, tracer)
+        await trace_debug.restore(db.sessionmaker, tracer)
+        await trace_central.restore(db.sessionmaker, tracer, catalog, settings)
+        ratings = open_ratings(
+            tracer,
+            settings.traces_url,
+            settings.traces_ca_file,
+            settings.ratings_secret_file,
+            transport=traces_transport,
+        )
+        recovered = await recover_interrupted(db.sessionmaker, tracer)
+        if recovered:
+            logger.info("marked %d interrupted answers as stopped", recovered)
         oidc = None
         if settings.auth_mode == "oidc":
             oidc = OIDCClient(
@@ -165,10 +192,6 @@ def create_app(
             idle_timeout=settings.session_idle_timeout,
         )
         keeper = SessionKeeper(sessions, oidc) if oidc is not None else None
-        # One reader of the platform catalogue for the MCP directory and the frame.
-        catalog = (
-            ServicesReader(settings.mcp_directory_file) if settings.mcp_directory_file else None
-        )
         mcp_service = McpService(
             settings=settings,
             sessionmaker=db.sessionmaker,
@@ -302,10 +325,20 @@ def create_app(
             erasure=erasure,
             prefs=prefs,
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
+            tracer=tracer,
+            ratings=ratings,
         )
+        watching = [asyncio.create_task(trace_debug.watch(app.state.work))]
+        if trace_central.usable(settings):
+            # Also what ended while the workplace was down.
+            await trace_central.tidy(app.state.work)
+            watching.append(asyncio.create_task(trace_central.watch(app.state.work)))
         try:
             yield
         finally:
+            for watcher in watching:
+                watcher.cancel()
+            await asyncio.gather(*watching, return_exceptions=True)
             # A file still being kept is left to the search server; its audit row is written
             # before the outbox closes.
             keeping = tuple(app.state.work.background)
@@ -336,6 +369,9 @@ def create_app(
                 await mail_service.aclose()
             if oidc is not None:
                 await oidc.aclose()
+            if ratings is not None:
+                await ratings.aclose()
+            await tracer.aclose()
             await db.dispose()
 
     app = FastAPI(
@@ -363,6 +399,8 @@ def create_app(
     app.include_router(mcp_admin.router)
     app.include_router(presets_api.router)
     app.include_router(own_presets_api.router)
+    app.include_router(telemetry.router)
+    app.include_router(debug.router)
     app.include_router(projects_api.router)
     app.include_router(preview_api.router)
     me_api.install(app)

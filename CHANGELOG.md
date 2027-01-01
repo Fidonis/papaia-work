@@ -8,6 +8,32 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Thumbs up and down on finished answers, only with a receiver of traces that also takes ratings
+  (`WORK_RATINGS_SECRET_FILE`, a secret of its own; off by default). A rating can be changed and
+  taken back. The receiver gets the id of the trace and the rating, nothing about the person; the
+  workplace keeps the rating with the answer for the person's own view and export. *Verwaltung ›
+  Telemetrie* says when the secret cannot be used. Migration 0015 adds the empty column
+  `messages.rating`.
+- *Verwaltung › Telemetrie* (`/admin/telemetry`), only with a receiver of traces: administrators
+  choose for the installation between "Qualität" (the default) and "Aus". "Aus" also ends the
+  traces of answers that are being written or wait for a confirmation. Each change is an audit row.
+  Migration 0012 adds the table `trace_settings` and the column `messages.trace_period`.
+- Debug of all conversations, prepared and not in use yet: an administrator asks for it with a
+  reason, a second person with the role `papaia-confirm` (`WORK_CONFIRM_ROLE`) releases it, or the
+  administrator alone while the platform's `approvals.four_eyes` is off. It ends after 7 days at
+  most. It stays hidden until the workplace shows a notice to everybody. Migration 0014 adds the
+  table `trace_debug_central`.
+- Debug of one's own conversations, only with a receiver of traces and for now only in the API
+  (`/api/v1/me/debug`, `/api/v1/conversations/{id}/debug`): for one or all, until switched off and
+  for 24 hours at most, with a random number per conversation to pass on. The traces name the
+  release; content is not recorded yet. Migration 0013 adds the table `trace_debug_own` and the
+  column `messages.trace_debug_id`.
+- *Verwaltung › Telemetrie* says when nothing is sent because the CA file or the secret file cannot
+  be used.
+- Traces of answers for a telemetry add-on (`WORK_TRACES_URL`, `WORK_TRACES_CA_FILE`,
+  `WORK_TRACES_SECRET_FILE`; off by default): each answer is one trace with its model calls and
+  tool calls, their times, outcomes and tokens, without content and without a person. An add-on
+  that is away never holds up an answer. Migration 0011 adds the ids of the trace to the answers.
 - A preview of web pages beside the conversation: a page of HTML in an answer is shown there,
   follows the changes asked for and can be copied or downloaded. It runs in a sandboxed frame
   without an origin, with a policy of its own: no script of the page and no access to the
@@ -28,6 +54,13 @@ All notable changes to this project are documented in this file. The format foll
   one, is written to the erasure journal. Migration 0009 adds the tables. An installation that
   replays the erasure journal with 0.6.0 or older cannot apply the lines of a project
   (Fidonis/papaia#912).
+
+### Changed
+
+- work-bff always runs with one worker process, also when `WEB_CONCURRENCY` is set: running answers
+  are held in its memory.
+- The message about a setting the workplace refuses at its start names the setting and the reason,
+  and no longer repeats the value, which may hold a secret.
 
 ## [0.6.0] - 2026-12-29
 

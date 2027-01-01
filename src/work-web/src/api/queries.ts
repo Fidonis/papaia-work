@@ -14,6 +14,7 @@ import type {
   CatalogWidgetData,
   CatalogWidgetInfo,
   CatalogWidgetList,
+  CentralDebug,
   Conversation,
   ConversationList,
   ConversationSummary,
@@ -40,6 +41,7 @@ import type {
   Profile,
   SearchResults,
   Selection,
+  Telemetry,
 } from "./types";
 
 export const keys = {
@@ -64,6 +66,8 @@ export const keys = {
   adminPresets: ["admin-presets"] as const,
   adminPreset: (id: string) => ["admin-presets", id] as const,
   presetOptions: ["admin-preset-options"] as const,
+  telemetry: ["admin-telemetry"] as const,
+  centralDebug: ["admin-telemetry", "debug"] as const,
   ownPresets: ["own-presets"] as const,
   ownPreset: (id: string) => ["own-presets", "preset", id] as const,
   ownPresetOptions: ["own-presets", "options"] as const,
@@ -513,6 +517,21 @@ export function useAdminPreset(id: string | undefined) {
     queryKey: keys.adminPreset(id ?? ""),
     queryFn: () => api<AdminPreset>(`/api/v1/admin/presets/${encodeURIComponent(id ?? "")}`),
     enabled: Boolean(id),
+  });
+}
+
+export function useTelemetry(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.telemetry,
+    queryFn: () => api<Telemetry>("/api/v1/admin/telemetry"),
+    enabled,
+  });
+}
+
+export function useCentralDebug() {
+  return useQuery({
+    queryKey: keys.centralDebug,
+    queryFn: () => api<CentralDebug>("/api/v1/admin/telemetry/debug"),
   });
 }
 

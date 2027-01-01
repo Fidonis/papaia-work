@@ -24,6 +24,7 @@ from work_bff.api.preset_schemas import ConversationPresetOut
 from work_bff.dashboard import Widget
 from work_bff.mail.model import Capabilities, Folder
 from work_bff.preferences import PersonalSettings
+from work_bff.ratings import Rating
 
 
 class MailInfo(BaseModel):
@@ -90,6 +91,9 @@ class Me(BaseModel):
     mail: MailInfo
     # The person may approve MCP servers (*Verwaltung > Werkzeuge*).
     admin: bool = False
+    # The page *Verwaltung > Telemetrie* is there for the person: an administrator, or who releases
+    # debug of all conversations, in an installation with a receiver of traces.
+    telemetry: bool = False
     mcp: McpInfo | None = None
     files: FilesInfo
     voice: VoiceInfo
@@ -347,6 +351,17 @@ class MessageOut(BaseModel):
     file_notes: list[FileNote] = Field(default_factory=list)
     # Of an answer: the tool servers chosen for its question.
     tool_picks: list[ToolPick] = Field(default_factory=list)
+    # Of an answer: the person can rate it now, and how they did (`work_bff.ratings`).
+    rateable: bool = False
+    rating: Literal["up", "down"] | None = None
+
+
+class MessageRating(BaseModel):
+    """The person's rating of an answer; `withdrawn` takes it back."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rating: Rating
 
 
 class FrameAction(BaseModel):

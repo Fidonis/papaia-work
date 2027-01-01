@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
-from work_bff import paging, preferences, projects, search
+from work_bff import paging, preferences, projects, ratings, search, trace_debug
 from work_bff.api.analyses import analysis_context
 from work_bff.api.mail import mail_context, mail_hint
 from work_bff.api.mcp import checked_selection
@@ -38,6 +38,7 @@ from work_bff.api.schemas import (
     MailView,
     MessageEdit,
     MessageOut,
+    MessageRating,
     MessageSend,
     MessageToolOut,
     ProjectRef,
@@ -390,6 +391,7 @@ async def delete_all_conversations(principal: CurrentPrincipal, state: State) ->
         await state.audit.record(
             db, operation_event(acting.principal, acting.request, detail={"count": deleted})
         )
+    await trace_debug.drop_deleted(state)
     return DeletedCount(deleted=deleted)
 
 
@@ -495,6 +497,7 @@ async def get_conversation(
         ids = [m.id for m in conversation.messages]
         tools = await _tool_lines(db, ids, state.settings)
         files = await _files(db, ids)
+        rateable = await ratings.rateable(db, state, conversation_id)
         messages = []
         for m in conversation.messages:
             error, error_class = message_error(m)
@@ -516,6 +519,9 @@ async def get_conversation(
                     ],
                     file_notes=[FileNote.model_validate(n) for n in m.file_notes or []],
                     tool_picks=[ToolPick.model_validate(p) for p in m.tool_picks or []],
+                    rateable=m.id in rateable,
+                    # Stored values are up|down.
+                    rating=m.rating if m.id in rateable else None,  # type: ignore[arg-type]
                 )
             )
         preset = await offer.kept(db, conversation_id)
@@ -731,6 +737,7 @@ async def delete_conversation(
             )
     if not getattr(result, "rowcount", 0):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    await trace_debug.drop_deleted(state)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -778,6 +785,22 @@ async def post_message(
         files=body.files,
         gone=request.is_disconnected,
     )
+
+
+@router.put("/{conversation_id}/messages/{message_id}/rating", response_model=MessageRating)
+async def rate_answer(
+    conversation_id: str,
+    message_id: str,
+    body: MessageRating,
+    principal: CurrentPrincipal,
+    state: State,
+) -> MessageRating:
+    """The person's rating of an answer. 404 for every answer that cannot be rated: one of another
+    person, without a trace, or not finished. No audit row: it would name who rated."""
+    await _owned(state, principal, conversation_id)
+    if not await ratings.rate(state, conversation_id, message_id, body.rating):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    return body
 
 
 @router.post("/{conversation_id}/messages/{message_id}/edit")
@@ -849,6 +872,7 @@ async def _run(
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
+        trace = await trace_debug.start(state, trace_debug.Place(principal.sub, conversation_id))
         if edit is not None:
             await check_edit(state.db.sessionmaker, conversation_id, edit)
         extra = await analysis_context(state, principal.sub, conversation_id, locale)
@@ -895,6 +919,7 @@ async def _run(
                 user=state.crypto.pseudonym(principal.sub),
                 usage=spent,
                 gate=gate,
+                trace=trace,
             )
             picks = await choice.unless_gone(gone, choosing)
         if gate is not None and state.mcp is not None and await state.llm.supports_tools(model):
@@ -978,6 +1003,7 @@ async def _run(
             tool_picks=picks,
             own_section=preset_section(*texts, locale, own=True) if own and texts else "",
             locale=locale,
+            trace=trace,
         )
         if edit is None or acting is None:
             turn = await prepare()
@@ -1065,6 +1091,7 @@ async def _bound_resume(
 
 
 def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> StreamingResponse:
+    turn.trace.release()
     events = stream_turn(
         turn,
         sessionmaker=state.db.sessionmaker,
@@ -1260,6 +1287,7 @@ async def decide(
             data_class=data_class,
             own_presets=state.settings.own_presets,
             takes_over=await _takes_over(state, principal, conversation),
+            tracer=state.tracer,
         )
         # The confirmed write runs even if its server is no longer switched on, but not on a
         # server below the conversation's class (`stream_turn`). No class filter here: the
