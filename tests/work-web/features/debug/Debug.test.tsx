@@ -130,7 +130,7 @@ describe("TEL-16: the notice of debug of all conversations", () => {
     notices = { ...NONE, central: CENTRAL };
     show();
     const notice = await screen.findByRole("region", { name: "Debug aller Gespräche" });
-    expect(notice).toHaveTextContent("Fragen, Antworten und Werkzeugaufrufe aller Nutzer");
+    expect(notice).toHaveTextContent("Fragen, Antworten, Werkzeugaufrufe und Anweisungen an das Modell werden bei allen Nutzern");
     expect(notice).toHaveTextContent("bis 08.01.2027, 15:00");
     expect(notice).toHaveTextContent("Einzelne Gespräche lassen sich derzeit nicht ausnehmen.");
     expect(within(notice).queryByRole("button")).not.toBeInTheDocument();
@@ -204,11 +204,66 @@ describe("TEL-16: the notice of debug of all conversations", () => {
   });
 });
 
+describe("TEL-16: what people are told is all there is", () => {
+  const words: Record<Locale, [string, RegExp[], RegExp]> = {
+    de: [
+      "Was wird aufgezeichnet?",
+      [/eigenen Angaben, Projektanweisungen, Tabellen sowie Texte aus Dateien und E-Mails/, /nach 14 Tagen gelöscht/, /kann sie lesen/],
+      /erst mit der Nummer erkennbar, außer es steht im Text/,
+    ],
+    en: [
+      "What is recorded?",
+      [/own details, project instructions, tables, and texts from files and mails/, /deleted after 14 days/, /can read them/],
+      /only with the number, unless a text says it/,
+    ],
+  };
+
+  it.each(["de", "en"] as const)("in every notice and before switching on (%s)", async (locale) => {
+    const [summary, all, number] = words[locale];
+    notices = { ...NONE, central: CENTRAL, own: { id: "a-1", expires_at: ON.expires_at!, seconds_left: DAY } };
+    own = ON;
+    const shown = show({ locale });
+    await waitFor(() => expect(screen.getAllByText(summary)).toHaveLength(3));
+    for (const opener of screen.getAllByText(summary)) {
+      for (const text of all) expect(opener.closest("details")).toHaveTextContent(text);
+    }
+    expect(screen.getAllByText(number)).toHaveLength(2);
+    shown.unmount();
+    notices = NONE;
+    own = OFF;
+    show({ locale });
+    const offer = await screen.findByText(locale === "de" ? "Problem melden: Debug einschalten" : "Report a problem: switch debug on");
+    for (const text of [...all, number]) expect(offer.closest("details")).toHaveTextContent(text);
+  });
+
+  it("says that debug of all goes on where one's own has ended", async () => {
+    notices = { ...NONE, central: CENTRAL };
+    own = { ...OFF, ended: "off", number: "12345678" };
+    show();
+    expect(await screen.findByText(/läuft weiter, auch für dieses/)).toBeInTheDocument();
+  });
+
+  it("is said by a screen reader in a region that was there before, without the time left", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { container } = show();
+    const region = container.querySelector<HTMLElement>('.debug-notices > [role="status"]')!;
+    expect(region).toBeEmptyDOMElement();
+    notices = { ...NONE, central: CENTRAL };
+    own = ON;
+    // Switched on in another window: this one finds it with the next look.
+    await act(() => vi.advanceTimersByTimeAsync(NOTICES_MS + 100));
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent("Debug aller Gespräche: Debug ist an.");
+    expect(screen.getByRole("region", { name: "Debug dieses Gesprächs" })).toBeInTheDocument();
+    for (const status of screen.getAllByRole("status")) expect(status).not.toHaveTextContent(/noch \d+/);
+  });
+});
+
 describe("TEL-15: the second person", () => {
   it("is led to the request that waits", async () => {
     notices = { ...NONE, waiting: true };
     show({ me: { telemetry: true } });
-    expect(await screen.findByText(/wartet auf Ihre Freigabe/)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Antrag auf Debug" })).toHaveTextContent(/wartet auf Ihre Freigabe/);
     expect(screen.getByRole("link", { name: "Antrag ansehen" })).toHaveAttribute("href", "/admin/telemetry");
   });
 
@@ -216,7 +271,7 @@ describe("TEL-15: the second person", () => {
     notices = { central: CENTRAL, own: null, waiting: true };
     show({ me: { telemetry: true }, path: "/admin/telemetry" });
     await waitFor(() => expect(central()).toBeInTheDocument());
-    expect(screen.queryByText(/wartet auf Ihre Freigabe/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Antrag auf Debug" })).not.toBeInTheDocument();
   });
 });
 

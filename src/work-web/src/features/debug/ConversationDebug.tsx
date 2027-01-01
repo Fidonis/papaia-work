@@ -15,7 +15,7 @@ import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { ErrorText, failureOf, type Failure } from "../../lib/errors";
 import { MEMORY_SWITCH } from "../chat/MemoryChoice";
-import { MemoryText } from "./DebugNotices";
+import { Recorded } from "./DebugNotices";
 import { DebugNumber, TimeLeft, useTimeLeft } from "./parts";
 import { useShown } from "./shown";
 
@@ -60,17 +60,26 @@ function Failed({ failure }: { failure: Failure | null }) {
 /** The state while it is on, above the composer. */
 export function ConversationDebugOn({ conversationId }: { conversationId: string }) {
   const debug = useConversationDebug(conversationId);
+  const { t } = useI18n();
   const data = debug.data;
-  if (!data?.active || !data.notice || data.seconds_left === null) return null;
+  const running = data?.active && data.notice && data.seconds_left !== null;
   return (
-    <Running
-      key={data.notice}
-      conversationId={conversationId}
-      debug={data}
-      notice={data.notice}
-      secondsLeft={data.seconds_left}
-      readAt={debug.dataUpdatedAt}
-    />
+    <>
+      {/* As in DebugNotices: there from the start, and without the time that is left. */}
+      <div role="status" className="pk-sr-only">
+        {running ? `${t("debug.here.label")}: ${t("debug.central.on")}` : ""}
+      </div>
+      {data?.notice && running ? (
+        <Running
+          key={data.notice}
+          conversationId={conversationId}
+          debug={data}
+          notice={data.notice}
+          secondsLeft={data.seconds_left ?? 0}
+          readAt={debug.dataUpdatedAt}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -107,7 +116,7 @@ function On({
     <section className="pk-alert debug-here" data-pk-tone="info" aria-label={t("debug.here.label")}>
       <Icon name="info" />
       <div className="pk-message-text">
-        <p role="status" id={focusId(conversationId)} tabIndex={-1}>
+        <p id={focusId(conversationId)} tabIndex={-1}>
           <strong>{t("debug.here.on")}</strong> {t("debug.here.until")}{" "}
           <Moment value={debug.expires_at} /> (<TimeLeft left={left} />)
         </p>
@@ -121,9 +130,8 @@ function On({
         <MemoryHint conversationId={conversationId} />
         <details>
           <summary>{t("debug.about")}</summary>
-          <p>{t("debug.own.about")}</p>
+          <Recorded upTo="personal" who="debug.own.about.who" />
           <p>{t("debug.about.from")}</p>
-          <MemoryText />
         </details>
       </div>
     </section>
@@ -156,7 +164,8 @@ function MemoryHint({ conversationId }: { conversationId: string }) {
 export function ConversationDebugOff({ conversationId }: { conversationId: string }) {
   const { t } = useI18n();
   const data = useConversationDebug(conversationId).data;
-  const all = useDebugNotices().data?.own ?? null;
+  const notices = useDebugNotices().data;
+  const all = notices?.own ?? null;
   const { busy, failure, send } = useSwitch(conversationId);
   const [scope, setScope] = useState<Scope>("one");
   const group = useId();
@@ -168,11 +177,13 @@ export function ConversationDebugOff({ conversationId }: { conversationId: strin
           {t(`debug.ended.${data.ended}`)} {data.number ? <DebugNumber value={data.number} /> : null}
         </p>
       ) : null}
+      {data.ended && notices?.central ? <p>{t("debug.central.also")}</p> : null}
       {data.ended && all ? <p>{t("debug.ended.once")}</p> : null}
       {data.available ? (
         <details>
           <summary>{t(data.ended ? "debug.again" : "debug.offer")}</summary>
-          <p>{t("debug.own.about")}</p>
+          <p>{t("debug.own.about.start")}</p>
+          <Recorded upTo="personal" who="debug.own.about.who" />
           {all ? null : (
             <fieldset>
               <legend>{t("debug.scope")}</legend>
@@ -191,7 +202,6 @@ export function ConversationDebugOff({ conversationId }: { conversationId: strin
               {scope === "all" ? <p id={`${group}-merge`}>{t("debug.own.all.merge")}</p> : null}
             </fieldset>
           )}
-          <MemoryText />
           <Button size="sm" busy={busy} onClick={() => void send("PUT", all ? "one" : scope)}>
             {t("debug.start")}
           </Button>

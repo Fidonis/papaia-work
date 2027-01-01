@@ -558,8 +558,9 @@ export function useConversationDebug(id: string) {
     queryFn: () => quietly<OwnDebug>(`/api/v1/conversations/${id}/debug`),
     enabled: there,
     staleTime: 0,
-    // While it is on: it may end in another window or with the mode of the installation.
-    refetchInterval: (query) => (query.state.data?.active ? NOTICES_MS : false),
+    // It may be switched on, and end, in another window.
+    refetchInterval: NOTICES_MS,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
 }
