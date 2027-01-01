@@ -1,5 +1,5 @@
 """Debug of one's own conversations: a release of the traces (`work_bff.tracing`) a person gives
-for one conversation or for all of their own. It ends by hand, after 24 hours at most, or with a
+for one conversation or for all of their own. It ends by hand, after 24 hours, or with a
 change of the trace mode; `off` allows none. Only answers that begin after it was switched on belong
 to it.
 
@@ -7,9 +7,8 @@ Each conversation has a number of its own for each time it is switched on, drawn
 person passes it on, and it is the only way from them to the trace, which names nobody. One number
 for all conversations of a person would be a pseudonym.
 
-The end is in every span as well. It is therefore drawn for each conversation, up to an hour before
-the 24 hours are over: one end for all conversations would show which belong together, and the exact
-24 hours would lead to the audit row of the switch.
+The end is not in the spans: all conversations of a person may share it, and it leads to the audit
+row of the switch. What they say instead comes from the end of the span (`tracing._shown_until`).
 
 work-db holds the state; `Tracer.releases` those in effect, for the spans of answers under way.
 """
@@ -21,7 +20,6 @@ import logging
 import secrets
 from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import HTTPException, status
@@ -38,10 +36,6 @@ from work_bff.tracing import Release, Tracer, TurnTrace
 logger = logging.getLogger(__name__)
 
 LASTS_SECONDS = 24 * 3600
-# The end of each conversation is moved forward by a random part of the first and by the second,
-# which leaves room for a receiver whose clock is behind: it takes no end beyond 24 hours.
-SPREAD_SECONDS = 3540
-RESERVE_SECONDS = 60
 # How long a number is kept after the end: as long as the receiver may keep content.
 KEPT_SECONDS = 14 * 24 * 3600
 WATCH_SECONDS = 60.0
@@ -89,28 +83,11 @@ async def _find(db: AsyncSession, tracer: Tracer, place: Place) -> _Found:
     return _Found(row, every)
 
 
-def _moment() -> datetime:
-    """Now, by the clock the end is measured with: the two are compared (`look`)."""
-    return datetime.fromtimestamp(tracing.clock(), UTC)
-
-
 async def _draw(db: AsyncSession) -> str:
     while True:
         number = f"{secrets.randbelow(10**8):08d}"
         if await db.scalar(select(TraceDebugOwn.id).where(TraceDebugOwn.number == number)) is None:
             return number
-
-
-def _ends(covered: TraceDebugOwn | None, *, drawn: bool) -> int:
-    """The end of a row that begins now, never after that of "all", which no span holds."""
-    now = tracing.clock()
-    if not drawn:
-        return now + LASTS_SECONDS
-    latest = now + LASTS_SECONDS - RESERVE_SECONDS
-    if covered is not None:
-        latest = min(latest, covered.expires_at)
-    # In the last second of "all" nothing is left: what begins then has ended already.
-    return latest - secrets.randbelow(max(1, min(SPREAD_SECONDS, latest - now)))
 
 
 def _hold(tracer: Tracer, row: TraceDebugOwn) -> None:
@@ -130,7 +107,7 @@ async def _add(
         all_id=covered.id if covered is not None else None,
         number=await _draw(db) if place.conversation_id is not None else None,
         period=tracer.period,
-        expires_at=_ends(covered, drawn=place.conversation_id is not None),
+        expires_at=covered.expires_at if covered else tracing.clock() + LASTS_SECONDS,
     )
     db.add(row)
     return row
@@ -160,7 +137,7 @@ async def restore(sessionmaker: async_sessionmaker[AsyncSession], tracer: Tracer
         for row in await db.scalars(query):
             _hold(tracer, row)
             if not _stands(tracer, row):
-                row.ended_at = _moment()
+                row.ended_at = tracing.moment()
 
 
 async def _forget(db: AsyncSession) -> None:
@@ -194,19 +171,23 @@ async def tidy(state: AppState) -> None:
         query = select(TraceDebugOwn).where(TraceDebugOwn.ended_at.is_(None))
         for row in await db.scalars(query):
             if not _stands(state.tracer, row):
-                row.ended_at = _moment()
+                row.ended_at = tracing.moment()
+                state.tracer.ended.pop(row.id, None)
         await _forget(db)
+        await trace_central.forget(db)
         await _drop_deleted(db, state.tracer)
 
 
 async def watch(state: AppState) -> None:
     """A loop of its own, because that of `retention` runs only with a retention period and once a
-    day. Without a receiver it goes on only until the last number is forgotten."""
+    day. Without a receiver it goes on only until the last number and the last reason of
+    `trace_central` are forgotten."""
 
     async def once() -> bool:
         if not state.settings.traces_url:
             async with state.db.sessionmaker() as db:
-                if await db.scalar(select(TraceDebugOwn.id).limit(1)) is None:
+                kept = await db.scalar(select(TraceDebugOwn.id).limit(1))
+                if kept is None and not await trace_central.keeps_reasons(db):
                     return False
         await tidy(state)
         return True
@@ -299,7 +280,7 @@ async def _switch_off(state: AppState, place: Place, acting: Acting) -> None:
                 row.number = None
                 ended.append(row)
             for row in ended:
-                row.ended_at = _moment()
+                row.ended_at = tracing.moment()
             if ended:
                 await _record(state, db, acting, place)
         for row in ended:

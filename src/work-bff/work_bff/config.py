@@ -531,17 +531,6 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _check_confirm_role(self) -> Settings:
-        # Otherwise every administrator, or everybody, could be the second person.
-        role = self.confirm_role.strip()
-        if not role or role in (self.admin_role, self.user_role):
-            raise ValueError(
-                "WORK_CONFIRM_ROLE must be a role of its own, other than WORK_ADMIN_ROLE and "
-                "WORK_USER_ROLE"
-            )
-        return self
-
-    @model_validator(mode="after")
     def _check_oidc(self) -> Settings:
         if self.auth_mode == "oidc" and not (self.oidc_issuer and self.oidc_client_secret):
             raise ValueError(

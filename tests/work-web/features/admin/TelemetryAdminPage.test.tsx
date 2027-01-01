@@ -133,7 +133,7 @@ describe("debug of all conversations", () => {
   });
 
   it("is asked for with a reason", async () => {
-    stored = { mode: "quality", central_debug: true };
+    stored = { mode: "quality", central_debug: "on" };
     debug = NONE;
     setup(<TelemetryAdminPage />);
     const ask = await screen.findByRole("button", { name: "Freigabe beantragen" });
@@ -167,8 +167,24 @@ describe("debug of all conversations", () => {
     await waitFor(() => expect(written().at(-1)?.method).toBe("DELETE"));
   });
 
+  it("names the reason only while it is kept, and asks for no names in it", async () => {
+    stored = { mode: "quality", central_debug: "on" };
+    debug = { ...NONE, latest: { ...OPEN, state: "ended", reason: null, ended: "unreadable" } };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/^Beendet: Die Vier-Augen-Einstellung war nicht lesbar/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Begründung: /)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Begründung/ })).toHaveAccessibleDescription("Bitte keine Namen nennen.");
+  });
+
+  it("says when the second person has no role of their own", async () => {
+    stored = { mode: "quality", central_debug: "no_role" };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/WORK_CONFIRM_ROLE/)).toBeInTheDocument();
+    expect(screen.queryByText("Zentrales Debug")).not.toBeInTheDocument();
+  });
+
   it("says that one person is enough, and cannot be asked for in the mode off", async () => {
-    stored = { mode: "off", central_debug: true };
+    stored = { mode: "off", central_debug: "on" };
     debug = { ...NONE, four_eyes: false, available: false };
     setup(<TelemetryAdminPage />, { locale: "en" });
     expect(await screen.findByText("There is no debug in the mode “Off”.")).toBeInTheDocument();

@@ -1,0 +1,250 @@
+{
+  "name": "own-release-too-long",
+  "requirement": "TEL-20",
+  "description": "An own release ends after 24 hours at most.",
+  "message": "trace",
+  "expected": "redact",
+  "checked_at": 1798797600,
+  "central_max_class": "internal",
+  "refused_by": "clock",
+  "data": {
+    "resourceSpans": [
+      {
+        "resource": {
+          "attributes": [
+            {
+              "key": "service.name",
+              "value": {
+                "stringValue": "work-bff"
+              }
+            }
+          ]
+        },
+        "scopeSpans": [
+          {
+            "scope": {
+              "name": "papaia-work"
+            },
+            "spans": [
+              {
+                "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+                "spanId": "b7ad6b7169203331",
+                "parentSpanId": "00f067aa0ba902b7",
+                "name": "chat",
+                "kind": 1,
+                "startTimeUnixNano": "1798797540000000000",
+                "endTimeUnixNano": "1798797540900000000",
+                "attributes": [
+                  {
+                    "key": "papaia.mode",
+                    "value": {
+                      "stringValue": "debug"
+                    }
+                  },
+                  {
+                    "key": "papaia.outcome",
+                    "value": {
+                      "stringValue": "ok"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.operation.name",
+                    "value": {
+                      "stringValue": "chat"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.request.model",
+                    "value": {
+                      "stringValue": "papaia-chat"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.usage.input_tokens",
+                    "value": {
+                      "intValue": "321"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.usage.output_tokens",
+                    "value": {
+                      "intValue": "45"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.scope",
+                    "value": {
+                      "stringValue": "own"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.expires_at",
+                    "value": {
+                      "intValue": "1798884001"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.max_class",
+                    "value": {
+                      "stringValue": "personal"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.number",
+                    "value": {
+                      "stringValue": "40718263"
+                    }
+                  },
+                  {
+                    "key": "papaia.data_class",
+                    "value": {
+                      "stringValue": "internal"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.input.messages",
+                    "value": {
+                      "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"What is ZEBRA-7731?\"}]}]"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.output.messages",
+                    "value": {
+                      "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"ZEBRA-7731 is a test word.\"}], \"finish_reason\": \"stop\"}]"
+                    }
+                  }
+                ],
+                "status": {
+                  "code": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "result": {
+    "resourceSpans": [
+      {
+        "resource": {
+          "attributes": [
+            {
+              "key": "service.name",
+              "value": {
+                "stringValue": "work-bff"
+              }
+            }
+          ]
+        },
+        "scopeSpans": [
+          {
+            "scope": {
+              "name": "papaia-work"
+            },
+            "spans": [
+              {
+                "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+                "spanId": "b7ad6b7169203331",
+                "parentSpanId": "00f067aa0ba902b7",
+                "name": "chat",
+                "kind": 1,
+                "startTimeUnixNano": "1798797540000000000",
+                "endTimeUnixNano": "1798797540900000000",
+                "attributes": [
+                  {
+                    "key": "papaia.mode",
+                    "value": {
+                      "stringValue": "debug"
+                    }
+                  },
+                  {
+                    "key": "papaia.outcome",
+                    "value": {
+                      "stringValue": "ok"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.operation.name",
+                    "value": {
+                      "stringValue": "chat"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.request.model",
+                    "value": {
+                      "stringValue": "papaia-chat"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.usage.input_tokens",
+                    "value": {
+                      "intValue": "321"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.usage.output_tokens",
+                    "value": {
+                      "intValue": "45"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.scope",
+                    "value": {
+                      "stringValue": "own"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.expires_at",
+                    "value": {
+                      "intValue": "1798801200"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.max_class",
+                    "value": {
+                      "stringValue": "personal"
+                    }
+                  },
+                  {
+                    "key": "papaia.debug.number",
+                    "value": {
+                      "stringValue": "40718263"
+                    }
+                  },
+                  {
+                    "key": "papaia.data_class",
+                    "value": {
+                      "stringValue": "internal"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.input.messages",
+                    "value": {
+                      "stringValue": "Hier ist etwas passiert. Der Inhalt wird wegen der Vertraulichkeitsstufe „intern“ nicht angezeigt."
+                    }
+                  },
+                  {
+                    "key": "gen_ai.output.messages",
+                    "value": {
+                      "stringValue": "Hier ist etwas passiert. Der Inhalt wird wegen der Vertraulichkeitsstufe „intern“ nicht angezeigt."
+                    }
+                  },
+                  {
+                    "key": "papaia.redaction.reason",
+                    "value": {
+                      "stringValue": "no_release"
+                    }
+                  }
+                ],
+                "status": {
+                  "code": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -24,7 +24,7 @@ def _apply(conn: Connection) -> None:
         "trace_debug_central",
         MetaData(),
         Column("id", String(36), primary_key=True),
-        Column("reason", Text, nullable=False),
+        Column("reason", Text, nullable=True),
         Column("requested_by", String(255), nullable=True),
         Column("requested_by_name", String(255), nullable=True),
         Column("requested_at", DateTime(timezone=True), nullable=False),

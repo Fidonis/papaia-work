@@ -34,8 +34,9 @@ class TelemetryMode(BaseModel):
 class Telemetry(TelemetryMode):
     # The file that cannot be used, while nothing is sent for that reason.
     resting: Problem | None = None
-    # There is debug of all conversations (`…/debug`).
-    central_debug: bool | None = None
+    # There is debug of all conversations (`…/debug`), or there would be if the second person had a
+    # role of their own (WORK_CONFIRM_ROLE).
+    central_debug: Literal["on", "no_role"] | None = None
 
 
 def _with_receiver(
@@ -51,10 +52,13 @@ State = Annotated[AppState, Depends(_with_receiver)]
 
 
 def _telemetry(state: AppState) -> Telemetry:
+    central: Literal["on", "no_role"] | None = None
+    if trace_central.delivered(state.settings):
+        central = "on" if trace_central.has_role(state.settings) else "no_role"
     return Telemetry(
         mode=state.tracer.mode,
         resting=state.tracer.resting(),
-        central_debug=trace_central.NOTICE_SHOWN or None,
+        central_debug=central,
     )
 
 
@@ -85,7 +89,8 @@ class DebugRequest(BaseModel):
 class DebugRequestOut(BaseModel):
     id: str
     state: Literal["open", "active", "declined", "ended"]
-    reason: str
+    # None some time after the end, and once the data of the person was erased.
+    reason: str | None
     # None once the data of that person was erased.
     requested_by: str | None
     requested_at: AwareDatetime

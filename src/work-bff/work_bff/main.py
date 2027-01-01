@@ -149,7 +149,7 @@ def create_app(
         )
         await trace_mode.restore(db.sessionmaker, tracer)
         await trace_debug.restore(db.sessionmaker, tracer)
-        await trace_central.restore(db.sessionmaker, tracer, catalog)
+        await trace_central.restore(db.sessionmaker, tracer, catalog, settings)
         recovered = await recover_interrupted(db.sessionmaker, tracer)
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
@@ -320,7 +320,7 @@ def create_app(
             tracer=tracer,
         )
         watching = [asyncio.create_task(trace_debug.watch(app.state.work))]
-        if settings.traces_url and trace_central.NOTICE_SHOWN:
+        if trace_central.usable(settings):
             # Also what ended while the workplace was down.
             await trace_central.tidy(app.state.work)
             watching.append(asyncio.create_task(trace_central.watch(app.state.work)))

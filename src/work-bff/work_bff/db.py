@@ -844,7 +844,7 @@ class TraceDebugOwn(Base):
     # The period of the trace mode it belongs to: a change of the mode ends it.
     period: Mapped[int] = mapped_column(Integer)
     started_at: Mapped[datetime] = mapped_column(default=utcnow)
-    # Seconds since 1970, as the spans say it. Set once, never moved; for a conversation drawn.
+    # Seconds since 1970. Set once, never moved; the spans do not say it.
     expires_at: Mapped[int] = mapped_column(BigInteger)
     # When it ended, by hand or by itself; None while it stands.
     ended_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -857,7 +857,8 @@ class TraceDebugCentral(Base):
     __tablename__ = "trace_debug_central"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    reason: Mapped[str] = mapped_column(Text)
+    # Forgotten some time after the end, and with the data of the person who wrote it.
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
     # Persons are None once their data was erased.
     requested_by: Mapped[str | None] = mapped_column(String(255), default=None)
     requested_by_name: Mapped[str | None] = mapped_column(String(255), default=None)
@@ -867,12 +868,12 @@ class TraceDebugCentral(Base):
     approved_at: Mapped[datetime | None] = mapped_column(default=None)
     # Released by the person who asked for it, while `approvals.four_eyes` was off.
     self_approved: Mapped[bool] = mapped_column(Boolean, default=False)
-    # From the release on: the period of the trace mode it belongs to, and its end in seconds since
+    # The period of the trace mode it belongs to, and from the release on its end in seconds since
     # 1970. Set once, never moved.
     period: Mapped[int | None] = mapped_column(Integer, default=None)
     expires_at: Mapped[int | None] = mapped_column(BigInteger, default=None)
     ended_at: Mapped[datetime | None] = mapped_column(default=None)
-    # declined (also taken back) | hand | expired | four_eyes | mode
+    # declined (also taken back) | lapsed | hand | expired | four_eyes | unreadable | mode
     ended: Mapped[str | None] = mapped_column(String(16), default=None)
     ended_by: Mapped[str | None] = mapped_column(String(255), default=None)
 

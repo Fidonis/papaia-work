@@ -28,10 +28,16 @@ export function TelemetryAdminPage() {
     <section className="page">
       <div className="page-inner narrow">
         {telemetry.data ? <ModeCard stored={telemetry.data} /> : null}
-        {!admin || telemetry.data?.central_debug ? <CentralDebugCard /> : null}
+        {telemetry.data?.central_debug === "no_role" ? <NoRole /> : null}
+        {!admin || telemetry.data?.central_debug === "on" ? <CentralDebugCard /> : null}
       </div>
     </section>
   );
+}
+
+function NoRole() {
+  const { t } = useI18n();
+  return <Notice tone="warning">{t("telemetry.debug.noRole")}</Notice>;
 }
 
 function ModeCard({ stored }: { stored: Telemetry }) {

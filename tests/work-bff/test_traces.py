@@ -172,6 +172,13 @@ def test_tel_02_examples_of_the_contract_pass_the_reference_rule(name: str) -> N
     assert tracecontract.filtered(body, example["checked_at"], "internal") == body
 
 
+def test_tel_20_the_reference_rule_replaces_the_end_of_a_release_of_ones_own() -> None:
+    example = tracecontract.load("examples/own-release-too-long.json")
+    body = tracecontract.flatten(example["data"])
+    passed = tracecontract.filtered(body, example["checked_at"], "internal")
+    assert passed == tracecontract.flatten(example["result"])
+
+
 # --- one trace per answer --------------------------------------------------------------------
 
 

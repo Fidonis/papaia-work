@@ -48,6 +48,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -85,6 +86,7 @@ _SECRET = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _INTERNAL = 1
 _STATUS_OK, _STATUS_ERROR = 1, 2
 _MAX_COUNT = 10**9
+_HOUR_NS = 3600 * 10**9
 # The contract's code: a technical name, no address, account id or pseudonym.
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/+-]*")
 _NO_CODE = re.compile(r"://|[0-9a-fA-F]{16}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -128,6 +130,18 @@ def clock() -> int:
     return int(time.time())
 
 
+def moment() -> datetime:
+    """Now by the same clock, for what is stored beside the end of a release."""
+    return datetime.fromtimestamp(clock(), UTC)
+
+
+def _shown_until(ended_ns: int) -> int:
+    """`papaia.debug.expires_at` with the scope `own`: the next full hour after the end of the span,
+    plus one hour. Not the end of the release, which all conversations of a person may share and
+    which leads to the audit row of the switch. That stays here (`Tracer.standing`)."""
+    return (-(-ended_ns // _HOUR_NS) + 1) * 3600
+
+
 async def repeat(once: Callable[[], Awaitable[bool]], seconds: float, what: str) -> None:
     """Runs `once` every so many seconds until it says there is nothing more to do. An outage is
     logged when it begins and when it is over, not each time."""
@@ -151,7 +165,7 @@ async def repeat(once: Callable[[], Awaitable[bool]], seconds: float, what: str)
 @dataclass(frozen=True, slots=True)
 class Release:
     """A debug release in effect: until when it stands and up to which class content may show. Its
-    end is set once, when it begins."""
+    end is set once, when it begins; only with the scope `central` the spans name it."""
 
     id: str
     scope: Literal["own", "central"]
@@ -159,14 +173,16 @@ class Release:
     max_class: Literal["internal", "personal"]
     # `own` only, of one conversation: what the person passes on to have the trace found.
     number: str = ""
-    # A further condition, asked for each span; None for none.
-    stands: Callable[[], bool] | None = None
+    # A further condition, asked for each span: what ends the release, empty while nothing does.
+    against: Callable[[], str] = str
 
-    def fields(self) -> dict[str, str | int]:
+    def fields(self, ended_ns: int) -> dict[str, str | int]:
+        """What a span that ended at `ended_ns` says of it."""
+        own = self.scope == "own"
         number = {"papaia.debug.number": self.number} if self.number else {}
         return {
             "papaia.debug.scope": self.scope,
-            "papaia.debug.expires_at": self.expires_at,
+            "papaia.debug.expires_at": _shown_until(ended_ns) if own else self.expires_at,
             "papaia.debug.max_class": self.max_class,
             **number,
         }
@@ -415,10 +431,12 @@ class TurnTrace:
         sender = self._sender
         if sender is None:
             return
+        # The clock may have been set back meanwhile.
+        ended_ns = max(started_ns, time.time_ns())
         release = self.tracer.standing(self.debug_id) if self.tracer is not None else None
         mode: dict[str, str | int] = {"papaia.mode": QUALITY}
         if release is not None:
-            mode = {"papaia.mode": "debug", **release.fields()}
+            mode = {"papaia.mode": "debug", **release.fields(ended_ns)}
         values = {**mode, "papaia.outcome": ending.outcome, **fields}
         if ending.error:
             values["error.type"] = _code(ending.error, _ERROR_MAX)
@@ -429,8 +447,7 @@ class TurnTrace:
             "name": name,
             "kind": _INTERNAL,
             "startTimeUnixNano": str(started_ns),
-            # The clock may have been set back meanwhile.
-            "endTimeUnixNano": str(max(started_ns, time.time_ns())),
+            "endTimeUnixNano": str(ended_ns),
             "attributes": [{"key": k, "value": _otlp(v)} for k, v in values.items()],
             "status": {"code": _STATUS_ERROR if ending.outcome == "failed" else _STATUS_OK},
         }
@@ -481,6 +498,8 @@ class Tracer:
         self.period = 1
         # The debug releases in effect, by id.
         self.releases: dict[str, Release] = {}
+        # What ended a release, as `standing` found it, until it is written down.
+        self.ended: dict[str, str] = {}
         # Why nothing can be sent although a receiver is configured.
         self.problem: Problem | None = None
 
@@ -493,6 +512,7 @@ class Tracer:
         releases end with it."""
         self.mode, self.period = mode, period
         self.releases.clear()
+        self.ended.clear()
         if self.sender is not None:
             await self.sender.discard()
 
@@ -501,8 +521,10 @@ class Tracer:
         release = self.releases.get(release_id)
         if release is None:
             return None
-        if release.expires_at <= clock() or (release.stands is not None and not release.stands()):
+        why = "expired" if release.expires_at <= clock() else release.against()
+        if why:
             del self.releases[release_id]
+            self.ended[release_id] = why
             return None
         return release
 
