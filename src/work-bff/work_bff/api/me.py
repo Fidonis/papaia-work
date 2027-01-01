@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from work_bff import dashboard, preferences
+from work_bff import dashboard, preferences, trace_central, trace_debug
 from work_bff.api.schemas import (
     DashboardOut,
     FilesInfo,
@@ -80,6 +80,7 @@ def _with_prefs(
 
 @router.get("", response_model=Me)
 async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
+    admin = state.settings.admin_role in principal.roles
     return Me(
         sub=principal.sub,
         name=principal.name,
@@ -95,7 +96,10 @@ async def me(request: Request, principal: CurrentPrincipal, state: State) -> Me:
             outlook=state.mail is not None and state.mail.microsoft is not None,
             plaintext=state.settings.mail_allow_plaintext,
         ),
-        admin=state.settings.admin_role in principal.roles,
+        admin=admin,
+        telemetry=(admin and bool(state.settings.traces_url))
+        or trace_central.rights(state, principal).any,
+        debug=trace_debug.there(state.settings),
         mcp=McpInfo(
             credentials=state.mcp.credentials is not None,
             max_tools=state.settings.mcp_max_tools,

@@ -7,6 +7,8 @@
 # - scripts/browser/csp-check.mjs: the same pages and /_kit/specimen, light and dark, under the
 #   Content Security Policy nginx sends in production (the kit's checks bypass it); any
 #   violation fails;
+# - scripts/browser/notice-check.mjs: with the notice of debug at 1440 × 900, 390 × 844 and
+#   320 × 640, that it is in view and the conversation below it stays usable;
 # - pk-conform --design: the kit's design rules (contract/design-review.md) over the same pages
 #   at 1440 × 900 and 390 × 844 (and reflow at 320 × 640), light and dark. Every finding fails
 #   the run. PK_DESIGN_GATE=0 reports only, for a local look at work in progress: findings do
@@ -130,6 +132,12 @@ csp=0
 node scripts/browser/csp-check.mjs --base-url "$base" "${audit_pages[@]}" --themes light,dark \
   --storage-state "$state" --report "$reports/csp.json" || csp=$?
 
+# The notice of debug at three sizes of a window; the pictures are in the reports.
+notice=0
+node scripts/browser/notice-check.mjs --base-url "$base" --page / \
+  --page "$(grep -m 1 -E '^/c/[^/]+$' "$pages")" --storage-state "$state" \
+  --pictures "$reports" || notice=$?
+
 design=0
 node .pk/package/bin/pk-conform.ts --design --base-url "$base" "${audit_pages[@]}" \
   --known ui/a11y-known.yaml --kit-dir .pk/kit --themes light,dark --storage-state "$state" \
@@ -169,5 +177,6 @@ else
 fi
 
 echo "browser-check: pk-conform exit ${conform}, pk-audit exit ${audit}, csp-check exit ${csp}," \
+  "notice-check exit ${notice}," \
   "pk-conform --design exit ${design} (${design_mode}); reports in ${reports}"
-((conform == 0 && audit == 0 && csp == 0 && design_failed == 0))
+((conform == 0 && audit == 0 && csp == 0 && notice == 0 && design_failed == 0))

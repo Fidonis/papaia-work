@@ -145,6 +145,8 @@ def test_without_files_work_bff_serves_plain_http(
     assert runs[0]["ssl_context_factory"] is None
     assert (runs[0]["app"], runs[0]["port"]) == ("work_bff.main:create_app", 8000)
     entry.main(["serve"])
+    # The running answers and the debug releases are held in one process (WEB_CONCURRENCY).
+    assert {call["workers"] for call in runs} == {1}
     assert len(runs) == 2
 
 

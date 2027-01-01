@@ -21,7 +21,7 @@ message that carries files and before those of older ones.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import func, select
@@ -30,7 +30,9 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from work_bff.db import Message, MessageTool
 from work_bff.engine import attachments
+from work_bff.engine.classes import HIGHEST
 from work_bff.engine.tools import ToolRef, frame
+from work_bff.trace_content import UNKNOWN, Mark, Origin, Part, combined, whole
 
 LEFT_OUT = (
     "The result of this call was left out of the context. If you need it, call the tool again, "
@@ -59,6 +61,10 @@ class History:
     file_notes: list[dict[str, Any]]
     # The project's files between their marks, for the system message; "" without files.
     project_block: str = ""
+    # Where the texts of `messages` came from, for the traces of debug.
+    marks: list[Mark] = field(default_factory=list)
+    # The message of the conversation each of `messages` stands for.
+    ids: list[str] = field(default_factory=list)
 
 
 async def stored_calls(
@@ -98,10 +104,12 @@ def build(
     files: dict[str, list[attachments.Attached]] | None = None,
     terms: attachments.Terms = attachments.NO_FILES,
     project_files: list[attachments.Attached] | None = None,
+    floor: str = HIGHEST,
 ) -> History:
     """The newest messages that fit `char_budget`, the last one always, each answer with its
     calls. With `send_results` False (a model without tools) the calls are left out. `files`
-    holds the files of the messages, `project_files` those of the project, held to `terms`."""
+    holds the files of the messages, `project_files` those of the project, held to `terms`.
+    `floor` is the class of the conversation: of a message of the person that has none stored."""
     files = files or {}
     picked: list[tuple[str, str, list[MessageTool], str]] = []
     used = 0
@@ -143,10 +151,21 @@ def build(
     # Nine letters and digits: some model services take no other ids for calls.
     ids = {call.id: f"prev{n:05d}" for n, call in enumerate(replayed, 1)}
     context: list[dict[str, Any]] = []
+    marks: list[Mark] = []
+    sources: list[str] = []
+    by_id = {message.id: message for message in messages}
     for role, text, own, message_id in picked:
+        origin = _origin(by_id[message_id], floor)
         if role == "user" and context and context[-1]["role"] == "tool":
             context.append({"role": "assistant", "content": NO_TEXT})
+            marks.append(whole(*origin))
         if own:
+            marks.append(whole(*origin))
+            # A result may repeat its arguments, which the model wrote.
+            marks += [
+                whole(combined([origin.data_class, call.data_class]), origin.release)
+                for call in own
+            ]
             context.append(
                 {
                     "role": "assistant",
@@ -172,11 +191,37 @@ def build(
         if role == "user" and message_id in files:
             content = attachments.message_content(text, files[message_id], parts, terms)
             context.append({"role": role, "content": content})
+            marks.append(_with_files(content, text, by_id[message_id], origin, terms))
         elif text:
             context.append({"role": role, "content": text})
+            marks.append(whole(*origin))
+        sources += [message_id] * (len(context) - len(sources))
     results = any(own for _, _, own, _ in picked)
     block = attachments.block(project, parts, terms) if project else ""
-    return History(context, results, unsent, bool(files), notes, block)
+    return History(context, results, unsent, bool(files), notes, block, marks, sources)
+
+
+def _origin(message: Message, floor: str) -> Origin:
+    """An answer without a stored class was written before there was one, or with something whose
+    class nobody knows."""
+    data_class = message.data_class or (floor if message.role == "user" else None)
+    return Origin(data_class, message.trace_debug_id or "")
+
+
+def _with_files(
+    content: str | list[dict[str, Any]],
+    text: str,
+    message: Message,
+    origin: Origin,
+    terms: attachments.Terms,
+) -> Mark:
+    """The files stand before the text. Those of an edited message may have come before the release
+    it was edited under."""
+    if not isinstance(content, str):
+        content = "".join(part["text"] for part in content if part["type"] == "text")
+    level = UNKNOWN if origin.data_class == UNKNOWN else terms.data_class
+    files = Origin(level, "" if message.edited_at is not None else origin.release)
+    return (Part(len(content) - len(text), files), Part(None, origin))
 
 
 def named_in(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

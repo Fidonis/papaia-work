@@ -30,6 +30,7 @@ from fastapi import Request as HttpRequest
 from fastapi.responses import JSONResponse
 from papaia_kit.authz import Effect
 
+from work_bff import trace_debug
 from work_bff.audit import operation_event
 from work_bff.db import MailAccount, MeReceipt
 from work_bff.erasure import JournalWriteError, journaled
@@ -386,6 +387,7 @@ async def item_operation(
     except Exception:
         await release(state.db.sessionmaker, claimed)
         raise
+    await trace_debug.drop_deleted(state)
     if state.mail is not None:
         state.mail.forget([item_id])
     return _answer(result)
@@ -474,6 +476,7 @@ async def data_erase(category_path: str, request: HttpRequest, state: State) -> 
     except Exception:
         await release(state.db.sessionmaker, claimed)
         raise
+    await trace_debug.drop_deleted(state)
     if state.mail is not None and account_ids:
         state.mail.forget(account_ids)
     return _answer(result)

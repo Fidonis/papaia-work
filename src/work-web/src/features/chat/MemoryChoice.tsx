@@ -22,6 +22,9 @@ export function MemoryLink() {
   );
 }
 
+/** The switch on the page, for a text elsewhere that leads to it. */
+export const MEMORY_SWITCH = "memory-here";
+
 interface Props {
   on: boolean;
   onChange: (on: boolean) => void;
@@ -37,6 +40,7 @@ export function MemoryChoice({ on, onChange, disabled }: Props) {
     <p className="memory-choice">
       <label>
         <input
+          id={MEMORY_SWITCH}
           type="checkbox"
           role="switch"
           checked={on}
