@@ -3,10 +3,11 @@ import { useRoutes, type RouteObject } from "react-router";
 
 import { ApiError } from "./api/client";
 import { useFrame, useMe } from "./api/queries";
-import type { MePages } from "./api/types";
+import type { Me, MePages } from "./api/types";
 import { PresetAdminPage } from "./features/admin/PresetAdminPage";
 import { PresetsAdminPage } from "./features/admin/PresetsAdminPage";
 import { ServerAdminPage } from "./features/admin/ServerAdminPage";
+import { TelemetryAdminPage } from "./features/admin/TelemetryAdminPage";
 import { ToolsAdminPage } from "./features/admin/ToolsAdminPage";
 import { AnalysesPage } from "./features/analysis/AnalysesPage";
 import { AnalysisPage } from "./features/analysis/AnalysisPage";
@@ -14,6 +15,7 @@ import { ChatPage } from "./features/chat/ChatPage";
 import { AnalysisDeletePage, AnalysisRenamePage } from "./features/analysis/AnalysisPages";
 import { ConversationsPage, DeletePage, RenamePage } from "./features/chat/ConversationPages";
 import { TurnProvider } from "./features/chat/turns";
+import { DebugNotices } from "./features/debug/DebugNotices";
 import { HelpPage } from "./features/help/HelpPage";
 import { MailPage } from "./features/mail/MailPage";
 import { OwnPresetEditPage } from "./features/presets/OwnPresetEditPage";
@@ -46,17 +48,19 @@ export function LeaveFor({ href }: { href: string }) {
 
 /**
  * The pages of the workplace: the same paths as work-bff's route table (`frame/pages.py`,
- * `ui/pages.yaml`). Pages of the administration need the role and those of mail the module;
- * without, they are not found, as work-bff answers them. With papaia Me (`mePages`) the
+ * `ui/pages.yaml`). Pages of the administration need the role, those of mail the module and that
+ * of the telemetry a receiver; without, they are not found, as work-bff answers them. With papaia Me (`mePages`) the
  * settings and the profile are Me's pages.
  */
 export function appRoutes({
   admin,
   mail,
+  telemetry = false,
   mePages = null,
 }: {
   admin: boolean;
   mail: boolean;
+  telemetry?: boolean;
   mePages?: MePages | null;
 }): RouteObject[] {
   const allowed = (when: boolean, element: React.ReactNode) => (when ? element : <NotFound />);
@@ -88,6 +92,7 @@ export function appRoutes({
     { path: "projects/:id", element: <ProjectPage /> },
     { path: "admin/presets", element: allowed(admin, <PresetsAdminPage />) },
     { path: "admin/presets/:id", element: allowed(admin, <PresetAdminPage />) },
+    { path: "admin/telemetry", element: allowed(telemetry, <TelemetryAdminPage />) },
     { path: "help", element: <HelpPage /> },
     { path: "verbindung", element: <ConnectedPage /> },
     // The kit's specimen page: work-bff writes it, the front end only some of its sections
@@ -97,8 +102,15 @@ export function appRoutes({
   ];
 }
 
-function Pages({ admin, mail, mePages }: { admin: boolean; mail: boolean; mePages: MePages | null }) {
-  return useRoutes(appRoutes({ admin, mail, mePages }));
+function Pages({ me }: { me: Me }) {
+  return useRoutes(
+    appRoutes({
+      admin: Boolean(me.admin),
+      mail: me.mail.enabled,
+      telemetry: Boolean(me.telemetry),
+      mePages: me.me_pages ?? null,
+    }),
+  );
 }
 
 /** The state "Kein Zugang" of a person without the workplace's role; its title in the h1. */
@@ -142,7 +154,8 @@ export function App() {
       <ToastProvider>
         <TurnProvider>
           <FrameBridge>
-            <Pages admin={Boolean(me.data.admin)} mail={me.data.mail.enabled} mePages={me.data.me_pages ?? null} />
+            <DebugNotices />
+            <Pages me={me.data} />
           </FrameBridge>
         </TurnProvider>
       </ToastProvider>

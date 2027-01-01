@@ -212,8 +212,16 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         for path in ("/settings", "/profile"):
             assert client.get(path, follow_redirects=False).status_code == 308
         turns = client.get(f"/api/v1/conversations/{conversation}").json()
+        # The browser checks see every notice of debug, and the number of a conversation.
+        notices = client.get("/api/v1/debug").json()
+        assert notices["central"] is not None and notices["own"] is not None
+        assert notices["central"]["can_exclude"] is True
+        here = client.get(f"/api/v1/conversations/{conversation}/debug").json()
+        assert (here["active"], here["number"]) == (True, "40718236")
         assert turns["title"] == "Angebot Musterfirma"
         assert [m["role"] for m in turns["messages"]] == ["user", "assistant"]
+        # The browser checks see the thumbs of the answer.
+        assert [m["rateable"] for m in turns["messages"]] == [False, True]
         table = client.get(f"/api/v1/analyses/{analysis}").json()
         assert table["title"] == "Umsatz nach Region"
         assert table["row_count"] == 6
@@ -227,7 +235,11 @@ def test_the_pages_of_the_administration_get_a_session_with_the_role(tmp_path: P
     app, _, pages = _test_server(tmp_path)
     with TestClient(app) as client:
         paths = (pages.parent / "admin-pages.txt").read_text(encoding="utf-8").splitlines()
-        assert paths == ["/admin/presets", "/admin/presets/paperless.invoice-check"]
+        assert paths == [
+            "/admin/presets",
+            "/admin/presets/paperless.invoice-check",
+            "/admin/telemetry",
+        ]
         stored = (pages.parent / "admin-storage-state.json").read_text(encoding="utf-8")
         (cookie,) = json.loads(stored)["cookies"]
         client.cookies.set(cookie["name"], cookie["value"])
@@ -261,10 +273,15 @@ def test_the_audit_pages_are_those_without_neighbours() -> None:
     assert taken == [p for p in paths if p not in {"/settings", "/profile"}]
     assert len(taken) == len(paths) - 2
     ids["/admin/presets/{id}"] = "i1"
-    assert server.audit_pages(ids, admin=True) == ["/admin/presets", "/admin/presets/i1"]
+    assert server.audit_pages(ids, admin=True) == [
+        "/admin/presets",
+        "/admin/presets/i1",
+        "/admin/telemetry",
+    ]
     assert [p["path"] for p in listed if p["person"] == "admin"] == [
         "/admin/presets",
         "/admin/presets/{id}",
+        "/admin/telemetry",
     ]
 
 
