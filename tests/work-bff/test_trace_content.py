@@ -617,7 +617,8 @@ def test_tel_05_content_that_waits_is_judged_again_right_before_it_is_sent(
     assert receiver.requests == []
     reason = _ends(client, cid, how, monkeypatch)
     found = calls(client, receiver)
-    assert len(found) == 3
+    # Of a deleted conversation nothing leaves any more, not even the measurements.
+    assert len(found) == (0 if how.startswith("deleted") else 3)
     for attributes in found:
         assert attributes["papaia.redaction.reason"] == reason
         fields = [attributes[f] for f in tracecontract.CONTENT_FIELDS if f in attributes]
@@ -875,7 +876,9 @@ def test_tel_05_tel_15_what_ends_debug_of_all_counts_at_once(
     elif change == "ended":
         assert client.delete("/api/v1/admin/telemetry/debug").status_code == 200
     else:
-        reason = _ends(client, cid, "deleted", monkeypatch)
+        _ends(client, cid, "deleted", monkeypatch)
+        assert calls(client, receiver) == []
+        return
     (chat,) = calls(client, receiver)
     assert MARKER not in json.dumps(chat)
     assert chat["papaia.redaction.reason"] == reason

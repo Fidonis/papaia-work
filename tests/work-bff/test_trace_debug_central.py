@@ -610,7 +610,9 @@ def test_tel_05_without_the_notice_for_everybody_it_cannot_be_used(
     client = ready("off", database_url=database)
     _hidden(client)
     as_(client, "erika")
-    assert client.get("/api/v1/admin/telemetry").json() == {"mode": "quality"}
+    found = client.get("/api/v1/admin/telemetry").json()
+    assert found["mode"] == "quality"
+    assert not {"central_debug", "exclusion"} & set(found)
     assert answer(client, receiver) == [QUALITY] * 2
 
 

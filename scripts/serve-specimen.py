@@ -150,6 +150,9 @@ def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
     # Made up for this run: with it, the answer of TURN has its thumbs.
     ratings_secret = folder / "ratings-secret"
     ratings_secret.write_text(secrets.token_urlsafe(48), encoding="ascii")
+    # With this one, the page offers to take the conversation out of debug of all.
+    deletions_secret = folder / "deletions-secret"
+    deletions_secret.write_text(secrets.token_urlsafe(48), encoding="ascii")
     person = reference_input()["person"]
     return Settings(
         secret_key=secrets.token_urlsafe(48),
@@ -170,6 +173,7 @@ def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
         # For the page of the administration; no answer is written, so nothing is sent.
         traces_url="https://127.0.0.1:9",
         ratings_secret_file=str(ratings_secret),
+        deletions_secret_file=str(deletions_secret),
     )
 
 

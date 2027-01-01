@@ -108,6 +108,7 @@ def deleting(
 ) -> Factory:
     """Debug of all runs; the tests send the deletions themselves."""
     monkeypatch.setattr(DeletionSender, "start", lambda _: None)
+    monkeypatch.setattr(tracing, "GATHER_SECONDS", 3600)
     secrets = {}
     for name in ("ratings", "deletions"):
         file = tmp_path / f"{name}-secret"
@@ -217,10 +218,8 @@ def test_tel_21_what_waits_in_the_queue_does_not_leave(
 ) -> None:
     client = deleting()
     cid = _new_conversation(client)
-    sender = client.app.state.work.tracer.sender  # type: ignore[attr-defined]
     _say(client, cid, MARKER)
-    if not sender._queue:
-        pytest.skip("already sent")
+    assert receiver.requests == []
     exclude(client, cid)
     flush(client)
     assert receiver.held == {}
