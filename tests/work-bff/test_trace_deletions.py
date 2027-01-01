@@ -499,6 +499,67 @@ def test_tel_21_answers_that_are_replaced_go_at_the_receiver_too(
     assert [open_ for open_, _ in rows(client).values()].count(True) == (2 if way == "edit" else 1)
 
 
+@pytest.mark.parametrize("way", ["regenerate", "edit"])
+@pytest.mark.parametrize("ends", ["deleted", "person", "taken out"])
+def test_tel_21_without_debug_a_replaced_answer_keeps_its_trace_and_rating(
+    deleting: Factory, receiver: Receiver, way: str, ends: str
+) -> None:
+    """Its trace holds measurements alone. It is still known, and goes with the conversation."""
+    client = deleting(debug=False)
+    cid = _new_conversation(client)
+    _say(client, cid, MARKER)
+    (answer,) = _stored(client)
+    flush(client)
+    receiver.status = 0
+    assert rate(client, cid, answer.id, "down") == 200
+    path = f"/api/v1/conversations/{cid}"
+    question = client.get(path).json()["messages"][0]["id"]
+    if way == "edit":
+        body = {"content": "Anders", "last_message_id": answer.id, "locale": "de"}
+        client.post(f"{path}/messages/{question}/edit", json=body)
+    else:
+        client.post(f"{path}/regenerate", json={"locale": "de"})
+    receiver.status = 200
+    assert [a.id for a in _stored(client)] != [answer.id]
+    # The rating that waited still goes out: it says why the answer was replaced.
+    client.portal.call(client.app.state.work.ratings.flush)  # type: ignore[attr-defined,union-attr]
+    assert receiver.rated == [answer.trace_id]
+    work(client)
+    flush(client)
+    assert answer.trace_id in receiver.held and len(receiver.held) == 2
+    assert not receiver.knows(MARKER)
+
+    if ends == "taken out":
+        assert exclude(client, cid).status_code == 200
+    else:
+        (_person if ends == "person" else _one)(client, cid)
+    work(client)
+    assert receiver.held == {}
+
+
+@pytest.mark.parametrize("change", ["ends", "begins"])
+def test_tel_21_debug_that_changes_during_an_answer_counts_from_its_start(
+    deleting: Factory, receiver: Receiver, fake_llm: FakeLiteLLM, change: str
+) -> None:
+    """An answer that waits for a decision while debug of all ends or begins."""
+    client = deleting(debug=change == "ends")
+    cid = _started(client)
+    fake_llm.queue = [DELETES, TELLS]
+    events = _say(client, cid, MARKER)
+    if change == "ends":
+        assert client.delete(CENTRAL).status_code == 200
+    else:
+        assert client.post(CENTRAL, json={"reason": REASON}).status_code == 200
+    _decide(client, cid, events, "confirm")
+    trace = str(_stored(client)[0].trace_id)
+    flush(client)
+    # Begun without debug it never holds content; otherwise nobody can rule that out.
+    if change == "begins":
+        assert not receiver.knows(MARKER)
+    client.post(f"/api/v1/conversations/{cid}/regenerate", json={"locale": "de"})
+    assert rows(client)[trace][0] is (change == "ends")
+
+
 async def test_tel_21_while_work_db_cannot_be_asked_no_span_leaves(
     db: Database, tracer: Tracer, receiver: Receiver, caplog: pytest.LogCaptureFixture
 ) -> None:

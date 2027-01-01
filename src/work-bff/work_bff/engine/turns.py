@@ -366,12 +366,17 @@ async def own_questions(
 
 async def _delete_traces(db: AsyncSession, removed: Sequence[Message]) -> None:
     """The traces of answers that go are deleted at the receiver too (`work_bff.trace_deletions`),
-    with the text they answered. Answers before them never saw it, and keep their traces."""
+    with the text they answered. Answers before them never saw it, and keep their traces. So does
+    an answer without debug: its trace holds measurements alone, and its rating still tells why it
+    was replaced. It goes with the conversation."""
     trace_ids = {message.trace_id for message in removed if message.trace_id}
     if trace_ids:
         await db.execute(
             update(ConversationTrace)
-            .where(ConversationTrace.trace_id.in_(trace_ids))
+            .where(
+                ConversationTrace.trace_id.in_(trace_ids),
+                ConversationTrace.measures_only.is_(False),
+            )
             .values(conversation_id=None)
         )
 
@@ -540,7 +545,13 @@ async def prepare_turn(
         trace.keep(assistant)
         db.add(assistant)
         if assistant.trace_id is not None:
-            db.add(ConversationTrace(trace_id=assistant.trace_id, conversation_id=conversation_id))
+            db.add(
+                ConversationTrace(
+                    trace_id=assistant.trace_id,
+                    conversation_id=conversation_id,
+                    measures_only=assistant.trace_debug_id is None,
+                )
+            )
         conversation.model = model
         conversation.updated_at = utcnow()
         await db.flush()

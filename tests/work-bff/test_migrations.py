@@ -646,11 +646,11 @@ async def test_the_traces_of_earlier_answers_are_taken_over(database_url: str) -
             await session.execute(delete(Conversation).where(Conversation.id == "b"))
         async with db.sessionmaker() as session:
             kept = {
-                row.trace_id: (row.conversation_id, row.step)
+                row.trace_id: (row.conversation_id, row.measures_only, row.step)
                 for row in await session.scalars(select(ConversationTrace))
             }
             conversation = await session.get(Conversation, "a")
-        assert kept == {"1" * 32: ("a", 1), "2" * 32: (None, 1)}
+        assert kept == {"1" * 32: ("a", False, 1), "2" * 32: (None, False, 1)}
         assert conversation is not None and conversation.debug_excluded is False
     finally:
         await db.dispose()

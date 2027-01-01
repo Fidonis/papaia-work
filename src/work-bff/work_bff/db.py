@@ -846,6 +846,10 @@ class ConversationTrace(Base):
     conversation_id: Mapped[str | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="SET NULL"), index=True, default=None
     )
+    # The answer began without any debug, so its trace never holds content: a release that begins
+    # later does not count for it. It outlives the answer, with its rating, as long as the
+    # conversation stands. False also where nobody knows.
+    measures_only: Mapped[bool] = mapped_column(Boolean, default=False)
     # Which of the two deletions of the contract is next, how often it was pending, and the second
     # since 1970 from which on it is sent.
     step: Mapped[int] = mapped_column(Integer, default=1)
