@@ -781,7 +781,9 @@ async def stream_turn(
     # The class of the next model call: never lower than an earlier call of the step.
     request_class = turn.data_class
     trace = turn.trace
-    said = Transcript(list(turn.context), list(turn.marks), trace.debug_id)
+    said = Transcript(
+        list(turn.context), list(turn.marks), trace.debug_id, trace.credentials
+    )
     # The class of the answer as it is kept: of everything its model calls saw so far.
     answer_class = combined([turn.data_class])
     # The step waits for the person's decision; its trace goes on with that.
@@ -887,8 +889,13 @@ async def stream_turn(
         them. Returns what ends it, given how and with which outcome, and says the class of what
         the model gets of it: at least that of the arguments, which the result may repeat."""
         call = trace.tool(name)
-        content = trace_content.ToolCall(arguments, trace.debug_id, asked_class)
+        content = trace_content.ToolCall(
+            arguments, trace.debug_id, asked_class, credentials=trace.credentials
+        )
         call.says(content)
+        # Only debug looks at the texts: the class they have without it says what they may hold.
+        if trace.debug_id:
+            asked_class = content.judge_arguments()
 
         def end(ending: Ending, outcome: ToolOutcome | None = None) -> str | None:
             nonlocal answer_class
@@ -897,7 +904,8 @@ async def stream_turn(
                 if outcome.tool_text:
                     named = outcome.data_class if outcome.class_known else None
                     result_class = combined([asked_class, named])
-                content.result, content.result_class = outcome.text, result_class
+                if trace.debug_id:
+                    result_class = content.returned(outcome.text, result_class)
             answer_class = combined([answer_class, result_class])
             call.end(ending)
             return result_class
@@ -1015,6 +1023,8 @@ async def stream_turn(
                     halted = True
                     break
             remember = await memory() if memory is not None and not turn.without_memory else {}
+            if trace.debug_id:
+                await said.look()
             # Of what the model writes now. The gateway does not tell what it adds of the memory.
             seen = None if remember else combined([asked, said.seen()])
             answer_class = combined([answer_class, seen])

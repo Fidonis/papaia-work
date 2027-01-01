@@ -63,6 +63,7 @@ from papaia_kit.halt import HALTED_CODE
 
 from work_bff import trace_content
 from work_bff.engine.llm import GATEWAY_CODES
+from work_bff.trace_credentials import Credentials
 
 if TYPE_CHECKING:
     from work_bff.db import Message
@@ -523,6 +524,8 @@ class TurnTrace:
     # The debug release the answer began under; empty for none.
     debug_id: str = ""
     conversation_id: str = ""
+    # Those found in the texts of the answer so far: in memory alone, for as long as this is.
+    credentials: Credentials = field(default_factory=Credentials, repr=False)
     # Spans that wait for the answer to be stored; None once it is.
     _held: list[Outgoing] | None = field(default_factory=list)
     _open: list[Call] = field(default_factory=list)
@@ -654,7 +657,11 @@ class TurnTrace:
         if earlier is not None:
             earlier._held = self._held
             call = earlier.tool(tool)
-            call.says(trace_content.ToolCall(arguments, earlier.debug_id, paused.data_class))
+            call.says(
+                trace_content.ToolCall(
+                    arguments, earlier.debug_id, paused.data_class, credentials=self.credentials
+                )
+            )
             call.end(refused("expired"))
             earlier.end(OK if paused.status == "complete" else STOPPED)
 

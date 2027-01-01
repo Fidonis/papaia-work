@@ -16,6 +16,11 @@ replaced by a notice that names its level:
 - **Time.** A text from before the release is replaced (`no_release`): each message keeps the
   release it was written under (`messages.trace_debug_id`).
 
+- **Credentials** are left out whatever the class (`work_bff.trace_credentials`), and one found in
+  any text of an answer also where it comes back in another. That does not change the class of the
+  text. Where one is suspected but cannot be told from the rest, the whole text is replaced as one
+  of an unknown class, and what the model wrote after seeing it is unknown too.
+
 Pictures, files and `data:` addresses are left out in any case; of a file only the text read from it
 can show, with the class of files. What the model thought before its answer is not recorded. No text
 is logged, and no error here reaches an answer.
@@ -23,7 +28,9 @@ is logged, and no error here reaches an answer.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
@@ -31,6 +38,9 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
 
 from work_bff.mcp.model import DATA_CLASSES, class_rank
+from work_bff.trace_credentials import Credentials
+
+logger = logging.getLogger(__name__)
 
 INPUT, OUTPUT = "gen_ai.input.messages", "gen_ai.output.messages"
 ARGUMENTS, RESULT = "gen_ai.tool.call.arguments", "gen_ai.tool.call.result"
@@ -67,6 +77,9 @@ PERSONAL = "personal"
 DATA_LEFT_OUT = "(embedded data left out)"
 SHORTENED = "… (shortened)"
 PICTURE = "(picture left out)"
+# Characters of one answer that are looked through for credentials; the class of what comes after
+# them is not known.
+MOST_LOOKED = 32 * LIMIT
 # The key of a waiting step's first message that holds where its texts came from.
 _HELD = "origins"
 
@@ -208,15 +221,17 @@ def _without_data(text: str) -> str:
     return _ENCODED.sub(DATA_LEFT_OUT, "".join([*kept, text[done:]]))
 
 
-def _clean(text: str) -> str:
-    """`text` without embedded data and without halves of characters. Of a very long one only the
-    start is looked at, as much as a field takes at most, and the rest counts as cut."""
+def _clean(text: str, credentials: Credentials) -> str | None:
+    """`text` without credentials, embedded data and halves of characters; None where a credential
+    is suspected that cannot be told from the rest. Of a very long one only the start is looked at,
+    as much as a field takes at most, and the rest counts as cut."""
     whole_length = len(text)
     if whole_length > LIMIT:
         text = text[: _between(text, LIMIT)]
     cut = len(text) < whole_length
     text = text.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
-    return _without_data(text) + (SHORTENED if cut else "")
+    found = credentials.clean(text)
+    return None if found is None else _without_data(found) + (SHORTENED if cut else "")
 
 
 def _joined(text: str, cut: int) -> bool:
@@ -307,6 +322,7 @@ class _Judge:
     """Judges the texts of one span."""
 
     release: Limits
+    credentials: Credentials
     shown: list[str] = field(default_factory=list)
     hidden: list[str | None] = field(default_factory=list)
     reasons: set[str] = field(default_factory=set)
@@ -322,15 +338,19 @@ class _Judge:
         elif known is None or class_rank(known) > class_rank(self.release.max_class):
             self.reasons.add(TOO_HIGH)
         else:
-            self.shown.append(known)
-            return _clean(text), False
+            cleaned = _clean(text, self.credentials)
+            if cleaned is not None:
+                self.shown.append(known)
+                return cleaned, False
+            self.reasons.add(TOO_HIGH)
+            known = None
         self.hidden.append(known)
         return notice(known), True
 
     def plain(self, key: str, text: str, origin: Origin) -> None:
         judged, replaced = self.text(text, origin)
         if replaced:
-            self.emptied[key] = [origin.data_class]
+            self.emptied[key] = self.hidden[-1:]
         else:
             self.fields[key] = _cut(judged, LIMIT, len)
 
@@ -429,6 +449,38 @@ class Transcript:
     marks: list[Mark]
     # The release the step runs under, empty for none: what is added now was written under it.
     release: str = ""
+    # Of the whole answer, also of its other calls.
+    credentials: Credentials = field(default_factory=Credentials)
+    _looked: int = 0
+    _chars: int = 0
+
+    async def look(self) -> None:
+        """Finds the credentials in what was added since the last look, before the model sees it.
+        A text with one that cannot be told from the rest gets no known class. Lets other work go on
+        between two messages, and never fails."""
+        while self._looked < min(len(self.messages), len(self.marks)):
+            index = self._looked
+            self._looked += 1
+            self.marks[index] = self._judged(self.messages[index], self.marks[index])
+            await asyncio.sleep(0)
+
+    def _judged(self, message: dict[str, Any], mark: Mark) -> Mark:
+        pieces = _pieces(_content(message), mark, self.release)
+        if [origin for _, origin in pieces] != [part.origin for part in mark]:
+            # A part without text, or a mark that does not fit: looked at as one text.
+            pieces = [(_content(message), part.origin) for part in mark]
+        known = [self._certain(text) for text, _ in pieces]
+        calls = message.get("tool_calls") or []
+        if not all([self._certain(str(c["function"]["arguments"] or "")) for c in calls]):
+            known = [False] * len(mark)
+        return tuple(
+            part if certain else Part(part.size, Origin(None, part.origin.release))
+            for part, certain in zip(mark, known, strict=True)
+        )
+
+    def _certain(self, text: str) -> bool:
+        self._chars += len(text)
+        return self._chars <= MOST_LOOKED and certain(text, self.credentials)
 
     def add(self, message: dict[str, Any], data_class: str | None) -> None:
         self.messages.append(message)
@@ -449,7 +501,9 @@ class Transcript:
         return None
 
     def copy(self) -> Transcript:
-        return Transcript(list(self.messages), list(self.marks), self.release)
+        return Transcript(
+            list(self.messages), list(self.marks), self.release, self.credentials
+        )
 
 
 @dataclass(slots=True)
@@ -464,7 +518,7 @@ class ModelCall:
     calls: dict[int, dict[str, Any]] = field(default_factory=dict)
 
     def content(self, release: Limits) -> Content | None:
-        judge = _Judge(release)
+        judge = _Judge(release, self.got.credentials)
         ids: dict[str, str] = {}
         said = []
         start = self._start()
@@ -510,8 +564,7 @@ class ModelCall:
         pictures = 0
         if isinstance(content, list):
             pictures = sum(1 for p in content if p.get("type") != "text")
-            content = "".join(str(p.get("text") or "") for p in content if p.get("type") == "text")
-        pieces = _pieces(str(content or ""), mark, judge.release.id)
+        pieces = _pieces(_content(message), mark, judge.release.id)
         if message["role"] == "tool":
             given = str(message.get("tool_call_id") or "")
             number = ids.setdefault(given, f"call_{len(ids) + 1}")
@@ -529,6 +582,23 @@ class ModelCall:
             part = {"type": "tool_call", "id": number, "name": self.named(str(function["name"]))}
             add(part, "arguments", str(function["arguments"] or "{}"), origin)
         return {"role": message["role"], "parts": parts}, texts
+
+
+def _content(message: dict[str, Any]) -> str:
+    """The text of a message, without its pictures."""
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "".join(str(p.get("text") or "") for p in content if p.get("type") == "text")
+    return str(content or "")
+
+
+def certain(text: str, credentials: Credentials) -> bool:
+    """Whether every credential suspected in `text` was found. An error says nothing of the text."""
+    try:
+        return credentials.look(text)
+    except Exception as exc:
+        logger.warning("credentials not looked for in a text of debug: %s", type(exc).__name__)
+        return False
 
 
 def _chars(message: dict[str, Any]) -> int:
@@ -570,11 +640,27 @@ class ToolCall:
     data_class: str | None
     result: str | None = None
     result_class: str | None = None
+    credentials: Credentials = field(default_factory=Credentials)
+
+    def _given(self) -> str:
+        given = self.arguments
+        return given if isinstance(given, str) else json.dumps(given, ensure_ascii=False)
+
+    def judge_arguments(self) -> str | None:
+        """Their class, after a look for credentials in them."""
+        if not certain(self._given(), self.credentials):
+            self.data_class = None
+        return self.data_class
+
+    def returned(self, text: str, data_class: str | None) -> str | None:
+        """The result; returns its class, after a look for credentials in it."""
+        self.result = text
+        self.result_class = data_class if certain(text, self.credentials) else None
+        return self.result_class
 
     def content(self, release: Limits) -> Content | None:
-        judge = _Judge(release)
-        given = self.arguments
-        text = given if isinstance(given, str) else json.dumps(given, ensure_ascii=False)
+        judge = _Judge(release, self.credentials)
+        text = self._given()
         judge.plain(ARGUMENTS, text or "{}", Origin(self.data_class, self.release))
         if self.result is not None:
             judge.plain(RESULT, self.result, Origin(self.result_class, self.release))

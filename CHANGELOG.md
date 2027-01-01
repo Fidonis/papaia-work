@@ -43,6 +43,9 @@ All notable changes to this project are documented in this file. The format foll
   `WORK_TRACES_CENTRAL_MAX_CLASS`), of an unknown class or from before the release, and asks again
   right before it sends. Migration 0016 adds `messages.data_class` and
   `trace_debug_central.max_class`.
+- Credentials are left out of the content of traces whatever its class: passwords, tokens, keys and
+  cookies, by the names of fields and by patterns, and wherever they come back in the same answer.
+  A password in an ordinary sentence is not always recognised.
 - *Verwaltung › Telemetrie* says when nothing is sent because the CA file or the secret file cannot
   be used.
 - Traces of answers for a telemetry add-on (`WORK_TRACES_URL`, `WORK_TRACES_CA_FILE`,

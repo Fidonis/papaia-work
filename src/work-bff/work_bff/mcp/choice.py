@@ -185,7 +185,9 @@ async def ask(
         whole(combined([INSTRUCTIONS, data_class]), trace.debug_id),
         _question_mark(messages[1]["content"], questions, data_class, trace, asked_now=asked_now),
     ]
-    got = Transcript(messages, marks, trace.debug_id)
+    got = Transcript(messages, marks, trace.debug_id, trace.credentials)
+    if trace.debug_id:
+        await got.look()
     call.says(ModelCall(got, got.seen(), text=reply))
     try:
         async for chunk in llm.stream_chat(
