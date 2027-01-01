@@ -56,6 +56,10 @@ afterEach(() => {
 
 describe("the mode of the traces", () => {
   it("is changed with the button, and only then", async () => {
+    const toasts = document.createElement("div");
+    toasts.id = "pk-toasts";
+    toasts.innerHTML = '<div role="status"></div>';
+    document.body.append(toasts);
     setup(<TelemetryAdminPage />);
     const mode = await screen.findByRole("combobox", { name: "Modus" });
     const save = screen.getByRole("button", { name: "Speichern" });
@@ -68,6 +72,7 @@ describe("the mode of the traces", () => {
     expect(written()).toEqual([{ method: "PUT", url: "/api/v1/admin/telemetry", body: { mode: "off" } }]);
     expect(mode).toHaveValue("off");
     expect(save).toBeDisabled();
+    toasts.remove();
   });
 
   it("keeps the choice and says so when it is refused", async () => {
