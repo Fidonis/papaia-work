@@ -431,6 +431,9 @@ async def erase_person(db: AsyncSession, sub: str) -> Erased:
     # Debug of their own conversations.
     result = await db.execute(delete(TraceDebugOwn).where(TraceDebugOwn.owner == sub))
     erased.add("settings", _rows(result))
+    await db.execute(
+        update(TraceDebugCentral).where(TraceDebugCentral.requested_by == sub).values(reason=None)
+    )
     for named, name in (
         (TraceDebugCentral.requested_by, TraceDebugCentral.requested_by_name),
         (TraceDebugCentral.approved_by, TraceDebugCentral.approved_by_name),

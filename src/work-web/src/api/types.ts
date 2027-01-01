@@ -1046,8 +1046,8 @@ export interface Telemetry {
   resting?: "ca_file" | "secret_file";
   /** Ratings of answers are not passed on: the file with their secret cannot be used. */
   ratings_resting?: boolean;
-  /** There is debug of all conversations. */
-  central_debug?: boolean;
+  /** There is debug of all conversations, or would be if the second person had a role of their own. */
+  central_debug?: "on" | "no_role";
 }
 
 /** Debug of all conversations: the newest request and what the signed-in person may do. */
@@ -1061,7 +1061,7 @@ export interface CentralDebug {
   latest: {
     id: string;
     state: "open" | "active" | "declined" | "ended";
-    reason: string;
+    reason: string | null;
     requested_by: string | null;
     requested_at: string;
     approved_by: string | null;
@@ -1069,6 +1069,6 @@ export interface CentralDebug {
     self_approved: boolean;
     expires_at: string | null;
     ended_at: string | null;
-    ended: "declined" | "hand" | "expired" | "four_eyes" | "mode" | null;
+    ended: "declined" | "lapsed" | "hand" | "expired" | "four_eyes" | "unreadable" | "mode" | null;
   } | null;
 }

@@ -83,7 +83,11 @@ def off(client: TestClient, path: str) -> dict[str, Any]:
 
 
 def debug_fields(span: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in span["attributes"].items() if "debug" in k or k == "papaia.mode"}
+    """Without the time of a release of one's own, which `Receiver.spans` has checked."""
+    found = {k: v for k, v in span["attributes"].items() if "debug" in k or k == "papaia.mode"}
+    if found.get("papaia.debug.scope") == "own":
+        del found["papaia.debug.expires_at"]
+    return found
 
 
 def sent(client: TestClient, receiver: Receiver) -> list[dict[str, Any]]:
@@ -94,11 +98,10 @@ def sent(client: TestClient, receiver: Receiver) -> list[dict[str, Any]]:
     return [debug_fields(s) for s in spans]
 
 
-def released(number: str, expires_at: int) -> dict[str, Any]:
+def released(number: str) -> dict[str, Any]:
     return {
         "papaia.mode": "debug",
         "papaia.debug.scope": "own",
-        "papaia.debug.expires_at": expires_at,
         "papaia.debug.max_class": "personal",
         "papaia.debug.number": number,
     }
@@ -154,10 +157,10 @@ def test_tel_05_tel_19_only_the_chosen_conversation_from_the_switch_on(
     _say(client, cid)
     state = on(client, one(cid))
     assert re.fullmatch(r"[0-9]{8}", state["number"])
-    assert DAY - 3600 <= end_of(state) - clock.now <= DAY - 60
+    assert end_of(state) == clock.now + DAY
     _say(client, cid)
     _say(client, other)
-    want = released(state["number"], end_of(state))
+    want = released(state["number"])
     assert sent(client, receiver) == [QUALITY] * 2 + [want] * 2 + [QUALITY] * 2
     assert client.get(one(other)).json() == client.get(ALL).json() == NEVER
 
@@ -188,7 +191,7 @@ def test_tel_05_debug_ends_after_24_hours_and_is_never_prolonged(
     # Switching on again changes neither the end nor the number.
     assert on(client, one(cid)) == state
     _say(client, cid)
-    assert sent(client, receiver) == [released(state["number"], clock.now + 1)] * 2
+    assert sent(client, receiver) == [released(state["number"])] * 2
     clock.now += 1
     _say(client, cid)
     assert sent(client, receiver) == [QUALITY] * 2
@@ -206,10 +209,7 @@ def test_tel_05_tel_19_each_switch_on_draws_a_new_number(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     draws = itertools.chain([7, 7, 7, 123], itertools.repeat(99_999_999))
-    drawn = trace_debug.secrets.randbelow
-    monkeypatch.setattr(
-        trace_debug.secrets, "randbelow", lambda n: next(draws) if n == 10**8 else drawn(n)
-    )
+    monkeypatch.setattr(trace_debug.secrets, "randbelow", lambda _limit: next(draws))
     client = traced()
     cid, other = _new_conversation(client), _new_conversation(client)
     first = on(client, one(cid))["number"]
@@ -229,7 +229,7 @@ def test_tel_05_switching_off_counts_for_the_answer_under_way(
     state = on(client, one(cid))
     fake_llm.queue = [DELETES, ANSWERS]
     events = _say(client, cid)
-    assert sent(client, receiver) == [released(state["number"], end_of(state))]
+    assert sent(client, receiver) == [released(state["number"])]
     off(client, one(cid))
     _decide(client, cid, events, "confirm")
     assert sent(client, receiver) == [QUALITY] * 3
@@ -277,10 +277,10 @@ def test_tel_05_tel_19_all_own_conversations_each_with_its_number(
     _say(client, after)
     assert drawn["number"] != asked["number"]
     assert sent(client, receiver) == [
-        *[released(drawn["number"], end_of(drawn))] * 4,
-        *[released(asked["number"], end_of(asked))] * 2,
+        *[released(drawn["number"])] * 4,
+        *[released(asked["number"])] * 2,
     ]
-    assert all(last - 3600 <= end_of(state) <= last for state in (drawn, asked))
+    assert end_of(drawn) == end_of(asked) == last
     off(client, ALL)
     _say(client, before)
     assert sent(client, receiver) == [QUALITY] * 2
@@ -308,41 +308,30 @@ def test_tel_05_one_conversation_is_taken_out_of_all(
     assert client.get(ALL).json()["active"] is True
 
 
-def test_tel_19_the_conversations_of_a_person_have_no_end_in_common(
-    traced: Callable[..., TestClient], clock: Clock
+def test_tel_06_tel_19_the_end_of_the_release_is_not_sent(
+    traced: Callable[..., TestClient], fake_llm: FakeLiteLLM, receiver: Receiver, clock: Clock
 ) -> None:
-    """The end is in the trace: it must not tell which conversations belong together, nor when
-    debug was switched on."""
-    client = traced()
-    on(client, ALL)
-    last = clock.now + DAY
-    ends = {end_of(on(client, one(_new_conversation(client)))) for _ in range(6)}
-    assert len(ends) > 1
-    assert all(last - 3600 <= end <= last - 60 for end in ends)
-    # Shortly before the end of "all": not after it, and not over already.
-    clock.now = last - 2
-    for _ in range(4):
-        assert last - 2 < end_of(on(client, one(_new_conversation(client)))) <= last
-
-
-def test_tel_05_a_conversation_comes_under_all_once(
-    traced: Callable[..., TestClient],
-    fake_llm: FakeLiteLLM,
-    receiver: Receiver,
-    clock: Clock,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Its end comes before that of "all" and is not put off by a new one."""
-    monkeypatch.setattr(trace_debug.secrets, "randbelow", lambda n: n - 1)
+    """All conversations of a person share it, and it leads to the audit row of the switch."""
     client = traced()
     fake_llm.answer = ANSWERS
-    cid = _new_conversation(client)
-    on(client, ALL)
-    clock.now = end_of(on(client, one(cid)))
-    _say(client, cid)
-    assert sent(client, receiver) == [QUALITY] * 2
-    assert client.get(ALL).json()["active"] is True
-    assert client.get(one(cid)).json()["active"] is False
+    end = end_of(on(client, ALL))
+    for _ in range(2):
+        _say(client, _new_conversation(client))
+    flush(client)
+    spans = receiver.spans()
+    assert {s["attributes"]["papaia.debug.scope"] for s in spans} == {"own"}
+    assert str(end) not in receiver.text()
+
+
+@pytest.mark.parametrize(("ends", "shown"), [("14:20", "16:00"), ("14:00", "15:00")])
+def test_tel_06_what_is_sent_comes_from_the_end_of_the_span(ends: str, shown: str) -> None:
+    def at(time_of_day: str) -> int:
+        return int(datetime.fromisoformat(f"2027-01-02T{time_of_day}:00+00:00").timestamp())
+
+    release = tracing.Release("r", "own", at("14:30"), "personal", "00000001")
+    assert release.fields(at(ends) * 10**9)["papaia.debug.expires_at"] == at(shown)
+    later = release.fields(at("14:00") * 10**9 + 1)
+    assert later["papaia.debug.expires_at"] == at("16:00")
 
 
 @pytest.mark.parametrize("order", [("one", "all"), ("all", "one"), ("all",)])
@@ -527,7 +516,7 @@ def test_tel_05_debug_outlives_a_restart_with_the_same_end(
     client = traced(database_url=database)
     cid = _started(client)
     state = on(client, one(cid))
-    want = released(state["number"], end_of(state))
+    want = released(state["number"])
     fake_llm.queue = [DELETES, ANSWERS]
     events = _say(client, cid)
     sent(client, receiver)
@@ -704,15 +693,14 @@ def test_tel_05_without_a_receiver_the_check_ends_with_the_last_number(
     monkeypatch.setattr(trace_debug, "WATCH_SECONDS", 0)
     state = client.app.state.work  # type: ignore[attr-defined]
 
-    async def rounds(seconds: float) -> bool:
-        try:
-            await asyncio.wait_for(trace_debug.watch(state), seconds)
-        except TimeoutError:
-            return False
-        return True
+    async def goes_on_until_then() -> bool:
+        watching = asyncio.create_task(trace_debug.watch(state))
+        await asyncio.sleep(0.2)
+        went_on = not watching.done()
+        clock.now += DAY + trace_debug.KEPT_SECONDS + 1
+        await asyncio.wait_for(watching, 10)
+        return went_on
 
-    assert client.portal.call(rounds, 0.3) is False  # type: ignore[union-attr]
     assert _kept(client) == 1
-    clock.now += DAY + trace_debug.KEPT_SECONDS
-    assert client.portal.call(rounds, 10) is True  # type: ignore[union-attr]
+    assert client.portal.call(goes_on_until_then) is True  # type: ignore[union-attr]
     assert _kept(client) == 0

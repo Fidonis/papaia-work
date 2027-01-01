@@ -1,7 +1,7 @@
 """The trace contract, version 1, for the tests of `work_bff.tracing`.
 
 `fixtures/trace-contract/` holds its schemas (without `$id` and `title`), its rules for content
-(without `format`) and two of its examples, otherwise unchanged. The functions are the contract's
+(without `format`) and three of its examples, otherwise unchanged. The functions are the contract's
 reference rule: what the receiver of the telemetry add-on passes on of a request (`filtered`). A
 trace that conforms passes unchanged.
 """
@@ -24,6 +24,15 @@ def load(name: str) -> Any:
 
 
 CONTENT = load("content.json")
+
+
+def own_expiry(span: dict[str, Any]) -> int:
+    """`papaia.debug.expires_at` with the scope `own`: the full hour after the end of the span,
+    rounded up, plus one hour. It is not the end of the release, which would link the conversations
+    of a person. The receiver writes this value whatever was sent. With `central` it is the end."""
+    return (-(-int(span["endTimeUnixNano"]) // (3600 * 10**9)) + 1) * 3600
+
+
 CLASSES: list[str] = CONTENT["data_classes"]
 CONTENT_FIELDS: list[str] = CONTENT["content_fields"]
 SCHEMAS = {"trace": load("trace.schema.json"), "rating": load("rating.schema.json")}
@@ -280,6 +289,9 @@ def filtered(body: dict[str, Any], now: int, central: str) -> dict[str, Any] | N
                 fields = own_fields(service, part(given, "attributes", dict))
                 span = clean_span(given, ORIGINS[service]["names"])
                 attributes = span and clean_attributes(span["name"], fields, now, limit)
+                if span and attributes and attributes.get("papaia.debug.scope") == "own":
+                    attributes["papaia.debug.expires_at"] = own_expiry(span)
+                    redact(attributes, now, limit, bad_reason=False)
                 if span and attributes:
                     kept.append({**span, "attributes": attributes})
                     continue

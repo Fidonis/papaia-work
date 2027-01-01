@@ -15,6 +15,7 @@ trace mode; `off` allows none. Only answers that begin after the release belong 
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -23,18 +24,21 @@ from fastapi import HTTPException, status
 from papaia_kit.authz import Effect
 from papaia_kit.catalog import Catalog, ServicesReader, four_eyes_required, review_decision
 from papaia_kit.correlation import new_correlation_id
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff import tracing
 from work_bff.audit import WRITER, operation_event, service_event
 from work_bff.auth.sessions import Principal
-from work_bff.db import TraceDebugCentral, as_utc, new_id, utcnow
+from work_bff.config import Settings
+from work_bff.db import TraceDebugCentral, as_utc, new_id
 from work_bff.errors import Target, WorkError
 from work_bff.guard import Acting, acting_as, require_effect
 from work_bff.migrations.model import schema_version
 from work_bff.state import AppState
 from work_bff.tracing import Release, Tracer
+
+logger = logging.getLogger(__name__)
 
 # The workplace does not yet tell everybody in it that debug is on, and without that it must not
 # run: it has no API, no page and no effect, also where work-db holds a release. Not a setting, so
@@ -48,7 +52,11 @@ INSTALLATION = timedelta(days=3)
 RESERVE_SECONDS = 60
 WATCH_SECONDS = 30.0
 
-Ended = Literal["declined", "hand", "expired", "four_eyes", "mode"]
+# A request nobody decides on lapses; the reason is forgotten so long after the end.
+OPEN = timedelta(days=7)
+REASON_KEPT = timedelta(days=90)
+
+Ended = Literal["declined", "lapsed", "hand", "expired", "four_eyes", "unreadable", "mode"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,9 +71,25 @@ class Rights:
         return self.request or self.approve
 
 
+def delivered(settings: Settings) -> bool:
+    """Whether an installation could have it: one with a receiver, once the notice exists."""
+    return NOTICE_SHOWN and bool(settings.traces_url)
+
+
+def has_role(settings: Settings) -> bool:
+    """The second person has a role of their own. Otherwise every administrator, or everybody, could
+    be one, and there is no central debug."""
+    role = settings.confirm_role.strip()
+    return bool(role) and role not in (settings.admin_role, settings.user_role)
+
+
+def usable(settings: Settings) -> bool:
+    return delivered(settings) and has_role(settings)
+
+
 def rights(state: AppState, principal: Principal) -> Rights:
     """None at all while there is no central debug."""
-    there = NOTICE_SHOWN and bool(state.settings.traces_url)
+    there = usable(state.settings)
     return Rights(
         request=there and state.settings.admin_role in principal.roles,
         approve=there and state.settings.confirm_role in principal.roles,
@@ -95,8 +119,16 @@ def four_eyes(reader: ServicesReader | None, *, now: bool = False) -> bool:
 def _hold(tracer: Tracer, reader: ServicesReader | None, row: TraceDebugCentral) -> None:
     if row.expires_at is None:
         return
-    stands = (lambda: not four_eyes(reader)) if row.self_approved else None
-    tracer.releases[row.id] = Release(row.id, "central", row.expires_at, "internal", stands=stands)
+
+    def four_eyes_now() -> str:
+        catalog = _valid(reader, now=False)
+        if catalog is None:
+            return "unreadable"
+        return "four_eyes" if four_eyes_required(catalog) else ""
+
+    against = four_eyes_now if row.self_approved else str
+    release = Release(row.id, "central", row.expires_at, "internal", against=against)
+    tracer.releases[row.id] = release
 
 
 def standing(tracer: Tracer) -> Release | None:
@@ -114,10 +146,19 @@ async def _pending(db: AsyncSession) -> TraceDebugCentral | None:
 
 
 async def restore(
-    sessionmaker: async_sessionmaker[AsyncSession], tracer: Tracer, reader: ServicesReader | None
+    sessionmaker: async_sessionmaker[AsyncSession],
+    tracer: Tracer,
+    reader: ServicesReader | None,
+    settings: Settings,
 ) -> None:
     """Puts the stored release into effect, before the first trace."""
-    if not NOTICE_SHOWN:
+    if not delivered(settings):
+        return
+    if not has_role(settings):
+        logger.error(
+            "no debug of all conversations: WORK_CONFIRM_ROLE must be a role of its own, other "
+            "than WORK_ADMIN_ROLE and WORK_USER_ROLE"
+        )
         return
     async with sessionmaker() as db:
         row = await _pending(db)
@@ -125,27 +166,57 @@ async def restore(
         _hold(tracer, reader, row)
 
 
+def _ended(state: AppState, row: TraceDebugCentral) -> Ended | None:
+    """Why it has ended by itself; None while it has not."""
+    if row.expires_at is None:
+        if row.period != state.tracer.period:
+            return "mode"
+        return "lapsed" if as_utc(row.requested_at) + OPEN <= tracing.moment() else None
+    if state.tracer.standing(row.id) is not None:
+        return None
+    found = state.tracer.ended.pop(row.id, "")
+    if found == "four_eyes":
+        return "four_eyes"
+    if found == "unreadable":
+        return "unreadable"
+    return "expired" if found or row.expires_at <= tracing.clock() else "mode"
+
+
 async def _settle(state: AppState) -> None:
-    """Writes down that a release has ended by itself, with its audit row. Its effect ended before,
-    with `Tracer.standing`. Called with the lock held."""
+    """Writes down that a release has ended by itself, or a request has lapsed, with its audit row.
+    The effect of a release ended before, with `Tracer.standing`. Called with the lock held."""
     async with state.db.sessionmaker() as db, db.begin():
         row = await _pending(db)
-        if row is None or row.expires_at is None or state.tracer.standing(row.id) is not None:
+        ended = _ended(state, row) if row is not None else None
+        if row is None or ended is None:
             return
-        ended: Ended = "four_eyes"
-        if row.expires_at <= tracing.clock():
-            ended = "expired"
-        elif row.period != state.tracer.period:
-            ended = "mode"
-        row.ended, row.ended_at = ended, utcnow()
+        row.ended, row.ended_at = ended, tracing.moment()
+        released = row.expires_at is not None
         event = service_event(
             WRITER,
-            operation=f"end_central_debug_{ended}",
+            operation=f"end_central_debug_{ended}" if released else "lapse_central_debug",
             effect="write",
             correlation_id=new_correlation_id(),
             object_ref=_ref(row),
         )
         await state.audit.record(db, event)
+
+
+async def forget(db: AsyncSession) -> None:
+    """The reasons of what ended long ago. The request stays, as the record of who released it."""
+    old = tracing.moment() - REASON_KEPT
+    await db.execute(
+        update(TraceDebugCentral)
+        .where(TraceDebugCentral.ended_at <= old, TraceDebugCentral.reason.is_not(None))
+        .values(reason=None)
+    )
+
+
+async def keeps_reasons(db: AsyncSession) -> bool:
+    query = select(TraceDebugCentral.id).where(
+        TraceDebugCentral.ended_at.is_not(None), TraceDebugCentral.reason.is_not(None)
+    )
+    return await db.scalar(query.limit(1)) is not None
 
 
 async def tidy(state: AppState) -> None:
@@ -203,8 +274,7 @@ async def _release(
 ) -> None:
     """Sets the end, once and for all."""
     row.approved_by, row.approved_by_name = principal.sub, principal.name
-    row.approved_at, row.self_approved = utcnow(), alone
-    row.period = state.tracer.period
+    row.approved_at, row.self_approved = tracing.moment(), alone
     length = int((await _length(db)).total_seconds())
     row.expires_at = tracing.clock() + length - RESERVE_SECONDS
 
@@ -231,7 +301,8 @@ async def _request(state: AppState, principal: Principal, asking: Acting, reason
             reason=reason,
             requested_by=principal.sub,
             requested_by_name=principal.name,
-            requested_at=utcnow(),
+            requested_at=tracing.moment(),
+            period=state.tracer.period,
         )
         approving = None
         if decision.allowed:
@@ -260,6 +331,7 @@ async def _approve(state: AppState, principal: Principal, acting: Acting, reques
     async with state.trace_mode_lock:
         _need_traces(state)
         catalog = _valid(state.catalog, now=True)
+        await _settle(state)
         refused: str | None = None
         async with state.db.sessionmaker() as db, db.begin():
             row = await db.get(TraceDebugCentral, request_id)
@@ -316,7 +388,7 @@ async def _end(
                 # Released meanwhile: nobody means to end what they have not seen.
                 raise _conflict("debug_decided")
             row.ended = "hand" if row.expires_at is not None else "declined"
-            row.ended_at, row.ended_by = utcnow(), principal.sub
+            row.ended_at, row.ended_by = tracing.moment(), principal.sub
             await _record(state, db, acting, row)
         state.tracer.releases.pop(request_id, None)
 
@@ -325,6 +397,9 @@ async def latest(state: AppState) -> TraceDebugCentral | None:
     """The newest request, whatever became of it."""
     await tidy(state)
     async with state.db.sessionmaker() as db:
-        query = select(TraceDebugCentral).order_by(TraceDebugCentral.requested_at.desc())
+        # Of two within one second, the one that has not ended.
+        query = select(TraceDebugCentral).order_by(
+            TraceDebugCentral.requested_at.desc(), TraceDebugCentral.ended_at.is_(None).desc()
+        )
         found: TraceDebugCentral | None = await db.scalar(query.limit(1))
     return found

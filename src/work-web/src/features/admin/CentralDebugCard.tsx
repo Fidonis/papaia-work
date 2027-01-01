@@ -29,7 +29,7 @@ function Latest({ latest }: { latest: NonNullable<CentralDebug["latest"]> }) {
           t(`telemetry.debug.state.${latest.ended ?? "open"}` as MessageKey)
         )}
       </p>
-      <p>{t("telemetry.debug.why", { reason: latest.reason })}</p>
+      {latest.reason ? <p>{t("telemetry.debug.why", { reason: latest.reason })}</p> : null}
       <p className="muted">
         {t("telemetry.debug.requestedBy", { name: latest.requested_by ?? nobody })} ·{" "}
         <Moment value={latest.requested_at} />
@@ -117,7 +117,7 @@ export function CentralDebugCard() {
         </div>
       ) : mayRequest && available ? (
         <form onSubmit={ask}>
-          <Field label={t("telemetry.debug.reason")} required>
+          <Field label={t("telemetry.debug.reason")} hint={t("telemetry.debug.reasonHint")} required>
             {(control) => (
               <textarea {...control} rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
             )}

@@ -19,9 +19,9 @@ import test_traces
 from conftest import FakeLiteLLM, audit_rows
 from mcpfakes import FakeIssuer
 from test_mcp import CATALOGUE, _new_conversation, _say, write_catalogue
-from test_trace_debug_own import QUALITY, Clock, end_of, halt_platform, on, one, released, sent
+from test_trace_debug_own import QUALITY, Clock, halt_platform, on, one, released, sent
 from test_traces import ANSWERS, DELETES, MARKER, Receiver, _decide, _started, flush
-from work_bff import trace_central, tracing
+from work_bff import trace_central, trace_debug, tracing
 from work_bff.config import Settings
 from work_bff.erasure.person import erase_person
 from work_bff.migrations.model import schema_version
@@ -190,7 +190,7 @@ def test_tel_05_tel_15_without_four_eyes_the_administrator_alone_is_marked(
     ]
 
 
-@pytest.mark.parametrize("broken", ["missing", "no json", "unknown value"])
+@pytest.mark.parametrize("broken", ["missing", "no json", "unknown value", "kritis"])
 def test_tel_15_a_setting_that_cannot_be_read_needs_a_second_person(
     ready: Callable[..., TestClient], services_file: Path, broken: str
 ) -> None:
@@ -201,7 +201,13 @@ def test_tel_15_a_setting_that_cannot_be_read_needs_a_second_person(
     elif broken == "no json":
         services_file.write_text("{", encoding="utf-8")
     else:
-        document = {**CATALOGUE, "approvals": {"four_eyes": "Off"}}
+        # In the profile `kritis` the setting cannot be off.
+        profile, value = ("kritis", "off") if broken == "kritis" else ("standard", "Off")
+        document = {
+            **CATALOGUE,
+            "security_profile": profile,
+            "approvals": {"four_eyes": value},
+        }
         services_file.write_text(json.dumps(document), encoding="utf-8")
     request = ask(client)
     assert request["state"] == "open"
@@ -246,11 +252,29 @@ def test_tel_15_the_second_person_needs_the_role_of_its_own(
     assert (state["may_request"], state["may_approve"]) == (True, False)
 
 
-def test_tel_15_the_role_of_the_second_person_is_not_that_of_the_first(settings: Settings) -> None:
-    values = settings.model_dump()
-    for same in ("work-admin", "work-user", " "):
-        with pytest.raises(ValueError, match="WORK_CONFIRM_ROLE"):
-            Settings(**{**values, "confirm_role": same})
+@pytest.mark.parametrize("role", ["work-admin", "work-user", " "])
+def test_tel_15_without_a_role_of_its_own_there_is_no_central_debug(
+    ready: Callable[..., TestClient],
+    receiver: Receiver,
+    caplog: pytest.LogCaptureFixture,
+    role: str,
+) -> None:
+    """The workplace starts all the same, and says so."""
+    client = ready("off", confirm_role=role)
+    assert "WORK_CONFIRM_ROLE must be a role of its own" in caplog.text
+    assert client.get("/api/v1/admin/telemetry").json()["central_debug"] == "no_role"
+    for response in (client.get(PATH), client.post(PATH, json={"reason": REASON})):
+        assert response.status_code == 404
+    assert answer(client, receiver) == [QUALITY] * 2
+
+
+def test_tel_15_without_a_receiver_the_role_does_not_matter(
+    settings: Settings, mcp_client: Callable[..., TestClient], caplog: pytest.LogCaptureFixture
+) -> None:
+    for same in ("work-admin", "work-user", ""):
+        assert Settings(**{**settings.model_dump(), "confirm_role": same}).confirm_role == same
+    _hidden(mcp_client(confirm_role=""))
+    assert "WORK_CONFIRM_ROLE" not in caplog.text
 
 
 def test_tel_15_four_eyes_switched_on_ends_what_one_person_released(
@@ -286,6 +310,24 @@ def test_tel_15_four_eyes_switched_on_ends_what_one_person_released(
     four_eyes(client, "off")
     four_eyes(client, "on")
     assert latest(client)["state"] == "active"
+
+
+@pytest.mark.parametrize("readable_again", [False, True])
+def test_tel_15_a_setting_that_becomes_unreadable_ends_it_and_says_so(
+    ready: Callable[..., TestClient],
+    services_file: Path,
+    receiver: Receiver,
+    readable_again: bool,
+) -> None:
+    client = ready("off")
+    ask(client)
+    services_file.write_text("{", encoding="utf-8")
+    _look(client)
+    assert answer(client, receiver) == [QUALITY] * 2
+    if readable_again:
+        four_eyes(client, "off")
+    assert latest(client)["ended"] == "unreadable"
+    assert audited(client)[-1][0] == "end_central_debug_unreadable"
 
 
 # --- when it ends ----------------------------------------------------------------------------
@@ -385,6 +427,56 @@ def test_tel_15_a_request_is_declined_or_taken_back(
     assert audited(client)[-1][:2] == ("decline_central_debug", who)
 
 
+def test_tel_15_a_request_nobody_decides_on_lapses(
+    ready: Callable[..., TestClient], clock: Clock
+) -> None:
+    client = ready("on")
+    request = ask(client)
+    clock.now += 7 * DAY - 1
+    assert latest(client)["state"] == "open"
+    clock.now += 1
+    as_(client, "max", CONFIRM)
+    assert release(client, request["id"]).status_code == 409
+    found = latest(client)
+    assert (found["state"], found["ended"]) == ("ended", "lapsed")
+    assert audited(client)[-1][:2] == ("lapse_central_debug", "papaia-work")
+
+
+def test_tel_15_a_request_lapses_with_the_mode(ready: Callable[..., TestClient]) -> None:
+    client = ready("on")
+    request = ask(client)
+    switch(client, "off")
+    switch(client, "quality")
+    as_(client, "max", CONFIRM)
+    assert release(client, request["id"]).status_code == 409
+    assert latest(client)["ended"] == "mode"
+
+
+@pytest.mark.parametrize("receiver_there", [True, False])
+def test_tel_15_the_reason_is_forgotten_90_days_after_the_end(
+    ready: Callable[..., TestClient], clock: Clock, tmp_path: Path, receiver_there: bool
+) -> None:
+    """Also once the installation has no receiver any more."""
+    database = f"sqlite+aiosqlite:///{tmp_path / 'reason.db'}"
+    client = ready("off", database_url=database)
+    ask(client)
+    client.delete(PATH)
+    if not receiver_there:
+        client = ready("off", database_url=database, traces_url="")
+
+    def reason() -> str | None:
+        state = client.app.state.work  # type: ignore[attr-defined]
+        client.portal.call(trace_debug.tidy, state)  # type: ignore[union-attr]
+        found = client.portal.call(trace_central.latest, state)  # type: ignore[union-attr]
+        assert found.requested_by == "erika"
+        return found.reason  # type: ignore[no-any-return]
+
+    clock.now += 90 * DAY - 1
+    assert reason() == REASON
+    clock.now += 1
+    assert reason() is None
+
+
 def test_tel_05_off_goes_before_central_debug(
     ready: Callable[..., TestClient], receiver: Receiver
 ) -> None:
@@ -452,7 +544,7 @@ def test_tel_05_debug_of_ones_own_goes_first(
     cid = _new_conversation(client)
     own = on(client, one(cid))
     _say(client, cid)
-    assert sent(client, receiver) == [released(own["number"], end_of(own))] * 2
+    assert sent(client, receiver) == [released(own["number"])] * 2
     client.delete(one(cid))
     _say(client, cid)
     assert sent(client, receiver) == [central(clock.now + WEEK)] * 2
@@ -485,7 +577,7 @@ def test_tel_05_without_the_notice_for_everybody_it_cannot_be_used(
     ready: Callable[..., TestClient], receiver: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = ready("off")
-    assert client.get("/api/v1/admin/telemetry").json()["central_debug"] is True
+    assert client.get("/api/v1/admin/telemetry").json()["central_debug"] == "on"
     ask(client)
     monkeypatch.undo()  # as the workplace is delivered
     assert trace_central.NOTICE_SHOWN is False
@@ -518,7 +610,8 @@ def test_tel_15_a_request_whose_person_is_erased_cannot_be_released(
 
     client.portal.call(erase)  # type: ignore[union-attr]
     as_(client, "max", CONFIRM)
-    assert latest(client)["requested_by"] is None
+    found = latest(client)
+    assert (found["requested_by"], found["reason"]) == (None, None)
     assert release(client, request["id"]).status_code == 409
 
 
