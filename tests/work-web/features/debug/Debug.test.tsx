@@ -118,7 +118,16 @@ function show({ me, locale = "de", conversation, path = "/c/k1" }: Options = {})
 // jsdom has no layout: every element has one row in view, with nothing over it, unless a test says
 // otherwise. The point that is asked for belongs to the element whose rows were read last.
 const ROW = { left: 10, top: 10, width: 100, height: 20 };
-function layout({ rows = [ROW], over = null }: { rows?: (typeof ROW)[]; over?: Element | null } = {}): () => void {
+function layout({
+  rows = [ROW],
+  over = null,
+  covers = () => true,
+}: {
+  rows?: (typeof ROW)[];
+  over?: Element | null;
+  /** What `over` lies on; everything unless said. */
+  covers?: (element: Element) => boolean;
+} = {}): () => void {
   let asked: Element | null = null;
   const boxes = rows.map((row) => ({ ...row, right: row.left + row.width, bottom: row.top + row.height }));
   const ask = (element: Element) => void (asked = element);
@@ -126,7 +135,7 @@ function layout({ rows = [ROW], over = null }: { rows?: (typeof ROW)[]; over?: E
     ask(this);
     return boxes as unknown as DOMRectList;
   };
-  document.elementFromPoint = () => over ?? asked;
+  document.elementFromPoint = () => (over && asked && covers(asked) ? over : asked);
   return () => void layout();
 }
 const clientRects = HTMLElement.prototype.getClientRects;
@@ -196,6 +205,14 @@ describe("TEL-16: the notice of debug of all conversations", () => {
 
     it.each<[string, () => () => void]>([
       ["something lies over it", () => layout({ over: document.createElement("dialog") })],
+      [
+        "only the sentence above it is covered",
+        () => layout({ over: document.createElement("div"), covers: (element) => element.tagName === "P" }),
+      ],
+      [
+        "only its own words are covered",
+        () => layout({ over: document.createElement("div"), covers: (element) => element.hasAttribute("data-debug-case") }),
+      ],
       ["a part of it is cut off", () => layout({ rows: [ROW, { ...ROW, top: window.innerHeight - 5 }] })],
       [
         "the keyboard of a phone takes its place",

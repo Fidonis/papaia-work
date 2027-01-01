@@ -44,10 +44,12 @@ function measure(leastMessages) {
     const rows = [...element.getClientRects()].filter((row) => row.width && row.height);
     if (!rows.length) return false;
     return rows.every((row) =>
-      [row.top + 2, row.bottom - 2].every((y) => {
-        const hit = document.elementFromPoint(row.left + row.width / 2, y);
-        return hit !== null && (element.contains(hit) || hit.contains(element));
-      }),
+      [row.top + 2, row.bottom - 2].every((y) =>
+        [0.02, 0.2, 0.4, 0.6, 0.8, 0.98].every((across) => {
+          const hit = document.elementFromPoint(row.left + row.width * across, y);
+          return hit !== null && (element.contains(hit) || hit.contains(element));
+        }),
+      ),
     );
   };
   const cases = [...document.querySelectorAll("[data-debug-case]")];
@@ -212,21 +214,37 @@ async function main(argv) {
       "behind a dialog": () => {
         const dialog = document.createElement("dialog");
         dialog.id = "over";
-        Object.assign(dialog.style, { position: "fixed", inset: "0 0 auto 0", margin: "0", height: "45vh", zIndex: "9999" });
+        Object.assign(dialog.style, { position: "fixed", inset: "0 0 auto 0", margin: "0", width: "100vw", maxWidth: "none", height: "45vh", zIndex: "9999" });
         document.body.append(dialog);
         dialog.show();
       },
-      "behind a menu": () => {
-        const line = document.querySelector("[data-debug-case]").getBoundingClientRect();
+      "only the sentence behind a menu": () => {
+        const line = document.querySelector(".debug-on .pk-message-text > p:nth-of-type(1)").getBoundingClientRect();
         const menu = document.createElement("div");
         menu.id = "over";
         menu.setAttribute("role", "menu");
         Object.assign(menu.style, {
           position: "fixed",
-          top: `${line.top - 4}px`,
-          right: "0",
-          width: "60vw",
-          height: "80px",
+          top: `${line.top}px`,
+          left: `${line.left}px`,
+          width: `${line.width}px`,
+          height: `${line.height}px`,
+          background: "white",
+          zIndex: "9999",
+        });
+        document.body.append(menu);
+      },
+      "only the cases behind a menu": () => {
+        const line = document.querySelector(".debug-on .pk-message-text > p:nth-of-type(2)").getBoundingClientRect();
+        const menu = document.createElement("div");
+        menu.id = "over";
+        menu.setAttribute("role", "menu");
+        Object.assign(menu.style, {
+          position: "fixed",
+          top: `${line.top}px`,
+          left: `${line.left}px`,
+          width: `${line.width}px`,
+          height: `${line.height}px`,
           background: "white",
           zIndex: "9999",
         });
@@ -250,7 +268,7 @@ async function main(argv) {
       }
       const all = await page.locator("[data-debug-case]").count();
       await write(page);
-      if (sent.length !== 1 || sent[0].length >= all) findings.push(`the message named ${JSON.stringify(sent)}`);
+      if (sent.length !== 1 || sent[0].length > (how === "cut off" ? all - 1 : 0)) findings.push(`the message named ${JSON.stringify(sent)}`);
       await page.evaluate(() => {
         document.getElementById("over")?.remove();
         document.adoptedStyleSheets = [];
@@ -271,7 +289,7 @@ async function main(argv) {
         const style = (selector) => getComputedStyle(document.querySelector(selector));
         if (document.querySelector(".debug-notices, .debug-off")) wrong.push("something of debug is on the page");
         if (style("#work-root").marginTop !== "0px") wrong.push("the page is moved");
-        if (style(".partner-words").display === "none") wrong.push("the words on the partner are missing");
+        if (style(".pk-composer-note > span").display === "none") wrong.push("the words on the partner are missing");
         if (style(".pk-composer-note").borderTopWidth !== "1px") wrong.push("the line of the composer is missing");
         if (style(".pk-composer").paddingTop !== "12px") wrong.push(`the composer has ${style(".pk-composer").paddingTop}`);
         return wrong;

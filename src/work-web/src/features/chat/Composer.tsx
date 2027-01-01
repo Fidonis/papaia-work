@@ -298,7 +298,7 @@ export function Composer({
           </Button>
         ) : (
           <Button icon="send" variant="primary" type="submit" data-pk-composer-send="" disabled={!text.trim() || blocked}>
-            <span className="send-words">{t("chat.send")}</span>
+            {t("chat.send")}
           </Button>
         )}
       </div>
@@ -306,7 +306,7 @@ export function Composer({
         {sendOnEnter ? t("chat.hint") : t("chat.hintCtrl")}
       </p>
       <p className={classes.composerNote}>
-        <span className="partner-words">{t("chat.partnerNote", { partner: partnerName })}</span>
+        <span>{t("chat.partnerNote", { partner: partnerName })}</span>
         {partner}
       </p>
     </form>

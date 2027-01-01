@@ -2,7 +2,7 @@
 // an answer only when the message names its notice (`NOTICE_HEADER`), so nothing is recorded that
 // the page did not announce: one that was opened before, or an older version of it, names none.
 //
-// A line counts once it stood for `READ_MS` at a stretch completely in the visible part of the
+// A case counts once its words, and the sentence above them on what it means, stood together for `READ_MS` at a stretch completely in the visible part of the
 // window, with nothing over it, in a tab that is shown. Anything else begins the time anew. What
 // counts is the moment of sending (`shownNotices`): the line is looked at once more then. The
 // person is never kept from sending; the answer is then measured as in `quality`.
@@ -17,7 +17,8 @@ const GAP_MS = 1000;
 
 interface Line {
   id: string;
-  element: HTMLElement;
+  /** What the person has to be able to read for this notice. */
+  elements: HTMLElement[];
   /** Since when it is readable at a stretch; null while it is not. */
   since: number | null;
   looked: number;
@@ -25,8 +26,12 @@ interface Line {
 
 const lines = new Set<Line>();
 
-/** Every row of the line stands in the visible part of the window, and nothing lies over it: a
- * dialog, a menu, the header of the page, the keyboard of a phone. */
+/** Every row of the element stands in the visible part of the window, and nothing lies over it: a
+ * dialog, a menu, the header of the page, the keyboard of a phone.
+ *
+ * Limit: `elementFromPoint` passes over what has `pointer-events: none`, and an element with
+ * `opacity: 0` is found like any other. Neither text made invisible that way nor a cover that lets
+ * clicks through is noticed. No style of the workplace does that to the notice. */
 function readable(element: HTMLElement): boolean {
   if (document.visibilityState !== "visible") return false;
   const view = window.visualViewport;
@@ -57,7 +62,7 @@ function look(line: Line): void {
   const now = performance.now();
   if (now - line.looked > GAP_MS) line.since = null;
   line.looked = now;
-  if (!readable(line.element)) line.since = null;
+  if (!line.elements.every(readable)) line.since = null;
   else line.since ??= now;
 }
 
@@ -71,11 +76,17 @@ export function shownNotices(): string[] {
   return [...counted];
 }
 
-/** Watches the line `ref` of the notice `id` while it stands on the page. */
-export function useShown(id: string, ref: RefObject<HTMLElement | null>): void {
+/** Watches the words `ref` of the notice `id` and the sentence they belong to while they stand on
+ * the page. */
+export function useShown(
+  id: string,
+  ref: RefObject<HTMLElement | null>,
+  sentence: RefObject<HTMLElement | null>,
+): void {
   useEffect(() => {
-    if (!ref.current) return;
-    const line: Line = { id, element: ref.current, since: null, looked: performance.now() };
+    if (!ref.current || !sentence.current) return;
+    const elements = [sentence.current, ref.current];
+    const line: Line = { id, elements, since: null, looked: performance.now() };
     const again = () => look(line);
     lines.add(line);
     look(line);
@@ -86,5 +97,5 @@ export function useShown(id: string, ref: RefObject<HTMLElement | null>): void {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [id, ref]);
+  }, [id, ref, sentence]);
 }

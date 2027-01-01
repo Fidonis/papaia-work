@@ -166,7 +166,7 @@
   }
 
   .debug-on > .pk-icon,
-  .debug-notices:has(> .debug-on) ~ * .partner-words,
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-note > span:not(.model-select),
   .debug-notices:has(> .debug-on) ~ * .pk-composer-note:not(:has(.model-select)) {
     display: none;
   }
@@ -175,8 +175,9 @@
     padding-bottom: 0;
   }
 
+  /* No less than 8 pixels between two controls (pk-conform --design, target-gap). */
   .debug-notices:has(> .debug-on) ~ * .pk-composer {
-    gap: var(--space-1);
+    gap: var(--space-2);
     padding: var(--space-1) var(--space-2);
   }
 
@@ -213,7 +214,7 @@
 
   .debug-notices:has(> .debug-on) ~ * .pk-composer-tools {
     flex: 0 0 auto;
-    gap: var(--space-1);
+    gap: var(--space-2);
     order: 1;
   }
 
@@ -230,18 +231,12 @@
   .debug-notices:has(> .debug-on) ~ * .pk-composer-row > [data-pk-composer-send],
   .debug-notices:has(> .debug-on) ~ * .pk-composer-row > [data-pk-composer-stop] {
     flex: none;
+    gap: 0;
     justify-content: center;
     min-width: 2.75rem;
     min-height: 2.75rem;
+    /* The words take no room, and a screen reader still says them. */
+    font-size: 0;
     order: 3;
-  }
-
-  .debug-notices:has(> .debug-on) ~ * .send-words {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }

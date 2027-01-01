@@ -7,7 +7,7 @@
 // (scripts/browser/notice-check.mjs), and a case counts as shown only once its words were in view.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useLocation } from "react-router";
 
 import { api } from "../../api/client";
@@ -57,6 +57,7 @@ function Area() {
   const [folded, setFolded] = useState({ at: here.open, open: false });
   const open = folded.at === here.open ? folded.open : true;
   const details = useId();
+  const sentence = useRef<HTMLParagraphElement>(null);
 
   const any = central || showsOwn || active;
   const out = Boolean(debug?.excluded) && !active;
@@ -80,21 +81,21 @@ function Area() {
         <section className="pk-alert debug-on" data-pk-tone="warning" aria-label={t("debug.label")}>
           <Icon name="warning" />
           <div className="pk-message-text">
-            <p>{t(line)}</p>
+            <p ref={sentence}>{t(line)}</p>
             <p>
               <strong>{t("debug.cases")}</strong>{" "}
               {central ? (
-                <Case key={central.id} id={central.id} more={Boolean(showsOwn || active)}>
+                <Case key={central.id} id={central.id} sentence={sentence} more={Boolean(showsOwn || active)}>
                   {t("debug.case.central")} {t("debug.until")} <Moment value={central.expires_at} />
                 </Case>
               ) : null}
               {showsOwn ? (
-                <Case key={own.id} id={own.id}>
+                <Case key={own.id} id={own.id} sentence={sentence}>
                   {t("debug.case.own")}
                 </Case>
               ) : null}
               {active?.notice ? (
-                <Case key={active.notice} id={active.notice}>
+                <Case key={active.notice} id={active.notice} sentence={sentence}>
                   {t("debug.case.here")}
                 </Case>
               ) : null}{" "}
@@ -160,10 +161,21 @@ function Area() {
   );
 }
 
-/** The words of one case. They count as its notice once they were completely in view. */
-function Case({ id, more = false, children }: { id: string; more?: boolean; children: ReactNode }) {
+/** The words of one case. They count as its notice once they could be read together with the
+ * sentence that says what it means. */
+function Case({
+  id,
+  sentence,
+  more = false,
+  children,
+}: {
+  id: string;
+  sentence: RefObject<HTMLElement | null>;
+  more?: boolean;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
-  useShown(id, ref);
+  useShown(id, ref, sentence);
   return (
     <>
       <span ref={ref} data-debug-case={id}>
