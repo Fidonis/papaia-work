@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
 from functools import partial
 
@@ -76,7 +76,7 @@ from work_bff.presets.source import PresetSource
 from work_bff.ratings import open_ratings
 from work_bff.security import Crypto
 from work_bff.state import AppState
-from work_bff.tracing import open_tracer
+from work_bff.tracing import OFF, open_tracer
 from work_bff.widgets import WidgetService
 
 logger = logging.getLogger("work_bff")
@@ -152,7 +152,7 @@ def create_app(
         # Asked before content of debug is sent.
         tracer.kept = partial(trace_debug.kept, db.sessionmaker)
         tracer.halted = lambda: app.state.work.halt.halted()
-        await trace_mode.restore(db.sessionmaker, tracer)
+        await trace_mode.restore(db.sessionmaker, tracer, settings)
         await trace_debug.restore(db.sessionmaker, tracer)
         await trace_central.restore(db.sessionmaker, tracer, catalog, settings)
         ratings = open_ratings(
@@ -162,7 +162,13 @@ def create_app(
             settings.ratings_secret_file,
             transport=traces_transport,
         )
-        wanted_traces = partial(trace_deletions.wanted, db.sessionmaker)
+
+        async def wanted_traces(trace_ids: Collection[str]) -> Collection[str]:
+            going_on = await trace_mode.adopt(db.sessionmaker, tracer, settings)
+            if not going_on or tracer.mode == OFF:
+                return ()
+            return await trace_deletions.wanted(db.sessionmaker, trace_ids)
+
         if tracer.sender is not None:
             tracer.sender.wanted = wanted_traces
         if ratings is not None:
@@ -229,16 +235,24 @@ def create_app(
         listener = None
         stop_watch = asyncio.Event()
         watch = None
+        restored = False
         if settings.erasure_key_file:
             # Imported here: the kit's journal locks with fcntl (Linux).
             from work_bff.erasure.journal import WorkErasure
+
+            async def stop_traces() -> None:
+                nonlocal restored
+                restored = True
+                # Asked before the start was through: it is made up for below.
+                if (work := getattr(app.state, "work", None)) is not None:
+                    await trace_mode.stop(work)
 
             erasure = WorkErasure(
                 settings,
                 sessionmaker=db.sessionmaker,
                 audit=audit,
                 forget=mail_service.forget if mail_service is not None else None,
-                stop_traces=lambda: trace_mode.stop(app.state.work),
+                stop_traces=stop_traces,
             )
             await erasure.open()
             watch = asyncio.create_task(erasure.watch(stop_watch))
@@ -347,7 +361,12 @@ def create_app(
             ratings=ratings,
             deletions=deletions,
         )
-        watching = [asyncio.create_task(trace_debug.watch(app.state.work))]
+        if restored:
+            await trace_mode.stop(app.state.work)
+        watching = [
+            asyncio.create_task(trace_debug.watch(app.state.work)),
+            asyncio.create_task(trace_mode.watch(app.state.work)),
+        ]
         if trace_central.usable(settings):
             # Also what ended while the workplace was down.
             await trace_central.tidy(app.state.work)

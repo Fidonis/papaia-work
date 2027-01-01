@@ -1016,6 +1016,7 @@ export const en: Record<MessageKey, string> = {
   "telemetry.ratingsResting": "Ratings of answers are not passed on: the file with the secret (WORK_RATINGS_SECRET_FILE) cannot be used.",
   "telemetry.restored": "Off, because a backup of the workplace was restored:",
   "telemetry.restored.why": "What was changed after the backup is no longer known. So every debug has ended, and the conversations of the backup are left out of debug of all conversations. \"Quality\" records new answers again, without content. Debug then has to be switched on anew.",
+  "telemetry.held": "Off, and it cannot be switched on yet: a backup of the workplace was restored, and the earlier debug could not be ended so far. The workplace tries again every minute. Nothing is recorded until then.",
   "telemetry.exclusion": "Users may leave single conversations out of central debug",
   "telemetry.exclusion.hint": "What was recorded of these conversations is deleted, in backups only when they expire. Without the check mark, the notice tells everybody that it is not possible. Conversations that were left out stay out.",
   "telemetry.deletionsResting": "Deleted conversations stay stored at the receiver of the traces: the file with the secret (WORK_DELETIONS_SECRET_FILE) is missing or cannot be used. Without it, conversations cannot be left out.",

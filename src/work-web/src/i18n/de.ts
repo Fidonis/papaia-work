@@ -1015,6 +1015,7 @@ export const de = {
   "telemetry.ratingsResting": "Bewertungen von Antworten werden nicht weitergegeben: Die Datei mit dem Geheimnis (WORK_RATINGS_SECRET_FILE) ist nicht verwendbar.",
   "telemetry.restored": "Aus, weil eine Sicherung des Arbeitsplatzes eingespielt wurde:",
   "telemetry.restored.why": "Was seit der Sicherung geändert wurde, ist nicht mehr bekannt. Deshalb ist jedes Debug beendet, und die Gespräche aus der Sicherung sind vom Debug aller Gespräche ausgenommen. Mit „Qualität“ wird von neuen Antworten wieder aufgezeichnet, ohne Inhalte. Debug muss danach neu eingeschaltet werden.",
+  "telemetry.held": "Aus und noch nicht einschaltbar: Eine Sicherung des Arbeitsplatzes wurde eingespielt, und das frühere Debug ließ sich noch nicht beenden. Der Arbeitsplatz versucht es jede Minute wieder. So lange wird nichts aufgezeichnet.",
   "telemetry.exclusion": "Nutzer dürfen einzelne Gespräche vom zentralen Debug ausnehmen",
   "telemetry.exclusion.hint": "Früher Aufgezeichnetes dieser Gespräche wird gelöscht, in Sicherungen erst mit deren Ablauf. Ohne Haken sagt der Hinweis allen, dass es nicht möglich ist. Bereits ausgenommene Gespräche bleiben ausgenommen.",
   "telemetry.deletionsResting": "Gelöschte Gespräche bleiben beim Empfänger der Traces gespeichert: Die Datei mit dem Geheimnis (WORK_DELETIONS_SECRET_FILE) fehlt oder ist nicht verwendbar. Gespräche lassen sich ohne sie nicht ausnehmen.",

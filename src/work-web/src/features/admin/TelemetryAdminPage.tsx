@@ -30,7 +30,7 @@ export function TelemetryAdminPage() {
       <div className="page-inner narrow">
         {telemetry.data ? <ModeCard stored={telemetry.data} /> : null}
         {telemetry.data?.central_debug === "no_role" ? <NoRole /> : null}
-        {telemetry.data?.exclusion !== undefined ? <ExclusionCard allowed={telemetry.data.exclusion} /> : null}
+        {telemetry.data?.exclusion !== undefined && !telemetry.data.held ? <ExclusionCard allowed={telemetry.data.exclusion} /> : null}
         {!admin || telemetry.data?.central_debug === "on" ? <CentralDebugCard /> : null}
       </div>
     </section>
@@ -111,7 +111,8 @@ function ModeCard({ stored }: { stored: Telemetry }) {
 
   return (
     <>
-      {stored.restored_at ? (
+      {stored.held ? <Notice tone="warning">{t("telemetry.held")}</Notice> : null}
+      {stored.restored_at && !stored.held ? (
         <Notice tone="warning">
           {t("telemetry.restored")} <Moment value={stored.restored_at} />. {t("telemetry.restored.why")}
         </Notice>
@@ -127,7 +128,7 @@ function ModeCard({ stored }: { stored: Telemetry }) {
       <form className="pk-card" onSubmit={(event) => void save(event)}>
         <Field label={t("telemetry.mode")}>
           {(control) => (
-            <select {...control} value={mode} onChange={(e) => setChosen(e.target.value as Telemetry["mode"])}>
+            <select {...control} disabled={stored.held} value={mode} onChange={(e) => setChosen(e.target.value as Telemetry["mode"])}>
               {MODES.map((m) => (
                 <option key={m} value={m}>
                   {t(`telemetry.mode.${m}` as MessageKey)}

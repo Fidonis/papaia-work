@@ -109,6 +109,14 @@ describe("the mode of the traces", () => {
     await waitFor(() => expect(screen.queryByText(/eine Sicherung des Arbeitsplatzes/)).not.toBeInTheDocument());
   });
 
+  it("cannot be switched on while the earlier debug could not be ended", async () => {
+    stored = { mode: "off", held: true, exclusion: true };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/noch nicht einschaltbar: Eine Sicherung/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Modus" })).toBeDisabled();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   it("keeps the choice and says so when it is refused", async () => {
     setup(<TelemetryAdminPage />);
     const mode = await screen.findByRole("combobox", { name: "Modus" });

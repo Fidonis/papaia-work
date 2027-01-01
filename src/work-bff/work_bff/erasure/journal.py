@@ -74,7 +74,7 @@ class WorkErasure:
         self._forget = forget
         # Takes the traces of the running process off after a restore.
         self._stop_traces = stop_traces
-        self._receiver = bool(settings.traces_url)
+        self._settings = settings
         self._loop: asyncio.AbstractEventLoop | None = None
         # subject_ref -> sub of the subjects in work-db, for the entries of one replay.
         self._subjects: dict[str, str] | None = None
@@ -260,11 +260,10 @@ class WorkErasure:
         return answer.status, dict(answer.body), dict(answer.headers or {})
 
     async def post_restore(self) -> dict[str, int]:
-        try:
-            return await post_restore(self._db, receiver=self._receiver)
-        finally:
-            if self._stop_traces is not None:
-                await self._stop_traces()
+        counts = await post_restore(self._db, self._settings)
+        if self._stop_traces is not None:
+            await self._stop_traces()
+        return counts
 
     # --- the erasure of a person ---------------------------------------------------------------
 
@@ -317,21 +316,16 @@ class WorkErasure:
 
 
 async def post_restore(
-    sessionmaker: async_sessionmaker[AsyncSession], *, receiver: bool
+    sessionmaker: async_sessionmaker[AsyncSession], settings: Settings
 ) -> dict[str, int]:
     """After a restore every sign-in session of the backup ends (a session ended since would
     otherwise be valid again), and so do the stored answers to papaia Me. Then the traces go off
-    (`trace_mode.after_restore`); should that fail, the sessions have ended all the same, and the
-    step fails, so that the core repeats it before the workplace comes up."""
+    (`trace_mode.after_restore`), which fails neither this step nor the start of the workplace."""
     async with sessionmaker() as db, db.begin():
         sessions = await db.scalar(select(func.count()).select_from(WebSession))
         await db.execute(delete(WebSession))
         await db.execute(delete(MeRequest))
-    try:
-        await trace_mode.after_restore(sessionmaker, receiver)
-    except Exception:
-        logger.error("after a restore: %d sessions ended, but debug did not", sessions or 0)
-        raise
+    await trace_mode.after_restore(sessionmaker, settings)
     return {"sessions": int(sessions or 0)}
 
 
