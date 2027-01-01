@@ -205,6 +205,7 @@ TABLE: Mapping[tuple[Source, str, Path], Target] = {
     (Source.HTTP, "own_presets_off", _A): _FORBIDDEN,
     # --- telemetry ------------------------------------------------------------------------------
     (Source.HTTP, "traces_off", _A): _CONFLICT,
+    (Source.HTTP, "traces_held", _A): _CONFLICT,
     (Source.HTTP, "exclusion_off", _A): _CONFLICT,
     (Source.HTTP, "debug_pending", _A): _CONFLICT,
     (Source.HTTP, "debug_decided", _A): _CONFLICT,
