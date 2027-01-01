@@ -359,7 +359,8 @@ These come from papaia-kit ([kit-integration.md](kit-integration.md) §8).
 - **Not in hindsight.** An answer belongs to the release it began under (`messages.trace_debug_id`); one that was being written or waited for a confirmation stays in `quality`. Each span asks whether the release still stands: after its end the rest of an answer is sent as in `quality`.
 - **Number.** Eight digits, drawn at random for each conversation and each time it is switched on, never derived and never given twice while it is kept. The person passes it on to have the trace found; the trace names nobody. It is in no audit row. Under "all" a conversation gets its number with its first answer, or when it is switched on by itself.
 - **All and one.** Switching off one conversation also takes it out of "all", which goes on for the others; each conversation comes under "all" once. Switching off "all" ends all debug of the person's.
-- **Kept** in `trace_debug_own` until 14 days after the end (a check each minute removes older rows), so that the number can still be read; before that it goes with the conversation and with the person's data. Like the ids of the traces it is not in the person's export.
+- **Kept** in `trace_debug_own` until 14 days after the end (a check each minute removes older rows, without a receiver until none is left), so that the number can still be read; before that it goes with the conversation and with the person's data. Like the ids of the traces it is not in the person's export.
+- **Never in the way of an answer.** An error here is logged by its class, and the answer is measured without debug.
 - **Audit.** `set_own_debug_on` and `set_own_debug_off`, naming the conversation or the setting `own_debug`.
 
 #### Debug of all conversations

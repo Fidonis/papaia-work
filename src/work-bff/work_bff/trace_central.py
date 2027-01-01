@@ -15,7 +15,6 @@ trace mode; `off` allows none. Only answers that begin after the release belong 
 from __future__ import annotations
 
 import asyncio
-import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -36,8 +35,6 @@ from work_bff.guard import Acting, acting_as, require_effect
 from work_bff.migrations.model import schema_version
 from work_bff.state import AppState
 from work_bff.tracing import Release, Tracer
-
-logger = logging.getLogger(__name__)
 
 # The workplace does not yet tell everybody in it that debug is on, and without that it must not
 # run: it has no API, no page and no effect, also where work-db holds a release. Not a setting, so
@@ -159,12 +156,12 @@ async def tidy(state: AppState) -> None:
 
 async def watch(state: AppState) -> None:
     """Notices the end of a release also while nobody uses the workplace."""
-    while True:
-        await asyncio.sleep(WATCH_SECONDS)
-        try:
-            await tidy(state)
-        except Exception:
-            logger.exception("central debug: the check failed and is tried again")
+
+    async def once() -> bool:
+        await tidy(state)
+        return True
+
+    await tracing.repeat(once, WATCH_SECONDS, "debug of all conversations")
 
 
 # --- what people do ------------------------------------------------------------------------------

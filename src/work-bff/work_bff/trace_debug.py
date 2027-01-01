@@ -21,7 +21,8 @@ import logging
 import secrets
 from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, select
@@ -29,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from work_bff import trace_central, tracing
 from work_bff.audit import operation_event
-from work_bff.db import TraceDebugOwn, new_id, utcnow
+from work_bff.db import TraceDebugOwn, as_utc, new_id
 from work_bff.guard import Acting
 from work_bff.state import AppState
 from work_bff.tracing import Release, Tracer, TurnTrace
@@ -88,6 +89,11 @@ async def _find(db: AsyncSession, tracer: Tracer, place: Place) -> _Found:
     return _Found(row, every)
 
 
+def _moment() -> datetime:
+    """Now, by the clock the end is measured with: the two are compared (`look`)."""
+    return datetime.fromtimestamp(tracing.clock(), UTC)
+
+
 async def _draw(db: AsyncSession) -> str:
     while True:
         number = f"{secrets.randbelow(10**8):08d}"
@@ -103,7 +109,8 @@ def _ends(covered: TraceDebugOwn | None, *, drawn: bool) -> int:
     latest = now + LASTS_SECONDS - RESERVE_SECONDS
     if covered is not None:
         latest = min(latest, covered.expires_at)
-    return latest - secrets.randbelow(min(SPREAD_SECONDS, latest - now))
+    # In the last second of "all" nothing is left: what begins then has ended already.
+    return latest - secrets.randbelow(max(1, min(SPREAD_SECONDS, latest - now)))
 
 
 def _hold(tracer: Tracer, row: TraceDebugOwn) -> None:
@@ -153,7 +160,7 @@ async def restore(sessionmaker: async_sessionmaker[AsyncSession], tracer: Tracer
         for row in await db.scalars(query):
             _hold(tracer, row)
             if not _stands(tracer, row):
-                row.ended_at = utcnow()
+                row.ended_at = _moment()
 
 
 async def _forget(db: AsyncSession) -> None:
@@ -163,9 +170,13 @@ async def _forget(db: AsyncSession) -> None:
 
 async def drop_deleted(state: AppState) -> None:
     """Ends at once the debug of conversations that were just deleted, for an answer still under
-    way. What a command of the core deletes beside this process is found by `tidy`."""
-    async with state.trace_mode_lock, state.db.sessionmaker() as db:
-        await _drop_deleted(db, state.tracer)
+    way. What a command of the core deletes beside this process is found by `tidy`, and so is what
+    an error keeps from being found here: the deletion itself has succeeded."""
+    try:
+        async with state.trace_mode_lock, state.db.sessionmaker() as db:
+            await _drop_deleted(db, state.tracer)
+    except Exception as exc:
+        logger.warning("debug of deleted conversations ends later: %s", type(exc).__name__)
 
 
 async def _drop_deleted(db: AsyncSession, tracer: Tracer) -> None:
@@ -183,20 +194,24 @@ async def tidy(state: AppState) -> None:
         query = select(TraceDebugOwn).where(TraceDebugOwn.ended_at.is_(None))
         for row in await db.scalars(query):
             if not _stands(state.tracer, row):
-                row.ended_at = utcnow()
+                row.ended_at = _moment()
         await _forget(db)
         await _drop_deleted(db, state.tracer)
 
 
 async def watch(state: AppState) -> None:
     """A loop of its own, because that of `retention` runs only with a retention period and once a
-    day."""
-    while True:
-        await asyncio.sleep(WATCH_SECONDS)
-        try:
-            await tidy(state)
-        except Exception:
-            logger.exception("debug: the check failed and is tried again")
+    day. Without a receiver it goes on only until the last number is forgotten."""
+
+    async def once() -> bool:
+        if not state.settings.traces_url:
+            async with state.db.sessionmaker() as db:
+                if await db.scalar(select(TraceDebugOwn.id).limit(1)) is None:
+                    return False
+        await tidy(state)
+        return True
+
+    await tracing.repeat(once, WATCH_SECONDS, "debug of own conversations")
 
 
 async def start(state: AppState, place: Place) -> TurnTrace:
@@ -206,15 +221,24 @@ async def start(state: AppState, place: Place) -> TurnTrace:
     trace = tracer.start()
     if trace.tracer is None:
         return trace
+    try:
+        trace.debug_id = await _applying(state, place)
+    except Exception as exc:
+        # An answer never waits for the telemetry or fails with it: it is measured without debug.
+        logger.warning("an answer goes without debug: %s", type(exc).__name__)
+    return trace
+
+
+async def _applying(state: AppState, place: Place) -> str:
+    """The id of the release for a new answer; empty for none."""
+    tracer = state.tracer
     async with state.db.sessionmaker() as db:
         found = await _find(db, tracer, place)
     row = found.row
     if row is None and found.covered is not None:
         row = await _whole(_first_answer(state, place))
     release = row or trace_central.standing(tracer)
-    if release is not None:
-        trace.debug_id = release.id
-    return trace
+    return release.id if release is not None else ""
 
 
 async def _first_answer(state: AppState, place: Place) -> TraceDebugOwn | None:
@@ -275,21 +299,25 @@ async def _switch_off(state: AppState, place: Place, acting: Acting) -> None:
                 row.number = None
                 ended.append(row)
             for row in ended:
-                row.ended_at = utcnow()
+                row.ended_at = _moment()
             if ended:
                 await _record(state, db, acting, place)
         for row in ended:
             tracer.releases.pop(row.id, None)
 
 
+Ended = Literal["expired", "off"]
+
+
 @dataclass(frozen=True, slots=True)
 class State:
-    """What the person sees: `expires_at` while it is on, and the number, which stays readable
-    after the end."""
+    """What the person sees: `expires_at` while it is on, else why it ended, if it ever was on; and
+    the number, which stays readable after the end."""
 
     available: bool
     expires_at: int | None
     number: str | None
+    ended: Ended | None
 
 
 async def look(state: AppState, place: Place) -> State:
@@ -298,15 +326,24 @@ async def look(state: AppState, place: Place) -> State:
         found = await _find(db, tracer, place)
         on = found.row or found.covered
         number = found.row.number if found.row is not None else None
-        if on is None and place.conversation_id is not None:
-            number = await db.scalar(
-                select(TraceDebugOwn.number)
+        ended = None
+        if on is None:
+            query = (
+                select(TraceDebugOwn)
                 .where(
-                    TraceDebugOwn.conversation_id == place.conversation_id,
                     TraceDebugOwn.owner == place.owner,
-                    TraceDebugOwn.number.is_not(None),
+                    TraceDebugOwn.conversation_id == place.conversation_id,
                 )
                 .order_by(TraceDebugOwn.started_at.desc())
-                .limit(1)
             )
-    return State(tracer.records(tracer.period), on.expires_at if on is not None else None, number)
+            rows = list(await db.scalars(query))
+            number = next((row.number for row in rows if row.number is not None), None)
+            ended = _why(rows[0]) if rows else None
+    available = tracer.records(tracer.period)
+    return State(available, on.expires_at if on is not None else None, number, ended)
+
+
+def _why(row: TraceDebugOwn) -> Ended:
+    """`off`: by the person, or with the mode of the installation."""
+    over = as_utc(row.ended_at).timestamp() if row.ended_at is not None else tracing.clock()
+    return "expired" if over >= row.expires_at else "off"

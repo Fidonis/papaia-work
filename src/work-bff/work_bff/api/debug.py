@@ -29,6 +29,8 @@ class OwnDebug(BaseModel):
     expires_at: AwareDatetime | None
     # Of one conversation: what the person passes on. Still there after the end.
     number: str | None
+    # Why it is not active any more; None while it is, and if it never was.
+    ended: trace_debug.Ended | None
 
 
 def _everything(principal: CurrentPrincipal, state: State) -> Place:
@@ -63,6 +65,7 @@ async def _state(state: AppState, place: Place) -> OwnDebug:
         active=ends is not None,
         expires_at=datetime.fromtimestamp(ends, UTC) if ends is not None else None,
         number=found.number,
+        ended=found.ended,
     )
 
 

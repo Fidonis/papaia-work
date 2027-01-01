@@ -44,7 +44,7 @@ traced = test_traces.traced
 
 ALL = "/api/v1/me/debug"
 DAY = 24 * 3600
-OFF = {"available": True, "active": False, "expires_at": None, "number": None}
+NEVER = {"available": True, "active": False, "expires_at": None, "number": None, "ended": None}
 
 
 class Clock:
@@ -150,7 +150,7 @@ def test_tel_05_tel_19_only_the_chosen_conversation_from_the_switch_on(
     client = traced()
     fake_llm.answer = ANSWERS
     cid, other = _started(client), _new_conversation(client)
-    assert client.get(one(cid)).json() == OFF
+    assert client.get(one(cid)).json() == NEVER
     _say(client, cid)
     state = on(client, one(cid))
     assert re.fullmatch(r"[0-9]{8}", state["number"])
@@ -159,7 +159,7 @@ def test_tel_05_tel_19_only_the_chosen_conversation_from_the_switch_on(
     _say(client, other)
     want = released(state["number"], end_of(state))
     assert sent(client, receiver) == [QUALITY] * 2 + [want] * 2 + [QUALITY] * 2
-    assert client.get(one(other)).json() == client.get(ALL).json() == OFF
+    assert client.get(one(other)).json() == client.get(ALL).json() == NEVER
 
 
 def test_tel_05_tel_19_no_content_and_no_person_is_sent(
@@ -193,7 +193,11 @@ def test_tel_05_debug_ends_after_24_hours_and_is_never_prolonged(
     _say(client, cid)
     assert sent(client, receiver) == [QUALITY] * 2
     # The number can still be passed on.
-    assert client.get(one(cid)).json() == {**OFF, "number": state["number"]}
+    assert client.get(one(cid)).json() == {
+        **NEVER,
+        "number": state["number"],
+        "ended": "expired",
+    }
 
 
 def test_tel_05_tel_19_each_switch_on_draws_a_new_number(
@@ -209,7 +213,7 @@ def test_tel_05_tel_19_each_switch_on_draws_a_new_number(
     client = traced()
     cid, other = _new_conversation(client), _new_conversation(client)
     first = on(client, one(cid))["number"]
-    assert off(client, one(cid)) == {**OFF, "number": first}
+    assert off(client, one(cid)) == {**NEVER, "number": first, "ended": "off"}
     second = on(client, one(cid))["number"]
     # A number is never given twice.
     assert (first, second) == ("00000007", "00000123")
@@ -258,7 +262,7 @@ def test_tel_05_tel_19_all_own_conversations_each_with_its_number(
     fake_llm.answer = ANSWERS
     before = _new_conversation(client)
     assert on(client, ALL) == {
-        **OFF,
+        **NEVER,
         "active": True,
         "expires_at": "2027-01-16T08:00:00Z",
     }
@@ -280,7 +284,11 @@ def test_tel_05_tel_19_all_own_conversations_each_with_its_number(
     off(client, ALL)
     _say(client, before)
     assert sent(client, receiver) == [QUALITY] * 2
-    assert client.get(one(before)).json() == {**OFF, "number": drawn["number"]}
+    assert client.get(one(before)).json() == {
+        **NEVER,
+        "number": drawn["number"],
+        "ended": "off",
+    }
 
 
 def test_tel_05_one_conversation_is_taken_out_of_all(
@@ -291,7 +299,7 @@ def test_tel_05_one_conversation_is_taken_out_of_all(
     first, second = _new_conversation(client), _new_conversation(client)
     on(client, ALL)
     _say(client, second)
-    assert off(client, one(first)) == OFF
+    assert off(client, one(first)) == {**NEVER, "ended": "off"}
     off(client, one(second))
     sent(client, receiver)
     _say(client, first)
@@ -457,7 +465,7 @@ def test_tel_19_nobody_else_can_switch_see_or_be_recorded(
     as_person(client, "erika")
     for call in (client.get, client.put, client.delete):
         assert call(one(cid)).status_code == 404
-    assert client.get(ALL).json() == OFF
+    assert client.get(ALL).json() == NEVER
     off(client, ALL)
     _say(client, _new_conversation(client))
     assert sent(client, receiver) == [QUALITY] * 2
@@ -467,7 +475,7 @@ def test_tel_19_nobody_else_can_switch_see_or_be_recorded(
     # A body names nobody: it is not read.
     assert client.put(ALL, json={"owner": "erika", "expires_at": 1}).status_code == 200
     as_person(client, "erika")
-    assert client.get(ALL).json() == OFF
+    assert client.get(ALL).json() == NEVER
     del client.headers["X-CSRF-Token"]
     assert client.put(ALL).status_code == 409
 
@@ -495,7 +503,7 @@ def test_tel_05_off_goes_before_debug(
     switch(client, "quality")
     _say(client, cid)
     assert sent(client, receiver) == [QUALITY] * 2
-    assert client.get(ALL).json() == OFF
+    assert client.get(ALL).json() == {**NEVER, "ended": "off"}
 
 
 def test_tel_05_without_a_receiver_there_is_no_debug(
@@ -614,3 +622,97 @@ def test_tel_05_two_requests_at_once_draw_one_number(
     numbers = client.portal.call(five)  # type: ignore[union-attr]
     assert numbers == numbers[:1] * 5
     assert _kept(client) == 1
+
+
+# --- it never holds up an answer --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("before", range(8))
+def test_tel_07_the_last_second_of_all_does_not_stop_an_answer(
+    traced: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    receiver: Receiver,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    before: int,
+) -> None:
+    """It ends at any point between the looks at the clock."""
+    client = traced()
+    fake_llm.answer = ANSWERS
+    cid = _new_conversation(client)
+    on(client, ALL)
+    last = clock.now + DAY
+    looks = itertools.count()
+    monkeypatch.setattr(tracing, "clock", lambda: last - 1 if next(looks) < before else last)
+    assert _say(client, cid)[-1][0] == "turn.finished"
+    flush(client)
+    assert len(receiver.spans()) == 2
+
+
+def test_tel_07_an_error_of_debug_does_not_stop_an_answer(
+    traced: Callable[..., TestClient],
+    fake_llm: FakeLiteLLM,
+    receiver: Receiver,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = traced()
+    fake_llm.answer = ANSWERS
+    cid = _new_conversation(client)
+    on(client, one(cid))
+
+    async def broken(*_: Any) -> None:
+        raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(trace_debug, "_find", broken)
+    monkeypatch.setattr(trace_debug, "_drop_deleted", broken)
+    assert _say(client, cid)[-1][0] == "turn.finished"
+    assert sent(client, receiver) == [QUALITY] * 2
+    assert client.delete(f"/api/v1/conversations/{cid}").status_code == 204
+    assert "an answer goes without debug: RuntimeError" in caplog.text
+    assert MARKER not in caplog.text
+
+
+async def test_tel_05_an_outage_of_the_check_is_logged_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", "work_bff.tracing")
+    rounds = iter([True, OSError(), OSError(), True, OSError(), False])
+
+    async def once() -> bool:
+        found = next(rounds)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    await tracing.repeat(once, 0, "debug")
+    fails, works = "debug: the check fails and is repeated: OSError", "debug: the check works again"
+    assert [r.getMessage() for r in caplog.records] == [fails, works, fails, works]
+
+
+def test_tel_05_without_a_receiver_the_check_ends_with_the_last_number(
+    traced: Callable[..., TestClient],
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    database = f"sqlite+aiosqlite:///{tmp_path / 'gone.db'}"
+    client = traced(database_url=database)
+    on(client, one(_new_conversation(client)))
+    client = traced(database_url=database, traces_url="")
+    monkeypatch.setattr(trace_debug, "WATCH_SECONDS", 0)
+    state = client.app.state.work  # type: ignore[attr-defined]
+
+    async def rounds(seconds: float) -> bool:
+        try:
+            await asyncio.wait_for(trace_debug.watch(state), seconds)
+        except TimeoutError:
+            return False
+        return True
+
+    assert client.portal.call(rounds, 0.3) is False  # type: ignore[union-attr]
+    assert _kept(client) == 1
+    clock.now += DAY + trace_debug.KEPT_SECONDS
+    assert client.portal.call(rounds, 10) is True  # type: ignore[union-attr]
+    assert _kept(client) == 0

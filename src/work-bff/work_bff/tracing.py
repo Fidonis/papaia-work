@@ -46,7 +46,7 @@ import secrets
 import ssl
 import time
 from collections import deque
-from collections.abc import Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -126,6 +126,26 @@ def interrupted(exc: BaseException) -> Ending:
 def clock() -> int:
     """Now, in seconds: what the end of a release is measured against."""
     return int(time.time())
+
+
+async def repeat(once: Callable[[], Awaitable[bool]], seconds: float, what: str) -> None:
+    """Runs `once` every so many seconds until it says there is nothing more to do. An outage is
+    logged when it begins and when it is over, not each time."""
+    down = False
+    while True:
+        await asyncio.sleep(seconds)
+        try:
+            more = await once()
+        except Exception as exc:
+            if not down:
+                logger.warning("%s: the check fails and is repeated: %s", what, type(exc).__name__)
+            down = True
+            continue
+        if down:
+            logger.info("%s: the check works again", what)
+        down = False
+        if not more:
+            return
 
 
 @dataclass(frozen=True, slots=True)
