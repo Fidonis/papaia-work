@@ -197,6 +197,7 @@ def _verdict(
     conform: int = 0,
     audit: int = 0,
     csp: int = 0,
+    notice: int = 0,
 ) -> int:
     """The exit code of browser-check.sh's last lines for the steps' exit codes given."""
     script = CHECK.read_text(encoding="utf-8")
@@ -207,6 +208,7 @@ def _verdict(
         "conform": conform,
         "audit": audit,
         "csp": csp,
+        "notice": notice,
         "design": design,
         "design_gate": gate,
         "reports": shlex.quote(str(folder)),
@@ -234,10 +236,12 @@ def _verdict(
         (0, {"design": 0, "csp": 1}, True),
         (0, {"design": 0, "conform": 3}, True),
         (0, {"design": 0, "audit": 1}, True),
+        (0, {"design": 0, "notice": 1}, True),
         # The gate: every finding fails.
         (1, {"design": 0}, False),
         (1, {"design": 1}, True),
         (1, {"design": 0, "csp": 1}, True),
+        (1, {"design": 0, "notice": 1}, True),
     ],
 )
 def test_the_design_review_is_a_gate_unless_switched_to_report_only(
