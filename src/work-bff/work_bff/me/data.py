@@ -294,6 +294,7 @@ async def _without_files(
                         "created_at": as_utc(m.created_at).isoformat(),
                         "edited_at": _at(m.edited_at),
                         **_tool_servers(m.tool_picks or []),
+                        **({"rating": m.rating} if m.rating else {}),
                     }
                     for m in c.messages
                 ],

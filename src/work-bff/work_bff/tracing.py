@@ -256,6 +256,36 @@ class SecretError(Exception):
     """The secret file cannot be used. Says nothing of its content."""
 
 
+def read_secret(file: Path) -> str:
+    """The secret of a sign-in at the receiver, read anew for each request."""
+    try:
+        secret = file.read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        raise SecretError from None
+    if not _SECRET.fullmatch(secret):
+        raise SecretError
+    return secret
+
+
+def open_client(
+    ca_file: str | None, transport: httpx.AsyncBaseTransport | None
+) -> httpx.AsyncClient:
+    """The client for the receiver: `ca_file` is then the only trust anchor, and neither a proxy of
+    the environment nor a redirect is followed."""
+    context = ssl.create_default_context(cafile=ca_file or None)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if ca_file:
+        # Also an intermediate CA can be the anchor.
+        context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    return httpx.AsyncClient(
+        verify=context,
+        trust_env=False,
+        follow_redirects=False,
+        timeout=SEND_SECONDS,
+        transport=transport,
+    )
+
+
 class Sender:
     """Sends finished spans to one https address in the background.
 
@@ -275,19 +305,8 @@ class Sender:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._secret_file = Path(secret_file) if secret_file else None
-        context = ssl.create_default_context(cafile=ca_file or None)
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        if ca_file:
-            # Also an intermediate CA can be the anchor.
-            context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
         self._url = f"{url.rstrip('/')}/v1/traces"
-        self._http = httpx.AsyncClient(
-            verify=context,
-            trust_env=False,
-            follow_redirects=False,
-            timeout=SEND_SECONDS,
-            transport=transport,
-        )
+        self._http = open_client(ca_file, transport)
         self._queue: deque[Outgoing] = deque()
         # The spans of the request under way, and the bytes of content that wait.
         self._current: list[Outgoing] = []
@@ -393,12 +412,7 @@ class Sender:
     def _sign_in(self) -> dict[str, str]:
         if self._secret_file is None:
             return {}
-        try:
-            secret = self._secret_file.read_text(encoding="ascii").strip()
-        except (OSError, ValueError):
-            raise SecretError from None
-        if not _SECRET.fullmatch(secret):
-            raise SecretError
+        secret = read_secret(self._secret_file)
         token = base64.b64encode(f"{USER}:{secret}".encode("ascii")).decode("ascii")
         return {"Authorization": f"Basic {token}"}
 
@@ -456,7 +470,7 @@ class Call:
 
     def says(self, source: trace_content.Source) -> None:
         """What debug shows of the call, read when it ends."""
-        if self.trace.debug_id:
+        if self.trace.may_record_content():
             self.source = source
 
     def tokens(self, prompt: object, completion: object) -> None:
@@ -492,6 +506,14 @@ class TurnTrace:
         """Where its spans go now; asked for each of them, because the mode may have changed."""
         tracer = self.tracer
         return tracer.sender if tracer is not None and tracer.records(self.period) else None
+
+    def may_record_content(self) -> bool:
+        """Whether content of this answer may be recorded now. **The one place that says so**, asked
+        when a call begins and when its span is made: the answer began under a debug release that
+        still stands. A release stands only where people are told (`NOTICE_SHOWN` in `trace_debug`
+        and `trace_central`). Whether what was recorded may be sent is asked again right before
+        (`Tracer.clear`)."""
+        return self.tracer is not None and self.tracer.standing(self.debug_id) is not None
 
     def chat(self, model: str) -> Call:
         """A model call that starts now."""
@@ -569,7 +591,7 @@ class TurnTrace:
             "status": {"code": _STATUS_ERROR if ending.outcome == "failed" else _STATUS_OK},
         }
         content = None
-        if release is not None and source is not None:
+        if release is not None and source is not None and self.may_record_content():
             try:
                 content = source.content(release)
             except Exception as exc:

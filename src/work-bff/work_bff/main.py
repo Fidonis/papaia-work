@@ -73,6 +73,7 @@ from work_bff.mcp.service import McpService
 from work_bff.me import api as me_api
 from work_bff.me.access import MeGate
 from work_bff.presets.source import PresetSource
+from work_bff.ratings import open_ratings
 from work_bff.security import Crypto
 from work_bff.state import AppState
 from work_bff.tracing import open_tracer
@@ -153,6 +154,13 @@ def create_app(
         await trace_mode.restore(db.sessionmaker, tracer)
         await trace_debug.restore(db.sessionmaker, tracer)
         await trace_central.restore(db.sessionmaker, tracer, catalog, settings)
+        ratings = open_ratings(
+            tracer,
+            settings.traces_url,
+            settings.traces_ca_file,
+            settings.ratings_secret_file,
+            transport=traces_transport,
+        )
         recovered = await recover_interrupted(db.sessionmaker, tracer)
         if recovered:
             logger.info("marked %d interrupted answers as stopped", recovered)
@@ -321,6 +329,7 @@ def create_app(
             prefs=prefs,
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
             tracer=tracer,
+            ratings=ratings,
         )
         watching = [asyncio.create_task(trace_debug.watch(app.state.work))]
         if trace_central.usable(settings):
@@ -363,6 +372,8 @@ def create_app(
                 await mail_service.aclose()
             if oidc is not None:
                 await oidc.aclose()
+            if ratings is not None:
+                await ratings.aclose()
             await tracer.aclose()
             await db.dispose()
 

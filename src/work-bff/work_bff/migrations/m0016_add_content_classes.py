@@ -16,4 +16,4 @@ def _apply(conn: Connection) -> None:
         conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column}")
 
 
-MIGRATION = Migration("0015_add_content_classes", "add the classes of traced content", _apply)
+MIGRATION = Migration("0016_add_content_classes", "add the classes of traced content", _apply)

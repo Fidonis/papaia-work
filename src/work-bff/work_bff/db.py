@@ -124,7 +124,10 @@ class Message(Base):
     # The debug release the answer began under (`work_bff.trace_debug`; migration 0013).
     # Also of a message of the person: the release it was written or edited under.
     trace_debug_id: Mapped[str | None] = mapped_column(String(36), default=None)
-    # The data class of the text (`work_bff.trace_content`; migration 0015): of a message of the
+    # Of an answer: how the person rated it, for their own view (`work_bff.ratings`; migration
+    # 0015). None: not rated, or taken back.
+    rating: Mapped[str | None] = mapped_column(String(8), default=None)  # up | down
+    # The data class of the text (`work_bff.trace_content`; migration 0016): of a message of the
     # person the class of what people type then, of an answer the highest class of everything its
     # model calls saw. None: not known, as for an answer the memory of the platform went along with.
     data_class: Mapped[str | None] = mapped_column(String(32), default=None)
@@ -877,7 +880,7 @@ class TraceDebugCentral(Base):
     # 1970. Set once, never moved.
     period: Mapped[int | None] = mapped_column(Integer, default=None)
     expires_at: Mapped[int | None] = mapped_column(BigInteger, default=None)
-    # The highest class it shows, from the release on (migration 0015); None: `internal`.
+    # The highest class it shows, from the release on (migration 0016); None: `internal`.
     max_class: Mapped[str | None] = mapped_column(String(32), default=None)
     ended_at: Mapped[datetime | None] = mapped_column(default=None)
     # declined (also taken back) | lapsed | hand | expired | four_eyes | unreadable | mode

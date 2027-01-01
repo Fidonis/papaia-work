@@ -112,6 +112,7 @@ uv run pytest                       # runs tests/work-bff
 | `GET /api/v1/conversations/{id}/results/{file}` · `GET …/{file}/picture` | a file a tool call of the person's conversation produced ([code execution](mcp-servers.md#1091-code-execution-and-documents)): always an attachment; `picture` shows a raster picture and answers 404 for anything else |
 | `POST /api/v1/conversations/{id}/regenerate` | answer the last message again |
 | `POST /api/v1/conversations/{id}/messages/{message}/edit` | send an own message again with new text (`content`, and `last_message_id`, the newest message the person saw); every later message is removed and the answer streams as `text/event-stream` |
+| `PUT /api/v1/conversations/{id}/messages/{message}/rating` | rate an answer, change or take back the rating ([ratings](development.md#ratings-of-answers)): `{"rating": "up" \| "down" \| "withdrawn"}`; 404 for every answer whose `rateable` is false in the conversation |
 | `GET /api/v1/mail/accounts` | the person's mail accounts, without secrets |
 | `POST /api/v1/mail/accounts` | add an IMAP or POP3 account; signs in to its servers first |
 | `PUT /api/v1/mail/accounts/{id}` | change an account; empty passwords keep the stored ones |

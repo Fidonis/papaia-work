@@ -214,6 +214,8 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         turns = client.get(f"/api/v1/conversations/{conversation}").json()
         assert turns["title"] == "Angebot Musterfirma"
         assert [m["role"] for m in turns["messages"]] == ["user", "assistant"]
+        # The browser checks see the thumbs of the answer.
+        assert [m["rateable"] for m in turns["messages"]] == [False, True]
         table = client.get(f"/api/v1/analyses/{analysis}").json()
         assert table["title"] == "Umsatz nach Region"
         assert table["row_count"] == 6

@@ -263,6 +263,9 @@ class Settings(BaseSettings):
     # a limit of its own; content shows only where both allow it. Read `central_max_class`: any
     # other value counts as `internal`, which the start logs.
     traces_central_max_class: str = "internal"
+    # The secret of the sign-in for ratings of answers (`work_bff.ratings`) at the same receiver,
+    # another one than that of the traces. Empty: answers cannot be rated.
+    ratings_secret_file: str | None = None
     # Hard limit of active tools in a conversation; above the warning the menu says so.
     mcp_max_tools: int = 80
     mcp_warn_tools: int = 40

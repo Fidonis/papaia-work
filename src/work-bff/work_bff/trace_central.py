@@ -219,6 +219,18 @@ async def _settle(state: AppState) -> None:
         await state.audit.record(db, event)
 
 
+async def settle_overdue(state: AppState) -> None:
+    """Where there is no central debug (any more), for example without a receiver, nothing else ends
+    what was left open, and its reason would never be forgotten. Ends what its time has run out of;
+    a release that could still come back stays. Called with the lock held."""
+    if usable(state.settings):
+        return
+    async with state.db.sessionmaker() as db:
+        row = await _pending(db)
+    if row is not None and (row.expires_at is None or row.expires_at <= tracing.clock()):
+        await _settle(state)
+
+
 async def forget(db: AsyncSession) -> None:
     """The reasons of what ended long ago. The request stays, as the record of who released it."""
     old = tracing.moment() - REASON_KEPT
@@ -230,9 +242,8 @@ async def forget(db: AsyncSession) -> None:
 
 
 async def keeps_reasons(db: AsyncSession) -> bool:
-    query = select(TraceDebugCentral.id).where(
-        TraceDebugCentral.ended_at.is_not(None), TraceDebugCentral.reason.is_not(None)
-    )
+    """Also of what has not ended yet: the clean-up goes on until then."""
+    query = select(TraceDebugCentral.id).where(TraceDebugCentral.reason.is_not(None))
     return await db.scalar(query.limit(1)) is not None
 
 

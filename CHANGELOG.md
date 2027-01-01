@@ -8,6 +8,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Thumbs up and down on finished answers, only with a receiver of traces that also takes ratings
+  (`WORK_RATINGS_SECRET_FILE`, a secret of its own; off by default). A rating can be changed and
+  taken back. The receiver gets the id of the trace and the rating, nothing about the person; the
+  workplace keeps the rating with the answer for the person's own view and export. *Verwaltung ›
+  Telemetrie* says when the secret cannot be used. Migration 0015 adds the empty column
+  `messages.rating`.
 - *Verwaltung › Telemetrie* (`/admin/telemetry`), only with a receiver of traces: administrators
   choose for the installation between "Qualität" (the default) and "Aus". "Aus" also ends the
   traces of answers that are being written or wait for a confirmation. Each change is an audit row.
@@ -25,7 +31,7 @@ All notable changes to this project are documented in this file. The format foll
   and results of tool calls. The workplace replaces every text above the class of the release
   (`personal` for one's own conversations; for all `internal`, or `personal` with
   `WORK_TRACES_CENTRAL_MAX_CLASS`), of an unknown class or from before the release, and asks again
-  right before it sends. Migration 0015 adds `messages.data_class` and
+  right before it sends. Migration 0016 adds `messages.data_class` and
   `trace_debug_central.max_class`.
 - *Verwaltung › Telemetrie* says when nothing is sent because the CA file or the secret file cannot
   be used.

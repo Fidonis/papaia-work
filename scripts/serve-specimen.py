@@ -39,6 +39,7 @@ import re
 import secrets
 import shlex
 import tempfile
+import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -143,6 +144,9 @@ def write_presets(folder: Path, version: str, instructions: str) -> Path:
 
 
 def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
+    # Made up for this run: with it, the answer of TURN has its thumbs.
+    ratings_secret = folder / "ratings-secret"
+    ratings_secret.write_text(secrets.token_urlsafe(48), encoding="ascii")
     person = reference_input()["person"]
     return Settings(
         secret_key=secrets.token_urlsafe(48),
@@ -162,6 +166,7 @@ def server_settings(folder: Path, port: int, manifest: Path) -> Settings:
         litellm_api_key="none",
         # For the page of the administration; no answer is written, so nothing is sent.
         traces_url="https://127.0.0.1:9",
+        ratings_secret_file=str(ratings_secret),
     )
 
 
@@ -222,6 +227,17 @@ def own_preset(owner: str) -> tuple[Preset, PresetVersion]:
     return row, version
 
 
+def trace(state: AppState) -> dict[str, Any]:
+    """The trace of an answer, as `work_bff.tracing` stores it; an answer without one has no
+    thumbs."""
+    return {
+        "trace_id": secrets.token_hex(16),
+        "trace_span_id": secrets.token_hex(8),
+        "trace_started_ns": time.time_ns(),
+        "trace_period": state.tracer.period,
+    }
+
+
 async def seed(state: AppState, folder: Path) -> dict[str, str]:
     """The person's conversations and analysis, a project and the presets; returns the ids that
     fill the page paths."""
@@ -253,6 +269,7 @@ async def seed(state: AppState, folder: Path) -> dict[str, str]:
                 role=role,
                 content=content,
                 created_at=newest.created_at,
+                **(trace(state) if role == "assistant" else {}),
             )
             for position, (role, content) in enumerate(TURN)
         )

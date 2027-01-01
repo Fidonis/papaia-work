@@ -212,6 +212,8 @@ async def tidy(state: AppState) -> None:
         await _forget(db)
         await trace_central.forget(db)
         await _drop_deleted(db, state.tracer)
+    async with state.trace_mode_lock:
+        await trace_central.settle_overdue(state)
 
 
 async def watch(state: AppState) -> None:
