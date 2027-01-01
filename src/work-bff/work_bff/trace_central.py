@@ -47,6 +47,8 @@ NOTICE_SHOWN: bool = False
 LASTS = timedelta(days=7)
 # How long the workplace counts as just installed, and how long debug lasts that begins then.
 INSTALLATION = timedelta(days=3)
+# Room for a receiver whose clock is behind: it takes no end beyond 7 days.
+RESERVE_SECONDS = 60
 WATCH_SECONDS = 30.0
 
 Ended = Literal["declined", "hand", "expired", "four_eyes", "mode"]
@@ -206,7 +208,8 @@ async def _release(
     row.approved_by, row.approved_by_name = principal.sub, principal.name
     row.approved_at, row.self_approved = utcnow(), alone
     row.period = state.tracer.period
-    row.expires_at = tracing.clock() + int((await _length(db)).total_seconds())
+    length = int((await _length(db)).total_seconds())
+    row.expires_at = tracing.clock() + length - RESERVE_SECONDS
 
 
 def _need_traces(state: AppState) -> None:

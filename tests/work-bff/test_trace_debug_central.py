@@ -34,6 +34,7 @@ traced, clock = test_traces.traced, test_trace_debug_own.clock
 PATH = "/api/v1/admin/telemetry/debug"
 PAGE = "/admin/telemetry"
 DAY = 24 * 3600
+WEEK = 7 * DAY - 60  # less the reserve for clocks
 REASON = "Antworten brechen bei vielen ab"
 ADMIN = ("work-user", "work-admin")
 CONFIRM = ("work-user", "papaia-confirm")
@@ -167,7 +168,7 @@ def test_tel_05_tel_15_with_four_eyes_nobody_starts_it_alone(
     found = response.json()["latest"]
     assert (found["state"], found["self_approved"]) == ("active", False)
     assert (found["requested_by"], found["approved_by"]) == ("Name erika", "Name max")
-    assert answer(client, receiver) == [central(clock.now + 7 * DAY)] * 2
+    assert answer(client, receiver) == [central(clock.now + WEEK)] * 2
     assert audited(client) == [
         ("request_central_debug", "erika", "allowed", None, None),
         ("approve_central_debug", "erika", "denied", "PK-REVIEW-SELF", None),
@@ -182,7 +183,7 @@ def test_tel_05_tel_15_without_four_eyes_the_administrator_alone_is_marked(
     client = ready("off")
     found = ask(client)
     assert (found["state"], found["self_approved"], found["reason"]) == ("active", True, REASON)
-    assert answer(client, receiver) == [central(clock.now + 7 * DAY)] * 2
+    assert answer(client, receiver) == [central(clock.now + WEEK)] * 2
     assert audited(client) == [
         ("request_central_debug", "erika", "allowed", None, None),
         ("approve_central_debug", "erika", "allowed", None, {"selbstfreigabe": True}),
@@ -260,7 +261,7 @@ def test_tel_15_four_eyes_switched_on_ends_what_one_person_released(
     ask(client)
     fake_llm.queue = [DELETES, ANSWERS]
     events = _say(client, cid)
-    assert sent(client, receiver) == [central(clock.now + 7 * DAY)]
+    assert sent(client, receiver) == [central(clock.now + WEEK)]
     four_eyes(client, "on")
     # Also for the answer that waits.
     _decide(client, cid, events, "confirm")
@@ -297,7 +298,7 @@ def test_tel_05_it_ends_after_7_days_and_3_after_the_installation(
     client = ready("off")
     installed(client, clock.now - age)
     ask(client)
-    end = clock.now + days * DAY
+    end = clock.now + days * DAY - 60
     clock.now = end - 1
     # A second request neither prolongs nor replaces it.
     assert client.post(PATH, json={"reason": REASON}).status_code == 409
@@ -411,7 +412,7 @@ def test_tel_05_it_outlives_a_restart_with_the_same_end(
     database = f"sqlite+aiosqlite:///{tmp_path / 'central.db'}"
     client = ready("off", database_url=database)
     ask(client)
-    end = clock.now + 7 * DAY
+    end = clock.now + WEEK
     clock.now += DAY
     client = ready("off", database_url=database)
     assert answer(client, receiver) == [central(end)] * 2
@@ -454,7 +455,7 @@ def test_tel_05_debug_of_ones_own_goes_first(
     assert sent(client, receiver) == [released(own["number"], end_of(own))] * 2
     client.delete(one(cid))
     _say(client, cid)
-    assert sent(client, receiver) == [central(clock.now + 7 * DAY)] * 2
+    assert sent(client, receiver) == [central(clock.now + WEEK)] * 2
 
 
 # --- while it is not there -------------------------------------------------------------------
