@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload, undefer
 
@@ -26,6 +26,7 @@ from work_bff.db import (
     ConversationPreset,
     ConversationProject,
     ConversationServer,
+    ConversationTrace,
     MailAccount,
     McpAccessGrant,
     McpAccessRequest,
@@ -40,6 +41,8 @@ from work_bff.db import (
     PresetVersion,
     Project,
     ProjectFile,
+    TraceDebugCentral,
+    TraceDebugOwn,
     as_utc,
 )
 from work_bff.erasure.person import OWN_CONVERSATIONS, erase_category
@@ -261,6 +264,7 @@ async def _without_files(
     files = await _files(sessionmaker, sub, message_index)
     person_projects = await _projects(sessionmaker, sub)
     of_projects = await _project_files(sessionmaker, sub)
+    traces = await _traces(sessionmaker, sub)
     document: dict[str, Any] = {
         "format": EXPORT_FORMAT,
         "exported_at": datetime.now(UTC).isoformat(),
@@ -298,6 +302,8 @@ async def _without_files(
                     }
                     for m in c.messages
                 ],
+                **({"traces": traces[c.id]} if c.id in traces else {}),
+                **({"debug_excluded": True} if c.debug_excluded else {}),
             }
             for c in conversations
         ],
@@ -330,8 +336,69 @@ async def _without_files(
         **tools,
         "presets": own_presets,
         "projects": person_projects,
+        **await _debug(sessionmaker, sub),
     }
     return document, files, of_projects
+
+
+async def _traces(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> dict[str, list[str]]:
+    """The ids of the traces of each conversation that has some."""
+    async with sessionmaker() as db:
+        rows = await db.execute(
+            select(Conversation.id, ConversationTrace.trace_id)
+            .join(ConversationTrace, ConversationTrace.conversation_id == Conversation.id)
+            .where(Conversation.owner == sub)
+            .order_by(ConversationTrace.trace_id)
+        )
+        found: dict[str, list[str]] = {}
+        for conversation_id, trace_id in rows:
+            found.setdefault(conversation_id, []).append(trace_id)
+    return found
+
+
+async def _debug(sessionmaker: async_sessionmaker[AsyncSession], sub: str) -> dict[str, Any]:
+    """Debug the person switched on for their own conversations, and what they did themselves about
+    debug of all. Nothing of it says what somebody else did, nor that somebody did. Without any the
+    export has neither field."""
+    async with sessionmaker() as db:
+        own = [
+            {
+                "conversation_id": row.conversation_id,
+                "number": row.number,
+                "started_at": as_utc(row.started_at).isoformat(),
+                "expires_at": datetime.fromtimestamp(row.expires_at, UTC).isoformat(),
+                "ended_at": _at(row.ended_at),
+            }
+            for row in await db.scalars(
+                select(TraceDebugOwn)
+                .where(TraceDebugOwn.owner == sub)
+                .order_by(TraceDebugOwn.started_at, TraceDebugOwn.id)
+            )
+        ]
+        central: list[dict[str, Any]] = []
+        for row in await db.scalars(
+            select(TraceDebugCentral)
+            .where(
+                or_(
+                    TraceDebugCentral.requested_by == sub,
+                    TraceDebugCentral.approved_by == sub,
+                    TraceDebugCentral.ended_by == sub,
+                )
+            )
+            .order_by(TraceDebugCentral.requested_at, TraceDebugCentral.id)
+        ):
+            if row.requested_by == sub:
+                central.append(
+                    {"role": "requested", "at": _at(row.requested_at), "reason": row.reason}
+                )
+            if row.approved_by == sub:
+                central.append({"role": "released", "at": _at(row.approved_at)})
+            if row.ended_by == sub:
+                central.append({"role": "ended", "at": _at(row.ended_at)})
+    return {
+        **({"debug": own} if own else {}),
+        **({"debug_of_all": central} if central else {}),
+    }
 
 
 async def _own_presets(
