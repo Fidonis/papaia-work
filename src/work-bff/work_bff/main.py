@@ -319,16 +319,17 @@ def create_app(
             memory=PlatformMemory(settings.memory_key_file, sessions, keeper, mcp_service.exchange),
             tracer=tracer,
         )
-        releases = None
+        watching = [asyncio.create_task(trace_debug.watch(app.state.work))]
         if settings.traces_url and trace_central.NOTICE_SHOWN:
-            releases = asyncio.create_task(trace_central.watch(app.state.work))
+            # Also what ended while the workplace was down.
+            await trace_central.tidy(app.state.work)
+            watching.append(asyncio.create_task(trace_central.watch(app.state.work)))
         try:
             yield
         finally:
-            if releases is not None:
-                releases.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await releases
+            for watcher in watching:
+                watcher.cancel()
+            await asyncio.gather(*watching, return_exceptions=True)
             # A file still being kept is left to the search server; its audit row is written
             # before the outbox closes.
             keeping = tuple(app.state.work.background)

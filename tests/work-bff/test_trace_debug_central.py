@@ -19,7 +19,7 @@ import test_traces
 from conftest import FakeLiteLLM, audit_rows
 from mcpfakes import FakeIssuer
 from test_mcp import CATALOGUE, _new_conversation, _say, write_catalogue
-from test_trace_debug_own import QUALITY, Clock, on, one, sent
+from test_trace_debug_own import QUALITY, Clock, end_of, halt_platform, on, one, released, sent
 from test_traces import ANSWERS, DELETES, MARKER, Receiver, _decide, _started, flush
 from work_bff import trace_central, tracing
 from work_bff.config import Settings
@@ -322,10 +322,51 @@ def test_tel_05_it_ends_by_hand_at_once(
     as_(client, "max", CONFIRM)
     assert client.delete(PATH).json()["latest"]["ended"] == "hand"
     assert client.delete(PATH).status_code == 200
-    as_(client, "dev-user")
+    as_(client, "erika")
     _decide(client, cid, events, "confirm")
     assert sent(client, receiver) == [QUALITY] * 3
     assert [row[0] for row in audited(client)][2:] == ["end_central_debug"]
+
+
+def test_tel_05_it_can_be_ended_but_not_begun_while_the_platform_is_halted(
+    ready: Callable[..., TestClient], receiver: Receiver, tmp_path: Path
+) -> None:
+    client = ready("off")
+    ask(client)
+    halt_platform(client, tmp_path)
+    assert client.delete(PATH).json()["latest"]["ended"] == "hand"
+    assert client.post(PATH, json={"reason": REASON}).json()["code"] == "PK-HALT-001"
+    assert latest(client)["ended"] == "hand"
+    assert audited(client)[2][:3] == ("end_central_debug", "erika", "allowed")
+
+    client = ready("on")
+    request = ask(client)
+    halt_platform(client, tmp_path)
+    as_(client, "max", CONFIRM)
+    assert release(client, request["id"]).json()["code"] == "PK-HALT-001"
+    assert latest(client)["state"] == "open"
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_tel_05_what_has_ended_does_not_come_back_with_the_clock(
+    ready: Callable[..., TestClient],
+    receiver: Receiver,
+    clock: Clock,
+    tmp_path: Path,
+    restart: bool,
+) -> None:
+    database = f"sqlite+aiosqlite:///{tmp_path / 'clock.db'}"
+    client = ready("off", database_url=database)
+    ask(client)
+    clock.now += 7 * DAY
+    if restart:
+        client = ready("off", database_url=database)
+    else:
+        client.portal.call(trace_central.tidy, client.app.state.work)  # type: ignore[attr-defined,union-attr]
+    clock.now -= 7 * DAY
+    client = ready("off", database_url=database)
+    assert answer(client, receiver) == [QUALITY] * 2
+    assert latest(client)["ended"] == "expired"
 
 
 @pytest.mark.parametrize("who", ["erika", "max"])
@@ -408,9 +449,9 @@ def test_tel_05_debug_of_ones_own_goes_first(
     client = ready("off")
     ask(client)
     cid = _new_conversation(client)
-    number = on(client, one(cid))["number"]
+    own = on(client, one(cid))
     _say(client, cid)
-    assert sent(client, receiver) == [test_trace_debug_own.released(number, clock.now + DAY)] * 2
+    assert sent(client, receiver) == [released(own["number"], end_of(own))] * 2
     client.delete(one(cid))
     _say(client, cid)
     assert sent(client, receiver) == [central(clock.now + 7 * DAY)] * 2

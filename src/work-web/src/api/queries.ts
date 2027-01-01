@@ -14,6 +14,7 @@ import type {
   CatalogWidgetData,
   CatalogWidgetInfo,
   CatalogWidgetList,
+  CentralDebug,
   Conversation,
   ConversationList,
   ConversationSummary,

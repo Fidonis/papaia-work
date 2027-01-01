@@ -12,6 +12,11 @@ All notable changes to this project are documented in this file. The format foll
   choose for the installation between "Qualität" (the default) and "Aus". "Aus" also ends the
   traces of answers that are being written or wait for a confirmation. Each change is an audit row.
   Migration 0012 adds the table `trace_settings` and the column `messages.trace_period`.
+- Debug of all conversations, prepared and not in use yet: an administrator asks for it with a
+  reason, a second person with the role `papaia-confirm` (`WORK_CONFIRM_ROLE`) releases it, or the
+  administrator alone while the platform's `approvals.four_eyes` is off. It ends after 7 days at
+  most. It stays hidden until the workplace shows a notice to everybody. Migration 0014 adds the
+  table `trace_debug_central`.
 - Debug of one's own conversations, only with a receiver of traces and for now only in the API
   (`/api/v1/me/debug`, `/api/v1/conversations/{id}/debug`): for one or all, until switched off and
   for 24 hours at most, with a random number per conversation to pass on. The traces name the

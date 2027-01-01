@@ -32,7 +32,7 @@ from work_bff.audit import WRITER, operation_event, service_event
 from work_bff.auth.sessions import Principal
 from work_bff.db import TraceDebugCentral, as_utc, new_id, utcnow
 from work_bff.errors import Target, WorkError
-from work_bff.guard import Acting, require_effect
+from work_bff.guard import Acting, acting_as, require_effect
 from work_bff.migrations.model import schema_version
 from work_bff.state import AppState
 from work_bff.tracing import Release, Tracer
@@ -149,14 +149,18 @@ async def _settle(state: AppState) -> None:
         await state.audit.record(db, event)
 
 
+async def tidy(state: AppState) -> None:
+    async with state.trace_mode_lock:
+        _valid(state.catalog, now=True)
+        await _settle(state)
+
+
 async def watch(state: AppState) -> None:
     """Notices the end of a release also while nobody uses the workplace."""
     while True:
         await asyncio.sleep(WATCH_SECONDS)
         try:
-            async with state.trace_mode_lock:
-                _valid(state.catalog, now=True)
-                await _settle(state)
+            await tidy(state)
         except Exception:
             logger.exception("central debug: the check failed and is tried again")
 
@@ -287,7 +291,8 @@ async def _approve(state: AppState, principal: Principal, acting: Acting, reques
 
 
 async def end(state: AppState, principal: Principal) -> None:
-    """Ends the release at once, also for answers under way; turns down a request that waits."""
+    """Ends the release at once, also for answers under way; turns down a request that waits.
+    Possible while the platform is halted, as ending anything."""
     async with state.trace_mode_lock:
         await _settle(state)
         async with state.db.sessionmaker() as db:
@@ -295,7 +300,7 @@ async def end(state: AppState, principal: Principal) -> None:
     if row is None:
         return
     operation = "end_central_debug" if row.expires_at is not None else "decline_central_debug"
-    acting = await require_effect(state, principal, operation, Effect.WRITE)
+    acting = await acting_as(state, principal, operation, Effect.WRITE)
     await asyncio.shield(asyncio.create_task(_end(state, principal, acting, row.id, operation)))
 
 
@@ -318,10 +323,8 @@ async def _end(
 
 async def latest(state: AppState) -> TraceDebugCentral | None:
     """The newest request, whatever became of it."""
-    async with state.trace_mode_lock:
-        _valid(state.catalog, now=True)
-        await _settle(state)
-        async with state.db.sessionmaker() as db:
-            query = select(TraceDebugCentral).order_by(TraceDebugCentral.requested_at.desc())
-            found: TraceDebugCentral | None = await db.scalar(query.limit(1))
+    await tidy(state)
+    async with state.db.sessionmaker() as db:
+        query = select(TraceDebugCentral).order_by(TraceDebugCentral.requested_at.desc())
+        found: TraceDebugCentral | None = await db.scalar(query.limit(1))
     return found

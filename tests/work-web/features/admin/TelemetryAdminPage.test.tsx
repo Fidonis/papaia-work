@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 
 import { keys } from "@/api/queries";
-import type { Me, Telemetry } from "@/api/types";
+import type { CentralDebug, Me, Telemetry } from "@/api/types";
 import { TelemetryAdminPage } from "@/features/admin/TelemetryAdminPage";
 import { ToolsAdminPage } from "@/features/admin/ToolsAdminPage";
 import { ToastProvider } from "@/frame/toasts";
@@ -16,8 +16,23 @@ import { FRAME } from "../../frame/fixture";
 let requests: { method: string; url: string; body: unknown }[];
 let status: number;
 let stored: Telemetry = { mode: "quality" };
+let debug: CentralDebug;
+const NONE: CentralDebug = { available: true, four_eyes: true, may_request: true, may_approve: false, latest: null };
+const OPEN: NonNullable<CentralDebug["latest"]> = {
+  id: "r-1",
+  state: "open",
+  reason: "Antworten brechen ab",
+  requested_by: "Erika",
+  requested_at: "2027-01-02T08:00:00Z",
+  approved_by: null,
+  approved_at: null,
+  self_approved: false,
+  expires_at: null,
+  ended_at: null,
+  ended: null,
+};
 
-function setup(element: React.ReactNode, { telemetry = true, locale = "de" as "de" | "en" } = {}) {
+function setup(element: React.ReactNode, { telemetry = true, admin = true, locale = "de" as "de" | "en" } = {}) {
   requests = [];
   status = 200;
   vi.stubGlobal(
@@ -25,6 +40,11 @@ function setup(element: React.ReactNode, { telemetry = true, locale = "de" as "d
     vi.fn((url: string, init: RequestInit) => {
       const body = init.body ? (JSON.parse(String(init.body)) as Telemetry) : undefined;
       requests.push({ method: init.method ?? "GET", url, body });
+      if (url.startsWith("/api/v1/admin/telemetry/debug")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(debug), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
       const answer = url === "/api/v1/admin/telemetry" ? (body ?? stored) : { items: [], credentials: true };
       return Promise.resolve(
         new Response(JSON.stringify(status === 200 ? answer : {}), {
@@ -36,7 +56,7 @@ function setup(element: React.ReactNode, { telemetry = true, locale = "de" as "d
   );
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(keys.frame(locale), FRAME);
-  client.setQueryData(keys.me, { csrf_token: "token-1", admin: true, telemetry, name: "Dev" } as Me);
+  client.setQueryData(keys.me, { csrf_token: "token-1", admin, telemetry, name: "Dev" } as Me);
   client.setQueryData(keys.adminRequests, []);
   render(
     <QueryClientProvider client={client}>
@@ -101,6 +121,59 @@ describe("the mode of the traces", () => {
     expect(text).not.toBeVisible();
     await userEvent.click(screen.getByText("What is recorded?"));
     expect(text).toBeVisible();
+  });
+});
+
+describe("debug of all conversations", () => {
+  it("is not there without the workplace saying so", async () => {
+    setup(<TelemetryAdminPage />);
+    await screen.findByRole("combobox", { name: "Modus" });
+    expect(screen.queryByText("Zentrales Debug")).not.toBeInTheDocument();
+    expect(requests.map((r) => r.url)).toEqual(["/api/v1/admin/telemetry"]);
+  });
+
+  it("is asked for with a reason", async () => {
+    stored = { mode: "quality", central_debug: true };
+    debug = NONE;
+    setup(<TelemetryAdminPage />);
+    const ask = await screen.findByRole("button", { name: "Freigabe beantragen" });
+    expect(ask).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: /Begründung/ }), " Antworten brechen ab ");
+    debug = { ...NONE, latest: OPEN };
+    await userEvent.click(ask);
+    expect(await screen.findByText("Wartet auf die Freigabe.")).toBeInTheDocument();
+    expect(written()).toEqual([
+      { method: "POST", url: "/api/v1/admin/telemetry/debug", body: { reason: "Antworten brechen ab" } },
+    ]);
+    expect(screen.queryByRole("button", { name: "Freigeben" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zurückziehen" })).toBeInTheDocument();
+  });
+
+  it("is released by the second person, who does not see the mode", async () => {
+    debug = { ...NONE, may_request: false, may_approve: true, latest: OPEN };
+    setup(<TelemetryAdminPage />, { admin: false });
+    const release = await screen.findByRole("button", { name: "Freigeben" });
+    expect(screen.queryByRole("combobox", { name: "Modus" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Antworten brechen ab/)).toBeInTheDocument();
+    debug = {
+      ...debug,
+      may_approve: false,
+      latest: { ...OPEN, state: "active", approved_by: "Max", approved_at: OPEN.requested_at, expires_at: "2027-01-09T08:00:00Z" },
+    };
+    await userEvent.click(release);
+    expect(await screen.findByText(/^Läuft bis/)).toBeInTheDocument();
+    expect(written().map((r) => r.url)).toEqual(["/api/v1/admin/telemetry/debug/r-1/approve"]);
+    await userEvent.click(screen.getByRole("button", { name: "Beenden" }));
+    await waitFor(() => expect(written().at(-1)?.method).toBe("DELETE"));
+  });
+
+  it("says that one person is enough, and cannot be asked for in the mode off", async () => {
+    stored = { mode: "off", central_debug: true };
+    debug = { ...NONE, four_eyes: false, available: false };
+    setup(<TelemetryAdminPage />, { locale: "en" });
+    expect(await screen.findByText("There is no debug in the mode “Off”.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText(/^One person is enough/)).not.toBeVisible();
   });
 });
 
