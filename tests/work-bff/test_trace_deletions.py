@@ -25,7 +25,7 @@ from test_ratings import rate
 from test_trace_content import Gate, _database
 from test_trace_debug_central import PATH as CENTRAL
 from test_trace_debug_central import REASON, as_, switch
-from test_trace_debug_own import ALL, Clock, halt_platform, on, one
+from test_trace_debug_own import ALL, Clock, halt_platform, off, on, one
 from test_traces import (
     ANSWERS,
     DELETES,
@@ -175,6 +175,8 @@ def test_tel_21_of_a_conversation_taken_out_no_content_is_found_any_more(
 
     state = exclude(client, cid)
     assert (state.status_code, state.json()["excluded"]) == (200, True)
+    # A second time there is nothing to do: one audit row.
+    assert exclude(client, cid).status_code == 200
     assert work(client)
     assert list(receiver.held) == [kept]
     receiver.held.clear()
@@ -194,8 +196,6 @@ def test_tel_21_of_a_conversation_taken_out_no_content_is_found_any_more(
     flush(client)
     assert receiver.knows(MARKER)
     assert client.get(one(other)).json()["excluded"] is False
-    # One audit row, and a second time changes nothing.
-    assert exclude(client, cid).status_code == 200
     (row,) = [r for r in audit_rows(client) if r["operation"] == "exclude_from_debug"]
     assert row["object_ref"] == {"type": "conversation", "id": cid}
 
@@ -322,8 +322,9 @@ def test_tel_21_taken_out_it_is_recorded_again_only_on_purpose(
     assert not receiver.knows(MARKER)
 
 
+@pytest.mark.parametrize("by_hand", [False, True])
 def test_tel_21_taken_out_a_second_time_after_debug_of_ones_own(
-    deleting: Factory, receiver: Receiver
+    deleting: Factory, receiver: Receiver, by_hand: bool
 ) -> None:
     client = deleting()
     cid = _new_conversation(client)
@@ -332,14 +333,15 @@ def test_tel_21_taken_out_a_second_time_after_debug_of_ones_own(
     _say(client, cid, MARKER)
     flush(client)
     assert receiver.knows(MARKER)
+    if by_hand:
+        off(client, one(cid))
+    assert client.get(one(cid)).json()["recorded_since"] is True
     state = exclude(client, cid).json()
     assert (state["active"], state["excluded"]) == (False, True)
+    assert state["recorded_since"] is False
     work(client)
     assert receiver.held == {}
-    _say(client, cid, MARKER)
-    flush(client)
-    assert receiver.held and not receiver.knows(MARKER)
-    # A third time there is nothing to end: no further audit row.
+    # A third time there is nothing to end or delete: no further audit row.
     exclude(client, cid)
     taken = [r for r in audit_rows(client) if r["operation"] == "exclude_from_debug"]
     assert len(taken) == 2

@@ -15,7 +15,7 @@ import { NOTICE_HEADER, shownNotices } from "@/features/debug/shown";
 import { I18nProvider, type Locale } from "@/i18n";
 
 const DAY = 24 * 3600;
-const BY_DEFAULT: Readable = { written: true, personal: false, files: false, tables: false, mail: false };
+const BY_DEFAULT: Readable = { written: true, personal: false, files: false, projects_with_files: false, tables: false, mail: false };
 const OWN: Readable = { ...BY_DEFAULT, personal: true };
 const NONE: Notices = { central: null, own: null, own_readable: OWN, waiting: false };
 const CENTRAL: NonNullable<Notices["central"]> = {
@@ -294,18 +294,18 @@ describe("TEL-16: what people are told is all there is", () => {
   it.each([
     [
       BY_DEFAULT,
-      "Lesbar sind: was Sie schreiben (auch Persönliches). Geschwärzt werden, bevor sie den Arbeitsplatz verlassen: persönliche Angaben, eigene Vorlagen und Projektanweisungen, Texte aus Dateien, Tabellen und Projekte mit Dateien, E-Mails.",
-      "Can be read: what you write (personal things too). Redacted before they leave the workplace: personal details, own templates and project instructions, texts from files, tables and projects with files, emails.",
+      "Lesbar sind: was Sie schreiben (auch Persönliches). Geschwärzt werden, bevor sie den Arbeitsplatz verlassen: persönliche Angaben, eigene Vorlagen und Projektanweisungen, Texte aus Dateien, Projekte mit Dateien, Tabellen aus Analysen, E-Mails.",
+      "Can be read: what you write (personal things too). Redacted before they leave the workplace: personal details, own templates and project instructions, texts from files, projects with files, tables of analyses, emails.",
     ],
     [
       { ...BY_DEFAULT, files: true },
-      "Lesbar sind: was Sie schreiben (auch Persönliches), Texte aus Dateien. Geschwärzt werden, bevor sie den Arbeitsplatz verlassen: persönliche Angaben, eigene Vorlagen und Projektanweisungen, Tabellen und Projekte mit Dateien, E-Mails.",
-      "Can be read: what you write (personal things too), texts from files. Redacted before they leave the workplace: personal details, own templates and project instructions, tables and projects with files, emails.",
+      "Lesbar sind: was Sie schreiben (auch Persönliches), Texte aus Dateien. Geschwärzt werden, bevor sie den Arbeitsplatz verlassen: persönliche Angaben, eigene Vorlagen und Projektanweisungen, Projekte mit Dateien, Tabellen aus Analysen, E-Mails.",
+      "Can be read: what you write (personal things too), texts from files. Redacted before they leave the workplace: personal details, own templates and project instructions, projects with files, tables of analyses, emails.",
     ],
     [
-      { written: true, personal: true, files: true, tables: true, mail: true },
-      "Lesbar sind: was Sie schreiben (auch Persönliches), persönliche Angaben, eigene Vorlagen und Projektanweisungen, Texte aus Dateien, Tabellen und Projekte mit Dateien, E-Mails.",
-      "Can be read: what you write (personal things too), personal details, own templates and project instructions, texts from files, tables and projects with files, emails.",
+      { written: true, personal: true, files: true, projects_with_files: true, tables: true, mail: true },
+      "Lesbar sind: was Sie schreiben (auch Persönliches), persönliche Angaben, eigene Vorlagen und Projektanweisungen, Texte aus Dateien, Projekte mit Dateien, Tabellen aus Analysen, E-Mails.",
+      "Can be read: what you write (personal things too), personal details, own templates and project instructions, texts from files, projects with files, tables of analyses, emails.",
     ],
   ])("names what work-bff redacts and nothing else (%#)", async (readable, german, english) => {
     notices = { ...NONE, central: { ...CENTRAL, readable } };
@@ -512,5 +512,16 @@ describe("TEL-21: a conversation taken out of debug of all", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ausnehmen" }));
     expect(await screen.findByText("Dieses Gespräch ist vom Debug ausgenommen.", { selector: "#debug-excluded" })).toHaveFocus();
     expect(shownNotices()).toEqual(["c-1"]);
+  });
+
+  it("offers to delete what was recorded since, also after debug was switched off by hand", async () => {
+    notices = { ...NONE, central: { ...CENTRAL, can_exclude: true } };
+    own = { ...OFF, excluded: true, recorded_since: true, ended: "off", number: "12345678" };
+    show();
+    await unfold();
+    expect(await screen.findByText(/löschen Sie, indem Sie es erneut ausnehmen/)).toBeVisible();
+    await userEvent.click(button()!);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ausnehmen" }));
+    await waitFor(() => expect(button()).not.toBeInTheDocument());
   });
 });

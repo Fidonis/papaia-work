@@ -60,6 +60,8 @@ class OwnDebug(BaseModel):
     active: bool
     # The conversation was taken out of debug of all.
     excluded: bool
+    # And was recorded since under debug of one's own, which taking it out again deletes.
+    recorded_since: bool
     # What a page that shows this names with each message (`NOTICE_HEADER`).
     notice: str | None
     expires_at: AwareDatetime | None
@@ -149,6 +151,7 @@ async def _state(state: AppState, place: Place) -> OwnDebug:
         available=found.available,
         active=ends is not None,
         excluded=found.excluded,
+        recorded_since=found.recorded_since,
         notice=found.notice,
         expires_at=datetime.fromtimestamp(ends, UTC) if ends is not None else None,
         seconds_left=_left(ends) if ends is not None else None,
@@ -203,12 +206,9 @@ async def delete_one(place: OwnConversation, principal: CurrentPrincipal, state:
 @router.post("/api/v1/conversations/{conversation_id}/debug/exclusion", response_model=OwnDebug)
 async def exclude(place: OwnConversation, principal: CurrentPrincipal, state: State) -> OwnDebug:
     """Takes the conversation out of debug of all, for good. What was recorded of it is deleted in
-    the background. Also while the platform is halted."""
-    found = await trace_debug.look(state, place)
-    # Again, where the person had switched debug on for it since.
-    if not found.excluded or found.notice is not None:
-        if not trace_deletions.can_exclude(state):
-            raise HTTPException(status.HTTP_409_CONFLICT, detail="exclusion_off")
-        acting = await acting_as(state, principal, "exclude_from_debug", Effect.WRITE)
-        await trace_deletions.exclude(state, acting, str(place.conversation_id))
+    the background, also of one that was taken out before. Also while the platform is halted."""
+    if not trace_deletions.can_exclude(state):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="exclusion_off")
+    acting = await acting_as(state, principal, "exclude_from_debug", Effect.WRITE)
+    await trace_deletions.exclude(state, acting, str(place.conversation_id))
     return await _state(state, place)

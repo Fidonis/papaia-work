@@ -113,10 +113,11 @@ function Area() {
                 <CaseDetails title={t("debug.case.central")} until={central.expires_at} left={centralLeft}>
                   <ReadableTexts readable={central.readable} />
                   <p>{t(central.can_exclude ? "debug.exclude.yes" : "debug.exclude.no")}</p>
+                  {debug?.recorded_since && !active ? <p>{t("debug.excluded.since")}</p> : null}
                   {here.id && debug ? (
                     <Exclusion
                       conversationId={here.id}
-                      excluded={Boolean(debug.excluded) && !active}
+                      excluded={Boolean(debug.excluded) && !active && !debug.recorded_since}
                       allowed={central.can_exclude}
                     />
                   ) : null}

@@ -905,58 +905,88 @@ def test_tel_05_tel_15_what_ends_debug_of_all_counts_at_once(
 # --- what people are told ------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("limit", ["internal", "personal"])
-@pytest.mark.parametrize(
-    "classes",
-    [
-        {},
-        {"file_data_class": "internal"},
-        {"file_data_class": "", "input_data_class": "internal"},
-        {"file_data_class": "", "input_data_class": "personal"},
-        {"text_data_class": "personal", "file_data_class": "employee"},
-        {"text_data_class": "confidential", "file_data_class": "personal"},
-    ],
-)
+LEVELS = ["internal", "personal", "confidential"]
+
+
+@pytest.mark.parametrize("files", LEVELS)
+@pytest.mark.parametrize("text", LEVELS)
 def test_tel_16_the_notice_names_what_is_redacted_in_this_installation(
     traced: Factory,
     receiver: Receiver,
     fake_llm: FakeLiteLLM,
-    limit: str,
-    classes: dict[str, str],
+    tmp_path: Path,
+    text: str,
+    files: str,
 ) -> None:
-    """What the API says of each source is what arrives of it."""
+    """What the API says of each source is what arrives of it, for every class below, at and above
+    the two limits. Mail goes through the same classes here as files."""
     fake_llm.answer = ANSWERS
-    client = traced(traces_central_max_class=limit, **classes)
-    release_all(client)
-    readable = client.get("/api/v1/debug").json()["central"]["readable"]
-    assert client.get("/api/v1/admin/telemetry/debug").json()["readable"] == readable
 
-    def arrives(source: str) -> bool:
-        receiver.requests.clear()
-        body: dict[str, Any] = {}
-        if source == "personal":
-            client.patch("/api/v1/me/settings", json={"about_me": MARKER})
+    def conversation(client: TestClient, source: str) -> str:
+        """A conversation whose first message brings the marker in with this source."""
         if source == "tables":
-            project = {"name": "Angebote", "instructions": MARKER}
-            body["project"] = client.post("/api/v1/projects", json=project).json()["id"]
-            client.post(
-                f"/api/v1/projects/{body['project']}/files",
-                content=b"Text",
-                headers={"Content-Type": "application/octet-stream", "X-File-Name": "a.txt"},
+            table = f"Name;Umsatz\n{MARKER};1\n".encode()
+            made = client.post(
+                "/api/v1/analyses",
+                params={"filename": "a.csv"},
+                content=table,
+                headers={"Content-Type": "text/csv"},
             )
-        cid = str(client.post("/api/v1/conversations", json=body).json()["id"])
+            return str(made.json()["conversation_id"])
+        if source == "mail":
+            store = FakeStore()
+            client.app.state.work.mail.mailbox_factory = lambda a, s: FakeMailbox(store)  # type: ignore[attr-defined]
+            account = add_account(client, label=MARKER)["id"]
+            made = client.post(f"/api/v1/mail/accounts/{account}/conversation")
+            return str(made.json()["conversation_id"])
+        if source != "projects_with_files":
+            return _new_conversation(client)
+        body = {"name": "Angebote", "instructions": MARKER}
+        project = client.post("/api/v1/projects", json=body).json()["id"]
+        client.post(
+            f"/api/v1/projects/{project}/files",
+            content=b"Text",
+            headers={"Content-Type": "application/octet-stream", "X-File-Name": "a.txt"},
+        )
+        return str(client.post("/api/v1/conversations", json={"project": project}).json()["id"])
+
+    def arrives(client: TestClient, source: str, own: bool) -> bool:
+        receiver.requests.clear()
+        about = MARKER if source == "personal" else ""
+        client.patch("/api/v1/me/settings", json={"about_me": about})
+        cid = conversation(client, source)
+        if own:
+            on(client, cid)
         if source == "files":
             _upload(client, cid)
+        elif source == "mail":
+            folder = base64.urlsafe_b64encode(b"INBOX").decode().rstrip("=")
+            body = {"content": "Hallo", "locale": "de", "mail": {"folder_id": folder}}
+            client.post(f"/api/v1/conversations/{cid}/messages", json=body)
         else:
             _say(client, cid, MARKER if source == "written" else "Hallo")
+        assert MARKER in str(fake_llm.requests[-1]["messages"]), source
         flush(client)
-        client.patch("/api/v1/me/settings", json={"about_me": ""})
         return MARKER in receiver.text()
 
-    for source in ("written", "personal", "files", "tables"):
-        assert arrives(source) is readable[source], source
-    # Mail has the highest class here, above either limit.
-    assert readable["mail"] is False
+    for limit, own in (("internal", False), ("personal", False), ("internal", True)):
+        client = traced(
+            database_url=f"sqlite+aiosqlite:///{tmp_path / f'{limit}-{own}.db'}",
+            traces_central_max_class=limit,
+            text_data_class=text,
+            file_data_class=files,
+            mail_data_class=files,
+            mail_credentials_key=MAIL_KEY,
+        )
+        if not own:
+            release_all(client)
+        found = client.get("/api/v1/debug").json()
+        readable = found["own_readable"] if own else found["central"]["readable"]
+        if not own:
+            shown = client.get("/api/v1/admin/telemetry/debug").json()["readable"]
+            assert shown == readable
+        arrived = {source: arrives(client, source, own) for source in readable}
+        assert arrived == readable, (limit, own)
 
 
 # --- the choice of tool servers ----------------------------------------------------------------

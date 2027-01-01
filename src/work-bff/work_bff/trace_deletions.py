@@ -311,13 +311,15 @@ async def _take_out(state: AppState, acting: Acting, conversation_id: str) -> li
             .returning(TraceDebugOwn.id)
         )
         ended = list(own)
-        if not first and not ended:
-            return []
-        await db.execute(
+        # Each time, whatever was recorded since and however debug of one's own ended.
+        gone = await db.scalars(
             update(ConversationTrace)
             .where(ConversationTrace.conversation_id == conversation_id)
             .values(conversation_id=None)
+            .returning(ConversationTrace.trace_id)
         )
+        if not first and not ended and not list(gone):
+            return []
         # An answer that waits for a decision does not go on with a deleted trace, and none of the
         # others is rated any more.
         await db.execute(

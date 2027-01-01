@@ -12,7 +12,7 @@ from datetime import date
 from typing import Any
 
 from work_bff.mcp.model import DATA_CLASSES
-from work_bff.trace_content import INSTRUCTIONS, PERSONAL, combined
+from work_bff.trace_content import INSTRUCTIONS, own_words, project_with_files
 
 _WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
@@ -456,13 +456,15 @@ def system_prompt(
     if html_preview:
         parts.append(_PREVIEW_EN if english else _PREVIEW_DE)
     levels = classes or Classes()
-    written = combined([PERSONAL, levels.text])
+    written = own_words(levels.text)
     judged: list[tuple[str, str | None]] = [("\n\n".join(parts), INSTRUCTIONS)]
     if preset is not None:
         section = preset_section(*preset, locale, own=own_preset)
         judged.append((section, written if own_preset else INSTRUCTIONS))
     if project:
-        judged.append((project, combined([written, levels.files]) if project_files else written))
+        judged.append(
+            (project, project_with_files(levels.text, levels.files) if project_files else written)
+        )
     instructions = [(t, x) for t, x in servers or [] if x.strip()]
     if tools and instructions:
         judged.append((_servers(instructions, locale), INSTRUCTIONS))

@@ -104,7 +104,7 @@ from work_bff.presets import offer
 from work_bff.presets.model import localized
 from work_bff.retention import delete_after
 from work_bff.state import AppState, get_state
-from work_bff.trace_content import INSTRUCTIONS, PERSONAL, combined
+from work_bff.trace_content import INSTRUCTIONS, opened_beside
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 State = Annotated[AppState, Depends(get_state)]
@@ -883,12 +883,12 @@ async def _run(
         if edit is not None:
             await check_edit(state.db.sessionmaker, conversation_id, edit)
         # What the context holds, for the traces of debug: a table, a mailbox, or a fixed hint.
-        extra_class: str | None = state.settings.file_class
+        beside_class = state.settings.file_class
         extra = await analysis_context(state, principal.sub, conversation_id, locale)
         if extra is None:
-            extra_class = state.settings.mail_data_class
+            beside_class = state.settings.mail_data_class
             extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
-        extra_class = combined([PERSONAL, extra_class])
+        extra_class = opened_beside(beside_class)
         # A conversation beside an analysis or a mailbox has no room for a preview.
         beside = extra is not None
         if extra is None:

@@ -4,7 +4,7 @@
 import type { Readable } from "../../api/types";
 import { useI18n } from "../../i18n";
 
-const SOURCES = ["written", "personal", "files", "tables", "mail"] as const;
+const SOURCES = ["written", "personal", "files", "projects_with_files", "tables", "mail"] as const;
 
 /** `everybody`: for the administration, which reads about all users and not about itself. */
 export function ReadableTexts({ readable, everybody = false }: { readable: Readable; everybody?: boolean }) {

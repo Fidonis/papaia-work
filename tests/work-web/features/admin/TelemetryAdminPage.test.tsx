@@ -17,7 +17,7 @@ let requests: { method: string; url: string; body: unknown }[];
 let status: number;
 let stored: Telemetry = { mode: "quality" };
 let debug: CentralDebug;
-const NONE: CentralDebug = { available: true, four_eyes: true, may_request: true, may_approve: false, latest: null, readable: { written: true, personal: false, files: false, tables: false, mail: false } };
+const NONE: CentralDebug = { available: true, four_eyes: true, may_request: true, may_approve: false, latest: null, readable: { written: true, personal: false, files: false, projects_with_files: false, tables: false, mail: false } };
 const OPEN: NonNullable<CentralDebug["latest"]> = {
   id: "r-1",
   state: "open",

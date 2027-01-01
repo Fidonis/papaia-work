@@ -49,6 +49,7 @@ NEVER = {
     "available": True,
     "active": False,
     "excluded": False,
+    "recorded_since": False,
     "notice": None,
     "expires_at": None,
     "seconds_left": None,

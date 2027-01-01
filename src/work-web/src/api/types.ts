@@ -1070,6 +1070,7 @@ export interface Readable {
   written: boolean;
   personal: boolean;
   files: boolean;
+  projects_with_files: boolean;
   tables: boolean;
   mail: boolean;
 }
@@ -1093,6 +1094,8 @@ export interface OwnDebug {
   active: boolean;
   /** The conversation was taken out of debug of all. */
   excluded?: boolean;
+  /** And was recorded since, which taking it out again deletes. */
+  recorded_since?: boolean;
   notice: string | null;
   expires_at: string | null;
   seconds_left: number | null;

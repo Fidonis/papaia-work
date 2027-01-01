@@ -83,6 +83,24 @@ def combined(classes: Iterable[str | None]) -> str | None:
     return max((c for c in found if c is not None), key=class_rank)
 
 
+# The classes of what stands in the instructions, by where it came from. The traces judge the texts
+# by these, and the notice of debug says by the same what is readable (`readable`).
+
+
+def own_words(text: str) -> str | None:
+    """What a person wrote about themselves or for their own work; `text`: the class of typing."""
+    return combined([PERSONAL, text])
+
+
+def project_with_files(text: str, files: str) -> str | None:
+    return combined([own_words(text), files])
+
+
+def opened_beside(source: str) -> str | None:
+    """The table of an analysis or an open mailbox; `source`: the class of files, or of mail."""
+    return combined([PERSONAL, source])
+
+
 @dataclass(frozen=True, slots=True)
 class Readable:
     """Which texts a release shows under the classes the installation has set. The notice of debug
@@ -90,28 +108,27 @@ class Readable:
 
     # What people type.
     written: bool
-    # What they say about themselves, templates of their own, the instructions of projects.
+    # What they say about themselves, templates of their own, projects without files.
     personal: bool
     files: bool
-    # Tables of analyses, and projects that hold files.
+    projects_with_files: bool
     tables: bool
     mail: bool
 
 
 def readable(limit: str, *, text: str, files: str, mail: str) -> Readable:
-    """As `engine.prompts.system_prompt` and `engine.attachments` judge the same texts; `limit` is
-    the highest class of the release."""
+    """`limit` is the highest class of the release."""
 
-    def shows(*classes: str) -> bool:
-        found = combined(classes)
-        return found is not None and class_rank(found) <= class_rank(limit)
+    def shows(level: str | None) -> bool:
+        return level in DATA_CLASSES and class_rank(level) <= class_rank(limit)
 
     return Readable(
         written=shows(text),
-        personal=shows(PERSONAL, text),
+        personal=shows(own_words(text)),
         files=shows(files),
-        tables=shows(PERSONAL, text, files),
-        mail=shows(PERSONAL, mail),
+        projects_with_files=shows(project_with_files(text, files)),
+        tables=shows(opened_beside(files)),
+        mail=shows(opened_beside(mail)),
     )
 
 

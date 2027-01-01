@@ -39,6 +39,7 @@ NONE = {
         "written": True,
         "personal": True,
         "files": False,
+        "projects_with_files": False,
         "tables": False,
         "mail": False,
     },

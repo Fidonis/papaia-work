@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from work_bff import trace_central, trace_content, tracing
 from work_bff.audit import operation_event
 from work_bff.config import Settings
-from work_bff.db import Conversation, TraceDebugCentral, TraceDebugOwn, as_utc, new_id
+from work_bff.db import Conversation, Message, TraceDebugCentral, TraceDebugOwn, as_utc, new_id
 from work_bff.guard import Acting
 from work_bff.state import AppState
 from work_bff.trace_content import Readable
@@ -119,6 +119,17 @@ async def _find(db: AsyncSession, tracer: Tracer, place: Place) -> _Found:
 async def _excluded(db: AsyncSession, conversation_id: str | None) -> bool:
     query = select(Conversation.debug_excluded).where(Conversation.id == conversation_id)
     return bool(conversation_id and await db.scalar(query))
+
+
+async def _recorded_since(db: AsyncSession, place: Place) -> bool:
+    """Taking a conversation out empties the ids of its answers, so any that has one is later."""
+    own = select(TraceDebugOwn.id).where(TraceDebugOwn.conversation_id == place.conversation_id)
+    query = select(Message.id).where(
+        Message.conversation_id == place.conversation_id,
+        Message.trace_id.is_not(None),
+        Message.trace_debug_id.in_(own),
+    )
+    return await db.scalar(query.limit(1)) is not None
 
 
 async def _draw(db: AsyncSession) -> str:
@@ -383,6 +394,8 @@ class State:
     available: bool
     # The conversation was taken out of debug of all.
     excluded: bool
+    # And was recorded since, under debug of one's own: that can be deleted by taking it out again.
+    recorded_since: bool
     notice: str | None
     expires_at: int | None
     number: str | None
@@ -393,6 +406,7 @@ async def look(state: AppState, place: Place) -> State:
     tracer = state.tracer
     async with state.db.sessionmaker() as db:
         excluded = await _excluded(db, place.conversation_id)
+        since = excluded and await _recorded_since(db, place)
         found = await _find(db, tracer, place)
         on = found.row or found.covered
         number = found.row.number if found.row is not None else None
@@ -411,8 +425,8 @@ async def look(state: AppState, place: Place) -> State:
             ended = _why(rows[0]) if rows else None
     available = tracer.records(tracer.period)
     if on is None:
-        return State(available, excluded, None, None, number, ended)
-    return State(available, excluded, on.id, on.expires_at, number, None)
+        return State(available, excluded, since, None, None, number, ended)
+    return State(available, excluded, since, on.id, on.expires_at, number, None)
 
 
 def _why(row: TraceDebugOwn) -> Ended:
