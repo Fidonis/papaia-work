@@ -83,6 +83,55 @@ def combined(classes: Iterable[str | None]) -> str | None:
     return max((c for c in found if c is not None), key=class_rank)
 
 
+# The classes of what stands in the instructions, by where it came from. The traces judge the texts
+# by these, and the notice of debug says by the same what is readable (`readable`).
+
+
+def own_words(text: str) -> str | None:
+    """What a person wrote about themselves or for their own work; `text`: the class of typing."""
+    return combined([PERSONAL, text])
+
+
+def project_with_files(text: str, files: str) -> str | None:
+    return combined([own_words(text), files])
+
+
+def opened_beside(source: str) -> str | None:
+    """The table of an analysis or an open mailbox; `source`: the class of files, or of mail."""
+    return combined([PERSONAL, source])
+
+
+@dataclass(frozen=True, slots=True)
+class Readable:
+    """Which texts a release shows under the classes the installation has set. The notice of debug
+    is the only place where people are told, so it says this and nothing of its own."""
+
+    # What people type.
+    written: bool
+    # What they say about themselves, templates of their own, projects without files.
+    personal: bool
+    files: bool
+    projects_with_files: bool
+    tables: bool
+    mail: bool
+
+
+def readable(limit: str, *, text: str, files: str, mail: str) -> Readable:
+    """`limit` is the highest class of the release."""
+
+    def shows(level: str | None) -> bool:
+        return level in DATA_CLASSES and class_rank(level) <= class_rank(limit)
+
+    return Readable(
+        written=shows(text),
+        personal=shows(own_words(text)),
+        files=shows(files),
+        projects_with_files=shows(project_with_files(text, files)),
+        tables=shows(opened_beside(files)),
+        mail=shows(opened_beside(mail)),
+    )
+
+
 class Origin(NamedTuple):
     """Where a text came from: its class, None where nobody knows it, and the debug release it was
     written under, empty for none."""

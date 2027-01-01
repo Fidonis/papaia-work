@@ -12,6 +12,7 @@ import { Moment } from "../../frame/formats";
 import { ErrorMessage, Loading } from "../../frame/states";
 import { useI18n, type MessageKey } from "../../i18n";
 import { failureOf, type Failure } from "../../lib/errors";
+import { ReadableTexts } from "../debug/ReadableTexts";
 
 const PATH = "/api/v1/admin/telemetry/debug";
 
@@ -67,6 +68,8 @@ export function CentralDebugCard() {
     try {
       queryClient.setQueryData(keys.centralDebug, await api<CentralDebug>(path, { method, body }));
       setReason("");
+      // The notice for everybody comes up, or goes, on this page at once.
+      void queryClient.invalidateQueries({ queryKey: keys.debugNotices });
     } catch (error) {
       setFailure(failureOf(error));
       // Somebody else may have decided meanwhile.
@@ -89,6 +92,8 @@ export function CentralDebugCard() {
       <details className="wording">
         <summary>{t("telemetry.debug.about")}</summary>
         <p>{t("telemetry.debug.about.what")}</p>
+        <ReadableTexts readable={debug.data.readable} everybody />
+        <p>{t("telemetry.debug.about.class")}</p>
         <p>{t(fourEyes ? "telemetry.debug.about.two" : "telemetry.debug.about.one")}</p>
         <p>{t("telemetry.debug.about.few")}</p>
       </details>

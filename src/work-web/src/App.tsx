@@ -15,6 +15,7 @@ import { ChatPage } from "./features/chat/ChatPage";
 import { AnalysisDeletePage, AnalysisRenamePage } from "./features/analysis/AnalysisPages";
 import { ConversationsPage, DeletePage, RenamePage } from "./features/chat/ConversationPages";
 import { TurnProvider } from "./features/chat/turns";
+import { DebugNotices } from "./features/debug/DebugNotices";
 import { HelpPage } from "./features/help/HelpPage";
 import { MailPage } from "./features/mail/MailPage";
 import { OwnPresetEditPage } from "./features/presets/OwnPresetEditPage";
@@ -153,6 +154,7 @@ export function App() {
       <ToastProvider>
         <TurnProvider>
           <FrameBridge>
+            <DebugNotices />
             <Pages me={me.data} />
           </FrameBridge>
         </TurnProvider>

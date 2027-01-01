@@ -11,8 +11,6 @@ The end is not in the spans: all conversations of a person may share it, and it 
 row of the switch. What they say instead comes from the end of the span (`tracing._shown_until`).
 
 work-db holds the state; `Tracer.releases` those in effect, for the spans of answers under way.
-
-**Not in use yet**: see `NOTICE_SHOWN`.
 """
 
 from __future__ import annotations
@@ -28,31 +26,49 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from work_bff import trace_central, tracing
+from work_bff import trace_central, trace_content, tracing
 from work_bff.audit import operation_event
 from work_bff.config import Settings
-from work_bff.db import Conversation, TraceDebugCentral, TraceDebugOwn, as_utc, new_id
+from work_bff.db import Conversation, Message, TraceDebugCentral, TraceDebugOwn, as_utc, new_id
 from work_bff.guard import Acting
 from work_bff.state import AppState
+from work_bff.trace_content import Readable
 from work_bff.tracing import Kept, Release, Tracer, TurnTrace
 
 logger = logging.getLogger(__name__)
 
-# The traces of debug hold content, and a person has to be told before the first is recorded. The
-# workplace has neither the switch nor the notice yet, so this has no API and no effect, also where
-# work-db holds a release. Not a setting, so that no installation switches it on by itself; the
-# change that adds the notice sets it to True.
-NOTICE_SHOWN: bool = False
+# The workplace tells the person that debug is on before the first content is recorded
+# (`work_bff.api.debug`, `features/debug` of the front end). Without that debug must not run: with
+# False it has no API, no page and no effect, also where work-db holds a release. Not a setting, so
+# that no installation changes it.
+NOTICE_SHOWN: bool = True
 
 LASTS_SECONDS = 24 * 3600
 # How long a number is kept after the end: as long as the receiver may keep content.
 KEPT_SECONDS = 14 * 24 * 3600
 WATCH_SECONDS = 60.0
+# The request of a new answer names here the notices of debug on the page, by their ids.
+NOTICE_HEADER = "X-Papaia-Debug-Notice"
 
 
 def delivered(settings: Settings) -> bool:
     """Whether an installation has it: one with a receiver, once the notice exists."""
     return NOTICE_SHOWN and bool(settings.traces_url)
+
+
+def readable(settings: Settings, limit: str = trace_content.PERSONAL) -> Readable:
+    """What a release with this highest class shows; by default debug of one's own."""
+    return trace_content.readable(
+        limit,
+        text=settings.text_class,
+        files=settings.file_class,
+        mail=settings.mail_data_class,
+    )
+
+
+def there(settings: Settings) -> bool:
+    """Whether an installation has debug of any kind, and its pages ask for the notices."""
+    return delivered(settings) or trace_central.usable(settings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +110,26 @@ async def _find(db: AsyncSession, tracer: Tracer, place: Place) -> _Found:
     every = next((r for r in rows if r.conversation_id is None and _stands(tracer, r)), None)
     if every is not None and any(r.all_id == every.id for r in of_place):
         every = None  # it had its turn under "all", or the person took it out
+    if every is not None and await _excluded(db, place.conversation_id):
+        # Taken out of debug of all: only the switch for this very conversation records it again.
+        every = None
     return _Found(row, every)
+
+
+async def _excluded(db: AsyncSession, conversation_id: str | None) -> bool:
+    query = select(Conversation.debug_excluded).where(Conversation.id == conversation_id)
+    return bool(conversation_id and await db.scalar(query))
+
+
+async def _recorded_since(db: AsyncSession, place: Place) -> bool:
+    """Taking a conversation out empties the ids of its answers, so any that has one is later."""
+    own = select(TraceDebugOwn.id).where(TraceDebugOwn.conversation_id == place.conversation_id)
+    query = select(Message.id).where(
+        Message.conversation_id == place.conversation_id,
+        Message.trace_id.is_not(None),
+        Message.trace_debug_id.in_(own),
+    )
+    return await db.scalar(query.limit(1)) is not None
 
 
 async def _draw(db: AsyncSession) -> str:
@@ -167,16 +202,20 @@ async def kept(
     conversations: Collection[str],
 ) -> Kept:
     """Those of the releases and conversations that work-db still holds, whatever process removed
-    the others: asked before content is sent (`Tracer.clear`)."""
+    the others, and the conversations that were taken out of debug of all: asked before content is
+    sent (`Tracer.clear`)."""
     async with sessionmaker() as db:
-        found = set(
-            await db.scalars(select(Conversation.id).where(Conversation.id.in_(conversations)))
+        rows = await db.execute(
+            select(Conversation.id, Conversation.debug_excluded).where(
+                Conversation.id.in_(conversations)
+            )
         )
+        found = {row.id: row.debug_excluded for row in rows}
         standing: set[str] = set()
         for table in (TraceDebugOwn, TraceDebugCentral):
             query = select(table.id).where(table.id.in_(releases), table.ended_at.is_(None))
             standing |= set(await db.scalars(query))
-    return standing, found
+    return standing, set(found), {key for key, excluded in found.items() if excluded}
 
 
 async def drop_deleted(state: AppState) -> None:
@@ -188,6 +227,8 @@ async def drop_deleted(state: AppState) -> None:
         async with state.trace_mode_lock, state.db.sessionmaker() as db:
             await _drop_deleted(db, state.tracer)
         await state.tracer.recheck()
+        if state.deletions is not None:
+            state.deletions.wake()
     except Exception as exc:
         logger.warning("debug of deleted conversations ends later: %s", type(exc).__name__)
 
@@ -233,15 +274,23 @@ async def watch(state: AppState) -> None:
     await tracing.repeat(once, WATCH_SECONDS, "debug of own conversations")
 
 
-async def start(state: AppState, place: Place) -> TurnTrace:
+def notices(header: str | None) -> frozenset[str]:
+    """The notices of debug the page showed when the person sent their message (`NOTICE_HEADER`)."""
+    return frozenset(part.strip() for part in (header or "")[:400].split(",") if part.strip())
+
+
+async def start(state: AppState, place: Place, shown: frozenset[str]) -> TurnTrace:
     """The trace of a new answer, under the debug that applies to its conversation: the person's
-    own goes before that of all, because only its traces hold the number they pass on."""
+    own goes before that of all, because only its traces hold the number they pass on.
+
+    Only under debug whose notice is among `shown`: a page that was opened before, or does not show
+    it for any other reason, gets an answer that is measured as in `quality`."""
     tracer = state.tracer
     trace = tracer.start()
     if trace.tracer is None:
         return trace
     try:
-        trace.debug_id = await _applying(state, place)
+        trace.debug_id = await _applying(state, place, shown)
         trace.conversation_id = place.conversation_id or ""
     except Exception as exc:
         # An answer never waits for the telemetry or fails with it: it is measured without debug.
@@ -249,7 +298,7 @@ async def start(state: AppState, place: Place) -> TurnTrace:
     return trace
 
 
-async def _applying(state: AppState, place: Place) -> str:
+async def _applying(state: AppState, place: Place, shown: frozenset[str]) -> str:
     """The id of the release for a new answer; empty for none."""
     tracer = state.tracer
     row = None
@@ -257,10 +306,15 @@ async def _applying(state: AppState, place: Place) -> str:
         async with state.db.sessionmaker() as db:
             found = await _find(db, tracer, place)
         row = found.row
-        if row is None and found.covered is not None:
+        if row is None and found.covered is not None and found.covered.id in shown:
             row = await _whole(_first_answer(state, place))
-    release = row or trace_central.standing(tracer)
-    return release.id if release is not None else ""
+        # One that came up under "all" is told by the notice of that too.
+        if row is not None and shown.isdisjoint({row.id, row.all_id or row.id}):
+            row = None
+    if row is not None:
+        return row.id
+    central = trace_central.standing(tracer)
+    return central.id if central is not None and central.id in shown else ""
 
 
 async def _first_answer(state: AppState, place: Place) -> TraceDebugOwn | None:
@@ -335,9 +389,14 @@ Ended = Literal["expired", "off"]
 @dataclass(frozen=True, slots=True)
 class State:
     """What the person sees: `expires_at` while it is on, else why it ended, if it ever was on; and
-    the number, which stays readable after the end."""
+    the number, which stays readable after the end. `notice` names it in `NOTICE_HEADER`."""
 
     available: bool
+    # The conversation was taken out of debug of all.
+    excluded: bool
+    # And was recorded since, under debug of one's own: that can be deleted by taking it out again.
+    recorded_since: bool
+    notice: str | None
     expires_at: int | None
     number: str | None
     ended: Ended | None
@@ -346,6 +405,8 @@ class State:
 async def look(state: AppState, place: Place) -> State:
     tracer = state.tracer
     async with state.db.sessionmaker() as db:
+        excluded = await _excluded(db, place.conversation_id)
+        since = excluded and await _recorded_since(db, place)
         found = await _find(db, tracer, place)
         on = found.row or found.covered
         number = found.row.number if found.row is not None else None
@@ -363,7 +424,9 @@ async def look(state: AppState, place: Place) -> State:
             number = next((row.number for row in rows if row.number is not None), None)
             ended = _why(rows[0]) if rows else None
     available = tracer.records(tracer.period)
-    return State(available, on.expires_at if on is not None else None, number, ended)
+    if on is None:
+        return State(available, excluded, since, None, None, number, ended)
+    return State(available, excluded, since, on.id, on.expires_at, number, None)
 
 
 def _why(row: TraceDebugOwn) -> Ended:

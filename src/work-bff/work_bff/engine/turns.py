@@ -61,6 +61,7 @@ from work_bff.correlation import current_correlation_id
 from work_bff.db import (
     Conversation,
     ConversationPreset,
+    ConversationTrace,
     McpServer,
     Message,
     MessageFile,
@@ -363,6 +364,23 @@ async def own_questions(
     return questions, asked
 
 
+async def _delete_traces(db: AsyncSession, removed: Sequence[Message]) -> None:
+    """The traces of answers that go are deleted at the receiver too (`work_bff.trace_deletions`),
+    with the text they answered. Answers before them never saw it, and keep their traces. So does
+    an answer without debug: its trace holds measurements alone, and its rating still tells why it
+    was replaced. It goes with the conversation."""
+    trace_ids = {message.trace_id for message in removed if message.trace_id}
+    if trace_ids:
+        await db.execute(
+            update(ConversationTrace)
+            .where(
+                ConversationTrace.trace_id.in_(trace_ids),
+                ConversationTrace.measures_only.is_(False),
+            )
+            .values(conversation_id=None)
+        )
+
+
 async def _attach(
     db: AsyncSession, conversation_id: str, message_id: str, file_ids: Sequence[str]
 ) -> list[MessageFile]:
@@ -469,11 +487,12 @@ async def prepare_turn(
             user_message = _edit_target(messages, edit)
             # The expired writes are stored before the rows they belong to go.
             await db.flush()
-            removed = 0
+            gone = []
             while messages[-1] is not user_message:
                 # The database removes what hangs on a message (tool lines, waiting writes).
-                await db.delete(messages.pop())
-                removed += 1
+                gone.append(messages.pop())
+                await db.delete(gone[-1])
+            await _delete_traces(db, gone)
             # A title taken from the old text goes with it; one the person chose stays.
             first = next(m for m in messages if m.role == "user")
             if first is user_message and conversation.title == derive_title(first.content):
@@ -483,7 +502,7 @@ async def prepare_turn(
             user_message.data_class = text_class
             user_message.trace_debug_id = trace.debug_id or None
             if record_edit is not None:
-                await record_edit(db, removed)
+                await record_edit(db, len(gone))
         elif content is not None:
             user_message = Message(
                 conversation_id=conversation_id,
@@ -499,8 +518,11 @@ async def prepare_turn(
             await db.flush()
             await _attach(db, conversation_id, user_message.id, files)
         else:
+            gone = []
             while messages and messages[-1].role == "assistant":
-                await db.delete(messages.pop())
+                gone.append(messages.pop())
+                await db.delete(gone[-1])
+            await _delete_traces(db, gone)
             if not messages:
                 raise TurnError("nothing_to_regenerate", 409)
 
@@ -522,6 +544,14 @@ async def prepare_turn(
         )
         trace.keep(assistant)
         db.add(assistant)
+        if assistant.trace_id is not None:
+            db.add(
+                ConversationTrace(
+                    trace_id=assistant.trace_id,
+                    conversation_id=conversation_id,
+                    measures_only=assistant.trace_debug_id is None,
+                )
+            )
         conversation.model = model
         conversation.updated_at = utcnow()
         await db.flush()

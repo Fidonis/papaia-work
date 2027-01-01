@@ -13,13 +13,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from papaia_kit.authz import Effect
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
-from work_bff import trace_central, trace_mode
+from work_bff import trace_central, trace_debug, trace_deletions, trace_mode
 from work_bff.api.mcp_admin import Admin
 from work_bff.auth.deps import CurrentPrincipal
 from work_bff.auth.sessions import Principal
 from work_bff.db import as_utc
 from work_bff.guard import require_effect
 from work_bff.state import AppState, get_state
+from work_bff.trace_content import Readable
 from work_bff.tracing import Mode, Problem
 
 router = APIRouter(prefix="/api/v1/admin/telemetry", tags=["telemetry"])
@@ -36,6 +37,12 @@ class Telemetry(TelemetryMode):
     resting: Problem | None = None
     # Ratings of answers are not passed on, because the file with their secret cannot be used.
     ratings_resting: bool | None = None
+    # Traces of deleted conversations that the receiver has not deleted yet, and that it is not
+    # asked, because the secret for it is not set or cannot be used.
+    deletions_open: int | None = None
+    deletions_resting: bool | None = None
+    # People may take a conversation out of debug of all; None where there is none.
+    exclusion: bool | None = None
     # There is debug of all conversations (`…/debug`), or there would be if the second person had a
     # role of their own (WORK_CONFIRM_ROLE).
     central_debug: Literal["on", "no_role"] | None = None
@@ -53,7 +60,7 @@ def _with_receiver(
 State = Annotated[AppState, Depends(_with_receiver)]
 
 
-def _telemetry(state: AppState) -> Telemetry:
+async def _telemetry(state: AppState) -> Telemetry:
     central: Literal["on", "no_role"] | None = None
     if trace_central.delivered(state.settings):
         central = "on" if trace_central.has_role(state.settings) else "no_role"
@@ -61,13 +68,16 @@ def _telemetry(state: AppState) -> Telemetry:
         mode=state.tracer.mode,
         resting=state.tracer.resting(),
         ratings_resting=(state.ratings is not None and state.ratings.resting()) or None,
+        deletions_open=await trace_deletions.count_open(state.db.sessionmaker) or None,
+        deletions_resting=(state.deletions is None or state.deletions.resting()) or None,
+        exclusion=state.tracer.exclusion if central == "on" else None,
         central_debug=central,
     )
 
 
 @router.get("", response_model=Telemetry, response_model_exclude_none=True)
 async def get_telemetry(state: State) -> Telemetry:
-    return _telemetry(state)
+    return await _telemetry(state)
 
 
 @router.put("", response_model=Telemetry, response_model_exclude_none=True)
@@ -77,7 +87,23 @@ async def put_telemetry(body: TelemetryMode, principal: Admin, state: State) -> 
         operation = f"set_trace_mode_{body.mode}"
         acting = await require_effect(state, principal, operation, Effect.WRITE)
         await trace_mode.change(state, acting, body.mode)
-    return _telemetry(state)
+    return await _telemetry(state)
+
+
+class Exclusion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allowed: bool
+
+
+@router.put("/exclusion", response_model=Telemetry, response_model_exclude_none=True)
+async def put_exclusion(body: Exclusion, principal: Admin, state: State) -> Telemetry:
+    """Whether people may take a conversation out of debug of all."""
+    if body.allowed != state.tracer.exclusion:
+        operation = f"set_debug_exclusion_{'on' if body.allowed else 'off'}"
+        acting = await require_effect(state, principal, operation, Effect.WRITE)
+        await trace_mode.allow_exclusion(state, acting, body.allowed)
+    return await _telemetry(state)
 
 
 # --- debug of all conversations ----------------------------------------------------------------
@@ -113,6 +139,8 @@ class CentralDebug(BaseModel):
     may_request: bool
     # The signed-in person may release the request that waits.
     may_approve: bool
+    # What everybody's texts show under the classes of this installation.
+    readable: Readable
     latest: DebugRequestOut | None
 
 
@@ -167,6 +195,7 @@ async def _debug(state: AppState, principal: Principal) -> CentralDebug:
             and shown.state == "open"
             and (not four_eyes and rights.any if own else rights.approve)
         ),
+        readable=trace_debug.readable(state.settings, state.settings.central_max_class),
         latest=shown,
     )
 

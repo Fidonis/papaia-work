@@ -34,7 +34,7 @@ from test_trace_debug_central import four_eyes, switch
 from test_trace_debug_own import one
 from test_traces import ANSWERS, DELETES, URL, USAGE, Receiver, _decide, _started, flush, transport
 from test_turn_limits import ScriptedLLM
-from work_bff import guard, trace_central, trace_content, trace_debug, tracing
+from work_bff import guard, trace_content, trace_debug, tracing
 from work_bff.db import (
     Conversation,
     Database,
@@ -69,13 +69,6 @@ MARKER = test_traces.MARKER
 ALLOWED, TOO_HIGH, UNKNOWN = "personal", "confidential", "off-the-scale"
 SEARCH = "qdrant__search"
 Factory = Callable[..., TestClient]
-
-
-@pytest.fixture(autouse=True)
-def _notice(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As once the workplace tells people that debug is on."""
-    monkeypatch.setattr(trace_debug, "NOTICE_SHOWN", True)
-    monkeypatch.setattr(trace_central, "NOTICE_SHOWN", True)
 
 
 @pytest.fixture(autouse=True)
@@ -642,7 +635,8 @@ def test_tel_05_content_that_waits_is_judged_again_right_before_it_is_sent(
     assert receiver.requests == []
     reason = _ends(client, cid, how, monkeypatch)
     found = calls(client, receiver)
-    assert len(found) == 3
+    # Of a deleted conversation nothing leaves any more, not even the measurements.
+    assert len(found) == (0 if how.startswith("deleted") else 3)
     for attributes in found:
         assert attributes["papaia.redaction.reason"] == reason
         fields = [attributes[f] for f in tracecontract.CONTENT_FIELDS if f in attributes]
@@ -900,10 +894,99 @@ def test_tel_05_tel_15_what_ends_debug_of_all_counts_at_once(
     elif change == "ended":
         assert client.delete("/api/v1/admin/telemetry/debug").status_code == 200
     else:
-        reason = _ends(client, cid, "deleted", monkeypatch)
+        _ends(client, cid, "deleted", monkeypatch)
+        assert calls(client, receiver) == []
+        return
     (chat,) = calls(client, receiver)
     assert MARKER not in json.dumps(chat)
     assert chat["papaia.redaction.reason"] == reason
+
+
+# --- what people are told ------------------------------------------------------------------------
+
+
+LEVELS = ["internal", "personal", "confidential"]
+
+
+@pytest.mark.parametrize("files", LEVELS)
+@pytest.mark.parametrize("text", LEVELS)
+def test_tel_16_the_notice_names_what_is_redacted_in_this_installation(
+    traced: Factory,
+    receiver: Receiver,
+    fake_llm: FakeLiteLLM,
+    tmp_path: Path,
+    text: str,
+    files: str,
+) -> None:
+    """What the API says of each source is what arrives of it, for every class below, at and above
+    the two limits. Mail goes through the same classes here as files."""
+    fake_llm.answer = ANSWERS
+
+    def conversation(client: TestClient, source: str) -> str:
+        """A conversation whose first message brings the marker in with this source."""
+        if source == "tables":
+            table = f"Name;Umsatz\n{MARKER};1\n".encode()
+            made = client.post(
+                "/api/v1/analyses",
+                params={"filename": "a.csv"},
+                content=table,
+                headers={"Content-Type": "text/csv"},
+            )
+            return str(made.json()["conversation_id"])
+        if source == "mail":
+            store = FakeStore()
+            client.app.state.work.mail.mailbox_factory = lambda a, s: FakeMailbox(store)  # type: ignore[attr-defined]
+            account = add_account(client, label=MARKER)["id"]
+            made = client.post(f"/api/v1/mail/accounts/{account}/conversation")
+            return str(made.json()["conversation_id"])
+        if source != "projects_with_files":
+            return _new_conversation(client)
+        body = {"name": "Angebote", "instructions": MARKER}
+        project = client.post("/api/v1/projects", json=body).json()["id"]
+        client.post(
+            f"/api/v1/projects/{project}/files",
+            content=b"Text",
+            headers={"Content-Type": "application/octet-stream", "X-File-Name": "a.txt"},
+        )
+        return str(client.post("/api/v1/conversations", json={"project": project}).json()["id"])
+
+    def arrives(client: TestClient, source: str, own: bool) -> bool:
+        receiver.requests.clear()
+        about = MARKER if source == "personal" else ""
+        client.patch("/api/v1/me/settings", json={"about_me": about})
+        cid = conversation(client, source)
+        if own:
+            on(client, cid)
+        if source == "files":
+            _upload(client, cid)
+        elif source == "mail":
+            folder = base64.urlsafe_b64encode(b"INBOX").decode().rstrip("=")
+            body = {"content": "Hallo", "locale": "de", "mail": {"folder_id": folder}}
+            client.post(f"/api/v1/conversations/{cid}/messages", json=body)
+        else:
+            _say(client, cid, MARKER if source == "written" else "Hallo")
+        assert MARKER in str(fake_llm.requests[-1]["messages"]), source
+        flush(client)
+        return MARKER in receiver.text()
+
+    for limit, own in (("internal", False), ("personal", False), ("internal", True)):
+        client = traced(
+            database_url=f"sqlite+aiosqlite:///{tmp_path / f'{limit}-{own}.db'}",
+            traces_central_max_class=limit,
+            text_data_class=text,
+            file_data_class=files,
+            mail_data_class=files,
+            mail_credentials_key=MAIL_KEY,
+        )
+        if not own:
+            release_all(client)
+        found = client.get("/api/v1/debug").json()
+        readable = found["own_readable"] if own else found["central"]["readable"]
+        if not own:
+            shown = client.get("/api/v1/admin/telemetry/debug").json()["readable"]
+            assert shown == readable
+        arrived = {source: arrives(client, source, own) for source in readable}
+        assert arrived == readable, (limit, own)
 
 
 # --- the choice of tool servers ----------------------------------------------------------------
@@ -1095,8 +1178,8 @@ async def test_tel_07_content_that_waits_is_bounded_and_sent_in_parts(
     tracer = Tracer(sender, lambda: ["m"])
     tracer.releases["r"] = OWN
 
-    async def kept(*_: Any) -> tuple[set[str], set[str]]:
-        return {"r"}, {"c"}
+    async def kept(*_: Any) -> tuple[set[str], set[str], set[str]]:
+        return {"r"}, {"c"}, set()
 
     tracer.kept = kept
     monkeypatch.setattr(tracing, "MAX_CONTENT", 500_000)
@@ -1241,8 +1324,8 @@ async def test_tel_20_what_is_not_looked_at_counts_for_the_class_of_the_answer(
     tracer.releases["r"] = OWN
     turn = await test_traces.prepared(db, tracer)
 
-    async def kept(*_: Any) -> tuple[set[str], set[str]]:
-        return {"r"}, {turn.conversation_id}
+    async def kept(*_: Any) -> tuple[set[str], set[str], set[str]]:
+        return {"r"}, {turn.conversation_id}, set()
 
     tracer.kept = kept
     turn.trace.debug_id, turn.trace.conversation_id = "r", turn.conversation_id

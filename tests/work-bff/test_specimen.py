@@ -212,6 +212,12 @@ def test_the_test_server_serves_the_specimen_to_its_person(tmp_path: Path) -> No
         for path in ("/settings", "/profile"):
             assert client.get(path, follow_redirects=False).status_code == 308
         turns = client.get(f"/api/v1/conversations/{conversation}").json()
+        # The browser checks see every notice of debug, and the number of a conversation.
+        notices = client.get("/api/v1/debug").json()
+        assert notices["central"] is not None and notices["own"] is not None
+        assert notices["central"]["can_exclude"] is True
+        here = client.get(f"/api/v1/conversations/{conversation}/debug").json()
+        assert (here["active"], here["number"]) == (True, "40718236")
         assert turns["title"] == "Angebot Musterfirma"
         assert [m["role"] for m in turns["messages"]] == ["user", "assistant"]
         # The browser checks see the thumbs of the answer.

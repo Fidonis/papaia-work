@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Awaitable, Callable, Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -61,6 +62,10 @@ _REFUSED = frozenset({400, 404, 405, 413, 415, 422})
 _FAILED = 500
 
 
+async def _all_wanted(trace_ids: Collection[str]) -> Collection[str]:
+    return trace_ids
+
+
 def _now() -> float:
     return time.monotonic()
 
@@ -87,6 +92,8 @@ class RatingSender:
         self._task: asyncio.Task[None] | None = None
         self._down = False
         self.dropped = 0
+        # Which of these traces may still be rated: not one that is deleted at the receiver.
+        self.wanted: Callable[[Collection[str]], Awaitable[Collection[str]]] = _all_wanted
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -138,6 +145,14 @@ class RatingSender:
                 trace_id, entry = next(iter(self._waiting.items()))
                 if trace_id in failed:
                     return False  # each was tried
+                try:
+                    wanted = await self.wanted({trace_id})
+                except Exception as exc:
+                    logger.warning("ratings wait for work-db: %s", type(exc).__name__)
+                    return False
+                if trace_id not in wanted:
+                    self._waiting.pop(trace_id, None)
+                    continue
                 problem, again = await self._send(trace_id, entry[0])
                 if problem and not self._down:
                     # Once per outage, not once per rating.

@@ -43,6 +43,7 @@ from work_bff.engine.turns import (
     stream_turn,
 )
 from work_bff.mcp import choice
+from work_bff.trace_debug import NOTICE_HEADER
 from work_bff.tracing import Sender, Tracer, open_tracer
 
 issuer, qdrant, router = test_mcp.issuer, test_mcp.qdrant, test_mcp.router
@@ -133,9 +134,32 @@ def traced(  # type: ignore[no-untyped-def]
         values = {"traces_url": URL, "traces_transport": transport(receiver), **overrides}
         client: TestClient = mcp_client(**values)
         sign_in(client)
+        show_notices(client)
         return client
 
     return factory
+
+
+def show_notices(client: TestClient) -> None:
+    """As the pages of the workplace: each new answer is asked for with the notices of debug that
+    are on the page."""
+
+    def name_them(request: httpx.Request) -> None:
+        found = re.fullmatch(
+            r"(/api/v1/conversations/[^/]+)/(messages(/[^/]+/edit)?|regenerate)", request.url.path
+        )
+        if request.method != "POST" or found is None or NOTICE_HEADER in request.headers:
+            return
+        everywhere = client.get("/api/v1/debug")
+        here = client.get(f"{found[1]}/debug")
+        ids = []
+        if everywhere.status_code == 200:
+            ids = [n["id"] for n in (everywhere.json()["central"], everywhere.json()["own"]) if n]
+        if here.status_code == 200:
+            ids.append(here.json()["notice"])
+        request.headers[NOTICE_HEADER] = ",".join(filter(None, ids))
+
+    client.event_hooks = {"request": [name_them], "response": []}
 
 
 def _started(client: TestClient) -> str:

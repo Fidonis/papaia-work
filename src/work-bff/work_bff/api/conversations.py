@@ -104,7 +104,7 @@ from work_bff.presets import offer
 from work_bff.presets.model import localized
 from work_bff.retention import delete_after
 from work_bff.state import AppState, get_state
-from work_bff.trace_content import INSTRUCTIONS, PERSONAL, combined
+from work_bff.trace_content import INSTRUCTIONS, opened_beside
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 State = Annotated[AppState, Depends(get_state)]
@@ -785,6 +785,7 @@ async def post_message(
         body.mail,
         files=body.files,
         gone=request.is_disconnected,
+        notices=trace_debug.notices(request.headers.get(trace_debug.NOTICE_HEADER)),
     )
 
 
@@ -826,6 +827,7 @@ async def edit_message(
         body.mail,
         edit,
         gone=request.is_disconnected,
+        notices=trace_debug.notices(request.headers.get(trace_debug.NOTICE_HEADER)),
     )
 
 
@@ -846,6 +848,7 @@ async def regenerate(
         None,
         body.mail,
         gone=request.is_disconnected,
+        notices=trace_debug.notices(request.headers.get(trace_debug.NOTICE_HEADER)),
     )
 
 
@@ -861,6 +864,7 @@ async def _run(
     files: list[str] | None = None,
     *,
     gone: Callable[[], Awaitable[bool]],
+    notices: frozenset[str],
 ) -> StreamingResponse:
     conversation = await _owned(state, principal, conversation_id)
     acting: Acting | None = None
@@ -873,16 +877,18 @@ async def _run(
     if not state.turn_locks.try_acquire(conversation_id):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="turn_running")
     try:
-        trace = await trace_debug.start(state, trace_debug.Place(principal.sub, conversation_id))
+        trace = await trace_debug.start(
+            state, trace_debug.Place(principal.sub, conversation_id), notices
+        )
         if edit is not None:
             await check_edit(state.db.sessionmaker, conversation_id, edit)
         # What the context holds, for the traces of debug: a table, a mailbox, or a fixed hint.
-        extra_class: str | None = state.settings.file_class
+        beside_class = state.settings.file_class
         extra = await analysis_context(state, principal.sub, conversation_id, locale)
         if extra is None:
-            extra_class = state.settings.mail_data_class
+            beside_class = state.settings.mail_data_class
             extra = await mail_context(state, principal.sub, conversation_id, mail, locale)
-        extra_class = combined([PERSONAL, extra_class])
+        extra_class = opened_beside(beside_class)
         # A conversation beside an analysis or a mailbox has no room for a preview.
         beside = extra is not None
         if extra is None:
@@ -1101,6 +1107,9 @@ async def _bound_resume(
 
 def _stream(state: AppState, principal: Principal, turn: PreparedTurn) -> StreamingResponse:
     turn.trace.release()
+    if state.deletions is not None:
+        # An edit or a new answer may have removed answers, whose traces go as well.
+        state.deletions.wake()
     events = stream_turn(
         turn,
         sessionmaker=state.db.sessionmaker,

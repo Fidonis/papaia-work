@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { keys, useMe, useTelemetry } from "../../api/queries";
 import type { Telemetry } from "../../api/types";
-import { Button, Field, Notice } from "../../frame/controls";
+import { Button, Check, Field, Notice } from "../../frame/controls";
 import { ErrorMessage, Loading } from "../../frame/states";
 import { useToast } from "../../frame/toasts";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -29,6 +29,7 @@ export function TelemetryAdminPage() {
       <div className="page-inner narrow">
         {telemetry.data ? <ModeCard stored={telemetry.data} /> : null}
         {telemetry.data?.central_debug === "no_role" ? <NoRole /> : null}
+        {telemetry.data?.exclusion !== undefined ? <ExclusionCard allowed={telemetry.data.exclusion} /> : null}
         {!admin || telemetry.data?.central_debug === "on" ? <CentralDebugCard /> : null}
       </div>
     </section>
@@ -38,6 +39,44 @@ export function TelemetryAdminPage() {
 function NoRole() {
   const { t } = useI18n();
   return <Notice tone="warning">{t("telemetry.debug.noRole")}</Notice>;
+}
+
+/** Whether people may take a conversation out of debug of all; stored with the click. */
+function ExclusionCard({ allowed }: { allowed: boolean }) {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const change = async (next: boolean) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const stored = await api<Telemetry>("/api/v1/admin/telemetry/exclusion", {
+        method: "PUT",
+        body: { allowed: next },
+      });
+      queryClient.setQueryData(keys.telemetry, stored);
+      void queryClient.invalidateQueries({ queryKey: keys.debugNotices });
+      toast("success", t("telemetry.saved"));
+    } catch (error) {
+      setFailure(failureOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="pk-card">
+      <Check
+        label={t("telemetry.exclusion")}
+        hint={t("telemetry.exclusion.hint")}
+        checked={allowed}
+        aria-disabled={busy || undefined}
+        onChange={(event) => (busy ? undefined : void change(event.target.checked))}
+      />
+      {failure ? <ErrorMessage failure={failure} /> : null}
+    </section>
+  );
 }
 
 function ModeCard({ stored }: { stored: Telemetry }) {
@@ -59,6 +98,7 @@ function ModeCard({ stored }: { stored: Telemetry }) {
       queryClient.setQueryData(keys.telemetry, next);
       // The mode decides whether debug is there, and ends it.
       void queryClient.invalidateQueries({ queryKey: keys.centralDebug });
+      void queryClient.invalidateQueries({ queryKey: keys.debugNotices });
       setChosen(null);
       toast("success", t("telemetry.saved"));
     } catch (error) {
@@ -74,6 +114,10 @@ function ModeCard({ stored }: { stored: Telemetry }) {
         <Notice tone="warning">{t(`telemetry.resting.${stored.resting}` as MessageKey)}</Notice>
       ) : null}
       {stored.ratings_resting ? <Notice tone="warning">{t("telemetry.ratingsResting")}</Notice> : null}
+      {stored.deletions_resting ? <Notice tone="warning">{t("telemetry.deletionsResting")}</Notice> : null}
+      {stored.deletions_open ? (
+        <p className="muted">{t("telemetry.deletionsOpen", { count: String(stored.deletions_open) })}</p>
+      ) : null}
       <form className="pk-card" onSubmit={(event) => void save(event)}>
         <Field label={t("telemetry.mode")}>
           {(control) => (

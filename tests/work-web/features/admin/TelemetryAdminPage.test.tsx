@@ -17,7 +17,7 @@ let requests: { method: string; url: string; body: unknown }[];
 let status: number;
 let stored: Telemetry = { mode: "quality" };
 let debug: CentralDebug;
-const NONE: CentralDebug = { available: true, four_eyes: true, may_request: true, may_approve: false, latest: null };
+const NONE: CentralDebug = { available: true, four_eyes: true, may_request: true, may_approve: false, latest: null, readable: { written: true, personal: false, files: false, projects_with_files: false, tables: false, mail: false } };
 const OPEN: NonNullable<CentralDebug["latest"]> = {
   id: "r-1",
   state: "open",
@@ -122,6 +122,25 @@ describe("the mode of the traces", () => {
     expect(screen.queryByText(/WORK_TRACES_SECRET_FILE/)).not.toBeInTheDocument();
   });
 
+  it("lets the administration decide whether conversations can be left out", async () => {
+    stored = { mode: "quality", central_debug: "on", exclusion: true };
+    setup(<TelemetryAdminPage />);
+    const check = await screen.findByRole("checkbox", { name: /vom zentralen Debug ausnehmen/ });
+    expect(check).toBeChecked();
+    await userEvent.click(check);
+    expect(written()).toEqual([
+      { method: "PUT", url: "/api/v1/admin/telemetry/exclusion", body: { allowed: false } },
+    ]);
+  });
+
+  it("says that nothing is deleted at the receiver, and how much waits", async () => {
+    stored = { mode: "quality", deletions_resting: true, deletions_open: 3 };
+    setup(<TelemetryAdminPage />);
+    expect(await screen.findByText(/WORK_DELETIONS_SECRET_FILE/)).toBeVisible();
+    expect(screen.getByText(/noch zu löschen sind: 3/)).toBeVisible();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   it("is explained on request only", async () => {
     setup(<TelemetryAdminPage />, { locale: "en" });
     const text = await screen.findByText(/^Quality: for each answer/);
@@ -187,7 +206,7 @@ describe("debug of all conversations", () => {
     stored = { mode: "quality", central_debug: "on" };
     debug = NONE;
     setup(<TelemetryAdminPage />);
-    const text = await screen.findByText(/^Mit der Grenze „intern“ sind nur wenige Antworten lesbar/);
+    const text = await screen.findByText(/^Sind nur wenige Antworten lesbar, ist das kein Fehler/);
     expect(text).not.toBeVisible();
     await userEvent.click(screen.getByText("Was ist das?"));
     expect(text).toBeVisible();

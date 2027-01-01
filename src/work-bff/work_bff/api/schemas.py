@@ -94,6 +94,8 @@ class Me(BaseModel):
     # The page *Verwaltung > Telemetrie* is there for the person: an administrator, or who releases
     # debug of all conversations, in an installation with a receiver of traces.
     telemetry: bool = False
+    # There can be debug: the pages ask for its notices (`GET /api/v1/debug`).
+    debug: bool = False
     mcp: McpInfo | None = None
     files: FilesInfo
     voice: VoiceInfo
