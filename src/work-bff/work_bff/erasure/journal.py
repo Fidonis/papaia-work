@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
@@ -37,6 +37,7 @@ from papaia_kit.erasure import (
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from work_bff import trace_mode
 from work_bff.audit import WRITER, WorkAudit
 from work_bff.config import Settings
 from work_bff.db import MeReceipt, MeRequest, WebSession
@@ -64,12 +65,16 @@ class WorkErasure:
         sessionmaker: async_sessionmaker[AsyncSession],
         audit: WorkAudit,
         forget: Callable[[list[str]], None] | None = None,
+        stop_traces: Callable[[], Awaitable[None]] | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._db = sessionmaker
         self._audit = audit
         # Drops what the mail module keeps in memory for removed mailboxes.
         self._forget = forget
+        # Takes the traces of the running process off after a restore.
+        self._stop_traces = stop_traces
+        self._settings = settings
         self._loop: asyncio.AbstractEventLoop | None = None
         # subject_ref -> sub of the subjects in work-db, for the entries of one replay.
         self._subjects: dict[str, str] | None = None
@@ -255,7 +260,10 @@ class WorkErasure:
         return answer.status, dict(answer.body), dict(answer.headers or {})
 
     async def post_restore(self) -> dict[str, int]:
-        return await post_restore(self._db)
+        counts = await post_restore(self._db, self._settings)
+        if self._stop_traces is not None:
+            await self._stop_traces()
+        return counts
 
     # --- the erasure of a person ---------------------------------------------------------------
 
@@ -307,13 +315,17 @@ class WorkErasure:
         return moved
 
 
-async def post_restore(sessionmaker: async_sessionmaker[AsyncSession]) -> dict[str, int]:
+async def post_restore(
+    sessionmaker: async_sessionmaker[AsyncSession], settings: Settings
+) -> dict[str, int]:
     """After a restore every sign-in session of the backup ends (a session ended since would
-    otherwise be valid again), and so do the stored answers to papaia Me."""
+    otherwise be valid again), and so do the stored answers to papaia Me. Then the traces go off
+    (`trace_mode.after_restore`), which fails neither this step nor the start of the workplace."""
     async with sessionmaker() as db, db.begin():
         sessions = await db.scalar(select(func.count()).select_from(WebSession))
         await db.execute(delete(WebSession))
         await db.execute(delete(MeRequest))
+    await trace_mode.after_restore(sessionmaker, settings)
     return {"sessions": int(sessions or 0)}
 
 

@@ -63,6 +63,10 @@ export interface Me {
   mail: MailInfo;
   /** The person may approve MCP servers (Verwaltung > Anbindungen freischalten). */
   admin?: boolean;
+  /** The page Verwaltung > Telemetrie is there for the person. */
+  telemetry?: boolean;
+  /** There can be debug: the page asks for its notices. */
+  debug?: boolean;
   mcp?: McpInfo | null;
   files?: FilesInfo;
   voice?: VoiceInfo;
@@ -221,7 +225,13 @@ export interface Message {
   file_notes?: FileNote[];
   /** Of an answer: the tool servers chosen for its question. */
   tool_picks?: ToolPick[];
+  /** Of an answer: the person can rate it now, and how they did. */
+  rateable?: boolean;
+  rating?: Thumb | null;
 }
+
+/** How a person rated an answer. */
+export type Thumb = "up" | "down";
 
 /** A tool server chosen automatically for a question. */
 export interface ToolPick {
@@ -1029,4 +1039,97 @@ export interface OwnPresetDraft {
   left_out_other: number;
   model_left_out: string | null;
   whole_servers: boolean;
+}
+
+/** What the installation records for the telemetry add-on. */
+export interface Telemetry {
+  mode: "off" | "quality";
+  /** Off since then, because a backup was restored. */
+  restored_at?: string;
+  /** Off and not to be switched on yet: what follows that restore has failed and is tried again. */
+  held?: boolean;
+  /** The file that cannot be used, while nothing is sent for that reason. */
+  resting?: "ca_file" | "secret_file";
+  /** Ratings of answers are not passed on: the file with their secret cannot be used. */
+  ratings_resting?: boolean;
+  /** Traces still to be deleted at the receiver, and that it is not asked: no usable secret. */
+  deletions_open?: number;
+  deletions_resting?: boolean;
+  /** People may take a conversation out of debug of all. */
+  exclusion?: boolean;
+  /** There is debug of all conversations, or would be if the second person had a role of their own. */
+  central_debug?: "on" | "no_role";
+}
+
+/** Debug that is on. A page that shows it names `id` with each message it sends. */
+export interface DebugNotice {
+  id: string;
+  expires_at: string;
+  /** The same end for a browser whose clock is wrong. */
+  seconds_left: number;
+}
+
+/** Which texts a release of debug shows in this installation; the others are redacted. */
+export interface Readable {
+  written: boolean;
+  personal: boolean;
+  files: boolean;
+  projects_with_files: boolean;
+  tables: boolean;
+  mail: boolean;
+}
+
+/** What every page tells the signed-in person about debug. */
+export interface DebugNotices {
+  /** Debug of all conversations of the workplace. */
+  central: (DebugNotice & { max_class: "internal" | "personal"; readable: Readable; can_exclude: boolean }) | null;
+  /** Debug of all of the person's own conversations. */
+  own: DebugNotice | null;
+  /** What debug of one's own shows, also before it is switched on. */
+  own_readable: Readable;
+  /** People may take a conversation out, also after debug of all has ended. */
+  can_exclude: boolean;
+  /** A request for debug of all conversations waits for this person. */
+  waiting: boolean;
+}
+
+/** Debug of one's own conversations: of one, or of all. */
+export interface OwnDebug {
+  /** False while the installation records nothing. */
+  available: boolean;
+  active: boolean;
+  /** The conversation was taken out of debug of all. */
+  excluded?: boolean;
+  /** And was recorded since, which taking it out again deletes. */
+  recorded_since?: boolean;
+  notice: string | null;
+  expires_at: string | null;
+  seconds_left: number | null;
+  /** Of one conversation: what the person passes on; still there after the end. */
+  number: string | null;
+  ended: "expired" | "off" | null;
+}
+
+/** Debug of all conversations: the newest request and what the signed-in person may do. */
+export interface CentralDebug {
+  /** False while nothing is recorded. */
+  available: boolean;
+  /** A second person has to release it. */
+  four_eyes: boolean;
+  may_request: boolean;
+  may_approve: boolean;
+  readable: Readable;
+  latest: {
+    id: string;
+    state: "open" | "active" | "declined" | "ended";
+    reason: string | null;
+    requested_by: string | null;
+    requested_at: string;
+    approved_by: string | null;
+    approved_at: string | null;
+    self_approved: boolean;
+    expires_at: string | null;
+    ended_at: string | null;
+    ended: "declined" | "lapsed" | "hand" | "expired" | "four_eyes" | "unreadable" | "mode" | null;
+  } | null;
 }

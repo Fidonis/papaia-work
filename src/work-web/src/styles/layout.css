@@ -65,3 +65,178 @@
     display: none;
   }
 }
+
+/* The notice of debug above the page (features/debug): two lines, and the details folded. Below it
+   a conversation has to stay usable on a small window, which scripts/browser/notice-check.mjs
+   measures: there it takes the gaps of the page, and the composer its smallest form. */
+.debug-notices {
+  flex: none;
+}
+
+.debug-notices > .pk-alert {
+  margin-block: 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.debug-notices .pk-message-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:is(.debug-notices, .debug-off) p {
+  margin: 0;
+}
+
+.debug-more {
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary-text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.debug-details {
+  max-height: 45dvh;
+  margin-top: var(--space-2);
+  overflow-y: auto;
+}
+
+/* The kit wants 8 pixels between two controls (pk-conform --design, target-gap). */
+:is(.debug-details, .debug-off) > * + * {
+  margin-top: var(--space-2);
+}
+
+:is(.debug-details, .debug-off) h2 {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.debug-number strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.debug-off {
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.debug-off summary {
+  cursor: pointer;
+}
+
+.debug-off[open] {
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+
+:is(.debug-details, .debug-off) fieldset {
+  border: 0;
+  padding: 0;
+}
+
+:is(.debug-details, .debug-off) fieldset label {
+  display: block;
+}
+
+/* Only while debug is on (`.debug-on`). The words on the partner go, never the choice of the model
+   beside them nor the hint below the composer that it can be wrong. */
+@media (max-width: 767px), (max-height: 700px) {
+  #work-root:has(> .debug-notices > .debug-on) {
+    height: calc(100dvh - var(--pk-page-header-height, 5rem));
+    margin-block: -1rem;
+  }
+
+  /* Height for the messages comes from the gaps of the page's header, not from the notice. */
+  html:has(.debug-on) .pk-page-header {
+    padding-block: var(--space-2);
+  }
+
+  html:has(.debug-on) .pk-page-header-inner {
+    row-gap: var(--space-2);
+  }
+
+  .debug-notices > .debug-on {
+    margin-block-end: var(--space-1);
+    padding-block: var(--space-1);
+  }
+
+  .debug-on > .pk-icon,
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-note > span:not(.model-select),
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-note:not(:has(.model-select)) {
+    display: none;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .composer-wrap {
+    padding-bottom: 0;
+  }
+
+  /* No less than 8 pixels between two controls (pk-conform --design, target-gap). */
+  .debug-notices:has(> .debug-on) ~ * .pk-composer {
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-note {
+    padding: 0;
+    border: 0;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer textarea {
+    min-block-size: 0;
+  }
+
+  /* One line until something stands in it; the kit's script sets the height in the element. */
+  .debug-notices:has(> .debug-on) ~ * .pk-composer textarea:placeholder-shown {
+    height: calc(1lh + var(--space-1)) !important;
+  }
+}
+
+/* On a phone the tools, the choice of the model and the button to send stand in one row, and the
+   button shows its symbol; its words stay for screen readers. */
+@media (max-width: 479px) {
+  .debug-notices:has(> .debug-on) ~ * .pk-composer {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer > * {
+    flex: 1 0 100%;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer > .pk-composer-row {
+    display: contents;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-tools {
+    flex: 0 0 auto;
+    gap: var(--space-2);
+    order: 1;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer > .pk-composer-note {
+    flex: 1 1 4rem;
+    order: 2;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .model-select select {
+    width: 100%;
+    max-width: 8rem;
+  }
+
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-row > [data-pk-composer-send],
+  .debug-notices:has(> .debug-on) ~ * .pk-composer-row > [data-pk-composer-stop] {
+    flex: none;
+    gap: 0;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    /* The words take no room, and a screen reader still says them. */
+    font-size: 0;
+    order: 3;
+  }
+}

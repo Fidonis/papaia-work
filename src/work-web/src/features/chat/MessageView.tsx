@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { FileNote, Message, MessageStatus, Source, ToolLine, ToolPick } from "../../api/types";
+import type { FileNote, Message, MessageStatus, Source, Thumb, ToolLine, ToolPick } from "../../api/types";
 import { IconButton, Notice } from "../../frame/controls";
 import { Icon } from "../../frame/Icon";
 import { useI18n } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 import { ErrorText, storedFailure } from "../../lib/errors";
 import { ReadAloud } from "../voice/ReadAloud";
+import { AnswerRating } from "./AnswerRating";
 import { FileNotes, MessageFiles } from "./FileList";
 import { linkedTargets } from "./links";
 import { CitationsProvider, Markdown } from "./Markdown";
@@ -29,6 +30,8 @@ export interface ViewMessage {
   files?: Message["files"];
   file_notes?: FileNote[];
   tool_picks?: ToolPick[];
+  rateable?: boolean;
+  rating?: Thumb | null;
 }
 
 interface Props {
@@ -231,6 +234,9 @@ export function MessageView({
                 disabled={busy}
                 onClick={onRegenerate}
               />
+            ) : null}
+            {message.rateable ? (
+              <AnswerRating conversationId={conversationId} messageId={message.id} rating={message.rating ?? null} />
             ) : null}
           </div>
         ) : null}

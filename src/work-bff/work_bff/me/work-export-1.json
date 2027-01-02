@@ -79,6 +79,16 @@
             "description": "false: the person holds the memory of the platform out of the conversation.",
             "type": "boolean"
           },
+          "traces": {
+            "description": "With the telemetry add-on: the ids under which the add-on keeps measurements of the answers (times, results, model, tools, tokens), and for a time of debug also their content. The records themselves are in the add-on and not in this export; the operator finds them there by these ids. For older ids the add-on may hold nothing any more, because it deletes its records after a period. Absent: none.",
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
+          },
+          "debug_excluded": {
+            "description": "true: the conversation is left out of debug of all conversations, by choice or after a backup was restored. Absent: it is not.",
+            "const": true
+          },
           "created_at": {"type": "string", "format": "date-time"},
           "updated_at": {"type": "string", "format": "date-time"},
           "messages": {
@@ -103,6 +113,10 @@
                   "description": "Of an answer: the titles of the tool servers chosen for its question.",
                   "type": "array",
                   "items": {"type": "string"}
+                },
+                "rating": {
+                  "description": "Of an answer: how the person rated it. Absent: not rated, or taken back.",
+                  "enum": ["up", "down"]
                 },
                 "tools_not_offered": {
                   "description": "Of an answer, with the knowledge map bound: the notes on tool servers that were not offered. `title` is empty for a note about the map as a whole (`map_unreachable`, `map_refused`) and about further servers (`more`, with `count`).",
@@ -368,6 +382,38 @@
           "content": {"type": ["string", "null"], "contentEncoding": "base64"},
           "left_out": {"type": "string", "const": "size_limit"},
           "created_at": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
+    "debug": {
+      "description": "Debug the person switched on for their own conversations, kept until 14 days after the time it was set to end: the number they can pass on, and when it began and ended. `conversation_id` is null for all of them. Absent: none.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation_id", "number", "started_at", "expires_at", "ended_at"],
+        "properties": {
+          "conversation_id": {"type": ["string", "null"]},
+          "number": {"type": ["string", "null"]},
+          "started_at": {"type": "string", "format": "date-time"},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "ended_at": {"type": ["string", "null"], "format": "date-time"}
+        }
+      }
+    },
+    "debug_of_all": {
+      "description": "What the person did about debug of all conversations, as an administrator or as the second person: asked for it with a `reason` (null once forgotten), released it, or ended it. What others did is not part of it. Absent: nothing.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "at"],
+        "properties": {
+          "role": {"enum": ["requested", "released", "ended"]},
+          "at": {"type": ["string", "null"], "format": "date-time"},
+          "reason": {"type": ["string", "null"]}
         }
       }
     },
